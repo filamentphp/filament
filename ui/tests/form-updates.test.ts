@@ -38,7 +38,29 @@ const {
 } = await import('../react/form-updates.ts')
 const { components } = await import('../react/components.ts')
 const { MethodError } = await import('../react/method-error.ts')
+const { replaceNodes } = await import('../react/replace-nodes.ts')
 const { reconcileValues } = await import('../react/schema-values.ts')
+
+test('`replaceNodes()` accepts concurrent lazy reads only for the original owner', () => {
+    const owner: SchemaComponent = {
+        type: 'group',
+        key: 'details',
+        props: {},
+        lazyLoaded: { target: 'schema', fields: ['name'] },
+    }
+    const sibling = { ...owner, key: 'other' }
+    const schema = [{ type: 'group', props: {}, schema: [owner] }, sibling]
+    const other = { type: 'group', key: 'other', props: {} }
+    const partial = replaceNodes(schema, { other }, sibling)
+    assert.equal(partial[0], schema[0])
+    const details = { type: 'group', key: 'details', props: {} }
+    const loaded = replaceNodes(partial, { details }, owner)
+    assert.deepEqual(loaded, [{ ...schema[0], schema: [details] }, other])
+
+    const refreshed = [{ ...owner }]
+    assert.equal(replaceNodes(refreshed, { details }, owner), refreshed)
+    assert.equal(replaceNodes(loaded, { details }, owner), loaded)
+})
 
 test('`mergeReturnedState()` takes the returned values except for fields edited while the request ran', () => {
     const submitted = {
@@ -2728,6 +2750,79 @@ test('`FormUpdates` uses changed and newly rendered identity metadata before lat
     assert.equal(form.values()['notes.0.links.0.url'], 'Replacement link')
     assert.deepEqual(await form.nextUpdated(), [])
 })
+
+for (const method of ['write', 'submit', 'refresh']) {
+    test(`\`FormUpdates\` checks record identities when ${method} defers a loaded schema again`, async () => {
+        const initial = {
+            members: ['ada', 'grace'],
+            'members.ada.id': 7,
+            'members.ada.name': 'Ada',
+            'members.grace.id': 8,
+            'members.grace.name': 'Grace',
+        }
+        const owner = { type: 'group', key: 'details', props: {} }
+        const form = harness(
+            initial,
+            [
+                {
+                    ...owner,
+                    schema: [
+                        {
+                            type: 'record-list',
+                            props: { name: 'members', itemIdentity: 'id' },
+                        },
+                    ],
+                },
+            ],
+            undefined,
+            method === 'refresh' ? 'opening' : undefined,
+        )
+        const request =
+            method === 'write'
+                ? form.updates.write('details', 'refresh', {})
+                : method === 'submit'
+                  ? form.updates.submit()
+                  : form.updates.refresh()
+        await tick()
+        form.set('members.ada.name', 'Stale edit')
+        form.set('members.grace.name', 'Kept edit')
+        const state = { ...initial, 'members.ada.id': 99 }
+        const schema: SchemaComponent[] = [
+            {
+                ...owner,
+                lazyLoaded: {
+                    target: 'schema',
+                    fields: [
+                        'members',
+                        'members.ada.name',
+                        'members.grace.name',
+                    ],
+                },
+            },
+        ]
+        form.requests[0].resolve(
+            method === 'submit'
+                ? { result: null, submitted: { state, schema } }
+                : { result: null, state, schema, editBaseline: 'next' },
+        )
+        if (method === 'refresh') {
+            await tick()
+            assert.equal(form.requests.length, 2)
+            assert.equal(form.requests[1].request.editBaseline, 'opening')
+            form.requests[1].resolve({ result: null })
+            assert.equal(await request, false)
+            assert.equal(form.values()['members.ada.id'], 7)
+            assert.equal(form.values()['members.ada.name'], 'Stale edit')
+            return
+        }
+        await request
+        assert.deepEqual(form.values(), {
+            ...state,
+            'members.grace.name': 'Kept edit',
+        })
+        assert.deepEqual(await form.nextUpdated(), ['members.grace.name'])
+    })
+}
 
 for (const reload of [false, true]) {
     test(`\`FormUpdates\` replaces changed record identities during ${reload ? 'reloads' : 'ordinary responses'} and preserves edits to unchanged identities`, async () => {

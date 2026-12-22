@@ -83,6 +83,76 @@ forms.NewForm("settings").
 
 Filament rejects two components with the same absolute key.
 
+## Lazy loading a child schema
+
+By default, Filament renders the whole schema when the page loads. To render a child schema when it comes into view, give its parent a [key](#setting-component-keys) and use `LazyLoaded(true)` on the child schema:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+)
+
+schemas.NewSection("Customer details").
+	Key("customerDetails").
+	Schema(filament.NewSchema(
+		forms.NewTextInput("name").
+			Required(true),
+		forms.NewTextInput("email").
+			Email(),
+	).LazyLoaded(true))
+```
+
+The heading appears immediately. The body waits until the section is open and the loading indicator enters the viewport. Nested lazy schemas load independently. If loading fails temporarily, the user can retry.
+
+Filament still builds the form's field definitions, fills defaults, validates and submits the fields even if the user never opens the section. A validation error loads the affected schema so the user can correct it. Forms using `SubmitDirectly(true)` do not support lazy loading.
+
+If a modal uses `Fill()` to populate a field when it opens, Filament renders the schemas containing that field and its form at opening time. Other lazy schemas still wait until they come into view.
+
+### Customizing the loading placeholder
+
+Use `LoadingPlaceholder()` to replace the spinner with decorative HTML. Use `WithoutLoadingPlaceholder()` to restore the default:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewSchema().
+	LazyLoaded(true).
+	LoadingPlaceholder(filament.HTMLString(`<div class="customer-skeleton"></div>`))
+```
+
+Use `div`, `span`, `p`, `strong`, `em` or `br` elements and style them with CSS classes. Filament removes other elements and inline styles, and announces loading separately to screen readers.
+
+## Lazy loading a read-only component
+
+To delay a read-only component's display data, give it a key and use `LazyLoaded(true)` on the component itself. Filament still resolves the schema structure to find fields and route component methods. Put expensive queries in the callback that supplies the displayed value, outside the callback that builds the schema:
+
+```go
+import (
+	"time"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/date"
+)
+
+schemas.NewText(func(ctx *filament.Context) (string, error) {
+	return date.Now(ctx).Format("15:04:05"), nil
+}).
+	Key("updatedTime").
+	LazyLoaded(true).
+	Poll(10 * time.Second)
+```
+
+Each load runs the page's middleware. Authorize the data you read in the callback. The component and its descendants must be read-only, as for [polling](polling). For repeated display items, lazy load the collection as a whole.
+
+Use `LazyLoadingPlaceholder()` on the component to customize its loading indicator. It accepts the same decorative HTML as a child schema's `LoadingPlaceholder()`. Use `WithoutLazyLoadingPlaceholder()` to restore the default indicator.
+
+On a component or child schema, use `LazyLoaded(false)` to restore eager loading.
+
+<DynamicSetting language="go" methods="LazyLoaded() LoadingPlaceholder() LazyLoadingPlaceholder()" expressions="none" />
+
 ## Nesting state
 
 A field's state path is where its value lives in its form's state. It's the field's name, after the state paths of the components around it:

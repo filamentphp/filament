@@ -5,7 +5,7 @@ import { ownValue } from '../core/object'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { FormContext, type FormWriteOptions, useFieldState } from './form'
 import { unconfirmed, unknownOutcome } from './method-error'
-import { queueRefresh } from './poll'
+import { independentRead, queueRefresh } from './poll'
 import {
     MethodTransportContext,
     SurfaceActivityContext,
@@ -24,6 +24,10 @@ import {
  *   failure. Outside a form it sends an independent request with empty state.
  */
 export function useComponentMethod(key: string) {
+    return useComponentTransport(key, false)
+}
+
+export function useComponentTransport(key: string, lazyLoaded: boolean) {
     const methodsUrl = useContext(MethodsUrlContext)
     const form = useContext(FormContext)
     const transport = useContext(MethodTransportContext)
@@ -49,13 +53,21 @@ export function useComponentMethod(key: string) {
             )(
                 {
                     component: key,
-                    ...(method === 'filament:refresh' && { form: '' }),
+                    ...((method === 'filament:refresh' ||
+                        method === 'filament:load') && { form: '' }),
                     method,
                     arguments: methodArguments,
                     state: {},
                 },
                 signal,
                 mode,
+            )
+        }
+
+        if (lazyLoaded && method === 'filament:refresh') {
+            return independentRead(
+                (signal) => send(methodArguments, signal),
+                signal,
             )
         }
 
@@ -70,7 +82,7 @@ export function useComponentMethod(key: string) {
                           components.length === 1 ? {} : { components },
                           signal,
                       ),
-                  signal,
+                  AbortSignal.any([signal, AbortSignal.timeout(15000)]),
               )
             : send(methodArguments, signal)
     }

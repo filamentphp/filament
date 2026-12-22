@@ -19,6 +19,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Subjects](docs/04-forms/07-subjects.md) and [Eloquent persistence](docs/04-forms/08-persistence.md) for records and their has-one and has-many relationships
 - [Real-time updates](docs/03-schemas/07-realtime.md) for read-only components and protected edit forms bound to models or explicitly keyed subjects
 - [Polling](docs/03-schemas/08-polling.md) for timed read-only component refreshes
+- [Lazy loading](docs/03-schemas/01-overview.md#lazy-loading-a-child-schema) for child schemas and read-only components
 - [Infolists](docs/05-infolists/01-overview.md) with text entries, [key-value entries](docs/05-infolists/05-key-value-entry.md) and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
 - [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md) and [action groups](docs/06-actions/03-grouping-actions.md)
 - [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page

@@ -118,6 +118,8 @@ registerComponents({
 
 To wrap the children yourself, render `<Schema schema={schema} layout={layout} />` instead. Pass `list="ul"` or `list="ol"` to render each visible child in a `<li>`.
 
+When the backend defers your component, `Schema` shows the loading indicator and handles retries before calling your renderer. When it defers only the child schema, your renderer runs immediately. Render `children` or pass the child nodes to `Schema` as usual so Filament can detect when they come into view.
+
 ### Checking for visible children
 
 Use `useSchemaVisibility()` inside your React component to show a placeholder when no child is visible. It checks `hidden`, `hiddenWhen` and the renderer's `hideWhenEmpty` setting against the surrounding form:

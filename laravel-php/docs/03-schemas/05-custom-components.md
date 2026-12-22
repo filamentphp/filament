@@ -173,7 +173,7 @@ app(StatusCard::class)
     ]);
 ```
 
-Filament reserves `filament:authorizeRealtime`, `filament:refreshSubject`, `filament:authorizeForm` and `filament:refreshForm` for [real-time updates](realtime) and [refreshing a form](../actions/overview#refreshing-a-form). It reserves `filament:refresh` for [polling](polling).
+Filament reserves `filament:authorizeRealtime`, `filament:refreshSubject`, `filament:authorizeForm` and `filament:refreshForm` for [real-time updates](realtime) and [refreshing a form](../actions/overview#refreshing-a-form). It reserves `filament:refresh` for [polling](polling) and `filament:load` for [lazy loading](overview#lazy-loading-a-read-only-component).
 
 ### Changing the form's state from a method
 

@@ -1235,6 +1235,9 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	}
 	ctx = bound
 
+	if request.Method == "filament:load" {
+		return resolved.load(ctx, request.Component, state)
+	}
 	if request.Method == "filament:refresh" {
 		return resolved.callPolling(ctx, request, state)
 	}
@@ -1437,7 +1440,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 
 	// Each changed field asks for its form, or only some keys, to render
 	// again.
-	var render rendering
+	render := rendering{updated: updated, loadedSchemas: request.loadedSchemas}
 
 	for _, path := range updated {
 		for _, index := range resolved.fieldsAt(path) {
@@ -1506,6 +1509,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 		if result, methodChange.components, ok, err = f.runMethod(called, key, request, write, &render); !ok || err != nil {
 			return applied{}, ok, err
 		}
+		render.writer = request.Component
 
 		// A method that changed nothing, such as deleting an item another
 		// request already deleted, runs no hooks.
@@ -2005,6 +2009,29 @@ func (f *formSettings) renderAfter(ctx context.Context, key string, held map[str
 		return nil, nil, err
 	}
 
+	// Browser hints apply only to child schemas that still contain fields.
+	if len(render.loadedSchemas) > 0 {
+		for _, index := range renderedTree.fields() {
+			hidden, err := renderedTree.schemaHidden(ctx, index, rendered)
+			if err != nil {
+				return nil, nil, err
+			}
+			if !hidden {
+				renderedTree.revealLazyAncestors(index, render.loadedSchemas)
+			}
+		}
+	}
+
+	// Keep active controls mounted even if hooks rebuilt their ancestors.
+	for _, path := range render.updated {
+		for _, index := range renderedTree.fieldsAt(path) {
+			renderedTree.revealLazyAncestors(index, nil)
+		}
+	}
+	if index := renderedTree.indexOf(render.writer); render.writer != "" && index >= 0 {
+		renderedTree.revealLazyAncestors(index, nil)
+	}
+
 	if render.collectionWrite && renderedTree.hasDisplayItems() {
 		render.add(nil)
 	}
@@ -2029,6 +2056,9 @@ type rendering struct {
 	form            bool
 	collectionWrite bool
 	keys            []string
+	updated         []string
+	loadedSchemas   map[string]bool
+	writer          string
 }
 
 // add asks for keys to render again, or the whole form for nil.

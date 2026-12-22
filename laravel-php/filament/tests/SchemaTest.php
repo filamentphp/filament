@@ -1784,6 +1784,25 @@ it('serializes initialized surface forms and compiles scoped opening bindings wi
     expect($fills)->toBe(1);
 });
 
+it('renders only the lazy branches needed by modal opening bindings', function (): void {
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        Action::make('edit')->modal(Modal::make()->lazy(false)
+            ->fill(['details.editor' => ['name' => 'Owner']])
+            ->schema([
+                Section::make('Details')->key('details')->schema(Schema::make()->lazyLoaded()->components([
+                    Form::make('editor')->schema([
+                        Section::make('Member')->key('member')->schema(Schema::make()->lazyLoaded()->components([TextInput::make('name')])),
+                        Section::make('Extra')->key('extra')->schema(Schema::make()->lazyLoaded()->components([TextInput::make('note')])),
+                    ]),
+                ])),
+            ])),
+    ])])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.0.schema.0.schema.0.props.name', 'name')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.content.schema.0.schema.0.schema.1.lazyLoaded.target', 'schema');
+});
+
 it('rejects unavailable protected structural and identity opening targets', function (string $form, string $path): void {
     $this->withoutExceptionHandling();
     Panel::make('admin')->pages([Page::make('dashboard')->content([

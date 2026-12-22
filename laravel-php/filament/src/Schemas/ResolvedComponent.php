@@ -8,6 +8,7 @@ use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
+use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Subject\SubjectScope;
 
@@ -24,6 +25,8 @@ class ResolvedComponent
     public ?array $entryScope = null;
 
     public ?SubjectScope $persistenceOwner = null;
+
+    public ?Schema $lazySchema = null;
 
     /** @var array{schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}} */
     public array $schemaLayoutProps = [];
@@ -46,6 +49,31 @@ class ResolvedComponent
         protected Tree $tree,
         protected bool $inDisplayItem = false,
     ) {}
+
+    /** @return list<ResolvedComponent> */
+    public function lazyAncestors(): array
+    {
+        $owners = [];
+
+        foreach ($this->ancestors as $index => $ancestor) {
+            // A slot renders independently of the owner's body.
+            if ($ancestor->lazySchema !== null && ! ($this->ancestors[$index + 1] ?? $this)->component instanceof Slot) {
+                $owners[] = $ancestor;
+            }
+        }
+
+        return $owners;
+    }
+
+    /** @param array<string, true> | null $keys */
+    public function revealLazyAncestors(?array $keys = null): void
+    {
+        foreach ($this->lazyAncestors() as $ancestor) {
+            if ($keys === null || isset($keys[$ancestor->key])) {
+                $ancestor->lazySchema = null;
+            }
+        }
+    }
 
     public function context(Context $context, FormState $state, bool $writing = false, mixed $old = null, bool $resolvingSchema = false): Context
     {

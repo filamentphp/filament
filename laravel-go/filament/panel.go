@@ -15,6 +15,7 @@ import (
 	"sync"
 	"weak"
 
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
 	"go.laravel.com/inertia"
@@ -618,10 +619,13 @@ type methodRequest struct {
 	// in the order of their last change, whose hooks run. Other methods
 	// ignore it.
 	Updated []string `json:"updated"`
+	// Keep null entries distinct from empty strings until validation.
+	LoadedSchemas any `json:"loadedSchemas"`
 	// Old holds the value each field in Updated had when the server last saw
 	// it.
 	Old map[string]any `json:"old"`
 
+	loadedSchemas   map[string]bool
 	parentValidated bool
 
 	nested   *methodRequest
@@ -663,6 +667,26 @@ func (p *Panel) limitFormBody(request *web.Request, next web.Next) *web.Response
 // maxNameBytes is the longest component key or method name, in bytes, a
 // request may send.
 const maxNameBytes = 1024
+
+func parseLoadedSchemas(value any) (map[string]bool, bool) {
+	if value == nil {
+		return nil, true
+	}
+	keys, ok := value.([]any)
+	if !ok || len(keys) > maxLoadedSchemas {
+		return nil, false
+	}
+	loaded := make(map[string]bool, len(keys))
+	for _, value := range keys {
+		key, ok := value.(string)
+		if !ok || len(key) > maxNameBytes {
+			return nil, false
+		}
+		loaded[key] = true
+	}
+
+	return loaded, true
+}
 
 // Rules requires the component and the method, each at most maxNameBytes
 // long.
@@ -787,6 +811,11 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		body, err := r.Validate[methodRequest]()
 		if err != nil {
 			return web.Fail(err)
+		}
+		var ok bool
+		body.loadedSchemas, ok = parseLoadedSchemas(body.LoadedSchemas)
+		if !ok {
+			return web.Fail(wire.InvalidArguments("loadedSchemas", "The loaded schemas are invalid."))
 		}
 
 		// A late hook, render or encoding failure must not invite a retry

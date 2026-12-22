@@ -14,31 +14,33 @@ import (
 // componentSettings are what every component that isn't a field or a form
 // may have, which the page reads to walk, render and address it.
 type componentSettings struct {
-	surfaces              surfaceSet
-	key                   string
-	id                    Prop[string]
-	statePath             string
-	statePathSet          bool
-	columnSpan            wireColumnSpan
-	schema                Prop[*Schema]
-	childLayout           schemaLayoutOverrides
-	fieldRestriction      error
-	slots                 []*slot
-	slotLabel             *Prop[string]
-	extraAttributes       []Prop[map[string]string]
-	afterUpdated          func(ctx *Context) error
-	afterUpdatedSet       bool
-	hidden                Prop[bool]
-	grow                  *Prop[bool]
-	disabled              Prop[bool]
-	realtime              Prop[bool]
-	pollingInterval       Prop[*time.Duration]
-	subject               subjectSetting
-	subjectKey            *Prop[string]
-	relationship          *relationshipSetting
-	relationshipBinding   relationshipBinding
-	relationshipCondition Prop[bool]
-	triggers              slotTriggers
+	surfaces               surfaceSet
+	key                    string
+	id                     Prop[string]
+	statePath              string
+	statePathSet           bool
+	columnSpan             wireColumnSpan
+	schema                 Prop[*Schema]
+	childLayout            schemaLayoutOverrides
+	fieldRestriction       error
+	slots                  []*slot
+	slotLabel              *Prop[string]
+	extraAttributes        []Prop[map[string]string]
+	afterUpdated           func(ctx *Context) error
+	afterUpdatedSet        bool
+	hidden                 Prop[bool]
+	grow                   *Prop[bool]
+	disabled               Prop[bool]
+	realtime               Prop[bool]
+	lazyLoaded             Prop[bool]
+	lazyLoadingPlaceholder Prop[*HTMLString]
+	pollingInterval        Prop[*time.Duration]
+	subject                subjectSetting
+	subjectKey             *Prop[string]
+	relationship           *relationshipSetting
+	relationshipBinding    relationshipBinding
+	relationshipCondition  Prop[bool]
+	triggers               slotTriggers
 }
 
 // ComponentBase holds what components share, such as a key, the components
@@ -115,6 +117,28 @@ func (c *ComponentBase[Self]) WithoutSubjectKey() Self {
 // changes. The subject resolver must authorize each read.
 func (c *ComponentBase[Self]) Realtime[V bool | func(ctx *Context) (bool, error)](condition V) Self {
 	c.realtime = NewProp[bool](condition)
+
+	return c.self
+}
+
+// LazyLoaded defers rendering this keyed, read-only component until it enters the viewport.
+func (c *ComponentBase[Self]) LazyLoaded[V bool | func(ctx *Context) (bool, error)](condition V) Self {
+	c.lazyLoaded = NewProp[bool](condition)
+
+	return c.self
+}
+
+// LazyLoadingPlaceholder replaces the component's loading indicator with decorative markup.
+// A callback may return a nil *HTMLString to use the default indicator.
+func (c *ComponentBase[Self]) LazyLoadingPlaceholder[V loadingPlaceholderContent](placeholder V) Self {
+	c.lazyLoadingPlaceholder = loadingPlaceholderSetting(placeholder)
+
+	return c.self
+}
+
+// WithoutLazyLoadingPlaceholder restores the default loading indicator.
+func (c *ComponentBase[Self]) WithoutLazyLoadingPlaceholder() Self {
+	c.lazyLoadingPlaceholder = Prop[*HTMLString]{}
 
 	return c.self
 }

@@ -197,6 +197,10 @@ interface FormContextValue {
     /** Changes when a successful submission reloads the form's input. */
     resetVersion: number
     beginSlotRead: () => (slot?: SchemaComponent) => void
+    installSchemaNode: (
+        node: SchemaComponent,
+        expected: SchemaComponent,
+    ) => void
     componentKey: string
     submitting: boolean
     uploading: boolean
@@ -473,8 +477,9 @@ export function Form({
     schema: initialSchema,
     layout,
     surfaces: initialSurfaces,
+    initialLoadedSchemas,
     detached,
-}: SchemaFormProps & { detached?: boolean }) {
+}: SchemaFormProps & { detached?: boolean; initialLoadedSchemas?: string[] }) {
     const methodsUrl = useContext(MethodsUrlContext)
     const inheritedTransport = useContext(MethodTransportContext)
     const activity = useContext(SurfaceActivityContext)
@@ -564,7 +569,45 @@ export function Form({
     const baseline = useRef(state)
     const [childDrafts] = useState(() => new Set<() => boolean>())
     const latestSchema = useRef(initialSchema)
+    const loadedSchemas = useRef(new Set(initialLoadedSchemas))
     const slotReads = useRef(new Set<Record<string, SchemaComponent>[]>())
+
+    function updateSchema(next: SchemaComponent[]) {
+        if (next === latestSchema.current) return
+        if (loadedSchemas.current.size) {
+            const retained = new Set<string>()
+            function visit(node: SchemaComponent) {
+                if (node.hidden) return
+                if (
+                    node.key &&
+                    !node.lazyLoaded &&
+                    loadedSchemas.current.has(node.key)
+                )
+                    retained.add(node.key)
+                node.schema?.forEach(visit)
+            }
+            next.forEach(visit)
+            loadedSchemas.current = retained
+        }
+        latestSchema.current = next
+        setSchema(next)
+    }
+
+    // Loaded fields must participate in subsequent patches and queued write checks.
+    function installSchemaNode(
+        node: SchemaComponent,
+        expected?: SchemaComponent,
+    ) {
+        if (!node.key) return
+        const next = replaceNodes(
+            latestSchema.current,
+            { [node.key]: node },
+            expected,
+        )
+        if (expected && next !== latestSchema.current)
+            loadedSchemas.current.add(node.key)
+        updateSchema(next)
+    }
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
     const blocked =
@@ -599,9 +642,8 @@ export function Form({
             next,
         )
         latestValues.current = reconciled.values
-        latestSchema.current = nextSchema
         setValuesState(reconciled.values)
-        setSchema(nextSchema)
+        updateSchema(nextSchema)
         for (const name of reconciled.changed) {
             updates.current?.changed(name)
         }
@@ -697,6 +739,7 @@ export function Form({
                             setSurfaces(response.surfaces)
                         }
                         if (response?.submitted) {
+                            loadedSchemas.current.clear()
                             setResetVersion((version) => version + 1)
                             setSubscription(response.submitted.realtime)
                             setStale(undefined)
@@ -725,6 +768,12 @@ export function Form({
                     send(
                         {
                             ...request,
+                            ...(request.method !== 'filament:refreshForm' &&
+                                loadedSchemas.current.size && {
+                                    loadedSchemas: [
+                                        ...loadedSchemas.current,
+                                    ].slice(0, 500),
+                                }),
                             component: request.component ?? componentKey,
                             arguments: request.arguments ?? {},
                         },
@@ -746,6 +795,7 @@ export function Form({
                                     sent,
                                     submitted.state,
                                     submitted.schema,
+                                    latestSchema.current,
                                 )
                                 if (
                                     !unsavedEdits(
@@ -838,14 +888,27 @@ export function Form({
 
     useEffect(() => {
         const request = revealsInvalidFields.current
-        revealsInvalidFields.current = null
         if (!request || request !== pendingFocus.current) return
 
         const form = element.current
         if (!form) return
 
-        return revealInvalidFields(form, () => ownsFocus(request))
-    }, [errors])
+        return revealInvalidFields(form, () => {
+            if (revealsInvalidFields.current !== request) return false
+            const focus = ownsFocus(request)
+            // A later control may mount first. Wait for the earlier error in form order.
+            if (
+                focus &&
+                formElements(
+                    form,
+                    '[aria-invalid="true"], [data-fi-deferred-error]',
+                )[0]?.hasAttribute('data-fi-deferred-error')
+            )
+                return false
+            revealsInvalidFields.current = null
+            return focus
+        })
+    }, [errors, schema])
 
     const passwordNames = useRef(new Set<string>())
     // An expression may hide a password field after the user edits it.
@@ -1007,6 +1070,7 @@ export function Form({
             value={{
                 ...fields,
                 resetVersion,
+                installSchemaNode,
                 beginSlotRead: () => {
                     // A partial render may target a child that only appears in the incoming slot.
                     const patches: Record<string, SchemaComponent>[] = []
@@ -1017,11 +1081,7 @@ export function Form({
                         let content = [slot]
                         for (const nodes of patches)
                             content = replaceNodes(content, nodes)
-                        latestSchema.current = replaceNodes(
-                            latestSchema.current,
-                            { [slot.key]: content[0] },
-                        )
-                        setSchema(latestSchema.current)
+                        installSchemaNode(content[0])
                     }
                 },
                 currentValues,

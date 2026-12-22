@@ -967,6 +967,22 @@ func conformanceFixture() *filament.Panel {
 		conformanceRegressionsPage(),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
+		filament.NewPage("lazy-loading").Content([]filament.Component{
+			schemas.NewText("Revenue").Key("total").LazyLoaded(true).Poll(10 * time.Second),
+			schemas.NewText("Static").Key("static").LazyLoaded(true).LazyLoaded(false),
+			recordingConformanceForm("editor",
+				forms.NewTextInput("period").Default("month").AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("period", "hook-ran")
+
+					return nil
+				}),
+				schemas.NewSection("Details").Key("details").Schema(filament.NewSchema(
+					forms.NewTextInput("name").Default("Draft").Required(true),
+					schemas.NewText(func(ctx *filament.Context) (string, error) { return ctx.String("period"), nil }),
+					schemas.NewText("Nested").Key("nested").LazyLoaded(true),
+				).LazyLoaded(true)),
+			),
+		}),
 		filament.NewPage("polling").Content([]filament.Component{
 			schemas.NewText("Revenue").Key("total").Poll(10 * time.Second),
 			schemas.NewText("Static").Key("static").Poll(time.Minute).WithoutPolling(),

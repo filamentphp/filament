@@ -382,6 +382,10 @@ impl Surface {
     ) -> laravel::Result<Value> {
         let mut mounted = owner.mounted(name);
         let (tree, layout) = self.resolve(owner, &mut mounted, footer).await?;
+        for key in self.fill.keys() {
+            let index = tree.index_of(key).expect("validated local form");
+            tree.reveal_lazy_ancestors(index, &mut mounted);
+        }
         let schema = tree
             .render_all(&tree.roots, &mounted, mounted.state())
             .await?;
@@ -508,6 +512,8 @@ struct NestedRequest {
     method: String,
     arguments: Map<String, Value>,
     state: Map<String, Value>,
+    #[serde(rename = "loadedSchemas")]
+    loaded_schemas: Option<Vec<String>>,
     #[serde(rename = "editBaseline")]
     edit_baseline: Option<Value>,
     resolutions: Option<Value>,
@@ -525,6 +531,7 @@ impl From<NestedRequest> for MethodRequest {
             method: request.method,
             arguments: Some(request.arguments),
             state: Some(request.state),
+            loaded_schemas: request.loaded_schemas,
             edit_baseline: request.edit_baseline,
             resolutions: request.resolutions,
             updated: Some(request.updated),

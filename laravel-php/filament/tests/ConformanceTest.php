@@ -385,6 +385,19 @@ class ConformanceFixture
                         ->submitUsing(static fn (string $state): string => strtolower($state)),
                 ]),
             ])->fillUsing(static fn (): array => ['rows' => [['code' => '  row  ']]])]),
+            Page::make('lazy-loading')->content([
+                Text::make('Revenue')->key('total')->lazyLoaded()->poll('10s'),
+                Text::make('Static')->key('static')->lazyLoaded()->lazyLoaded(false),
+                static::recordingForm('editor', [
+                    TextInput::make('period')->default('month')
+                        ->afterStateUpdated(static fn (Context $context) => $context->set('period', 'hook-ran')),
+                    Section::make('Details')->key('details')->schema(Schema::make()->lazyLoaded()->components([
+                        TextInput::make('name')->default('Draft')->required(),
+                        Text::make(static fn (Context $context): string => $context->getString('period')),
+                        Text::make('Nested')->key('nested')->lazyLoaded(),
+                    ])),
+                ]),
+            ]),
             Page::make('polling')->content([
                 Text::make('Revenue')->key('total')->poll('10s'),
                 Text::make('Static')->key('static')->poll('1m')->poll(null),

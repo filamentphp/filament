@@ -64,6 +64,69 @@ Form::make('settings')
 
 Filament rejects two components with the same absolute key.
 
+## Lazy loading a child schema
+
+By default, Filament renders the whole schema when the page loads. To render a child schema when it comes into view, give its parent a [key](#setting-component-keys) and use `lazyLoaded()` on the child schema:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schema;
+use Filament\Schemas\Components\Section;
+
+Section::make('Customer details')
+    ->key('customerDetails')
+    ->schema(
+        Schema::make()
+            ->components([
+                TextInput::make('name')->required(),
+                TextInput::make('email')->email(),
+            ])
+            ->lazyLoaded(),
+    );
+```
+
+The heading appears immediately. The body waits until the section is open and the loading indicator enters the viewport. Nested lazy schemas load independently. If loading fails temporarily, the user can retry.
+
+Filament still builds the form's field definitions, fills defaults, validates and submits the fields even if the user never opens the section. A validation error loads the affected schema so the user can correct it. Forms using `submitDirectly()` do not support lazy loading.
+
+If a modal uses `fill()` to populate a field when it opens, Filament renders the schemas containing that field and its form at opening time. Other lazy schemas still wait until they come into view.
+
+### Customizing the loading placeholder
+
+Use `loadingPlaceholder()` to replace the spinner with decorative HTML. Pass `null` to restore the default:
+
+```php
+use Filament\Schema;
+use Illuminate\Support\HtmlString;
+
+Schema::make()
+    ->lazyLoaded()
+    ->loadingPlaceholder(new HtmlString('<div class="customer-skeleton"></div>'));
+```
+
+Use `div`, `span`, `p`, `strong`, `em` or `br` elements and style them with CSS classes. Filament removes other elements and inline styles, and announces loading separately to screen readers.
+
+## Lazy loading a read-only component
+
+To delay a read-only component's display data, give it a key and use `lazyLoaded()` on the component itself. Filament still resolves the schema structure to find fields and route component methods. Put expensive queries in the callback that supplies the displayed value, outside the callback that builds the schema:
+
+```php
+use Filament\Schemas\Components\Text;
+
+Text::make(static fn (): string => now()->format('H:i:s'))
+    ->key('updatedTime')
+    ->lazyLoaded()
+    ->poll('10s');
+```
+
+Each load runs the page's middleware. Authorize the data you read in the callback. The component and its descendants must be read-only, as for [polling](polling). For repeated display items, lazy load the collection as a whole.
+
+Use `lazyLoadingPlaceholder()` on the component to customize its loading indicator. It accepts the same decorative HTML as a child schema's `loadingPlaceholder()`. Pass `null` to restore the default indicator.
+
+On a component or child schema, use `lazyLoaded(false)` to restore eager loading.
+
+<DynamicSetting language="php" methods="lazyLoaded() loadingPlaceholder() lazyLoadingPlaceholder()" expressions="none" />
+
 ## Nesting state
 
 A field's state path is where its value lives in its form's state. It's the field's name, after the state paths of the components around it:

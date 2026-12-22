@@ -306,10 +306,13 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	form := ""
 	if request.Form != nil {
 		form = *request.Form
-		// A removed page target must not move its batch into a same-prefix form.
-		if request.Method == "filament:refresh" && form == "" {
+		// A removed page target must not move a read into a same-prefix form.
+		if (request.Method == "filament:refresh" || request.Method == "filament:load") && form == "" {
 			if surface != nil && surface.applying {
 				return response, true, errForbiddenSurface()
+			}
+			if request.Method == "filament:load" {
+				return t.load(ctx, request.Component, NewFormState(nil))
 			}
 
 			return t.callPolling(ctx, request, NewFormState(nil))
@@ -350,6 +353,9 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 
 	if surface != nil && surface.applying {
 		return response, true, errForbiddenSurface()
+	}
+	if request.Method == "filament:load" {
+		return t.load(ctx, request.Component, NewFormState(nil))
 	}
 	if request.Method == "filament:refresh" {
 		return t.callPolling(ctx, request, NewFormState(nil))

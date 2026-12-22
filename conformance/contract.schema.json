@@ -47,6 +47,9 @@
                 },
                 {
                     "$ref": "#/definitions/HiddenSchemaComponent"
+                },
+                {
+                    "$ref": "#/definitions/LazySchemaComponent"
                 }
             ],
             "description": "A component of a page's schema: a built-in one, one an app registered, or a hidden one."
@@ -73,6 +76,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -141,6 +147,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -207,6 +216,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -275,6 +287,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -341,6 +356,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -409,6 +427,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -475,6 +496,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -554,6 +578,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -620,6 +647,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -688,6 +718,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -755,6 +788,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -821,6 +857,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -903,6 +942,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -969,6 +1011,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1037,6 +1082,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1103,6 +1151,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1174,6 +1225,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1240,6 +1294,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1308,6 +1365,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1374,6 +1434,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1442,6 +1505,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1508,6 +1574,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1576,6 +1645,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1642,6 +1714,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1710,6 +1785,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1776,6 +1854,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1844,6 +1925,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -1910,6 +1994,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -1978,6 +2065,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -2045,6 +2135,9 @@
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
                         },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
                             "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
@@ -2111,6 +2204,9 @@
                         },
                         "pollingInterval": {
                             "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
                         },
                         "hiddenWhen": {
                             "$ref": "#/definitions/Expression",
@@ -2190,6 +2286,31 @@
             "description": "Milliseconds between completed read-only refreshes.",
             "minimum": 1,
             "maximum": 2147483647
+        },
+        "LazyLoading": {
+            "type": "object",
+            "properties": {
+                "target": {
+                    "type": "string",
+                    "enum": [
+                        "component",
+                        "schema"
+                    ]
+                },
+                "placeholder": {
+                    "type": "string"
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            },
+            "required": [
+                "target"
+            ],
+            "additionalProperties": false
         },
         "Expression": {
             "anyOf": [
@@ -6590,6 +6711,9 @@
                 "pollingInterval": {
                     "$ref": "#/definitions/PollingInterval"
                 },
+                "lazyLoaded": {
+                    "$ref": "#/definitions/LazyLoading"
+                },
                 "hiddenWhen": {
                     "$ref": "#/definitions/Expression"
                 },
@@ -6665,6 +6789,93 @@
             ],
             "additionalProperties": false,
             "description": "A hidden component of any `type`. It keeps its place, so it shows again in it, but sends no props or components, since nothing inside it renders."
+        },
+        "LazySchemaComponent": {
+            "type": "object",
+            "properties": {
+                "type": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "hidden": {
+                    "type": "boolean",
+                    "const": false
+                },
+                "realtime": {
+                    "$ref": "#/definitions/RealtimeSubscription"
+                },
+                "pollingInterval": {
+                    "$ref": "#/definitions/PollingInterval"
+                },
+                "lazyLoaded": {
+                    "type": "object",
+                    "properties": {
+                        "target": {
+                            "type": "string",
+                            "const": "component"
+                        },
+                        "placeholder": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "target"
+                    ],
+                    "additionalProperties": false
+                },
+                "hiddenWhen": {
+                    "$ref": "#/definitions/Expression"
+                },
+                "itemsFrom": {
+                    "type": "string"
+                },
+                "props": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "not": {}
+                    }
+                },
+                "expressions": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/Expression"
+                    }
+                },
+                "schema": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    }
+                },
+                "surfaces": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ModalSurfaceDefinition"
+                    }
+                },
+                "schemaLayout": {
+                    "$ref": "#/definitions/SchemaLayout"
+                },
+                "columnSpan": {
+                    "$ref": "#/definitions/ColumnSpan"
+                },
+                "grow": {
+                    "type": "boolean"
+                },
+                "growWhen": {
+                    "$ref": "#/definitions/Expression"
+                }
+            },
+            "required": [
+                "key",
+                "lazyLoaded",
+                "props",
+                "type"
+            ],
+            "additionalProperties": false,
+            "description": "A deferred component has no display props until its first read."
         },
         "NavigationGroup": {
             "type": "object",

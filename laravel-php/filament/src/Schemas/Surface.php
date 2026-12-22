@@ -309,6 +309,10 @@ abstract class Surface
             if (! $entry?->component instanceof Form || $entry->isHidden($context, $context->state)) {
                 throw new LogicException("Surface fill() must address a visible local form [{$key}].");
             }
+
+            // The browser applies opening bindings before mounting the modal.
+            $entry->revealLazyAncestors();
+
             $fill[$key] = (object) array_map(
                 static fn (mixed $value): array => ($value instanceof Operand ? $value : Expression::value($value))->toArray($container),
                 $values,
@@ -349,7 +353,7 @@ abstract class Surface
             $entry = $tree->find($form);
             abort_unless($entry?->component instanceof Form && ($request['component'] === $form || str_starts_with($request['component'], $form . '.')), 404);
         } else {
-            $entry = $request['method'] === 'filament:refresh' && $form === ''
+            $entry = in_array($request['method'], ['filament:refresh', 'filament:load'], true) && $form === ''
                 ? null
                 : $tree->formFor($request['component']);
         }
@@ -379,6 +383,10 @@ abstract class Surface
         }
 
         abort_if($applying, 403);
+
+        if ($request['method'] === 'filament:load') {
+            return ['result' => $tree->load($request['component'], $mounted, $mounted->state)];
+        }
 
         if ($request['method'] === 'filament:refresh') {
             return ['result' => $tree->refresh($request['component'], $mounted, $mounted->state, $request['arguments'])];

@@ -49,6 +49,8 @@ export interface WriteRequest {
     /** The writing method's arguments, for a component's. */
     arguments?: Record<string, unknown>
     state: Record<string, FormValue>
+    /** Absolute owner keys of editable child schemas already loaded by this form. */
+    loadedSchemas?: string[]
     /**
      * The state paths of the fields whose value the server hasn't seen, in
      * the order of their last change.
@@ -360,7 +362,10 @@ export class FormUpdates {
         }
     }
 
-    private invalidateChoices(previous: Record<string, FormValue> | string) {
+    private invalidateChoices(
+        previous: Record<string, FormValue> | string,
+        previousSchema?: SchemaComponent[],
+    ) {
         const review = this.review
         if (!review?.fields.length) return
         const current = this.options.values()
@@ -371,6 +376,7 @@ export class FormUpdates {
                       previous,
                       current,
                       this.options.schema?.() ?? [],
+                      previousSchema,
                   )
         let invalidated = false
         const fields = review.fields.flatMap((field) => {
@@ -482,7 +488,13 @@ export class FormUpdates {
                     if (!state || !Array.isArray(schema) || !editBaseline) break
                     if (this.options.hasChildDraft?.()) break
                     const current = this.options.values()
-                    const replaced = replacedItems(sent, state, schema)
+                    const currentSchema = this.options.schema?.()
+                    const replaced = replacedItems(
+                        sent,
+                        state,
+                        schema,
+                        currentSchema,
+                    )
                     if (
                         current !== sent &&
                         (changedUnidentifiedList(
@@ -510,7 +522,7 @@ export class FormUpdates {
                     const next = advanceBaseline(state, sent, current)
                     // A changed schema can drop an edit even if the server echoed its raw value.
                     const preview = reconcileValues(
-                        this.options.schema?.() ?? [],
+                        currentSchema ?? [],
                         current,
                         schema,
                         next,
@@ -574,7 +586,7 @@ export class FormUpdates {
                     this.serverValues = server
                     this.editBaseline = editBaseline
                     this.options.onRefreshed?.(sent, state, only)
-                    this.invalidateChoices(current)
+                    this.invalidateChoices(current, currentSchema)
                     return true
                 }
                 this.options.onStale?.({ only, scope })
@@ -1029,7 +1041,12 @@ export class FormUpdates {
             }
 
             const state = reloaded ?? response.state ?? {}
-            const replaced = replacedItems(sent, state, returnedSchema)
+            const replaced = replacedItems(
+                sent,
+                state,
+                returnedSchema,
+                currentSchema,
+            )
             const changedNames = reloaded ? [] : Object.keys(state)
             const server =
                 reloaded ??
@@ -1130,7 +1147,7 @@ export class FormUpdates {
                 ) {
                     this.options.setValues(merged, returnedSchema, response)
                 }
-                this.invalidateChoices(current)
+                this.invalidateChoices(current, currentSchema)
             }
 
             this.initialValues.clear()
@@ -1153,7 +1170,7 @@ export class FormUpdates {
                     if (token && choice) fields.push({ path, token, choice })
                 }
                 this.setReview({ fields, again: !!this.review })
-                this.invalidateChoices(this.serverValues)
+                this.invalidateChoices(this.serverValues, currentSchema)
                 return response
             }
             this.options.clearFailure()
@@ -1473,19 +1490,25 @@ export function replacedItems(
     sent: Record<string, FormValue>,
     returned: Record<string, FormValue>,
     schema: SchemaComponent[],
+    previousSchema?: SchemaComponent[],
 ): string[] {
-    return schema.flatMap((component) => {
-        if (component.hidden) {
-            return []
-        }
-
-        const replaced: string[] = []
-
-        if (
-            'name' in component.props &&
-            typeof component.props.name === 'string' &&
-            typeof component.props.itemIdentity === 'string'
-        ) {
+    const replaced: string[] = []
+    const deferred = new Set<string>()
+    function visit(nodes: SchemaComponent[], fallback = false) {
+        for (const component of nodes) {
+            if (component.hidden) continue
+            if (!fallback && component.lazyLoaded?.target === 'schema') {
+                for (const name of component.lazyLoaded.fields ?? [])
+                    deferred.add(name)
+            }
+            if (component.schema) visit(component.schema, fallback)
+            if (
+                !('name' in component.props) ||
+                typeof component.props.name !== 'string' ||
+                typeof component.props.itemIdentity !== 'string' ||
+                (fallback && !deferred.has(component.props.name))
+            )
+                continue
             const { name, itemIdentity } = component.props
             const prefix = `${name}.`
             const suffix = `.${itemIdentity}`
@@ -1506,12 +1529,12 @@ export function replacedItems(
                 }
             }
         }
-
-        return [
-            ...replaced,
-            ...replacedItems(sent, returned, component.schema ?? []),
-        ]
-    })
+    }
+    visit(schema)
+    // A fresh placeholder still declares the collection path, but not its item identity.
+    if (previousSchema && previousSchema !== schema && deferred.size)
+        visit(previousSchema, true)
+    return replaced
 }
 
 function removedItemPrefixes(

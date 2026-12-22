@@ -53,7 +53,7 @@ export function configureRealtime(factory?: Realtime) {
     connect = factory
 }
 
-function denied(error: unknown) {
+export function denied(error: unknown) {
     return (
         error instanceof MethodError &&
         (error.redirected || [401, 403, 404, 410, 419].includes(error.status))
@@ -170,12 +170,7 @@ export function subscribeToSubject(
                 const response = polling
                     ? {
                           result: await polling
-                              .read(
-                                  AbortSignal.any([
-                                      controller.signal,
-                                      AbortSignal.timeout(15000),
-                                  ]),
-                              )
+                              .read(controller.signal)
                               .catch((error) => {
                                   if (denied(error)) return null
                                   throw error

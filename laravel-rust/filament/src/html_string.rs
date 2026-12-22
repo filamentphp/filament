@@ -39,6 +39,12 @@ impl From<HtmlString> for Prop<HtmlString> {
     }
 }
 
+impl From<HtmlString> for Prop<Option<HtmlString>> {
+    fn from(html: HtmlString) -> Self {
+        Self::fixed(Some(html))
+    }
+}
+
 fn plain_text(html: &str) -> String {
     let mut tokenizer = Tokenizer::new(html);
     let mut text = String::new();

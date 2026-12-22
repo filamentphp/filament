@@ -33,7 +33,7 @@ func (t *tree) callRealtime(ctx context.Context, request *methodRequest) (respon
 	}
 
 	if request.Method == "filament:refreshSubject" {
-		response.Result, err = t.render(ctx, index, state, updates)
+		response.Result, err = t.render(ctx, index, state, &targetRead{updates: updates})
 	} else {
 		response.Result, err = updates.authorize(ctx, request)
 	}

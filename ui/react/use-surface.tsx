@@ -100,8 +100,9 @@ function initializeContent(
     const editable = (
         schema: SchemaComponent[],
         values: Record<string, FormValue>,
-        paths = new Set<string>(),
-    ): Set<string> => {
+        paths = new Map<string, string[]>(),
+        owners: string[] = [],
+    ): Map<string, string[]> => {
         for (const node of schema) {
             if (
                 node.hidden ||
@@ -110,8 +111,16 @@ function initializeContent(
                 continue
             const props = componentProps(node, values)
             if (props.disabled) continue
-            if (typeof props.name === 'string') paths.add(props.name)
-            editable(node.schema ?? [], values, paths)
+            if (typeof props.name === 'string') paths.set(props.name, owners)
+            if (node.schema)
+                editable(
+                    node.schema,
+                    values,
+                    paths,
+                    node.key && !node.lazyLoaded
+                        ? [...owners, node.key]
+                        : owners,
+                )
         }
         return paths
     }
@@ -128,7 +137,9 @@ function initializeContent(
                     : {}
             const paths = new Set(Object.keys(bindings))
             if (paths.size === 0) continue
-            const props = node.props as unknown as FormProps
+            const props = node.props as unknown as FormProps & {
+                initialLoadedSchemas?: string[]
+            }
             const baseline = props.state
             const values = { ...baseline }
             for (const [path, expression] of Object.entries(bindings)) {
@@ -153,12 +164,17 @@ function initializeContent(
             ).values
             const before = editable(schema, baseline)
             const after = editable(schema, settled)
+            // Opening bindings reveal their owners without a lazy read.
+            const loaded = new Set<string>()
             for (const path of paths) {
-                if (!before.has(path) || !after.has(path))
+                const owners = after.get(path)
+                if (!before.has(path) || !owners)
                     throw new Error(
                         `Surface fill target \`${path}\` must remain editable.`,
                     )
+                for (const key of owners) loaded.add(key)
             }
+            props.initialLoadedSchemas = [...loaded]
             props.state = settled
         }
     }

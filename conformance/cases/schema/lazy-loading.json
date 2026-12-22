@@ -1,0 +1,65 @@
+{
+    "description": "Lazy reads render only their target, keep nested content deferred and respect the current draft without running hooks.",
+    "steps": [
+        {
+            "request": { "method": "GET", "path": "/admin/lazy-loading", "headers": { "X-Inertia": "true" } },
+            "response": { "status": 200, "json": { "$etc": true, "props": { "$etc": true, "page": { "$etc": true, "schema": [
+                { "type": "text", "key": "total", "props": {}, "lazyLoaded": { "target": "component" } },
+                { "$etc": true, "props": { "$etc": true, "content": "Static" } },
+                { "$etc": true, "props": { "$etc": true, "state": { "period": "month", "name": "Draft" } }, "schema": [
+                    "$any", { "$etc": true, "key": "editor.details", "lazyLoaded": { "target": "schema", "fields": ["name"] } }, "$any"
+                ] }
+            ] } } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/lazy-loading", "json": { "component": "total", "method": "filament:load" } },
+            "response": { "status": 200, "json": { "result": { "$etc": true, "key": "total", "props": { "$etc": true, "content": "Revenue" }, "pollingInterval": 10000 } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/lazy-loading", "json": { "component": "total", "method": "filament:refresh" } },
+            "response": { "status": 200, "json": { "result": { "$etc": true, "props": { "$etc": true, "content": "Revenue" } } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/lazy-loading", "json": { "component": "static", "method": "filament:load" } },
+            "response": { "status": 404 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/lazy-loading", "json": { "component": "total", "method": "filament:load", "loadedSchemas": [false] } },
+            "response": { "status": 422 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/lazy-loading", "json": { "component": "total", "method": "filament:load", "loadedSchemas": ["0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0"] } },
+            "response": { "status": 422 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/lazy-loading", "json": { "component": "editor.details", "method": "filament:load", "state": { "period": "year", "name": "Edited" }, "updated": ["period"], "old": { "period": "month" } } },
+            "response": { "status": 200, "json": { "result": { "$etc": true, "schema": [
+                { "$etc": true, "props": { "$etc": true, "name": "name" } },
+                { "$etc": true, "props": { "$etc": true, "content": "year" } },
+                { "key": "editor.details.nested", "type": "text", "props": {}, "lazyLoaded": { "target": "component" } }
+            ] } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/lazy-loading", "json": { "component": "editor", "method": "afterStateUpdated", "state": { "period": "month", "name": "Edited" }, "updated": ["name"], "old": { "name": "Draft" } } },
+            "response": { "status": 200, "json": { "$etc": true, "schema": [
+                "$any", { "$etc": true, "key": "editor.details", "schema": [
+                    { "$etc": true, "props": { "$etc": true, "name": "name" } },
+                    "$any", { "$etc": true, "lazyLoaded": { "target": "component" } }
+                ] }, "$any"
+            ] } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/lazy-loading", "json": { "component": "editor", "method": "afterStateUpdated", "state": { "period": "year", "name": "Draft" }, "updated": ["period"], "old": { "period": "month" }, "loadedSchemas": ["editor.details", "editor.details.nested"] } },
+            "response": { "status": 200, "json": { "$etc": true, "schema": [
+                "$any", { "$etc": true, "key": "editor.details", "schema": [
+                    "$any", { "$etc": true, "props": { "$etc": true, "content": "hook-ran" } },
+                    { "$etc": true, "lazyLoaded": { "target": "component" } }
+                ] }, "$any"
+            ] } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/lazy-loading", "json": { "component": "editor", "method": "submit", "state": { "period": "month", "name": "" } } },
+            "response": { "status": 200, "json": { "$etc": true, "errors": { "name": "$any" } } }
+        }
+    ]
+}

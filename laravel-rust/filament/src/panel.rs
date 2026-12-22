@@ -62,9 +62,10 @@ pub(crate) const MAX_METHOD_BODY: usize = 512 * 1024;
 /// value directly in `state` is at the second.
 const MAX_METHOD_DEPTH: usize = 64;
 
-/// The longest `component` or `method`, in bytes, that a request that calls a component's
-/// method may name.
+/// The longest component key or method name in a method request, in bytes.
 pub(crate) const MAX_ADDRESS_BYTES: usize = 1024;
+
+const MAX_LOADED_SCHEMAS: usize = 500;
 
 /// What a request over one of the limits of a method request gets, with a `413`, as Laravel's
 /// own body limit answers.
@@ -1058,6 +1059,12 @@ async fn dispatch(
         ));
     }
 
+    // Laravel accepts numeric-keyed objects as vectors. The wire format requires a JSON list.
+    if input.get("loadedSchemas").is_some_and(Value::is_object) {
+        return Err(InvalidInput::new()
+            .with("loadedSchemas", "The loadedSchemas field must be a list.")
+            .into());
+    }
     let input: MethodRequest = request.parse()?;
     input.require()?;
     let response = page.call(context, input).await?.or_abort(404)?;
@@ -1208,6 +1215,8 @@ pub(crate) struct MethodRequest {
     pub(crate) arguments: Option<Map<String, Value>>,
     /// The values of the form around the component, as the browser has them.
     pub(crate) state: Option<Map<String, Value>>,
+    #[serde(rename = "loadedSchemas")]
+    pub(crate) loaded_schemas: Option<Vec<String>>,
     #[serde(rename = "editBaseline")]
     pub(crate) edit_baseline: Option<Value>,
     pub(crate) resolutions: Option<Value>,
@@ -1220,8 +1229,7 @@ pub(crate) struct MethodRequest {
 }
 
 impl MethodRequest {
-    /// Fails with a `422` when the component or the method is empty, or longer than
-    /// [`MAX_ADDRESS_BYTES`].
+    /// Checks addresses and loaded schema limits for both page and surface requests.
     pub(crate) fn require(&self) -> laravel::Result<()> {
         let mut invalid = InvalidInput::new();
 
@@ -1231,6 +1239,21 @@ impl MethodRequest {
             } else if value.len() > MAX_ADDRESS_BYTES {
                 invalid = invalid.with(
                     name,
+                    format!("The {name} field must not be greater than {MAX_ADDRESS_BYTES} bytes."),
+                );
+            }
+        }
+
+        if let Some(keys) = &self.loaded_schemas {
+            if keys.len() > MAX_LOADED_SCHEMAS {
+                invalid = invalid.with(
+                    "loadedSchemas",
+                    format!("The loadedSchemas field must not have more than {MAX_LOADED_SCHEMAS} items."),
+                );
+            } else if let Some(index) = keys.iter().position(|key| key.len() > MAX_ADDRESS_BYTES) {
+                let name = format!("loadedSchemas.{index}");
+                invalid = invalid.with(
+                    &name,
                     format!("The {name} field must not be greater than {MAX_ADDRESS_BYTES} bytes."),
                 );
             }

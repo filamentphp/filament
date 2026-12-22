@@ -22,6 +22,7 @@ import (
 type wireNode struct {
 	Surfaces        map[string]modalDefinition `json:"surfaces,omitempty"`
 	Realtime        *realtimeSubscription      `json:"realtime,omitempty"`
+	LazyLoaded      *lazyLoading               `json:"lazyLoaded,omitempty"`
 	PollingInterval int                        `json:"pollingInterval,omitzero"`
 	Type            string                     `json:"type"`
 	Key             string                     `json:"key,omitempty"`
@@ -131,9 +132,12 @@ func (t *tree) renderKeys(ctx context.Context, keys []string, state *FormState) 
 	return nodes, nil
 }
 
-// render returns the entry index as the frontend receives it, with the
-// values state.
-func (t *tree) render(ctx context.Context, index int, state *FormState, updates *realtimeSubscription) (wireNode, error) {
+// Only the target of a load or refresh bypasses lazy loading, not its children.
+type targetRead struct {
+	updates *realtimeSubscription
+}
+
+func (t *tree) render(ctx context.Context, index int, state *FormState, read *targetRead) (wireNode, error) {
 	entry := &t.entries[index]
 
 	here, err := t.contextAround(ctx, index, state)
@@ -172,6 +176,8 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 		node            wireNode
 		hiddenWhen      *expressionNode
 		rows            []wireNode
+		updates         *realtimeSubscription
+		loading         *lazyLoading
 		pollingInterval int
 	)
 
@@ -198,16 +204,31 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 			break
 		}
 
-		pollingInterval, err = t.pollingInterval(here, index)
-		if err != nil {
-			return wireNode{}, err
-		}
-
-		if updates == nil && !here.where.hidden && !flags.hidden {
-			updates, err = t.subscription(here, index)
+		settings := component.componentBase()
+		if read != nil {
+			updates = read.updates
+		} else {
+			loading, err = t.lazyLoading(here, index)
 			if err != nil {
 				return wireNode{}, err
 			}
+		}
+		if loading == nil {
+			pollingInterval, err = t.pollingInterval(here, index)
+			if err != nil {
+				return wireNode{}, err
+			}
+			if updates == nil && !here.where.hidden && !flags.hidden {
+				updates, err = t.subscription(here, index)
+				if err != nil {
+					return wireNode{}, err
+				}
+			}
+		} else if loading.Target == "component" {
+			node = wireNode{Key: entry.key, Type: component.Node().Type, Props: struct{}{}, HiddenWhen: flags.hiddenWhen, ColumnSpan: settings.columnSpan, LazyLoaded: loading}
+			err = node.resolveGrowth(here, settings.grow)
+
+			return node, err
 		}
 
 		hiddenWhen = flags.hiddenWhen
@@ -241,8 +262,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 			return wireNode{}, err
 		}
 		node.ItemsFrom = itemsFrom
-		node.ColumnSpan = component.componentBase().columnSpan
-		settings := component.componentBase()
+		node.ColumnSpan = settings.columnSpan
 		attributes, err := resolveAttributesWithID(at(here, here.where, state), settings.extraAttributes, settings.id)
 		if err != nil {
 			return wireNode{}, err
@@ -295,6 +315,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 	}
 
 	node.Realtime = updates
+	node.LazyLoaded = loading
 	node.PollingInterval = pollingInterval
 	node.SchemaLayout = layout
 
@@ -302,7 +323,14 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, updates 
 		return wireNode{}, err
 	}
 	indexes := entry.children
-	if len(entry.slots) > 0 || len(entry.buttons) > 0 {
+	if loading != nil {
+		indexes = nil
+		for _, child := range entry.children {
+			if _, named := t.entries[child].component.(*slot); named {
+				indexes = append(indexes, child)
+			}
+		}
+	} else if len(entry.slots) > 0 || len(entry.buttons) > 0 {
 		indexes = slices.Concat(entry.slots, entry.buttons, indexes)
 	}
 	children, err := t.renderAll(ctx, indexes, state)

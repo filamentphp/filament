@@ -717,7 +717,7 @@ class Context
         $objects = [$this, $this->request, $this->state];
 
         foreach ($parameters as $object) {
-            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof EmptyState)) {
+            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof EmptyState) || ($object instanceof Schema)) {
                 $objects[] = $object;
             }
         }

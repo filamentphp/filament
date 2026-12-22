@@ -437,7 +437,7 @@ impl Page {
 
             let result = if request.method == "filament:refreshSubject" {
                 serde_json::to_value(
-                    tree.render_node(index, context, context.state(), Some(updates))
+                    tree.render_node(index, context, context.state(), Some(updates), true)
                         .await?,
                 )?
             } else {
@@ -505,14 +505,17 @@ impl Page {
         let empty = context.state();
         let component = request.component.as_str();
         // A removed page target must not move its batch into a same-prefix form.
-        let index = if request.method == "filament:refresh" && request.form.as_deref() == Some("") {
+        let automatic_read = matches!(
+            request.method.as_str(),
+            "filament:refresh" | "filament:load"
+        );
+        let index = if automatic_read && request.form.as_deref() == Some("") {
             None
         } else {
             Self::target(tree, component, request.form.as_deref())
         };
         if index.is_none()
-            && (request.method != "filament:refresh"
-                || request.form.as_deref().is_some_and(|key| !key.is_empty()))
+            && (!automatic_read || request.form.as_deref().is_some_and(|key| !key.is_empty()))
         {
             return Ok(None);
         }
@@ -540,6 +543,12 @@ impl Page {
         }
 
         dispatch.target(None)?;
+        if request.method == "filament:load" {
+            dispatch.check(MethodMode::Read)?;
+            return Ok(Some(
+                json!({ "result": tree.load(component, context, empty).await? }),
+            ));
+        }
         if request.method == "filament:refresh" {
             dispatch.check(MethodMode::Read)?;
             let arguments = request.arguments.unwrap_or_default();

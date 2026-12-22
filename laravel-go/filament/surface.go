@@ -239,6 +239,9 @@ func (m *modalSettings) prepare(ctx *Context, name string, mount map[string]any)
 		if hidden {
 			return nil, fmt.Errorf("filament: Fill cannot address a hidden form: %q", key)
 		}
+		if len(m.fill[key]) > 0 {
+			resolved.revealLazyAncestors(index, nil)
+		}
 		fields := map[string]*expressionNode{}
 		for path, value := range m.fill[key] {
 			var node *expressionNode
@@ -260,9 +263,10 @@ func (m *modalSettings) prepare(ctx *Context, name string, mount map[string]any)
 	return content, err
 }
 
+// Opening a modal checks field editability both before and after applying the bindings.
 func (t *tree) checkFill(ctx *Context, fields map[string]any) error {
 	for _, path := range slices.Sorted(maps.Keys(fields)) {
-		editable := false
+		editable := -1
 		for _, index := range t.fieldsAt(path) {
 			hidden, disabled, _, err := t.hiddenDisabled(ctx, index, ctx.State)
 			if err != nil {
@@ -270,13 +274,13 @@ func (t *tree) checkFill(ctx *Context, fields map[string]any) error {
 			}
 			_, identity := t.itemIdentities(index, ctx.State)[path]
 			if !hidden && !disabled && !identity && t.entries[index].itemSchema() == nil {
-				editable = true
-				break
+				editable = index
 			}
 		}
-		if !editable {
+		if editable < 0 {
 			return fmt.Errorf("filament: surface fill target %q must be an existing editable leaf field", path)
 		}
+		t.revealLazyAncestors(editable, nil)
 	}
 
 	return nil
@@ -374,6 +378,11 @@ func nestedRequest(value any) (*methodRequest, error) {
 	}
 	request.EditBaseline, _ = input["editBaseline"].(string)
 	request.Resolutions, _ = input["resolutions"].(map[string]any)
+	var ok bool
+	request.loadedSchemas, ok = parseLoadedSchemas(input["loadedSchemas"])
+	if !ok {
+		return nil, badSurfaceArguments()
+	}
 	if raw, exists := input["old"]; exists {
 		old, ok := raw.(map[string]any)
 		if !ok {

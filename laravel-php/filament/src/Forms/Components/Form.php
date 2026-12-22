@@ -345,6 +345,10 @@ class Form extends Component
 
         if ($this->shouldSubmitDirectly()) {
             foreach ($tree->entries as $entry) {
+                if ($entry->lazySchema !== null || $entry->component->hasLazyLoadingConfiguration()) {
+                    throw new LogicException('Lazy loading requires an ordinary form.');
+                }
+
                 static::validateDirectComponent($entry->component, $entry->key);
             }
         }
@@ -384,7 +388,7 @@ class Form extends Component
                 $field = $entry->component;
 
                 if (! $isDisabled && $field->getItemSchema() === null && ! array_key_exists($entry->path, $entry->getItemIdentities($state)) && ! $entry->isHidden($context, $state) && ! $entry->isDisabled($context, $state)) {
-                    $allowed[$entry->path] = true;
+                    $allowed[$entry->path] = $entry;
                 }
             }
 
@@ -392,6 +396,9 @@ class Form extends Component
                 if (! isset($allowed[$path])) {
                     throw new LogicException("Surface fill() target [{$key}.{$path}] must be an existing editable non-collection field, not an item identity.");
                 }
+
+                // Opening bindings check editability before and after applying the values.
+                $allowed[$path]->revealLazyAncestors();
             }
         }
 
@@ -978,7 +985,7 @@ class Form extends Component
     }
 
     /**
-     * @param  UploadRequest | array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>}  $request
+     * @param  UploadRequest | array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>, loadedSchemas?: list<string>}  $request
      * @return ($request is UploadRequest ? Upload : array<string, mixed>)
      */
     public function call(Context $context, string $key, array | UploadRequest $request, bool $isDisabled = false, bool $readOnly = false, ?Closure $afterSubmit = null, bool $isMounted = false): array | Upload
@@ -1090,6 +1097,10 @@ class Form extends Component
 
         if ($request instanceof UploadRequest) {
             return $request->resolve($tree->find($request->component), $context, $state, $isDisabled);
+        }
+
+        if ($request['method'] === 'filament:load') {
+            return ['result' => $tree->load($request['component'], $context, $state)];
         }
 
         if ($request['method'] === 'filament:refresh') {
@@ -1507,7 +1518,7 @@ class Form extends Component
         $forceFullRender = $subjectsChanged || $result instanceof Submission || $collectionHooked || ($method !== null && $tree->hasDisplayItems())
             || ($collectionUpdated && ($tree->hasDisplayItems() || $afterTree->hasDisplayItems()));
 
-        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $forceFullRender)];
+        return [...$response, ...$this->renderAfter($context, $browserState, $key, $updated, $method !== null ? $request['component'] : null, $forceFullRender, $request['loadedSchemas'] ?? [])];
     }
 
     /**
@@ -2087,9 +2098,10 @@ class Form extends Component
 
     /**
      * @param  list<string>  $updated
+     * @param  list<string>  $loadedSchemas
      * @return array<string, mixed>
      */
-    protected function renderAfter(Context $context, FormState $state, string $key, array $updated, ?string $methodKey, bool $forceFullRender = false): array
+    protected function renderAfter(Context $context, FormState $state, string $key, array $updated, ?string $methodKey, bool $forceFullRender = false, array $loadedSchemas = []): array
     {
         if ($updated === [] && $methodKey === null) {
             return [];
@@ -2099,6 +2111,7 @@ class Form extends Component
         $targets = [];
         $full = $forceFullRender || $methodKey !== null;
         $methodEntry = $methodKey === null ? null : $tree->find($methodKey);
+        $methodEntry?->revealLazyAncestors();
 
         if (! $forceFullRender && $methodEntry?->isCollectionField()) {
             // A dynamic schema can introduce a preview that wasn't present before the write.
@@ -2114,10 +2127,19 @@ class Form extends Component
             }
         }
 
+        $loaded = array_fill_keys($loadedSchemas, true);
+
         foreach ($tree->fields() as $entry) {
             if (! in_array($entry->path, $updated, true)) {
+                if ($loaded !== [] && ! $entry->isServerHidden($context, $state)) {
+                    $entry->revealLazyAncestors($loaded);
+                }
+
                 continue;
             }
+
+            // A full render must not replace the live control with a placeholder.
+            $entry->revealLazyAncestors();
 
             /** @var Field $field */
             $field = $entry->component;

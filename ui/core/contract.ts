@@ -182,6 +182,12 @@ export interface RefreshResult {
  */
 export type PollingInterval = number
 
+export interface LazyLoading {
+    target: 'component' | 'schema'
+    placeholder?: string
+    fields?: string[]
+}
+
 /**
  * One component of a schema: its `type`, which selects the React component
  * that renders it, that component's `props`, and any child components.
@@ -199,6 +205,7 @@ export type BuiltInSchemaComponent = {
         hidden?: false
         realtime?: RealtimeSubscription
         pollingInterval?: PollingInterval
+        lazyLoaded?: LazyLoading
         /**
          * An expression that hides the component in the browser while it's
          * `true`, as the user changes the form. The server applies it too.
@@ -234,6 +241,7 @@ export interface CustomSchemaComponent {
     hidden?: false
     realtime?: RealtimeSubscription
     pollingInterval?: PollingInterval
+    lazyLoaded?: LazyLoading
     hiddenWhen?: Expression
     itemsFrom?: string
     props: Record<string, unknown>
@@ -306,7 +314,17 @@ export type Expression =
  * hidden one.
  */
 export type SchemaComponent =
-    BuiltInSchemaComponent | CustomSchemaComponent | HiddenSchemaComponent
+    | BuiltInSchemaComponent
+    | CustomSchemaComponent
+    | HiddenSchemaComponent
+    | LazySchemaComponent
+
+/** A deferred component has no display props until its first read. */
+export interface LazySchemaComponent extends CustomSchemaComponent {
+    key: string
+    props: Record<string, never>
+    lazyLoaded: { target: 'component'; placeholder?: string }
+}
 
 /** A successful action can open a sibling dialog with fresh opening arguments. */
 export interface ActionReplacement {

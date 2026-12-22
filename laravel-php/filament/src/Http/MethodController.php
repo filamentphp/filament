@@ -25,6 +25,8 @@ class MethodController
 {
     public const int MAX_BODY_BYTES = 512 * 1024;
 
+    private const int MAX_LOADED_SCHEMAS = 500;
+
     public function __invoke(Request $request, #[RouteParameter] string $filamentPage): JsonResponse | Response | RedirectResponse
     {
         $panel = Panel::fromRequest($request);
@@ -117,6 +119,19 @@ class MethodController
                 'updated' => ['bail', 'sometimes', 'nullable', 'array', 'list'],
                 'updated.*' => ['string'],
             ])->validate();
+
+            // Laravel skips non-implicit rules for whitespace-only strings.
+            $loadedSchemas = $data['loadedSchemas'] ?? [];
+
+            if (! is_array($loadedSchemas) || count($loadedSchemas) > self::MAX_LOADED_SCHEMAS) {
+                throw ValidationException::withMessages(['loadedSchemas' => 'The loaded schemas must be a list of at most ' . self::MAX_LOADED_SCHEMAS . ' keys.']);
+            }
+
+            foreach ($loadedSchemas as $index => $key) {
+                if (! is_string($key) || strlen($key) > 1024) {
+                    throw ValidationException::withMessages(["loadedSchemas.{$index}" => 'The schema key must be a string of at most 1024 bytes.']);
+                }
+            }
 
             foreach (['arguments', 'state', 'old'] as $name) {
                 if (isset($data[$name]) && ! $data[$name] instanceof stdClass) {

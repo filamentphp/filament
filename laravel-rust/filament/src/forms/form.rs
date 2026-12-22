@@ -730,9 +730,8 @@ impl Form {
 
     /// The form as the frontend receives it, with its initial values.
     pub(crate) async fn render(&self, context: &Context, key: &str) -> laravel::Result<Node> {
-        let bound = self.bound(context, key).await?;
-        let context = &bound;
-        let (state, tree, displayed, proof) = self.refill(context, key).await?;
+        let mut bound = self.bound(context, key).await?;
+        let (state, tree, displayed, proof) = self.refill(&bound, key).await?;
 
         if let Some(paths) = context.fill_paths.get(key) {
             for path in paths {
@@ -740,8 +739,9 @@ impl Form {
                 for (index, field) in tree.fields_at(path) {
                     if field.item_schema().is_none()
                         && !tree.identities(index, &state).contains_key(path)
-                        && tree.hidden_disabled(index, context, &state).await? == (false, false)
+                        && tree.hidden_disabled(index, &bound, &state).await? == (false, false)
                     {
+                        tree.reveal_lazy_ancestors(index, &mut bound);
                         allowed = true;
                         break;
                     }
@@ -754,6 +754,7 @@ impl Form {
             }
         }
 
+        let context = &bound;
         let root = tree.root(context).sharing(&state);
         let surfaces = self.surfaces.render(&root).await?;
         let mut props = Map::from_iter([
@@ -805,6 +806,7 @@ impl Form {
             grow_when: None,
             realtime: None,
             polling_interval: None,
+            lazy_loaded: None,
             items_from: None,
             surfaces,
             expressions: Map::new(),
@@ -1510,6 +1512,7 @@ impl Form {
             method: name,
             arguments,
             state: input,
+            loaded_schemas,
             edit_baseline,
             resolutions,
             updated,
@@ -1545,8 +1548,15 @@ impl Form {
             }
             bound
         };
-        let (bound, state, mut tree) = self.resolve_bound(bound, key, &input).await?;
+        let (mut bound, state, mut tree) = self.resolve_bound(bound, key, &input).await?;
         let context = &bound;
+
+        if name == "filament:load" {
+            dispatch.check(MethodMode::Read)?;
+            return Ok(Some(
+                json!({ "result": tree.load(&component, context, &state).await? }),
+            ));
+        }
 
         if name == "filament:refresh" {
             dispatch.check(MethodMode::Read)?;
@@ -1614,7 +1624,7 @@ impl Form {
                 .is_some();
             Some(Write {
                 input: &input,
-                component,
+                component: component.clone(),
                 name,
                 mode: method.mode,
                 validate_parent: method.validate_parent,
@@ -1692,8 +1702,19 @@ impl Form {
         self.render_surfaces(&mut response, &settled, context, &after)
             .await?;
         held.extend(changes);
-        self.render_into(&mut response, render, context, key, &held)
-            .await?;
+        self.render_into(
+            &mut response,
+            render,
+            &mut bound,
+            key,
+            &held,
+            (
+                &updated,
+                &component,
+                loaded_schemas.as_deref().unwrap_or_default(),
+            ),
+        )
+        .await?;
 
         Ok(Some(response))
     }
@@ -2482,9 +2503,10 @@ impl Form {
         &self,
         response: &mut Value,
         render: Render,
-        context: &Context,
+        context: &mut Context,
         key: &str,
         held: &Map<String, Value>,
+        (updated, component, loaded_schemas): (&[String], &str, &[String]),
     ) -> laravel::Result<()> {
         if matches!(render, Render::Nothing) {
             return Ok(());
@@ -2494,6 +2516,42 @@ impl Form {
             .submitted_state(context, key, Input::Flat(held), false)
             .await?;
         let tree = self.tree(context, key, &rendered).await?;
+
+        // Only current field-bearing bodies can stay open. The browser cannot opt a
+        // read-only component into rendering or change visibility and access checks.
+        if !loaded_schemas.is_empty() {
+            let mut loaded: HashSet<_> = loaded_schemas.iter().map(String::as_str).collect();
+            for (index, _, _) in tree.fields() {
+                if loaded.is_empty() {
+                    break;
+                }
+                if !tree
+                    .lazy_ancestor_keys(index)
+                    .any(|key| loaded.contains(key))
+                    || tree.server_hidden(index, context, &rendered).await?
+                {
+                    continue;
+                }
+                for key in tree.lazy_ancestor_keys(index) {
+                    if loaded.remove(key) {
+                        Arc::make_mut(context.revealed_schemas.get_or_insert_with(Arc::default))
+                            .insert(key.to_owned());
+                    }
+                }
+            }
+        }
+
+        // A hook can replace the branch containing the active control before it renders.
+        for path in updated {
+            for (index, _) in tree.fields_at(path) {
+                tree.reveal_lazy_ancestors(index, context);
+            }
+        }
+        if component != key
+            && let Some(index) = tree.index_of(component)
+        {
+            tree.reveal_lazy_ancestors(index, context);
+        }
 
         if let Render::Keys(keys) = render
             && let Some(nodes) = tree.render_keys(&keys, context, &rendered).await?
@@ -2517,12 +2575,13 @@ impl Form {
         let entry = tree.entries.iter().find(|entry| {
             entry.upload_policy().is_some()
                 || entry.has_polling_configuration()
+                || entry.has_lazy_loading_configuration()
                 || entry
                     .field()
                     .is_some_and(|field| field.item_schema().is_some())
         })?;
         Some(format!(
-            "component \"{}\" needs an ordinary form for uploads, collections or polling; remove submit_directly()",
+            "component \"{}\" needs an ordinary form for uploads, collections, polling or lazy loading; remove submit_directly()",
             entry.key.as_deref().unwrap_or(&entry.location)
         ))
     }

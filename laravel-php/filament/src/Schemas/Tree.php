@@ -19,6 +19,7 @@ use Filament\Schemas\Contracts\HasDisplayItems;
 use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use LogicException;
@@ -113,6 +114,11 @@ class Tree
         protected bool $requiresReadOnly = false,
     ) {
         $schema = Schema::from($components);
+
+        if ($schema->hasLazyLoadingConfiguration()) {
+            throw new LogicException('A lazy child schema requires a keyed owner in an ordinary page or form.');
+        }
+
         $container = $entryFields === null ? '' : $context->getContainer();
         $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, [], '');
 
@@ -307,6 +313,14 @@ class Tree
         // An opt-in needs the same protected fields during fill, updates and submission.
         $resolve = ! $entry->isServerHidden($context, $state) || ($component instanceof Item && $entry->maySubmitWhenHidden());
         $children = $component->getSchema($resolve ? $entry->context($context, $state, resolvingSchema: true) : null);
+
+        if ($children->hasLazyLoadingConfiguration()) {
+            if (! filled($component->getKey()) || $this->entryFields !== null) {
+                throw new LogicException('A lazy child schema requires a keyed owner in an ordinary page or form.');
+            }
+
+            $entry->lazySchema = $children;
+        }
         $entry->schemaLayoutProps = $children->getLayoutProps();
         $childContext = $children->scopeContext($bound, $entry->key . '/' . $entry->location, $path, $component instanceof Item ? $component : null);
 
@@ -624,7 +638,18 @@ class Tree
         abort_if($entry->isHidden($context, $state), 404);
         abort_unless($entry->component->hasPollingConfiguration(), 404);
 
-        return $this->renderNode($entry, $context, $state);
+        return $this->renderNode($entry, $context, $state, loaded: true);
+    }
+
+    /** @return array<string, mixed> */
+    public function load(string $key, Context $context, FormState $state): array
+    {
+        $entry = $this->find($key) ?? abort(404);
+        abort_if($entry->isHidden($context, $state), 404);
+        $here = $entry->context($context, $state);
+        abort_unless($entry->component->isLazyLoaded($here) || $entry->lazySchema?->isLazyLoaded($here), 404);
+
+        return $this->renderNode($entry, $context, $state, loaded: true);
     }
 
     /**
@@ -632,7 +657,7 @@ class Tree
      * @param  array{channel: string, scope: string} | null  $updates
      * @return array<string, mixed>
      */
-    public function renderNode(ResolvedComponent $entry, Context $context, FormState $state, array $formFill = [], ?array $updates = null): array
+    public function renderNode(ResolvedComponent $entry, Context $context, FormState $state, array $formFill = [], ?array $updates = null, bool $loaded = false): array
     {
         $component = $entry->component;
         $node = ['type' => $component->getType()];
@@ -647,14 +672,6 @@ class Tree
 
         $here = $entry->context($context, $state);
 
-        if ($component->hasPollingConfiguration() && ($interval = $this->pollingInterval($entry, $here)) !== null) {
-            $node['pollingInterval'] = $interval;
-        }
-
-        if (! $component instanceof Form && $component->hasRealtimeConfiguration() && ! $entry->isHidden($context, $state) && ($updates ??= $this->realtimeSubscription($entry, $here))) {
-            $node['realtime'] = $updates;
-        }
-
         if ($hidden = $component->getHiddenExpression()) {
             $node['hiddenWhen'] = $hidden->toArray($entry->container);
         }
@@ -664,6 +681,46 @@ class Tree
         }
 
         $node += $component->getGrowthProps($here);
+
+        if ($component->hasLazyLoadingConfiguration() && (! isset($node['key']) || ! $this->isReadOnly($entry))) {
+            throw new LogicException('Lazy loading requires a keyed, read-only component.');
+        }
+
+        if (! $loaded && $updates === null) {
+            if ($component->isLazyLoaded($here)) {
+                $node['lazyLoaded'] = ['target' => 'component'];
+
+                if (($placeholder = $component->getLazyLoadingPlaceholder($here)) !== null) {
+                    $node['lazyLoaded']['placeholder'] = $placeholder instanceof View ? $placeholder->render() : $placeholder->toHtml();
+                }
+
+                return [...$node, 'props' => (object) []];
+            }
+
+            if ($entry->lazySchema?->isLazyLoaded($here)) {
+                $node['lazyLoaded'] = ['target' => 'schema'];
+
+                if (($placeholder = $entry->lazySchema->getLoadingPlaceholder($here)) !== null) {
+                    $node['lazyLoaded']['placeholder'] = $placeholder instanceof View ? $placeholder->render() : $placeholder->toHtml();
+                }
+
+                foreach ($this->fields() as $field) {
+                    if (in_array($entry, $field->lazyAncestors(), true) && ! $field->isServerHidden($context, $state)) {
+                        $node['lazyLoaded']['fields'][] = $field->path;
+                    }
+                }
+            }
+        }
+
+        if (! isset($node['lazyLoaded'])) {
+            if ($component->hasPollingConfiguration() && ($interval = $this->pollingInterval($entry, $here)) !== null) {
+                $node['pollingInterval'] = $interval;
+            }
+
+            if (! $component instanceof Form && $component->hasRealtimeConfiguration() && ! $entry->isHidden($context, $state) && ($updates ??= $this->realtimeSubscription($entry, $here))) {
+                $node['realtime'] = $updates;
+            }
+        }
 
         if ($component instanceof Form) {
             return [...$node, ...$component->render($context, $entry->key, $this->isDisabled || $entry->isDisabled($context, $state), $formFill[$entry->key] ?? [])];
@@ -730,7 +787,18 @@ class Tree
         }
 
         $node += $entry->schemaLayoutProps;
-        $children = $this->render($context, $state, $entry, $formFill, $props);
+
+        if (isset($node['lazyLoaded'])) {
+            $children = [];
+
+            foreach ($this->children[$entry->location] ?? [] as $child) {
+                if ($child->component instanceof Slot) {
+                    $children[] = $this->renderNode($child, $context, $state, $formFill);
+                }
+            }
+        } else {
+            $children = $this->render($context, $state, $entry, $formFill, $props);
+        }
 
         if (isset($display, $itemType)) {
             if ($display->columns !== []) {
@@ -740,7 +808,7 @@ class Tree
             $owner = isset($node['key']) ? "key:{$entry->key}" : "location:{$entry->location}";
             $requiresReadOnly = $this->requiresReadOnly || array_any(
                 [...$entry->ancestors, $entry],
-                static fn (ResolvedComponent $ancestor): bool => $ancestor->component->hasPollingConfiguration() || $ancestor->component->hasRealtimeConfiguration(),
+                static fn (ResolvedComponent $ancestor): bool => $ancestor->component->hasPollingConfiguration() || $ancestor->component->hasRealtimeConfiguration() || $ancestor->component->hasLazyLoadingConfiguration(),
             );
 
             foreach (array_keys($display->items) as $index => $itemKey) {

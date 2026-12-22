@@ -12,6 +12,7 @@ use Filament\Forms\Submission;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Columns;
+use Filament\Schemas\Concerns\CanBeLazyLoaded;
 use Filament\Schemas\Concerns\HasSubject;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
@@ -19,13 +20,31 @@ use Filament\Schemas\Surface;
 use Filament\Subject;
 use Filament\Upload;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Contracts\View\View;
 use LogicException;
 
 abstract class Component
 {
+    use CanBeLazyLoaded;
     use HasSubject;
 
     protected const bool CAN_CONTAIN_CHILDREN = true;
+
+    /** @var View | Htmlable | Closure(mixed ...): (View | Htmlable | null) | null */
+    protected View | Htmlable | Closure | null $lazyLoadingPlaceholder = null;
+
+    /** @param View | Htmlable | Closure(mixed ...): (View | Htmlable | null) | null $placeholder */
+    public function lazyLoadingPlaceholder(View | Htmlable | Closure | null $placeholder): static
+    {
+        $this->lazyLoadingPlaceholder = $placeholder;
+
+        return $this;
+    }
+
+    public function getLazyLoadingPlaceholder(Context $context): View | Htmlable | null
+    {
+        return $context->evaluate($this->lazyLoadingPlaceholder, $this);
+    }
 
     /** @var array{name: string, mapping: ModelPersistence | null} | null */
     protected ?array $relationship = null;
@@ -634,7 +653,7 @@ abstract class Component
 
     protected function hasFixedItemSettings(): bool
     {
-        if (! $this->canMoveLocalItems() || $this->subjectBinding !== null || $this->relationship !== null || $this->slots !== [] || $this->methods !== []) {
+        if (! $this->canMoveLocalItems() || $this->hasLazyLoadingConfiguration() || $this->subjectBinding !== null || $this->relationship !== null || $this->slots !== [] || $this->methods !== []) {
             return false;
         }
 

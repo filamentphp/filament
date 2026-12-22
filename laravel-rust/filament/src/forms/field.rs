@@ -1363,6 +1363,7 @@ impl dyn Field {
             grow_when: None,
             realtime: None,
             polling_interval: None,
+            lazy_loaded: None,
             items_from: None,
             props: Map::new(),
             surfaces: Map::new(),

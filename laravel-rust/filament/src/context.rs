@@ -202,6 +202,8 @@ pub struct Context {
     pub(crate) saved: Arc<OnceLock<SavedForm>>,
     pub(crate) terminal_action: Arc<OnceLock<(usize, Option<ActionStop>)>>,
     pub(crate) fill_paths: Arc<HashMap<String, BTreeSet<String>>>,
+    /// Absolute keys of lazy branches needed for modal fill bindings or an active edit.
+    pub(crate) revealed_schemas: Option<Arc<HashSet<String>>>,
     state: FormState,
     old: Value,
     pub(crate) later_updates: Option<Arc<HashSet<String>>>,
@@ -254,6 +256,7 @@ impl Context {
             saved: Arc::default(),
             terminal_action: Arc::default(),
             fill_paths: Arc::default(),
+            revealed_schemas: None,
             state: FormState::default(),
             old: Value::Null,
             later_updates: None,

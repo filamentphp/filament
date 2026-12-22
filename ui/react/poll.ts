@@ -14,6 +14,41 @@ interface RefreshRead {
 const queued = new Map<unknown, RefreshRead[]>()
 let sequence = 0
 
+const waiting = new Set<() => void>()
+let activeReads = 0
+
+export async function independentRead<Result>(
+    send: (signal: AbortSignal) => Promise<Result>,
+    signal: AbortSignal,
+) {
+    signal.throwIfAborted()
+    if (activeReads < 4) activeReads++
+    else {
+        await new Promise<void>((resolve, reject) => {
+            const cancel = () => {
+                waiting.delete(start)
+                reject(signal.reason)
+            }
+            const start = () => {
+                waiting.delete(start)
+                signal.removeEventListener('abort', cancel)
+                resolve()
+            }
+            waiting.add(start)
+            signal.addEventListener('abort', cancel, { once: true })
+        })
+    }
+
+    try {
+        signal.throwIfAborted()
+        return await send(AbortSignal.any([signal, AbortSignal.timeout(15000)]))
+    } finally {
+        const next = waiting.values().next().value
+        if (next) next()
+        else activeReads--
+    }
+}
+
 export function nextRefreshSequence() {
     return ++sequence
 }

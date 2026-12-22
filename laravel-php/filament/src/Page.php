@@ -216,7 +216,7 @@ class Page
             abort_unless($entry?->component instanceof Form && ($component === $form || str_starts_with($component, $form . '.')), 404);
         } else {
             // A removed page target must not move its batch into a same-prefix form.
-            $entry = is_array($request) && $request['method'] === 'filament:refresh' && $form === ''
+            $entry = is_array($request) && in_array($request['method'], ['filament:refresh', 'filament:load'], true) && $form === ''
                 ? null
                 : $tree->formFor($component);
         }
@@ -225,6 +225,10 @@ class Page
             abort_if($entry->component->shouldSubmitDirectly() || $entry->isHidden($context, $state), 404);
 
             return $entry->component->call($context, $entry->key, $request, $entry->isDisabled($context, $state));
+        }
+
+        if (is_array($request) && $request['method'] === 'filament:load') {
+            return ['result' => $tree->load($component, $context, $state)];
         }
 
         if (is_array($request) && $request['method'] === 'filament:refresh') {

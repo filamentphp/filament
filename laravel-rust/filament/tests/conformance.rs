@@ -272,6 +272,41 @@ fn fixture() -> Panel {
             ],
         )
         .fill_using(|_| async { Ok(json!({"rows": [{"code": "  row  "}]})) })]),
+        Page::new("lazy-loading").content((
+            Text::new("Revenue")
+                .key("total")
+                .lazy_loaded(true)
+                .poll(Duration::from_secs(10)),
+            Text::new("Static")
+                .key("static")
+                .lazy_loaded(true)
+                .lazy_loaded(false),
+            recording(
+                "editor",
+                vec![
+                    TextInput::new("period")
+                        .default("month")
+                        .after_state_updated(|context: Context| async move {
+                            context.set("period", "hook-ran");
+                            Ok(())
+                        })
+                        .into(),
+                    Section::new("Details")
+                        .key("details")
+                        .schema(
+                            Schema::new((
+                                TextInput::new("name").default("Draft").required(true),
+                                Text::new(|context: Context| async move {
+                                    Ok(context.get_string("period").unwrap_or_default())
+                                }),
+                                Text::new("Nested").key("nested").lazy_loaded(true),
+                            ))
+                            .lazy_loaded(true),
+                        )
+                        .into(),
+                ],
+            ),
+        )),
         Page::new("polling").content((
             Text::new("Revenue")
                 .key("total")

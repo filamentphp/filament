@@ -30,7 +30,7 @@ import { ActionGroup } from './action-group'
 import { MethodsUrlContext } from './call-method'
 import { Center } from './center'
 import { CheckboxField } from './checkbox'
-import { useComponentMethod } from './component-methods'
+import { useComponentTransport } from './component-methods'
 import {
     type ComponentRenderer,
     type ComponentRendererContext,
@@ -51,10 +51,10 @@ import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
-import { MethodError } from './method-error'
+import { LazyContent } from './lazy-content'
 import { nextRefreshSequence, poll } from './poll'
 import { RadioField } from './radio'
-import { subscribeToSubject } from './realtime'
+import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { SchemaIcon } from './schema-icon'
@@ -288,8 +288,10 @@ const noValues: Record<string, FormValue> = {}
 const noSurfaces: Record<string, ModalSurfaceDefinition> = {}
 
 const unavailableSubject = Symbol('unavailableSubject')
+const loading = Symbol('loading')
 type Node = Exclude<SchemaComponent, { hidden: true }> & {
     [unavailableSubject]?: true
+    [loading]?: ReactNode
 }
 
 interface SubjectView {
@@ -484,7 +486,7 @@ export function useSchemaVisibility() {
             (node.hiddenWhen && evaluate(node.hiddenWhen, values) === true)
         )
             return false
-        if (unavailableSubject in node) return true
+        if (unavailableSubject in node || node.lazyLoaded) return true
         if (!components.get(node.type)?.hideWhenEmpty) return true
         return (
             node.schema?.some(
@@ -537,7 +539,18 @@ function PageSchema(props: SchemaProps) {
     const [page, setPage] = useState(props.schema)
     if (page !== props.schema) {
         setPage(props.schema)
-        setViews(new Map())
+        // Partial renders and lazy form loads keep unaffected definitions by reference.
+        const retained = new Map<string, SubjectView>()
+        function retain(node: SchemaComponent) {
+            if (node.hidden) return
+            const view = node.key ? views.get(node.key) : undefined
+            if (node.key && view?.definition === node) {
+                retained.set(node.key, view)
+                view.node?.schema?.forEach(retain)
+            } else node.schema?.forEach(retain)
+        }
+        if (views.size) props.schema.forEach(retain)
+        setViews(retained)
     }
     if (!url) return <SchemaContent {...props} />
 
@@ -573,6 +586,52 @@ function PageSchema(props: SchemaProps) {
                 } else if (view) {
                     current = view.node
                     sequence = view.sequence
+                }
+                if (current.lazyLoaded) {
+                    const component = node.key
+                    const placeholder = (
+                        <LazyContent
+                            component={component}
+                            definition={node}
+                            loading={current.lazyLoaded}
+                            replace={(result, sequence) => {
+                                // Read-only snapshots retain the lazy definition for isolated polls.
+                                if (
+                                    form &&
+                                    result &&
+                                    node.lazyLoaded?.target === 'schema' &&
+                                    node.lazyLoaded.fields?.length
+                                ) {
+                                    form.installSchemaNode(result, node)
+                                    return
+                                }
+                                setViews((views) => {
+                                    if (
+                                        (views.get(component)?.sequence ?? 0) >
+                                        sequence
+                                    )
+                                        return views
+                                    return new Map(views).set(component, {
+                                        node: result,
+                                        definition: node,
+                                        sequence,
+                                    })
+                                })
+                            }}
+                        />
+                    )
+                    if (current.lazyLoaded.target === 'schema') {
+                        // Custom layouts can render the raw schema instead of `children`.
+                        const child: Node = {
+                            type: 'lazy-loading',
+                            props: {},
+                            [loading]: placeholder,
+                        }
+                        current = {
+                            ...current,
+                            schema: [...(current.schema ?? []), child],
+                        }
+                    } else current = { ...current, [loading]: placeholder }
                 }
                 const interval = current.pollingInterval
                 const visible = () => {
@@ -719,8 +778,11 @@ function SchemaContent({
     )
     const rendered = items.map(
         ({ component, key, body, slots: namedSlots, anchor }) => {
-            const render = components.get(component.type) as
-                ComponentRenderer<unknown> | undefined
+            const render: ComponentRenderer<unknown> | undefined =
+                loading in component
+                    ? () => (component as Node)[loading]
+                    : (components.get(component.type) as
+                          ComponentRenderer<unknown> | undefined)
 
             // The server may send a `type` that nothing registered.
             if (!render) {
@@ -771,6 +833,7 @@ function SchemaContent({
                             .filter(Boolean)
                             .join(' ')}
                         data-span={component.columnSpan && ''}
+                        data-fi-lazy-owner={component.lazyLoaded && ''}
                         style={
                             component.columnSpan &&
                             gridStyle(layout?.columns, component.columnSpan)
@@ -943,7 +1006,10 @@ function SubjectSubscription({
     setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>
 }) {
     const url = useContext(MethodsUrlContext)
-    const method = useComponentMethod(component)
+    const method = useComponentTransport(
+        component,
+        !definition.hidden && !!definition.lazyLoaded,
+    )
     const latest = useRef({ method, visible })
     latest.current = { method, visible }
     // Only rejoin if a newer snapshot kept this component available despite a refusal.
@@ -1026,7 +1092,10 @@ function PollingSubscription({
     visible: () => boolean
     setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>
 }) {
-    const method = useComponentMethod(component)
+    const method = useComponentTransport(
+        component,
+        !definition.hidden && !!definition.lazyLoaded,
+    )
     const form = useContext(FormContext)
     const latest = useRef({ method, form, visible })
     latest.current = { method, form, visible }
@@ -1041,18 +1110,10 @@ function PollingSubscription({
                 node = await latest.current.method.call<SchemaComponent>(
                     'filament:refresh',
                     {},
-                    AbortSignal.any([
-                        controller.signal,
-                        AbortSignal.timeout(15000),
-                    ]),
+                    controller.signal,
                 )
             } catch (error) {
-                if (
-                    !(error instanceof MethodError) ||
-                    (!error.redirected &&
-                        ![401, 403, 404, 410, 419].includes(error.status))
-                )
-                    return
+                if (!denied(error)) return
                 node = null
             }
             if (

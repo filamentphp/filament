@@ -17,7 +17,10 @@ export const MethodsUrlContext = createContext<string | null>(null)
  */
 export async function callMethod<Result>(
     methodsUrl: string | null,
-    body: Pick<WriteRequest, 'editBaseline' | 'resolutions'> & {
+    body: Pick<
+        WriteRequest,
+        'editBaseline' | 'resolutions' | 'loadedSchemas'
+    > & {
         component: string
         form?: string
         method: string
@@ -33,6 +36,7 @@ export async function callMethod<Result>(
         'filament:authorizeForm',
         'filament:refreshForm',
         'filament:refresh',
+        'filament:load',
         'readSurface',
     ].includes(body.method)
         ? 'manual'

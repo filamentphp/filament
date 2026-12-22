@@ -83,6 +83,7 @@ pub(crate) struct Entry {
     pub(crate) children: Vec<usize>,
     /// Presentation resolved together with these children, never by rendering them again.
     schema_layout: SchemaLayout,
+    lazy_schema: Option<Box<Schema>>,
     /// Whether the components inside it come from a `schema()` callback.
     pub(crate) dynamic: bool,
     /// Whether an enclosing schema callback can replace this component.
@@ -123,6 +124,7 @@ impl Entry {
             parent,
             children: Vec::new(),
             schema_layout: SchemaLayout::default(),
+            lazy_schema: None,
             dynamic: false,
             from_dynamic_schema: false,
             field_restriction: None,
@@ -236,6 +238,39 @@ impl Entry {
             self.component.as_ref().map(|component| &*component.0),
             Some(Inner::Node(node)) if node.polling_interval.is_some()
         )
+    }
+
+    pub(crate) fn has_lazy_loading_configuration(&self) -> bool {
+        self.lazy_schema.is_some()
+            || matches!(
+                self.component.as_ref().map(|component| &*component.0),
+                Some(Inner::Node(node)) if node.lazy_loaded.is_some()
+            )
+    }
+
+    async fn lazy_target(
+        &self,
+        at: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Option<LazyTarget>> {
+        if let Some(Inner::Node(node)) = self.component.as_ref().map(|component| &*component.0)
+            && let Some(condition) = &node.lazy_loaded
+            && condition.resolve_in(at, state).await?
+        {
+            return Ok(Some(LazyTarget::Component));
+        }
+        if let Some(schema) = self.lazy_schema.as_deref()
+            && let Some(condition) = &schema.lazy_loaded
+            && !at
+                .revealed_schemas
+                .as_ref()
+                .zip(self.key.as_ref())
+                .is_some_and(|(keys, key)| keys.contains(key))
+            && condition.resolve_in(at, state).await?
+        {
+            return Ok(Some(LazyTarget::Schema));
+        }
+        Ok(None)
     }
 
     /// The methods the component's React component calls, by name. A form's own methods
@@ -751,6 +786,28 @@ impl Tree {
         ancestors
     }
 
+    pub(crate) fn lazy_ancestor_keys(&self, index: usize) -> impl Iterator<Item = &str> {
+        iter::successors(Some(index), move |&child| self.entries[child].parent).filter_map(
+            move |child| {
+                // A named slot renders independently of its owner's body.
+                let child = &self.entries[child];
+                if child.kind() == "slot" {
+                    return None;
+                }
+                let owner = &self.entries[child.parent?];
+                owner.lazy_schema.as_ref()?;
+                owner.key.as_deref()
+            },
+        )
+    }
+
+    pub(crate) fn reveal_lazy_ancestors(&self, index: usize, context: &mut Context) {
+        for key in self.lazy_ancestor_keys(index) {
+            Arc::make_mut(context.revealed_schemas.get_or_insert_with(Arc::default))
+                .insert(key.to_owned());
+        }
+    }
+
     pub(crate) fn identities(&self, index: usize, state: &FormState) -> Map<String, Value> {
         self.ancestors(index)
             .into_iter()
@@ -917,6 +974,17 @@ impl Tree {
         }
 
         Ok(hidden)
+    }
+
+    pub(crate) async fn server_hidden(
+        &self,
+        index: usize,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<bool> {
+        let own = self.own(index, context, state).await?;
+        Ok(own.hidden && own.hidden_when.is_none()
+            || self.inherited(index, context, state).await?.renders_hidden)
     }
 
     /// Whether the component at `index` is hidden, and whether it's disabled, for `state`:
@@ -1372,7 +1440,74 @@ impl Tree {
         {
             return Err(laravel::abort(404));
         }
-        self.render(index, context, state).await
+        self.render_node(index, context, state, None, true).await
+    }
+
+    pub(crate) fn load<'f>(
+        &'f self,
+        key: &'f str,
+        context: &'f Context,
+        state: &'f FormState,
+    ) -> RenderFuture<'f> {
+        Box::pin(async move {
+            let index = self.index_of(key).ok_or_else(|| laravel::abort(404))?;
+            if !self.usable(index, context, state, false).await?
+                || self.entries[index]
+                    .lazy_target(&self.at(context, index), state)
+                    .await?
+                    .is_none()
+            {
+                return Err(laravel::abort(404));
+            }
+            self.render_node(index, context, state, None, true).await
+        })
+    }
+
+    async fn loading_placeholder(
+        &self,
+        target: LazyTarget,
+        node: &CustomComponent,
+        index: usize,
+        at: &Context,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Value> {
+        let (name, placeholder) = match target {
+            LazyTarget::Component => ("component", node.lazy_loading_placeholder.as_ref()),
+            LazyTarget::Schema => (
+                "schema",
+                self.entries[index]
+                    .lazy_schema
+                    .as_ref()
+                    .and_then(|schema| schema.loading_placeholder.as_ref()),
+            ),
+        };
+        let mut loading = json!({"target": name});
+        if let Some(placeholder) = placeholder
+            && let Some(html) = placeholder.resolve_in(at, state).await?
+        {
+            loading["placeholder"] = json!(html.as_str());
+        }
+        if matches!(target, LazyTarget::Component) {
+            return Ok(loading);
+        }
+        let mut fields = Vec::new();
+        let body = &self.entries[index].children[node.slots.len()..];
+        let mut pending: Vec<_> = body.iter().rev().collect();
+        while let Some(&field) = pending.pop() {
+            let entry = &self.entries[field];
+            pending.extend(entry.children.iter().rev());
+            let (Some(_), Some(path)) = (entry.field(), &entry.path) else {
+                continue;
+            };
+            if !self.server_hidden(field, context, state).await? {
+                fields.push(path);
+            }
+        }
+        if !fields.is_empty() {
+            loading["fields"] = json!(fields);
+        }
+        Ok(loading)
     }
 
     pub(crate) async fn subscription(
@@ -1413,7 +1548,7 @@ impl Tree {
         context: &'f Context,
         state: &'f FormState,
     ) -> RenderFuture<'f> {
-        self.render_node(index, context, state, None)
+        self.render_node(index, context, state, None, false)
     }
 
     pub(crate) fn render_node<'f>(
@@ -1422,6 +1557,7 @@ impl Tree {
         context: &'f Context,
         state: &'f FormState,
         updates: Option<Subscription>,
+        loaded: bool,
     ) -> RenderFuture<'f> {
         // Keep the form renderer's stack frame out of every enclosing layout and repeater item.
         let entry = &self.entries[index];
@@ -1435,7 +1571,7 @@ impl Tree {
         match &*component.0 {
             Inner::Node(node) => Box::pin(async move {
                 let at = self.at(context, index);
-                let own = self.own(index, context, state).await?;
+                let mut own = self.own(index, context, state).await?;
 
                 // The browser hides and shows a component an `Expression` hides, so it needs its
                 // props and those of the components inside it.
@@ -1444,17 +1580,48 @@ impl Tree {
                     return Ok(entry.hidden_node());
                 }
 
-                let realtime = match updates {
-                    None if node.realtime.is_some() && !own.hidden && !inherited.hidden => {
-                        self.subscription(index, &at).await?
+                let mut result = Node {
+                    kind: node.kind.clone(),
+                    key: entry.key.clone(),
+                    hidden_when: own.hidden_when.take(),
+                    // Actions keep their natural width in a flex layout unless they opt in to growth.
+                    grow: node.is_action.then_some(false),
+                    column_span: node.column_span.clone(),
+                    ..Node::default()
+                }
+                .with_growth(node.grow.as_ref(), &at, state)
+                .await?;
+
+                if !loaded && let Some(target) = entry.lazy_target(&at, state).await? {
+                    result.lazy_loaded = Some(
+                        self.loading_placeholder(target, node, index, &at, context, state)
+                            .await?,
+                    );
+                    if matches!(target, LazyTarget::Component) {
+                        return Ok(result);
                     }
-                    updates => updates,
-                };
-                let polling_interval = self
-                    .polling_interval(index, &at.with_state(state.snapshot()))
-                    .await?;
+                }
+
+                if result.lazy_loaded.is_none() {
+                    result.realtime = match updates {
+                        None if node.realtime.is_some() && !own.hidden && !inherited.hidden => {
+                            self.subscription(index, &at).await?
+                        }
+                        updates => updates,
+                    };
+                    result.polling_interval = self
+                        .polling_interval(index, &at.with_state(state.snapshot()))
+                        .await?;
+                }
                 let (mut props, schema, schema_layout, items_from) = self
-                    .render_content(node, index, &at, context, state)
+                    .render_content(
+                        node,
+                        index,
+                        &at,
+                        context,
+                        state,
+                        result.lazy_loaded.is_some(),
+                    )
                     .await?;
                 let attributes =
                     attributes(&node.extra_attributes, node.id.as_deref(), &at, state).await?;
@@ -1469,26 +1636,15 @@ impl Tree {
                     }
                 }
 
-                Node {
-                    kind: node.kind.clone(),
+                Ok(Node {
                     surfaces: node.surfaces.render(&at.sharing(state)).await?,
-                    key: entry.key.clone(),
-                    hidden: false,
-                    hidden_when: own.hidden_when,
-                    // Actions keep their natural width in a flex layout unless they opt in to growth.
-                    grow: node.is_action.then_some(false),
-                    grow_when: None,
-                    realtime,
-                    polling_interval,
                     items_from,
                     props: props.values,
                     expressions: props.expressions,
                     schema,
                     schema_layout,
-                    column_span: node.column_span.clone(),
-                }
-                .with_growth(node.grow.as_ref(), &at, state)
-                .await
+                    ..result
+                })
             }),
             Inner::Form(form) => Box::pin(async move {
                 let own = self.own(index, context, state).await?;
@@ -1506,34 +1662,40 @@ impl Tree {
                 node.with_growth(form.grow.as_ref(), &self.at(context, index), state)
                     .await
             }),
-            Inner::Field(field) => Box::pin(async move {
-                let at = self.at(context, index);
-                let resolution = self.resolve_field(index, context, state).await?;
-                let mut node = field
-                    .render(&at, state, entry.key.clone(), resolution)
-                    .await?;
-
-                if !node.hidden {
-                    if let Some(schema) = field.item_schema().and_then(Prop::value) {
-                        field.validate_item_schema(schema.components.len(), Some(&node.props))?;
-                    } else if entry.dynamic {
-                        for &index in &entry.children {
-                            let item = &self.entries[index];
-                            if item.item.is_some() {
-                                field.validate_item_schema(
-                                    item.item_component_count,
-                                    Some(&node.props),
-                                )?;
-                            }
-                        }
-                    }
-                    node.surfaces = field.base().surfaces.render(&at.sharing(state)).await?;
-                    node.schema = self.render_all(&entry.children, context, state).await?;
-                }
-
-                Ok(node)
-            }),
+            Inner::Field(field) => Box::pin(self.render_field(index, &**field, context, state)),
         }
+    }
+
+    async fn render_field(
+        &self,
+        index: usize,
+        field: &dyn Field,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Node> {
+        let entry = &self.entries[index];
+        let at = self.at(context, index);
+        let resolution = self.resolve_field(index, context, state).await?;
+        let mut node = field
+            .render(&at, state, entry.key.clone(), resolution)
+            .await?;
+
+        if !node.hidden {
+            if let Some(schema) = field.item_schema().and_then(Prop::value) {
+                field.validate_item_schema(schema.components.len(), Some(&node.props))?;
+            } else if entry.dynamic {
+                for &index in &entry.children {
+                    let item = &self.entries[index];
+                    if item.item.is_some() {
+                        field.validate_item_schema(item.item_component_count, Some(&node.props))?;
+                    }
+                }
+            }
+            node.surfaces = field.base().surfaces.render(&at.sharing(state)).await?;
+            node.schema = self.render_all(&entry.children, context, state).await?;
+        }
+
+        Ok(node)
     }
 
     async fn render_content(
@@ -1543,12 +1705,18 @@ impl Tree {
         at: &Context,
         context: &Context,
         state: &FormState,
+        slots_only: bool,
     ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout, Option<String>)> {
         if let NodeProps::Invalid(error) = &node.props {
             return Err(laravel::Error::msg(*error));
         }
         let entry = &self.entries[index];
-        let schema = self.render_all(&entry.children, context, state).await?;
+        let children = if slots_only {
+            &entry.children[..node.slots.len()]
+        } else {
+            &entry.children
+        };
+        let schema = self.render_all(children, context, state).await?;
         let mut at = at.with_state(state.snapshot());
         if let Some(items) = &node.display_items {
             at.requires_read_only |= self
@@ -1557,7 +1725,7 @@ impl Tree {
                 .any(|&index| {
                     matches!(
                         self.entries[index].component.as_ref().map(|component| &*component.0),
-                        Some(Inner::Node(node)) if node.polling_interval.is_some() || node.realtime.is_some()
+                        Some(Inner::Node(node)) if node.polling_interval.is_some() || node.realtime.is_some() || node.lazy_loaded.is_some()
                     )
                 });
             return items.render(node, entry, &at, schema).await;
@@ -1568,6 +1736,12 @@ impl Tree {
             .with_overrides(node.columns.as_ref(), node.spacing);
         Ok((props, schema, layout, None))
     }
+}
+
+#[derive(Clone, Copy)]
+enum LazyTarget {
+    Component,
+    Schema,
 }
 
 type WalkFuture<'f> = Pin<Box<dyn Future<Output = laravel::Result<()>> + Send + 'f>>;
@@ -1600,6 +1774,36 @@ impl<'a> Children<'a> {
             defaults: schema.entry_scope(inherited),
             may_submit_when_hidden,
         }
+    }
+
+    fn bind_lazy_schema(
+        &self,
+        entries: &mut [Entry],
+        parent: Option<usize>,
+    ) -> laravel::Result<()> {
+        let Some(condition) = &self.body.lazy_loaded else {
+            return Ok(());
+        };
+        if condition.is_expression() {
+            return Err(laravel::Error::msg(
+                "lazy_loaded() does not accept an expression",
+            ));
+        }
+        if let Some(index) = parent
+            && let Some(Inner::Node(node)) = entries[index]
+                .component
+                .as_ref()
+                .map(|component| &*component.0)
+            && node.display_items.is_none()
+            && !self.defaults.display_only
+            && node.key.as_ref().is_some_and(|key| !key.trim().is_empty())
+        {
+            entries[index].lazy_schema = Some(Box::new(self.body.clone()));
+            return Ok(());
+        }
+        Err(laravel::Error::msg(
+            "a lazy child schema requires a keyed owner in an ordinary page or form",
+        ))
     }
 
     async fn subjects(
@@ -1768,7 +1972,7 @@ pub(crate) async fn resolve<'a>(
         Mode::Static => Default::default(),
     };
 
-    Ok(Tree {
+    let tree = Tree {
         entries,
         persistent: matches!(mode, Mode::Live { context, .. } if context.persistence != PersistenceMode::None),
         values,
@@ -1782,7 +1986,17 @@ pub(crate) async fn resolve<'a>(
         paths: Arc::new(paths),
         items: Arc::new(items),
         hidden_by_closure,
-    })
+    };
+    for (index, entry) in tree.entries.iter().enumerate() {
+        if matches!(entry.component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.lazy_loaded.is_some())
+            && !tree.polling_target(index)
+        {
+            return Err(laravel::Error::msg(
+                "lazy loading requires a keyed, read-only component in an ordinary page or form",
+            ));
+        }
+    }
+    Ok(tree)
 }
 
 /// The form's field paths, those withheld from the browser, the selectors of rendered items
@@ -1951,6 +2165,7 @@ fn walk<'f>(
     mode: Mode<'f>,
 ) -> WalkFuture<'f> {
     Box::pin(async move {
+        children.bind_lazy_schema(entries, parent)?;
         let (inherited, body) = children
             .subjects(entries, parent, keys, state, mode)
             .await?;
@@ -2023,9 +2238,6 @@ fn walk<'f>(
 
             match &*component.0 {
                 Inner::Node(node) => {
-                    if let NodeProps::Invalid(error) = node.props {
-                        return Err(laravel::Error::msg(error));
-                    }
                     walk_node(entries, node, here, keys, state, mode).await?;
                 }
                 Inner::Form(form) => {
@@ -2208,6 +2420,9 @@ async fn walk_node(
     state: &[String],
     mode: Mode<'_>,
 ) -> laravel::Result<()> {
+    if let NodeProps::Invalid(error) = node.props {
+        return Err(laravel::Error::msg(error));
+    }
     let key = node.key.as_deref().filter(|key| !key.is_empty());
     let state_path = node.nested_state_path().filter(|path| !path.is_empty());
     let mut inner_keys = key.map_or_else(|| keys.to_vec(), |key| with(keys, key));

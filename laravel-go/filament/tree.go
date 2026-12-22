@@ -107,6 +107,7 @@ type entry struct {
 	parent       int
 	children     []int
 	schemaLayout schemaLayout
+	lazySchema   *Schema
 	entryScope   entryScope
 	// A callback anywhere above this component can replace it on a live update.
 	fromDynamicSchema bool
@@ -251,6 +252,12 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 	resolved.index()
 	if err := resolved.appendSuffixActions(mode); err != nil {
 		return nil, err
+	}
+	for index := range resolved.entries {
+		entry := &resolved.entries[index]
+		if settings := settingsOf(entry.component); settings.hasLazyLoadingConfiguration() && (strings.TrimSpace(settings.key) == "" || entry.direct || !resolved.readOnlyBranch(index)) {
+			return nil, errors.New("filament: lazy loading requires a keyed, read-only component in an ordinary page or form")
+		}
 	}
 	targets := resolved
 	if mode.live {
@@ -457,6 +464,16 @@ func (t *tree) inForm(parent int) bool {
 }
 
 func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inherited resolveMode, slots ...*slot) error {
+	if schema.hasLazyLoadingConfiguration() {
+		var owner *componentSettings
+		if parent >= 0 {
+			owner = settingsOf(t.entries[parent].component)
+		}
+		if owner == nil || strings.TrimSpace(owner.key) == "" || inherited.direct || inherited.entryScope.displayItem {
+			return errors.New("filament: a lazy child schema requires a keyed owner in an ordinary page or form")
+		}
+		t.entries[parent].lazySchema = schema
+	}
 	body := inherited
 	// A dynamic body doesn't build its owner's independently declared slots.
 	if parent >= 0 && t.entries[parent].dynamic {
@@ -551,6 +568,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		}
 		place := where{container: statePath, entryScope: mode.entryScope}
 		if mode.entryScope.displayItem {
+			if settingsOf(component).hasLazyLoadingConfiguration() {
+				return errors.New("filament: lazy load the display collection instead of an individual display item")
+			}
 			if settingsOf(component).hasPollingConfiguration() {
 				return errors.New("filament: poll the display collection instead of an individual display item")
 			}

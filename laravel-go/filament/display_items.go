@@ -115,7 +115,7 @@ func (t *tree) renderDisplayItems(ctx *Context, ownerIndex int, component Displa
 	requiresReadOnly := t.requiresReadOnly
 	for ancestor := ownerIndex; ancestor >= 0 && !requiresReadOnly; ancestor = t.entries[ancestor].parent {
 		settings := settingsOf(t.entries[ancestor].component)
-		requiresReadOnly = settings.hasPollingConfiguration() || settings.hasRealtimeConfiguration()
+		requiresReadOnly = settings.hasPollingConfiguration() || settings.hasRealtimeConfiguration() || settings.hasLazyLoadingConfiguration()
 	}
 
 	var keys []reflect.Value

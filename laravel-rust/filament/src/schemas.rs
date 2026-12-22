@@ -42,7 +42,7 @@ use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, FormState};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
 use crate::tree::lock;
-use crate::{Alignment, Context, Subject, Upload};
+use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
 pub use badge::Badge;
 pub use button::Button;
@@ -135,13 +135,15 @@ pub struct Schema {
     pub(crate) components: Arc<Vec<Component>>,
     pub(crate) layout: SchemaLayout,
     pub(crate) subject: Option<Subject>,
+    pub(crate) lazy_loaded: Option<Arc<Prop<bool>>>,
+    pub(crate) loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
     from_state: Option<bool>,
     inline_label: Option<bool>,
 }
 
 impl Schema {
     /// Creates a one-column schema from an array, a vector or a tuple of up to 16 items.
-    /// Strings and [`HtmlString`](crate::HtmlString) values become [`Text`] components.
+    /// Strings and [`HtmlString`] values become [`Text`] components.
     #[must_use]
     pub fn new(components: impl Into<Self>) -> Self {
         components.into()
@@ -182,9 +184,33 @@ impl Schema {
             components: Arc::new(components.into_iter().map(Into::into).collect()),
             layout: SchemaLayout::default(),
             subject: None,
+            lazy_loaded: None,
+            loading_placeholder: None,
             from_state: None,
             inline_label: None,
         }
+    }
+
+    /// Defers rendering a keyed owner's child schema without deferring form state or validation.
+    #[must_use]
+    pub fn lazy_loaded(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        self.lazy_loaded = (condition.value() != Some(&false)).then(|| Arc::new(condition));
+        self
+    }
+
+    /// Shows decorative HTML while loading. A callback may return `None` for the default indicator.
+    #[must_use]
+    pub fn loading_placeholder(mut self, placeholder: impl Into<Prop<Option<HtmlString>>>) -> Self {
+        self.loading_placeholder = Some(Arc::new(placeholder.into()));
+        self
+    }
+
+    /// Restores the default loading indicator.
+    #[must_use]
+    pub fn without_loading_placeholder(mut self) -> Self {
+        self.loading_placeholder = None;
+        self
     }
 
     /// Updates column counts with a number for [`Breakpoint::Lg`] or an array of
@@ -354,6 +380,7 @@ where
 
 /// Adds the builders that every component shares, which
 /// [`CustomComponent`](crate::schemas::CustomComponent) has, to `$type`: `key()`, `state_path()`,
+/// `lazy_loaded()`, `lazy_loading_placeholder()`, `without_lazy_loading_placeholder()`,
 /// `realtime()`, `poll()`, `without_polling()`, `subject_key()`, `without_subject_key()`,
 /// `column_span()`, `column_span_full()`, `schema()`, `columns()`, `gap()`, `after_state_updated()`,
 /// `id()`, `without_id()`, `extra_attributes()`, `merge_extra_attributes()`, `hidden()`, `visible()` and `disabled()`. `$type` keeps them in a `component` field holding a `CustomComponent`, and sets
@@ -416,6 +443,27 @@ macro_rules! component_builders {
         $crate::__persistence_component_builders!($type);
         $crate::component_builders!(@display $type);
         impl $type {
+            /// Defers this keyed, read-only component until it enters the viewport.
+            #[must_use]
+            pub fn lazy_loaded(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
+                self.component = self.component.lazy_loaded(condition);
+                self
+            }
+
+            /// Shows decorative HTML while loading this component.
+            #[must_use]
+            pub fn lazy_loading_placeholder(mut self, placeholder: impl Into<$crate::props::Prop<Option<$crate::HtmlString>>>) -> Self {
+                self.component = self.component.lazy_loading_placeholder(placeholder);
+                self
+            }
+
+            /// Restores the default loading indicator.
+            #[must_use]
+            pub fn without_lazy_loading_placeholder(mut self) -> Self {
+                self.component = self.component.without_lazy_loading_placeholder();
+                self
+            }
+
             /// Refreshes this keyed, read-only page component when its subject changes.
             #[must_use]
             pub fn realtime(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
@@ -750,6 +798,8 @@ pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) relationship_condition: Option<Arc<Prop<bool>>>,
     pub(crate) realtime: Option<Arc<Prop<bool>>>,
+    pub(crate) lazy_loaded: Option<Arc<Prop<bool>>>,
+    pub(crate) lazy_loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
     pub(crate) polling_interval: Option<Arc<Prop<Option<Duration>>>>,
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
     pub(crate) subject: Option<Subject>,
@@ -885,6 +935,8 @@ impl CustomComponent {
             #[cfg(feature = "database")]
             relationship_condition: None,
             realtime: None,
+            lazy_loaded: None,
+            lazy_loading_placeholder: None,
             polling_interval: None,
             subject_key: None,
             subject: None,
@@ -990,6 +1042,9 @@ impl CustomComponent {
         problems.extend(self.relationship_binding.problems(None));
         if self.realtime.as_deref().is_some_and(Prop::is_expression) {
             problems.push("realtime() does not accept an expression".to_owned());
+        }
+        if self.lazy_loaded.as_deref().is_some_and(Prop::is_expression) {
+            problems.push("lazy_loaded() does not accept an expression".to_owned());
         }
         if let Some(interval) = self.polling_interval.as_deref() {
             if interval.is_expression() {
@@ -1225,6 +1280,31 @@ impl CustomComponent {
     #[must_use]
     pub fn without_grow(mut self) -> Self {
         self.grow = None;
+        self
+    }
+
+    /// Defers this keyed, read-only component until it enters the viewport.
+    #[must_use]
+    pub fn lazy_loaded(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = condition.into();
+        self.lazy_loaded = (condition.value() != Some(&false)).then(|| Arc::new(condition));
+        self
+    }
+
+    /// Shows decorative HTML while loading. A callback may return `None` for the default indicator.
+    #[must_use]
+    pub fn lazy_loading_placeholder(
+        mut self,
+        placeholder: impl Into<Prop<Option<HtmlString>>>,
+    ) -> Self {
+        self.lazy_loading_placeholder = Some(Arc::new(placeholder.into()));
+        self
+    }
+
+    /// Restores the default loading indicator.
+    #[must_use]
+    pub fn without_lazy_loading_placeholder(mut self) -> Self {
+        self.lazy_loading_placeholder = None;
         self
     }
 
@@ -1910,6 +1990,8 @@ pub(crate) struct Node {
     pub(crate) realtime: Option<crate::realtime::Subscription>,
     #[serde(rename = "pollingInterval", skip_serializing_if = "Option::is_none")]
     pub(crate) polling_interval: Option<u32>,
+    #[serde(rename = "lazyLoaded", skip_serializing_if = "Option::is_none")]
+    pub(crate) lazy_loaded: Option<Value>,
     #[serde(rename = "itemsFrom", skip_serializing_if = "Option::is_none")]
     pub(crate) items_from: Option<String>,
     pub(crate) props: Map<String, Value>,

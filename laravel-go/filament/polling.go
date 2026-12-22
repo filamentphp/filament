@@ -84,7 +84,7 @@ func (t *tree) poll(ctx context.Context, key string, state *FormState) (node wir
 		return node, false, nil
 	}
 
-	node, err = t.render(ctx, index, state, nil)
+	node, err = t.render(ctx, index, state, &targetRead{})
 
 	return node, true, err
 }

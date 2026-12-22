@@ -9,6 +9,7 @@ import {
     textInput,
     form,
 } from './support/schema'
+import { delay, type Server } from './support/server'
 
 const meta = {
     title: 'Layout/Other',
@@ -17,6 +18,32 @@ const meta = {
 
 export default meta
 type Story = StoryObj<typeof meta>
+
+export const LazyLoading: Story = {
+    parameters: {
+        server: (async ({ component: key }) => {
+            await delay(1500)
+            return {
+                result: component(
+                    'section',
+                    { heading: 'Sales', description: null },
+                    { key, schema: [text('Revenue this month: £12,640')] },
+                ),
+            }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            schema={[
+                component(
+                    'section',
+                    { heading: 'Sales', description: null },
+                    { key: 'sales', lazyLoaded: { target: 'schema' } },
+                ),
+            ]}
+        />
+    ),
+}
 
 /** `simple-header` heads simple pages such as sign-in, with a subheading schema. */
 export const SimpleHeader: Story = {
