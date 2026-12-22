@@ -134,7 +134,7 @@ trait HasBulkActions
         if (! $this->shouldCheckIndividualTableRecordSelectability()) {
             if (! $this->getTable()->hasQuery()) {
                 /** @phpstan-ignore-next-line */
-                return $this->getTableRecords()->keys()->map(fn ($key): string => (string) $key)->all();
+                return $this->getTableRecords()->keys()->map(static fn ($key): string => (string) $key)->all();
             }
 
             if ($this->getTable()->selectsCurrentPageOnly()) {
