@@ -118,6 +118,7 @@ test('a search uses only its embedded copy’s draft and cannot submit it', asyn
                         name: 'owner',
                         label: 'Owner',
                         options: [],
+                        searchable: true,
                         searchesServer: true,
                         searchDebounce: 0,
                     },
