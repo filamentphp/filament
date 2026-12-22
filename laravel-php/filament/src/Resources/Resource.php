@@ -498,7 +498,8 @@ class Resource
 
     /**
      * @internal
-     * @param array<string, mixed> $data
+     *
+     * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
     public function filterActionResult(Model $record, array $data): array

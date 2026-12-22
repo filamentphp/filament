@@ -17,6 +17,7 @@ use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
 use LogicException;
 use RuntimeException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
@@ -99,6 +100,7 @@ it('recovers a lost response without repeating the refund and filters the origin
 
 it('requires a new request for changed inputs and targets', function (): void {
     $this->refund->attempt(42, $this->input, $this->requestId);
+
     foreach ([[43, $this->input], [42, $this->case['changedInput']]] as [$target, $input]) {
         expect(fn () => $this->refund->attempt($target, $input, $this->requestId))
             ->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe($this->case['mismatch']));
@@ -117,7 +119,7 @@ it('never executes again after an ambiguous provider response', function (): voi
     $reference = DB::table('provider_calls')->value('reference');
     expect($reference)->not->toBe($this->requestId);
     $receipts = app(ActionReceipts::class);
-    expect(fn () => $receipts->resolve($reference, 'success', ''))->toThrow(\InvalidArgumentException::class)
+    expect(fn () => $receipts->resolve($reference, 'success', ''))->toThrow(InvalidArgumentException::class)
         ->and($receipts->resolve($reference, 'success', 'provider-123', $this->case['result']))->toBeTrue()
         ->and($receipts->resolve($reference, 'failure', 'late'))->toBeFalse()
         ->and($this->refund->result($this->requestId)->data)->toBe($this->case['result'])
@@ -246,6 +248,7 @@ it('does not use a surrounding record as the target of a recordless action', fun
         ->authorizeResultUsing(static fn (?string $key): bool => $key === null)]);
     $action = $this->orders->getAction('sync')->subject(Order::findOrFail(42));
     Panel::make('staff')->pages([Page::make('orders')->content([$action])])->register();
+
     foreach ($this->case['pageChecks'] as $check) {
         $this->postJson('/staff/orders', ['component' => 'sync', 'method' => $check['method'], 'arguments' => (object) $check['arguments']])
             ->assertStatus($check['status']);

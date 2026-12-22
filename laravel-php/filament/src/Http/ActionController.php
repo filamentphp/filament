@@ -29,6 +29,7 @@ class ActionController
         $api = $action->getApi() ?? abort(404);
         abort_if($request->getQueryString() !== null, 400);
         $requestId = $request->route('requestId');
+
         if (is_string($requestId)) {
             abort_unless(ActionReceipts::isValidRequestId($requestId), 400);
 
@@ -52,8 +53,10 @@ class ActionController
         }
 
         $requestId = null;
+
         if (property_exists($meta, 'requestId')) {
             $requestId = $meta->requestId;
+
             if (! is_string($requestId) || ! ActionReceipts::isValidRequestId($requestId)) {
                 abort(400);
             }

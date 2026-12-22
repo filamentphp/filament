@@ -265,6 +265,7 @@ it('checks an HTTP receipt against current access without repeating a stale writ
             'readIdentifier' => $case['identifier'] === 'original' ? $original : $read(),
         ]);
         $response->assertStatus($case['status']);
+
         if (isset($case['outcome'])) {
             $response->assertJsonPath('meta.outcome', $case['outcome'])->assertJsonPath('meta.result', $case['result'] ?? null);
         }

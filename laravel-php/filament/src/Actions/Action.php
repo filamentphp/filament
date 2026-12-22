@@ -507,6 +507,7 @@ class Action extends ActionTrigger
         }
 
         $started = false;
+
         try {
             $result = $this->withCurrentRecord($key, null, $identifier, static function (Action $action, Model $record) use ($context, $key, $input, $api, $receipt, &$started): mixed {
                 $data = $api->validateInput($context, $action, $record, $action->actionSchema, $input);
@@ -640,6 +641,7 @@ class Action extends ActionTrigger
         }
 
         $named = ['data' => $data, 'user' => $user];
+
         if ($receipt !== null) {
             $named['receiptId'] = $receipt->id;
         }

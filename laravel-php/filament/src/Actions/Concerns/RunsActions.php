@@ -212,8 +212,10 @@ trait RunsActions
 
         $receipt = null;
         $target = null;
+
         if ($this->isRetryable()) {
             $requestId = $arguments['requestId'] ?? null;
+
             if (! is_string($requestId)) {
                 abort(422);
             }

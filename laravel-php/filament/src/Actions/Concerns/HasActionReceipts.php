@@ -82,6 +82,7 @@ trait HasActionReceipts
 
             $subject = $context->getSubject();
             $key = $subject instanceof $model && $subject->exists ? $subject->getKey() : null;
+
             if (! is_int($key) && ! is_string($key)) {
                 abort(404);
             }
@@ -124,7 +125,7 @@ trait HasActionReceipts
     }
 
     /**
-     * @param array<array-key, mixed> $data
+     * @param  array<array-key, mixed>  $data
      * @return array{ActionReceipt, bool}
      */
     private function claimReceipt(int | string | null $key, array $data, string $requestId, ?string $readIdentifier, bool $api = false): array
@@ -158,7 +159,8 @@ trait HasActionReceipts
         }
 
         $projection = $this->resultDataUsing === null ? [] : app()->call($this->resultDataUsing, ['result' => $result]);
-        if (! is_array($projection) || array_filter(array_keys($projection), 'is_int') !== []) {
+
+        if (! is_array($projection) || array_filter(array_keys($projection), is_int(...)) !== []) {
             throw new LogicException('Action results must be an array of named values.');
         }
 
@@ -179,6 +181,7 @@ trait HasActionReceipts
         [$receipt, $stored] = app(ActionReceipts::class)->find($identity['scope'], $requestId);
         abort_unless($stored['action'] === $identity['action'] && $stored['resource'] === $identity['resource'], 404);
         $key = $stored['target'];
+
         if (! is_string($key) && $key !== null) {
             abort(404);
         }
@@ -210,6 +213,7 @@ trait HasActionReceipts
         $user = Context::currentUser() ?? throw new AuthenticationException;
         $tenant = request()->attributes->get('filament.tenant');
         $identifier = $user->getAuthIdentifier();
+
         if ((! is_int($identifier) && ! is_string($identifier)) || blank($identifier)) {
             throw new AuthenticationException;
         }
@@ -230,6 +234,7 @@ trait HasActionReceipts
     {
         // Building the scoped query also verifies tenancy for recordless actions.
         $query = $resource->scopedQuery();
+
         if ($data !== null && $query->getConnection()->transactionLevel() !== 0) {
             throw new LogicException('Start a retryable action outside the resource transaction.');
         }

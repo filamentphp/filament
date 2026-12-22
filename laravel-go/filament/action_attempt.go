@@ -502,7 +502,8 @@ func (b receiptBinding[Input, Result]) methods(target func(*Context) (any, error
 		}),
 		result: NewMethod(func(ctx *Context, args struct {
 			RequestID string `json:"requestId"`
-		}) (ActionReceipt, error) {
+		},
+		) (ActionReceipt, error) {
 			return b.result(ctx.Context, args.RequestID)
 		}),
 	}

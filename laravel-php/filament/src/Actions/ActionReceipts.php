@@ -23,8 +23,9 @@ class ActionReceipts
 
     /**
      * @internal
-     * @param array<string, mixed> $identity
-     * @param array<array-key, mixed> $data
+     *
+     * @param  array<string, mixed>  $identity
+     * @param  array<array-key, mixed>  $data
      * @return array{ActionReceipt, bool}
      */
     public function claim(array $identity, array $data, ?string $requestId = null, bool $accepted = false): array
@@ -65,7 +66,8 @@ class ActionReceipts
 
     /**
      * @internal
-     * @param array<string, mixed> $scope
+     *
+     * @param  array<string, mixed>  $scope
      * @return array{ActionReceipt, array<string, mixed>}
      */
     public function find(array $scope, string $requestId): array
@@ -77,6 +79,7 @@ class ActionReceipts
 
     /**
      * @internal
+     *
      * @return array<string, mixed> | null
      */
     public function acceptedIdentity(string $id): ?array
@@ -99,7 +102,8 @@ class ActionReceipts
 
     /**
      * @internal
-     * @param array<string, mixed> $data
+     *
+     * @param  array<string, mixed>  $data
      */
     public function settle(string $id, string $outcome, array $data = [], bool $accepted = false, ?string $evidence = null): bool
     {
