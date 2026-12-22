@@ -1,0 +1,55 @@
+<?php
+
+use Filament\Actions\Action;
+use Filament\Context;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\KeyValue;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Schemas\Components\Modal;
+use Illuminate\Http\Request;
+use Illuminate\Support\Fluent;
+
+it('fills rows from PHP maps, objects and collections', function (mixed $state, array $rows): void {
+    // Encoding compares the objects' contents without loosening types.
+    expect(json_encode(KeyValue::make('meta')->fillValue(new Context(Request::create('/')), $state)))->toBe(json_encode($rows));
+})->with([
+    'integer keys' => [[7 => 'A', 9 => 'B'], [['key' => '7', 'value' => 'A'], ['key' => '9', 'value' => 'B']]],
+    'decoded JSON object resembling rows' => [json_decode('{"0":{"key":"sku","value":"ABC"}}'), [['key' => '0', 'value' => json_decode('{"key":"sku","value":"ABC"}')]]],
+    'collection of fluent rows' => [collect([new Fluent(['key' => 'a', 'value' => 1])]), [['key' => 'a', 'value' => 1]]],
+    'nothing' => [null, [[]]],
+]);
+
+it('rejects state that is not a map or a list of rows', function (): void {
+    KeyValue::make('meta')->fillValue(new Context(Request::create('/')), '{"a":1}');
+})->throws(LogicException::class, 'requires a map of keys to values or a list of rows');
+
+it('rejects `relationship()`', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([KeyValue::make('meta')->relationship('meta')]),
+    ])])->register();
+})->throws(LogicException::class, "doesn't support relationship()");
+
+it('customizes its buttons like other actions', function (string $operation, string $item, array $arguments, array $keys): void {
+    $field = KeyValue::make('meta')->reorderable();
+    $field->{$operation . 'Action'}(static function (Action $action) use ($operation): void {
+        $action->modal(Modal::make()->heading('Confirm ' . $operation));
+    });
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['meta' => ['a' => 'A', 'b' => 'B']])->schema([$field]),
+    ])])->register();
+
+    $state = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonFragment(['heading' => 'Confirm ' . $operation])
+        ->json('props.page.schema.0.props.state');
+    $response = $this->postJson('/admin/settings', [
+        'component' => 'form.meta.' . $item . '@' . $operation . 'Button.button', 'method' => 'action', 'state' => $state, 'arguments' => (object) $arguments,
+    ])->assertOk();
+    $state = array_replace($state, $response->json('state'));
+
+    expect(array_map(static fn (string $row): string => $state['meta.' . $row . '.key'], $state['meta']))->toBe($keys);
+})->with([
+    'add' => ['add', '', [], ['a', 'b', '']],
+    'delete' => ['delete', '0.', [], ['b']],
+    'reorder' => ['reorder', '0.', ['items' => ['1', '0']], ['b', 'a']],
+]);

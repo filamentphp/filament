@@ -17,6 +17,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -893,6 +894,7 @@ class ConformanceFixture
             static::textEntriesPage(),
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
+            static::keyValuePage(),
             Page::make('form-settings')->content([
                 Form::make('draft')->key('shown')->extraAttributes(['class' => 'compact', 'data-step' => 'one'])->schema([TextInput::make('name')]),
                 Form::make('concealed')->hidden()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
@@ -1063,6 +1065,45 @@ class ConformanceFixture
                     RepeatableEntry::make('teams')->schema([TextEntry::make('/contacts.0.name')]),
                 ])),
         ]));
+    }
+
+    protected static function keyValuePage(): Page
+    {
+        return Page::make('key-value')->content([
+            static::recordingForm('defaults', [KeyValue::make('meta')]),
+            static::recordingForm('filled', [
+                KeyValue::make('map'),
+                KeyValue::make('rows')->required(),
+            ])->fillUsing(static fn (): array => [
+                'map' => ['count' => 5, 'active' => true, 'stock' => 0, 'sold' => false, 'note' => null],
+                'rows' => [['key' => 'b', 'value' => 'B'], ['key' => 'a', 'value' => 'A']],
+            ]),
+            static::recordingForm('custom', [
+                TextInput::make('mode'),
+                KeyValue::make('meta')
+                    ->keyLabel('Property')
+                    ->valueLabel(Expression::when(Expression::state('mode')->is('price'), then: 'Price', otherwise: ' '))
+                    ->keyPlaceholder('Name')
+                    ->valuePlaceholder(static fn (Context $context): string => 'Mode ' . $context->getString('mode'))
+                    ->addActionLabel('Add property')
+                    ->deleteActionLabel('Remove property')
+                    ->reorderActionLabel('Move property')
+                    ->reorderable()
+                    ->editableKeys(false)
+                    ->editableValues(Expression::state('mode')->isNot('locked')),
+            ])->fillUsing(static fn (): array => ['mode' => 'price', 'meta' => ['cost' => 5]]),
+            static::recordingForm('fixed', [KeyValue::make('meta')->addable(false)->deletable(false)])
+                ->fillUsing(static fn (): array => ['meta' => ['a' => 'A', 'b' => 'B']]),
+            static::recordingForm('products', [
+                Repeater::make('products')->defaultItems(0)->schema([KeyValue::make('meta')->reorderable()]),
+            ]),
+            Form::make('rejected')->schema([
+                Repeater::make('products')->defaultItems(0)->schema([KeyValue::make('meta')]),
+            ])->submitUsing(static fn (): never => throw ValidationException::withMessages([
+                'products.0.meta.1.key' => 'Reserved.',
+                'products.0.meta.2.key' => 'Unknown row.',
+            ])),
+        ]);
     }
 
     protected static function keyValueEntriesPage(): Page

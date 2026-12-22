@@ -121,6 +121,17 @@ abstract class Field extends Component implements RendersDisabledState
         return null;
     }
 
+    /**
+     * Whether one item belongs in the submitted list, for a field with an item schema. `$item` holds the values its fields
+     * submit. The form leaves out the others and still maps a handler's errors to the right items.
+     *
+     * @param  array<array-key, mixed>  $item
+     */
+    public function shouldSubmitItem(array $item): bool
+    {
+        return true;
+    }
+
     public function getItemIdentity(): ?string
     {
         return ($this->getRelationship() !== null && $this->getItemSchema() !== null) ? '_record' : null;

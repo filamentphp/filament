@@ -2038,6 +2038,12 @@ class Form extends Component
             /** @var Field $field */
             $field = $entries[0]->component;
             $keyed = Items::keyed($values->get($path));
+
+            foreach ($entries as $entry) {
+                /** @var Field $collection */
+                $collection = $entry->component;
+                $keyed = array_filter($keyed, $collection->shouldSubmitItem(...));
+            }
             $items = array_values($keyed);
 
             // A simple repeater's items each become the value of the one field they hold.
