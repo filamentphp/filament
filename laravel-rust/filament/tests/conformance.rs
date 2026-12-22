@@ -1774,19 +1774,17 @@ fn option_predicates() -> Page {
 }
 
 fn regressions_page() -> Page {
-    let options = || {
+    fn options() -> Vec<SelectOption> {
         vec![
             SelectOption::new("0", "Zero"),
             SelectOption::new("00", "Double zero"),
             SelectOption::new("01", "Leading one"),
             SelectOption::new("1", "One"),
         ]
-    };
-    let resolve = move |_: Context, _: Vec<String>| async move { Ok(options()) };
+    }
+    let resolve = |_: Context, _: Vec<String>| async { Ok(options()) };
     let remote =
-        SelectOptions::remote(
-            move |_, search| async move { Ok(search.map_or_default(|_| options())) },
-        );
+        SelectOptions::remote(|_, search| async move { Ok(search.map_or_default(|_| options())) });
     let owners = |key: &str, order: [&'static str; 2]| {
         let mut schema = vec![
             Component::from(TextInput::new("mode").default("a").live(true)),
@@ -5433,13 +5431,17 @@ fn directory() -> Schema {
         Form::new("filters").submit_action(false).schema((
             TextInput::new("country"),
             Select::new("owner")
-                .get_search_results_using(|context: Context, search: String| async move {
+                .searchable(true)
+                .options(SelectOptions::remote(|context, search| async move {
+                    let Some(search) = search else {
+                        return Ok(Vec::new());
+                    };
                     let country = context.get_string("country").unwrap_or_default();
                     Ok(vec![SelectOption::new(
                         "1",
                         format!("{search} in {country}"),
                     )])
-                })
+                }))
                 .get_option_labels_using(|_, _: Vec<String>| async { Ok(Vec::new()) }),
         )),
         CustomComponent::new("directory", json!({}))

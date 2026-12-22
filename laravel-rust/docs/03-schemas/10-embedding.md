@@ -61,7 +61,7 @@ Call `register()` on a named schema in your application's web routes. This regis
 
 ```rust
 use filament::{Context, Schema};
-use filament::forms::{Form, Select, SelectOption, TextInput};
+use filament::forms::{Form, Select, SelectOption, SelectOptions, TextInput};
 use laravel::Application;
 use laravel::auth::Authenticate;
 
@@ -82,12 +82,14 @@ Application::configure()
                     .schema((
                         TextInput::new("country"),
                         Select::new("city")
-                            .get_search_results_using(|context: Context, search: String| async move {
+                            .searchable(true)
+                            .options(SelectOptions::remote(|context, search| async move {
+                                let Some(search) = search else { return Ok(Vec::new()) };
                                 Ok(cities(&context).into_iter()
                                     .filter(|city| city.to_lowercase().contains(&search.to_lowercase()))
                                     .map(|city| SelectOption::new(city, city))
                                     .collect())
-                            })
+                            }))
                             .get_option_labels_using(|context: Context, values: Vec<String>| async move {
                                 Ok(cities(&context).into_iter()
                                     .filter(|city| values.iter().any(|value| value == city))

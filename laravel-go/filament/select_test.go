@@ -682,7 +682,7 @@ func TestASelectOnlyExposesItsLastSearchMethod(t *testing.T) {
 
 func TestASelectCanBrowsePagesWithoutAllowingTextSearch(t *testing.T) {
 	calls := 0
-	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+	client := newRawInputPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewSelect("owner").Options(people).
 			Options(func(_ *filament.Context, search *string, page, perPage int) (forms.SelectOptionPage, error) {
 				calls++

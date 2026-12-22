@@ -2736,8 +2736,12 @@ func conformanceDirectory() *filament.Schema {
 	return filament.NewSchema(
 		forms.NewForm("filters").SubmitAction(false).Schema([]filament.Component{
 			forms.NewTextInput("country"),
-			forms.NewSelect("owner").GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
-				return []forms.SelectOption{forms.NewSelectOption("1", search+" in "+ctx.String("country"))}, nil
+			forms.NewSelect("owner").Searchable(true).Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+				if search == nil {
+					return nil, nil
+				}
+
+				return []forms.SelectOption{forms.NewSelectOption("1", *search+" in "+ctx.String("country"))}, nil
 			}).GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { return nil, nil }),
 		}),
 		newConformanceNode("directory", "summary", map[string]filament.Method{

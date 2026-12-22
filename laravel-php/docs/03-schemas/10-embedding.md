@@ -75,7 +75,8 @@ Route::middleware('auth')->group(static function (): void {
                 ->schema([
                     TextInput::make('country'),
                     Select::make('city')
-                        ->getSearchResultsUsing(static fn (Context $context, string $search): array => array_filter(
+                        ->searchable()
+                        ->options(static fn (Context $context, ?string $search): array => $search === null ? [] : array_filter(
                             $cities[$context->get('country')] ?? [],
                             static fn (string $city): bool => stripos($city, $search) !== false,
                         ))

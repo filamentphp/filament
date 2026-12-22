@@ -103,7 +103,8 @@ it('passes the shared HTTP contract', function (string $name): void {
         Form::make('filters')->submitAction(false)->schema([
             TextInput::make('country'),
             Select::make('owner')
-                ->getSearchResultsUsing(static fn (Context $context, string $search): array => ['1' => $search . ' in ' . $context->get('country')])
+                ->searchable()
+                ->options(static fn (Context $context, ?string $search): array => $search === null ? [] : ['1' => $search . ' in ' . $context->get('country')])
                 ->getOptionLabelsUsing(static fn (): array => []),
         ]),
         app(ConformanceNode::class, ['type' => 'directory'])->key('summary')->methods([

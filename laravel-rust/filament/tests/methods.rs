@@ -127,9 +127,10 @@ async fn embedded_panel_schemas_revalidate_lazy_reads_and_reject_actions_and_upl
         Form::new("filters")
             .submit_action(false)
             .schema([Select::new("owner")
-                .get_search_results_using(|_, search: String| async move {
-                    Ok(vec![SelectOption::new("1", search)])
-                })
+                .searchable(true)
+                .options(SelectOptions::remote(|_, search| async move {
+                    Ok(search.map_or_default(|search| vec![SelectOption::new("1", search)]))
+                }))
                 .get_option_labels_using(|_, _: Vec<String>| async { Ok(Vec::new()) })]),
         Action::new("preview").action(Method::new(|_, _: Value| async { Ok("unexpected action") })),
     ))
