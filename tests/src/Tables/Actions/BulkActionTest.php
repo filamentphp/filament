@@ -11,6 +11,7 @@ use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Livewire\CustomDataTable;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Livewire\SelectablePostsTable;
 use Filament\Tests\Fixtures\Livewire\TicketDepartmentsReorderableTable;
@@ -1161,6 +1162,12 @@ describe('selectability and individual authorization', function (): void {
         expect($keys)->toEqualCanonicalizing(
             $posts->pluck('id')->map(fn (int $id): string => (string) $id)->all(),
         );
+    });
+
+    it('returns string keys from `getAllSelectableTableRecordKeys()` for custom data', function (): void {
+        $keys = livewire(CustomDataTable::class)->instance()->getAllSelectableTableRecordKeys();
+
+        expect($keys)->toBe(['1', '2', '3']);
     });
 
     it('only counts selectable records in `getAllSelectableTableRecordsCount()`', function (): void {
