@@ -168,3 +168,84 @@ for (const nested of [false, true]) {
         ).toBeFocused()
     })
 }
+
+for (const local of [true, false]) {
+    test(`deleting the last key-value row ${local ? 'in the browser' : 'on the server'} leaves a blank one`, async (context) => {
+        const requests = []
+        const page = await renderRepeater(
+            context,
+            (route) => {
+                const request = route.request().postDataJSON()
+                requests.push(request)
+
+                return route.fulfill({
+                    json:
+                        request.method === 'delete'
+                            ? {
+                                  result: null,
+                                  state: {
+                                      meta: ['n'],
+                                      'meta.n.key': '',
+                                      'meta.n.value': null,
+                                  },
+                                  nodes: { 'settings.meta': keyValue(['n']) },
+                              }
+                            : { result: null },
+                })
+            },
+            {
+                component: keyValue(['x']),
+                state: {
+                    meta: ['x'],
+                    'meta.x.key': 'size',
+                    'meta.x.value': 5,
+                },
+                localItems: {
+                    limit: 10,
+                    fields: {
+                        meta: {
+                            limit: 5,
+                            mode: local ? 'create' : 'existing',
+                        },
+                    },
+                    ...(local && {
+                        schema: [keyValue(['__fi__'])],
+                        state: {
+                            'meta.__fi__.key': '',
+                            'meta.__fi__.value': null,
+                        },
+                    }),
+                },
+                strict: true,
+            },
+        )
+        await page
+            .getByRole('button', { name: 'Remove property item 1 of metadata' })
+            .click()
+        const key = page.getByRole('textbox', { name: 'Property' })
+        await expect(key).toHaveCount(1)
+        await expect(key).toHaveValue('')
+        await expect(
+            page.getByRole('textbox', { name: 'Setting' }),
+        ).toHaveValue('')
+        await expect(
+            page.getByRole('button', { name: 'Add property' }),
+        ).toBeFocused()
+        assert.deepEqual(
+            requests.map(({ method }) => method),
+            local ? [] : ['delete'],
+        )
+
+        await key.fill('color')
+        await page.getByRole('button', { name: 'Save', exact: true }).click()
+        await expect.poll(() => requests.at(-1)?.method).toBe('submit')
+        const { state } = requests.at(-1)
+        const [item] = state.meta
+        assert.notEqual(item, 'x')
+        assert.deepEqual(state, {
+            meta: [item],
+            [`meta.${item}.key`]: 'color',
+            [`meta.${item}.value`]: null,
+        })
+    })
+}

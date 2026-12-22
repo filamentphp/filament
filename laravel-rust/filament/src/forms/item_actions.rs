@@ -281,6 +281,11 @@ pub(super) trait HasItemActions: Field {
 
     fn button_label(&self, operation: RepeaterAction) -> ButtonLabel;
 
+    /// Whether deleting the last item leaves an empty one.
+    fn keeps_item(&self) -> bool {
+        false
+    }
+
     /// The most items a valid value holds, at which nothing more can be added.
     fn max_items(&self) -> Prop<Option<u32>> {
         Prop::fixed(None)
@@ -496,6 +501,7 @@ pub(super) trait HasItemActions: Field {
             self.base().name.clone(),
             self.item_permissions(),
         );
+        let keeps_item = self.keeps_item();
 
         Method::write(move |context: Context, arguments: Item| {
             let path = path(&context);
@@ -514,7 +520,11 @@ pub(super) trait HasItemActions: Field {
                     return Ok(Value::Null);
                 }
 
+                let key = new_key(|key| items.contains_key(key));
                 items.shift_remove(&item);
+                if keeps_item && items.is_empty() {
+                    items.insert(key, Value::Object(Map::new()));
+                }
                 context.state().set(&path, Value::Object(items));
                 Ok(Value::Null)
             }

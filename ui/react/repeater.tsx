@@ -62,6 +62,7 @@ interface RepeaterContextValue {
     addBetween: boolean
     addBetweenActionLabel: string
     deleteActionLabel: string
+    keepsItem: boolean
     reorderActionLabel: string
     collapsible: boolean
     isCollapsed: (item: string) => boolean
@@ -124,6 +125,7 @@ export function RepeaterField({
     addBetweenActionLabel,
     deleteActionLabel = 'Delete',
     reorderActionLabel = 'Move',
+    keepsItem = false,
     addActionAlignment,
     maxItems,
     collapsible,
@@ -145,6 +147,8 @@ export function RepeaterField({
     componentKey: string
     deleteActionLabel?: string
     reorderActionLabel?: string
+    /** Whether deleting the last item leaves an empty one, as the field's server method does. */
+    keepsItem?: boolean
     className?: string
     schema: SchemaComponent[]
     children?: ReactNode
@@ -493,6 +497,7 @@ export function RepeaterField({
                     addBetween,
                     addBetweenActionLabel,
                     deleteActionLabel,
+                    keepsItem,
                     reorderActionLabel,
                     collapsible,
                     isCollapsed: (item) =>
@@ -709,6 +714,7 @@ export function RepeaterItem({
         addBetween,
         addBetweenActionLabel,
         deleteActionLabel,
+        keepsItem,
         reorderActionLabel,
         collapsible,
         isCollapsed,
@@ -831,7 +837,7 @@ export function RepeaterItem({
                       label: deleteActionLabel,
                       icon: 'forms::components.repeater.actions.delete',
                       color: 'danger',
-                      edit: () => ({ name, remove: item }),
+                      edit: () => ({ name, remove: item, keepsItem }),
                       unavailable: false,
                       focus: { deleted: item },
                       action: action('delete', { item }),

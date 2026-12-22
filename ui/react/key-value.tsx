@@ -39,6 +39,7 @@ export function KeyValueField({
             reorderableWithDragAndDrop
             reorderableWithButtons={false}
             cloneable={false}
+            keepsItem
             addBetween={false}
             addBetweenActionLabel=""
             addActionAlignment="center"

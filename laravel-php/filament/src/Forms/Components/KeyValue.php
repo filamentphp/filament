@@ -24,6 +24,8 @@ class KeyValue extends Field
 
     protected const array ITEM_METHODS = ['add', 'delete', 'reorder'];
 
+    protected const bool KEEPS_ITEM = true;
+
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $deleteActionLabel = null;
 

@@ -546,7 +546,7 @@ func (r *Repeater) LocalItemSupport() filament.LocalItemSupport {
 func (r *Repeater) Methods() map[string]filament.Method {
 	return map[string]filament.Method{
 		addOperation:    addItemMethod(r, r.addable, r.addBetween, r.full),
-		deleteOperation: deleteItemMethod(r, r.deletable),
+		deleteOperation: deleteItemMethod(r, r.deletable, false),
 		cloneOperation: filament.NewWriteMethod(func(ctx *filament.Context, arguments itemArguments) (any, error) {
 			if allowed, fixed := r.cloneable.Value(); fixed && !allowed && r.ItemIdentity() != "" {
 				return nil, web.Errorf(403, "Forbidden")

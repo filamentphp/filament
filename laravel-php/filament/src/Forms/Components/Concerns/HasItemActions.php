@@ -16,6 +16,7 @@ use LogicException;
 /**
  * The buttons and methods that change the items of a field with an item schema. The field lists its buttons in `ACTIONS`
  * and `ITEM_ACTIONS` and its methods in `ITEM_METHODS`, and adds setters for the operations this trait leaves off.
+ * `KEEPS_ITEM` says whether deleting the last item leaves an empty one.
  */
 trait HasItemActions
 {
@@ -269,7 +270,12 @@ trait HasItemActions
                         $items[$newKey] = [];
                     }
                 } elseif ($operation === 'delete') {
+                    $newKey = Items::newKey($items);
                     unset($items[$arguments['item']]);
+
+                    if ($items === [] && self::KEEPS_ITEM) {
+                        $items[$newKey] = [];
+                    }
                 } elseif ($operation === 'clone' && count($items) < $this->getMaxItemsForProcessing($context)) {
                     $copy = $context->copyItem($this, $arguments['item'], $items[$arguments['item']]);
                     $items = $this->insertAfter($items, $arguments['item'], Items::newKey($items), $copy);

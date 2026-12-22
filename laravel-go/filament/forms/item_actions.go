@@ -205,7 +205,9 @@ func addItemMethod(collection itemCollection, addable, addBetween filament.Prop[
 	})
 }
 
-func deleteItemMethod(collection itemCollection, deletable filament.Prop[bool]) filament.Method {
+// deleteItemMethod removes an item. With keepsItem, deleting the last one leaves
+// an empty item.
+func deleteItemMethod(collection itemCollection, deletable filament.Prop[bool], keepsItem bool) filament.Method {
 	return filament.NewWriteMethod(func(ctx *filament.Context, arguments itemArguments) (any, error) {
 		items := collection.Items(ctx)
 
@@ -221,7 +223,12 @@ func deleteItemMethod(collection itemCollection, deletable filament.Prop[bool]) 
 			return nil, err
 		}
 
-		collection.SetItems(ctx, slices.Delete(items, index, index+1))
+		key := items.NewKey()
+		items = slices.Delete(items, index, index+1)
+		if keepsItem && len(items) == 0 {
+			items = append(items, filament.Item{Key: key, Values: map[string]any{}})
+		}
+		collection.SetItems(ctx, items)
 
 		return nil, nil
 	})

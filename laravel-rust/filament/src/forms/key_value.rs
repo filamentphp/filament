@@ -394,6 +394,10 @@ impl HasItemActions for KeyValue {
         }
     }
 
+    fn keeps_item(&self) -> bool {
+        true
+    }
+
     fn button_label(&self, operation: RepeaterAction) -> ButtonLabel {
         let label = match operation {
             RepeaterAction::Add => &self.add_action_label,

@@ -35,6 +35,8 @@ class Repeater extends Field
 
     protected const array ITEM_METHODS = ['add', 'delete', 'clone', 'reorder'];
 
+    protected const bool KEEPS_ITEM = false;
+
     protected const array ACTION_LABELS = [
         'addBetween' => 'Insert between',
         'clone' => 'Clone',

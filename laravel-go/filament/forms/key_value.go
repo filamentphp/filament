@@ -332,7 +332,7 @@ func hasKey(row map[string]any) bool {
 func (k *KeyValue) Methods() map[string]filament.Method {
 	return map[string]filament.Method{
 		addOperation:     addItemMethod(k, k.addable, filament.NewProp[bool](false), k.ItemsFull),
-		deleteOperation:  deleteItemMethod(k, k.deletable),
+		deleteOperation:  deleteItemMethod(k, k.deletable, true),
 		reorderOperation: reorderItemsMethod(k, k.reorderable),
 	}
 }

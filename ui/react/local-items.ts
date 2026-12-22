@@ -8,7 +8,10 @@ import { ownValue } from '../core/object'
 
 /** A change to an ordered collection at an absolute field path. */
 export type ItemEdit = { name: string } & (
-    { order: string[] } | { remove: string } | { after?: string; copy?: string }
+    | { order: string[] }
+    /** `keepsItem` replaces the last item with an empty one. */
+    | { remove: string; keepsItem?: boolean }
+    | { after?: string; copy?: string }
 )
 
 type Values = Record<string, FormValue>
@@ -216,6 +219,17 @@ function itemKey() {
     ).join('')
 }
 
+/** How many more items the form can hold. */
+function remainingItems(plan: LocalItems, values: Values) {
+    let remaining = plan.limit
+    for (const [path, value] of Object.entries(values)) {
+        if (Array.isArray(value) && isCollection(plan, path)) {
+            remaining -= value.length
+        }
+    }
+    return remaining
+}
+
 /** Fill a new item from the template, with each nested collection's default items. */
 function createItem(
     plan: LocalItems,
@@ -296,6 +310,19 @@ export function editItems(
             ),
         )
         values[name] = items.filter((item) => item !== edit.remove)
+        if (edit.keepsItem && items.length === 1) {
+            if (!plan.schema || !plan.state || field.mode !== 'create') return
+            const key = itemKey()
+            values[name] = [key]
+            const next = createItem(
+                plan,
+                values,
+                source,
+                `${name}.${key}`,
+                remainingItems(plan, values),
+            )
+            if (next == null) return
+        }
     } else {
         if (
             !plan.schema ||
@@ -319,12 +346,7 @@ export function editItems(
                         value
             }
         }
-        let remaining = plan.limit
-        for (const [path, value] of Object.entries(values)) {
-            if (Array.isArray(value) && isCollection(plan, path)) {
-                remaining -= value.length
-            }
-        }
+        const remaining = remainingItems(plan, values)
         if (remaining < 0) return null
         if (!edit.copy) {
             const next = createItem(
