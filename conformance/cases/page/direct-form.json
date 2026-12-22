@@ -41,7 +41,11 @@
                                     "type": "form",
                                     "key": "contact",
                                     "props": {
-                                        "state": { "header.note": "Header", "code": "", "footer.note": "Footer" },
+                                        "state": {
+                                            "header.note": "Header",
+                                            "code": "",
+                                            "footer.note": "Footer"
+                                        },
                                         "successMessage": "Sent Header",
                                         "failureMessage": "Could not send.",
                                         "submitActionLabel": null
@@ -51,12 +55,18 @@
                                             "type": "slot",
                                             "key": "contact.header",
                                             "props": { "slot": "header" },
-                                            "schemaLayout": { "alignment": "center" },
+                                            "schemaLayout": {
+                                                "alignment": "center"
+                                            },
                                             "schema": [
                                                 {
                                                     "type": "text-input",
                                                     "key": "contact.header.note",
-                                                    "props": { "name": "header.note", "required": true, "$etc": true }
+                                                    "props": {
+                                                        "name": "header.note",
+                                                        "required": true,
+                                                        "$etc": true
+                                                    }
                                                 }
                                             ]
                                         },
@@ -69,18 +79,26 @@
                                             "type": "slot",
                                             "key": "contact.footer",
                                             "props": { "slot": "footer" },
-                                            "schemaLayout": { "alignment": "end" },
+                                            "schemaLayout": {
+                                                "alignment": "end"
+                                            },
                                             "schema": [
                                                 {
                                                     "type": "text-input",
                                                     "key": "contact.footer.note",
-                                                    "props": { "name": "footer.note", "$etc": true }
+                                                    "props": {
+                                                        "name": "footer.note",
+                                                        "$etc": true
+                                                    }
                                                 },
                                                 {
                                                     "type": "button",
                                                     "key": "contact.footer.cancel",
                                                     "grow": false,
-                                                    "props": { "url": "/navigation", "$etc": true }
+                                                    "props": {
+                                                        "url": "/navigation",
+                                                        "$etc": true
+                                                    }
                                                 }
                                             ]
                                         },
@@ -126,13 +144,18 @@
                                             "type": "slot",
                                             "key": "other.header",
                                             "props": { "slot": "header" },
-                                            "schemaLayout": { "alignment": "end" },
+                                            "schemaLayout": {
+                                                "alignment": "end"
+                                            },
                                             "schema": [
                                                 {
                                                     "type": "button",
                                                     "key": "other.header.send",
                                                     "grow": false,
-                                                    "props": { "submit": "other", "$etc": true }
+                                                    "props": {
+                                                        "submit": "other",
+                                                        "$etc": true
+                                                    }
                                                 }
                                             ]
                                         },
