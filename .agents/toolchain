@@ -9,6 +9,7 @@
 set -euo pipefail
 
 repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+architecture="$(uname -m)"
 # CI installs the cargo-deny version on this line too.
 cargo_deny_version=0.22.3
 # The Filament module's `toolchain` line pins Go for orbs and CI.
@@ -108,8 +109,9 @@ install_rust() {
     (cd "$repository_root/laravel-rust" && rustup toolchain install --no-self-update)
 
     if [[ "$("$HOME/.cargo/bin/cargo-deny" --version 2>/dev/null)" != "cargo-deny $cargo_deny_version" ]]; then
-        curl -fsSL "https://github.com/EmbarkStudios/cargo-deny/releases/download/$cargo_deny_version/cargo-deny-$cargo_deny_version-x86_64-unknown-linux-musl.tar.gz" |
-            tar -xz -C "$HOME/.cargo/bin" --strip-components=1 "cargo-deny-$cargo_deny_version-x86_64-unknown-linux-musl/cargo-deny"
+        local cargo_deny_archive="cargo-deny-$cargo_deny_version-$architecture-unknown-linux-musl"
+        curl -fsSL --compressed "https://github.com/EmbarkStudios/cargo-deny/releases/download/$cargo_deny_version/$cargo_deny_archive.tar.gz" |
+            tar -xz -C "$HOME/.cargo/bin" --strip-components=1 "$cargo_deny_archive/cargo-deny"
     fi
 
     link_binaries "$HOME/.cargo/bin" cargo-deny
@@ -138,7 +140,14 @@ TOML
 
 install_go() {
     if [[ "$(/usr/local/go/bin/go env GOVERSION 2>/dev/null)" != "go$go_version" ]]; then
-        curl -fsSL "https://go.dev/dl/go$go_version.linux-amd64.tar.gz" -o /tmp/go.tar.gz
+        local go_architecture
+        case "$architecture" in
+            x86_64) go_architecture=amd64 ;;
+            aarch64) go_architecture=arm64 ;;
+            *) echo "Unsupported Go architecture: $architecture" >&2; return 1 ;;
+        esac
+
+        curl -fsSL --compressed "https://go.dev/dl/go$go_version.linux-$go_architecture.tar.gz" -o /tmp/go.tar.gz
         sudo rm -rf /usr/local/go
         sudo tar -C /usr/local -xzf /tmp/go.tar.gz
         rm /tmp/go.tar.gz
