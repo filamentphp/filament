@@ -301,11 +301,26 @@ impl RuleShortcut {
 
             async move {
                 Ok(if condition.resolve(&context).await? {
-                    vec![Rule::custom(Distinct { context, target })]
+                    vec![Rule::custom(Distinct {
+                        context,
+                        target,
+                        exact: false,
+                    })]
                 } else {
                     Vec::new()
                 })
             }
+        })
+    }
+
+    /// A `distinct` shortcut that compares exact values, so `1` and `01` differ.
+    pub(super) fn distinct_exact() -> Self {
+        Self::new(None, Vec::new(), |context, target| async move {
+            Ok(vec![Rule::custom(Distinct {
+                context,
+                target,
+                exact: true,
+            })])
         })
     }
 
@@ -708,6 +723,7 @@ pub(super) enum SiblingValues {
 struct Distinct {
     context: Context,
     target: Target,
+    exact: bool,
 }
 
 impl ValidationRule for Distinct {
@@ -742,6 +758,9 @@ impl ValidationRule for Distinct {
         }
 
         let failure = match &value {
+            value if self.exact => siblings
+                .contains(value)
+                .then(|| self.target.message("distinct", DUPLICATE_MESSAGE)),
             Value::Bool(selected) => {
                 let sibling_selected = siblings.contains(&Value::Bool(true));
                 if *selected && sibling_selected {

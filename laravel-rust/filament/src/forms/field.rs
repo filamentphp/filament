@@ -320,6 +320,25 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         None
     }
 
+    /// The items for a value the form filled, after `fill_using()`, for a field with
+    /// [`Field::item_schema`]: a list or an object of items. Unchanged by default. Override it
+    /// when the field's stored value has another shape.
+    ///
+    /// # Errors
+    ///
+    /// Return an error when the value doesn't fit the field.
+    fn filled_items(&self, value: Value) -> laravel::Result<Value> {
+        Ok(value)
+    }
+
+    /// Whether one item belongs in the submitted list, for a field with [`Field::item_schema`].
+    /// `item` holds the values its fields submit. The form leaves out the others and still maps
+    /// a handler's errors to the right items. `true` by default.
+    fn should_submit_item(&self, item: &Value) -> bool {
+        let _ = item;
+        true
+    }
+
     /// The props of one item's node besides its `item` key, for a field with
     /// [`Field::item_schema`], built with [`Props`] so the browser follows their
     /// [`Expression`](crate::expression::Expression)s. `context` is inside the item, so

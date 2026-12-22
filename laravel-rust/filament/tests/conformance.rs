@@ -39,7 +39,7 @@ use filament::collaboration::Discussion;
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
-    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, SelectOptionPage,
+    InputType, KeyValue, Radio, Repeater, ResolvedField, Select, SelectOption, SelectOptionPage,
     SelectOptions, TextInput, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
@@ -249,6 +249,7 @@ fn fixture() -> Panel {
         entries::text(),
         entries::repeatable(),
         entries::key_value(),
+        key_value(),
         form_settings(),
         subjects::page(),
         Page::new("hidden-fields").content([recording(
@@ -3514,6 +3515,75 @@ fn field_bases() -> Page {
                 .into(),
         ],
     )])
+}
+
+fn key_value() -> Page {
+    Page::new("key-value").content([
+        recording("defaults", vec![KeyValue::new("meta").into()]),
+        recording(
+            "filled",
+            vec![
+                KeyValue::new("map").into(),
+                KeyValue::new("rows").required(true).into(),
+            ],
+        )
+        .fill_using(|_| async {
+            Ok(json!({
+                "map": { "count": 5, "active": true, "stock": 0, "sold": false, "note": null },
+                "rows": [{ "key": "b", "value": "B" }, { "key": "a", "value": "A" }],
+            }))
+        }),
+        recording(
+            "custom",
+            vec![
+                TextInput::new("mode").into(),
+                KeyValue::new("meta")
+                    .key_label("Property")
+                    .value_label(when(state("mode").is("price"), "Price", " "))
+                    .key_placeholder("Name")
+                    .value_placeholder(|context: Context| async move {
+                        Ok(format!(
+                            "Mode {}",
+                            context.get_string("mode").unwrap_or_default()
+                        ))
+                    })
+                    .add_action_label("Add property")
+                    .delete_action_label("Remove property")
+                    .reorder_action_label("Move property")
+                    .reorderable(true)
+                    .editable_keys(false)
+                    .editable_values(state("mode").is_not("locked"))
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async { Ok(json!({ "mode": "price", "meta": { "cost": 5 } })) }),
+        recording(
+            "fixed",
+            vec![KeyValue::new("meta").addable(false).deletable(false).into()],
+        )
+        .fill_using(|_| async { Ok(json!({ "meta": { "a": "A", "b": "B" } })) }),
+        recording(
+            "products",
+            vec![
+                Repeater::new("products")
+                    .default_items(0)
+                    .schema([KeyValue::new("meta").reorderable(true)])
+                    .into(),
+            ],
+        ),
+        Form::new("rejected")
+            .schema([Repeater::new("products")
+                .default_items(0)
+                .schema([KeyValue::new("meta")])])
+            .submit_using(|_, _: Value| async {
+                Err::<(), _>(
+                    InvalidInput::new()
+                        .with("products.0.meta.1.key", "Reserved.")
+                        .with("products.0.meta.2.key", "Unknown row.")
+                        .into(),
+                )
+            }),
+    ])
 }
 
 fn recording(key: &str, schema: Vec<Component>) -> Form {

@@ -137,6 +137,8 @@ pub(crate) struct ParentRepeater {
     pub(crate) path: String,
     pub(crate) item_key: String,
     pub(crate) item_index: usize,
+    /// The one around the field itself.
+    pub(crate) outer: Option<Arc<ParentRepeater>>,
 }
 
 /// Works out the submitted data of the item at a state path, validating it when asked, for an
@@ -630,6 +632,17 @@ impl Context {
             }
             scoped
         }
+    }
+
+    /// The context beside the field whose item directly holds the component.
+    pub(crate) fn beside_items(&self) -> Self {
+        let levels = self.container.len().saturating_sub(2);
+        let mut context = self.at(&self.container[..levels]);
+        context.parent_repeater = self
+            .parent_repeater
+            .as_ref()
+            .and_then(|repeater| repeater.outer.clone());
+        context
     }
 
     /// The stable key of the item whose schema is being resolved.

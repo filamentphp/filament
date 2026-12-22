@@ -342,7 +342,7 @@ impl Form {
                 if filling && field.item_schema().is_some() {
                     // Keep transformed item values as the source for descendants, before
                     // the working state drops everything except their keys and identities.
-                    value = keyed(value, field.simple_item());
+                    value = keyed(field.filled_items(value)?, field.simple_item());
                     Input::overlay_items(input, field, path, &mut value);
                     set_path(&mut filled, path, value.clone());
                     filled_items.push(path.to_owned());

@@ -1338,10 +1338,21 @@ impl Form {
         for (field, path) in repeaters.into_iter().rev() {
             // A simple repeater's items each become the value of the one field they hold.
             let simple = field.simple_item();
+            let collections: Vec<_> = tree
+                .fields_at(path)
+                .filter(|(index, _)| submitted.contains(index))
+                .map(|(_, field)| field)
+                .collect();
             let mut keys = Vec::new();
             let mut items = Vec::new();
             if let Some(Value::Object(rows)) = get_path(&values, path) {
                 for (key, item) in rows {
+                    if !collections
+                        .iter()
+                        .all(|field| field.should_submit_item(item))
+                    {
+                        continue;
+                    }
                     keys.push(key.clone());
                     items.push(match simple {
                         Some(name) => item

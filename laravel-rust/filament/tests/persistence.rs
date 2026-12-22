@@ -20,8 +20,8 @@ use std::sync::{Arc, Mutex};
 use filament::actions::Action;
 use filament::expression::state;
 use filament::forms::{
-    BoxFuture, Field, FieldBase, FieldName, Form, Repeater, ResolvedField, Select, SelectOption,
-    TextInput,
+    BoxFuture, Field, FieldBase, FieldName, Form, KeyValue, Repeater, ResolvedField, Select,
+    SelectOption, TextInput,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::persistence::{ModelPersistence, Operation};
@@ -1046,6 +1046,23 @@ async fn repeatable_entries_reject_owned_relationship_mappings_at_startup() {
         .await
         .expect_err("invalid display mapping");
     assert!(error.to_string().contains("persistence mappings"));
+}
+
+#[laravel::test]
+async fn a_key_value_field_rejects_a_relationship_at_startup() {
+    let error = common::configure([Panel::new("admin").pages([Page::new("settings").content([
+        Form::new("settings").schema([KeyValue::new("notes").relationship(Article::notes)]),
+    ])])])
+    .create()
+    .boot()
+    .await
+    .expect_err("booting fails")
+    .to_string();
+
+    assert!(
+        error.contains("it has relationship(), which it doesn't support"),
+        "{error}"
+    );
 }
 
 #[laravel::test]

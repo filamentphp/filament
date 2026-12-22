@@ -2206,6 +2206,7 @@ fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
                         path: entries[field].path.clone().unwrap_or_default(),
                         item_key: item_key.clone(),
                         item_index: *item_index,
+                        outer: entries[field].parent_repeater.clone(),
                     })
                 })
             }
