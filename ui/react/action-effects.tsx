@@ -1,52 +1,13 @@
 import { router } from '@inertiajs/react'
-import {
-    Toast,
-    ToastRegion,
-    ToastTitle,
-    createToaster,
-} from '@ui-sdk/react/toast'
-import { createContext, type ReactNode, useEffect, useState } from 'react'
 
-import type { ActionProps } from '../core/contract'
+import type { ActionProps, Notification } from '../core/contract'
+import { sendNotification } from './notification-queue'
 
-export const NotificationsContext = createContext<{
-    success: (message: string) => void
-    error: (message: string) => void
-} | null>(null)
-
-export function ActionNotifications({ children }: { children: ReactNode }) {
-    const [toaster] = useState(() => createToaster())
-    const [active, setActive] = useState(false)
-    const [notify] = useState(() => ({
-        success(message: string) {
-            setActive(true)
-            toaster.success(message)
-        },
-        error(message: string) {
-            setActive(true)
-            toaster.error(message)
-        },
-    }))
-    useEffect(
-        () => () => {
-            toaster.dismiss()
-        },
-        [toaster],
-    )
-    return (
-        <NotificationsContext.Provider value={notify}>
-            {children}
-            {active && (
-                <ToastRegion toaster={toaster}>
-                    {() => (
-                        <Toast className="fi-action-notification">
-                            <ToastTitle />
-                        </Toast>
-                    )}
-                </ToastRegion>
-            )}
-        </NotificationsContext.Provider>
-    )
+export function notifyError(message: string | Notification) {
+    sendNotification({
+        status: 'danger',
+        ...(typeof message === 'string' ? { title: message } : message),
+    })
 }
 
 export function navigationUrl(url?: string | null) {

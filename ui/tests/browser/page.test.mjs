@@ -3,7 +3,9 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
-test('preserved visits keep drafts only for the same methods URL', async (context) => {
+import { addTheme } from './fixtures/accessibility.mjs'
+
+async function renderPage(context, schema, notifications) {
     const browser = await chromium.launch()
     context.after(() => browser.close())
     const page = await browser.newPage()
@@ -13,7 +15,9 @@ test('preserved visits keep drafts only for the same methods URL', async (contex
             contents: `
                 import { createInertiaApp, router } from '@inertiajs/react'
                 import Page from './react/pages/page'
+                import { sendNotification, closeNotification } from './react/index'
 
+                Object.assign(window, { sendNotification, closeNotification })
                 window.visit = url => router.visit(url, { preserveState: true })
                 void createInertiaApp({ resolve: () => Page, progress: false })
             `,
@@ -25,13 +29,18 @@ test('preserved visits keep drafts only for the same methods URL', async (contex
     let visit = 0
     await page.route('http://filament.test/**', (route) => {
         const request = route.request()
-        if (request.method() === 'POST') return route.fulfill({ json: {} })
+        if (request.method() === 'POST')
+            return route.fulfill({ json: { result: null } })
         const url = new URL(request.url()).search
         const name = url === '?id=1' ? 'Ada' : 'Grace'
         const data = {
             component: 'filament/Page',
             url: `/edit${url}`,
             version: null,
+            flash:
+                visit === 0 && notifications
+                    ? { filamentNotifications: notifications }
+                    : {},
             props: {
                 errors: {},
                 panel: {
@@ -39,13 +48,20 @@ test('preserved visits keep drafts only for the same methods URL', async (contex
                     path: '/',
                     brandName: 'Admin',
                     navigation: [],
+                    notifications: notifications
+                        ? {
+                              duration: 350,
+                              alignment: 'start',
+                              verticalAlignment: 'end',
+                          }
+                        : undefined,
                 },
                 page: {
                     title: name,
                     simple: url === '?id=3',
                     heading: `${name} ${++visit}`,
                     methodsUrl: `/methods${url}`,
-                    schema: [
+                    schema: schema ?? [
                         {
                             type: 'form',
                             key: 'profile',
@@ -78,6 +94,101 @@ test('preserved visits keep drafts only for the same methods URL', async (contex
     })
     await page.goto('http://filament.test/edit?id=1')
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    return { page, bundle }
+}
+
+test('success feedback survives an action redirect to a new document', async (context) => {
+    const { page, bundle } = await renderPage(context, [
+        {
+            type: 'button',
+            key: 'publish',
+            props: {
+                label: 'Publish',
+                action: { method: 'action', writing: true },
+                successNotificationTitle: 'Post published',
+                successRedirectUrl: '/edit?id=2',
+            },
+        },
+    ])
+    await page.getByRole('button', { name: 'Publish' }).click()
+    await page.waitForURL('**/edit?id=2', { timeout: 5000 })
+    await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    await expect(page.getByRole('heading')).toHaveText('Grace 2')
+    await expect(
+        page
+            .getByText('Post published', { exact: true })
+            .filter({ visible: true }),
+    ).toHaveCount(1)
+    const id = await page.evaluate(() =>
+        window.sendNotification({ title: 'Another message' }),
+    )
+    await expect(
+        page.getByRole('listitem', { name: 'Another message' }),
+    ).toBeVisible()
+    await page.evaluate((id) => window.closeNotification(id), id)
+    await expect(
+        page.getByRole('listitem', { name: 'Another message' }),
+    ).toHaveCount(0)
+    await expect(
+        page.getByRole('listitem', { name: 'Post published' }),
+    ).toBeVisible()
+})
+
+test('only open messages survive visits, and flash does not replay on Back', async (context) => {
+    const { page } = await renderPage(context, undefined, [
+        { id: 'progress', title: 'Importing', persistent: true },
+        { id: 'saved', title: 'Saved', status: 'success' },
+    ])
+    await addTheme(page)
+    const region = page.getByRole('region', { name: 'Notifications' })
+    const message = region.getByRole('listitem', { name: 'Importing' })
+    await expect(message).toBeVisible()
+    await expect(region.getByText('Saved')).toHaveCount(0)
+    const input = page.getByLabel('Name')
+    await input.focus()
+    await page.evaluate(() =>
+        window.sendNotification({
+            id: 'progress',
+            title: 'Imported',
+            persistent: true,
+            status: 'info',
+            body: {
+                html: '<a href="/results">View results</a><a href="javascript:void(0)">Bad link</a><img src=x>',
+                plain: 'View results Bad link',
+            },
+        }),
+    )
+    await expect(input).toBeFocused()
+    await expect(region.getByRole('listitem')).toHaveCount(1)
+    await expect(region.getByRole('link')).toHaveAttribute('href', '/results')
+    await expect(region.locator('img')).toHaveCount(0)
+    await expect(
+        page.locator('[aria-live="polite"]').filter({ hasText: 'Imported' }),
+    ).toHaveCount(1)
+    await page.evaluate(() => window.visit('/edit?id=2'))
+    await expect(page.getByRole('heading')).toHaveText('Grace 2')
+    await expect(region.getByText('Imported')).toBeVisible()
+    await page.keyboard.press('F6')
+    await page.keyboard.press('Escape')
+    await expect(region).toBeHidden()
+    await page.goBack()
+    await expect(page.getByRole('heading')).toHaveText('Ada 1')
+    await expect(region).toBeHidden()
+    const id = await page.evaluate(() =>
+        window.sendNotification({ title: 'Temporary', persistent: true }),
+    )
+    await expect(region.getByText('Temporary')).toBeVisible()
+    await page.evaluate((id) => window.closeNotification(id), id)
+    await expect(region).toBeHidden()
+    await page.setViewportSize({ width: 390, height: 640 })
+    await expect(page.locator('.fi-no-notifications')).toHaveCSS(
+        'pointer-events',
+        'none',
+    )
+})
+
+test('preserved visits keep drafts only for the same methods URL', async (context) => {
+    const { page } = await renderPage(context)
     const input = page.getByRole('textbox', { name: 'Name' })
     await input.fill('Draft', { timeout: 5000 })
     await page.evaluate(() => window.visit('/edit?id=1'))

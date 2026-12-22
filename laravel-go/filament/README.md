@@ -28,7 +28,9 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - An opt-in [resource API](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/02-api.md) for individual records, lists and shared record actions, with an optional OpenAPI 3.1 document for the current caller's reads
 - [Tables](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/09-tables/01-overview.md) with resource lists, model queries or custom records, text and custom columns, filters and record URLs
 
-Create, view and edit resource pages, notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.
+See [notifications](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/10-notifications/01-overview.md) for popup messages and action feedback.
+
+Create, view and edit resource pages, widgets, and belongs-to and many-to-many persistence aren't available yet.
 
 ## Contributing
 

@@ -268,14 +268,15 @@ func (p *Page) submitForm(ctx context.Context, key string, input map[string]any)
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
-	Outcome      string                     `json:"outcome,omitempty"`
-	Message      string                     `json:"message,omitempty"`
-	Replacement  *actionReplacement         `json:"replacement,omitempty"`
-	Surfaces     map[string]modalDefinition `json:"surfaces,omitempty"`
-	Completion   *completion                `json:"completion,omitempty"`
-	Result       any                        `json:"result"`
-	State        map[string]any             `json:"state,omitzero"`
-	EditBaseline string                     `json:"editBaseline,omitempty"`
+	Notifications []popup                    `json:"notifications,omitempty"`
+	Outcome       string                     `json:"outcome,omitempty"`
+	Message       string                     `json:"message,omitempty"`
+	Replacement   *actionReplacement         `json:"replacement,omitempty"`
+	Surfaces      map[string]modalDefinition `json:"surfaces,omitempty"`
+	Completion    *completion                `json:"completion,omitempty"`
+	Result        any                        `json:"result"`
+	State         map[string]any             `json:"state,omitzero"`
+	EditBaseline  string                     `json:"editBaseline,omitempty"`
 	*submissionErrors
 	Conflict  *editConflict       `json:"conflict,omitempty"`
 	Submitted *submittedForm      `json:"submitted,omitempty"`

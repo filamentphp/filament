@@ -39,6 +39,7 @@ type Panel struct {
 	id                       string
 	path                     string
 	brandName                string
+	notifications            notificationSettings
 	viteTheme                string
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
@@ -112,6 +113,22 @@ func normalizePath(path string) string {
 func (p *Panel) BrandName(brandName string) *Panel {
 	p.brandName = brandName
 
+	return p
+}
+
+// NotificationDuration sets the default popup duration in milliseconds.
+func (p *Panel) NotificationDuration(milliseconds int) *Panel {
+	p.notifications.Duration = &milliseconds
+	return p
+}
+
+func (p *Panel) NotificationsAlignment(alignment Alignment) *Panel {
+	p.notifications.Alignment = alignment
+	return p
+}
+
+func (p *Panel) NotificationsVerticalAlignment(alignment VerticalAlignment) *Panel {
+	p.notifications.VerticalAlignment = alignment
 	return p
 }
 
@@ -496,12 +513,13 @@ func methodsSignature(r *web.Request) (string, bool) {
 }
 
 type panelProps struct {
-	TenantMenu *tenantMenuProps  `json:"tenantMenu,omitempty"`
-	ID         string            `json:"id"`
-	Path       string            `json:"path"`
-	BrandName  string            `json:"brandName"`
-	Navigation []navigationGroup `json:"navigation"`
-	Actions    []wireNode        `json:"actions,omitempty"`
+	TenantMenu    *tenantMenuProps     `json:"tenantMenu,omitempty"`
+	ID            string               `json:"id"`
+	Path          string               `json:"path"`
+	BrandName     string               `json:"brandName"`
+	Notifications notificationSettings `json:"notifications,omitzero"`
+	Navigation    []navigationGroup    `json:"navigation"`
+	Actions       []wireNode           `json:"actions,omitempty"`
 }
 
 type navigationGroup struct {
@@ -531,10 +549,11 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 	}
 
 	panel := panelProps{
-		ID:         p.id,
-		Path:       p.requestPath(ctx),
-		BrandName:  cmp.Or(p.brandName, config.From(ctx).App.Name),
-		Navigation: []navigationGroup{},
+		ID:            p.id,
+		Path:          p.requestPath(ctx),
+		BrandName:     cmp.Or(p.brandName, config.From(ctx).App.Name),
+		Notifications: p.notifications,
+		Navigation:    []navigationGroup{},
 	}
 	if view.current != nil {
 		panel.Navigation, err = p.navigation(ctx, view.current)
@@ -560,6 +579,9 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		}
 	}
 
+	if messages := pullNotifications(r); len(messages) > 0 {
+		inertia.Flash(r, "filamentNotifications", messages)
+	}
 	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props})
 }
 
@@ -971,6 +993,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			return web.Abort(http.StatusNotFound)
 		}
 
+		response.Notifications = pullNotifications(r)
 		return web.JSON(response)
 	}
 }

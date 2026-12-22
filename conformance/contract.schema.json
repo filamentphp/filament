@@ -1,6 +1,138 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "definitions": {
+        "NotificationContentProps": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "body": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "success",
+                        "info",
+                        "warning",
+                        "danger"
+                    ]
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "iconColor": {
+                    "$ref": "#/definitions/Color"
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                }
+            },
+            "required": [
+                "title"
+            ],
+            "additionalProperties": false
+        },
+        "TextContent": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "html": {
+                            "type": "string"
+                        },
+                        "plain": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "html",
+                        "plain"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "Ordinary text, or explicit HTML with its plain-text equivalent."
+        },
+        "Color": {
+            "type": "string",
+            "description": "A semantic, Tailwind or custom stylesheet color name.",
+            "pattern": "^[a-z][a-z0-9-]*$"
+        },
+        "Notification": {
+            "type": "object",
+            "properties": {
+                "title": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "body": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "success",
+                        "info",
+                        "warning",
+                        "danger"
+                    ]
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "iconColor": {
+                    "$ref": "#/definitions/Color"
+                },
+                "color": {
+                    "$ref": "#/definitions/Color"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "persistent": {
+                    "type": "boolean"
+                }
+            },
+            "additionalProperties": false,
+            "required": [
+                "title"
+            ]
+        },
+        "NotificationSettings": {
+            "type": "object",
+            "properties": {
+                "duration": {
+                    "type": "number"
+                },
+                "alignment": {
+                    "type": "string",
+                    "enum": [
+                        "start",
+                        "left",
+                        "center",
+                        "right",
+                        "end"
+                    ]
+                },
+                "verticalAlignment": {
+                    "$ref": "#/definitions/VerticalAlignment"
+                }
+            },
+            "additionalProperties": false
+        },
+        "VerticalAlignment": {
+            "type": "string",
+            "enum": [
+                "start",
+                "center",
+                "end"
+            ],
+            "description": "Where items sit vertically, such as a table column's cells or a flex row's children."
+        },
         "Panel": {
             "type": "object",
             "properties": {
@@ -12,6 +144,9 @@
                 },
                 "brandName": {
                     "type": "string"
+                },
+                "notifications": {
+                    "$ref": "#/definitions/NotificationSettings"
                 },
                 "actions": {
                     "type": "array",
@@ -2966,15 +3101,6 @@
             "additionalProperties": false,
             "description": "Ordinary schema children stacked below a breakpoint and side by side above it."
         },
-        "VerticalAlignment": {
-            "type": "string",
-            "enum": [
-                "start",
-                "center",
-                "end"
-            ],
-            "description": "Where items sit vertically, such as a table column's cells or a flex row's children."
-        },
         "FieldsetProps": {
             "type": "object",
             "properties": {
@@ -3009,30 +3135,6 @@
             ],
             "additionalProperties": false,
             "description": "A semantic group of related schema components, named by its legend."
-        },
-        "TextContent": {
-            "anyOf": [
-                {
-                    "type": "string"
-                },
-                {
-                    "type": "object",
-                    "properties": {
-                        "html": {
-                            "type": "string"
-                        },
-                        "plain": {
-                            "type": "string"
-                        }
-                    },
-                    "required": [
-                        "html",
-                        "plain"
-                    ],
-                    "additionalProperties": false
-                }
-            ],
-            "description": "Ordinary text, or explicit HTML with its plain-text equivalent."
         },
         "SectionProps": {
             "type": "object",
@@ -3147,11 +3249,6 @@
                 "h6"
             ],
             "description": "A semantic HTML heading level."
-        },
-        "Color": {
-            "type": "string",
-            "description": "A semantic, Tailwind or custom stylesheet color name.",
-            "pattern": "^[a-z][a-z0-9-]*$"
         },
         "SimpleHeaderProps": {
             "type": "object",
@@ -3603,6 +3700,26 @@
                 "openFromUrl": {
                     "type": "boolean",
                     "description": "Allow opening this dialog via the action query parameter."
+                },
+                "successNotification": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Notification"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "failureNotification": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Notification"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
                 },
                 "successNotificationTitle": {
                     "type": [
@@ -7418,6 +7535,12 @@
             "type": "object",
             "properties": {
                 "result": {},
+                "notifications": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Notification"
+                    }
+                },
                 "outcome": {
                     "type": "string",
                     "enum": [
@@ -7952,6 +8075,12 @@
             "type": "object",
             "properties": {
                 "result": {},
+                "notifications": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/Notification"
+                    }
+                },
                 "outcome": {
                     "type": "string",
                     "enum": [

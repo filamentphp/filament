@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Action;
+use Filament\Alignment;
 use Filament\Auth\Pages\Login;
 use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\PasswordReset\ResetPassword;
@@ -16,6 +17,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Heroicon;
 use Filament\Navigation\NavigationGroup;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
@@ -25,6 +27,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\SimplePage;
 use Filament\Upload;
+use Filament\VerticalAlignment;
 use Filament\Width;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Http\Kernel;
@@ -32,6 +35,30 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Inertia\Middleware;
+
+it('carries popups from a controller across redirects without replaying them on reload', function (): void {
+    Panel::make('admin')
+        ->notificationDuration(8500)
+        ->notificationsAlignment(Alignment::Start)
+        ->notificationsVerticalAlignment(VerticalAlignment::End)
+        ->register();
+
+    Route::middleware('web')->get('/publish', static function () {
+        Notification::make('post')->title('Published')->success()->persistent()->send();
+        Notification::make()->title('Indexed')->send();
+
+        return redirect('/admin');
+    });
+
+    $this->get('/publish')->assertRedirect('/admin');
+    $this->get('/admin')->assertRedirect('/admin/dashboard');
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])
+        ->assertJsonPath('props.panel.notifications', ['duration' => 8500, 'alignment' => 'start', 'verticalAlignment' => 'end'])
+        ->assertJsonPath('flash.filamentNotifications.0', ['title' => 'Published', 'status' => 'success', 'id' => 'post', 'persistent' => true])
+        ->assertJsonPath('flash.filamentNotifications.1.title', 'Indexed')
+        ->assertJsonPath('flash.filamentNotifications.1.id', static fn (string $id): bool => filled($id));
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertJsonMissingPath('flash.filamentNotifications');
+});
 
 it('registers the default dashboard and panel redirect', function (): void {
     Panel::make('admin')->register();

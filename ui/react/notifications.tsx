@@ -1,0 +1,139 @@
+import { Toast, ToastClose, ToastRegion } from '@ui-sdk/react/toast'
+import {
+    createContext,
+    type ReactNode,
+    useContext,
+    useEffect,
+    useLayoutEffect,
+    useState,
+} from 'react'
+
+import type { ColorMap } from '../core/colors'
+import type {
+    NotificationContentProps,
+    NotificationSettings,
+} from '../core/contract'
+import { badgeColors } from './badge'
+import { useColor } from './colors'
+import { Icon } from './icon'
+import {
+    restoreNotifications,
+    setNotificationDuration,
+    toaster,
+} from './notification-queue'
+import { useInlineContent } from './rich-content'
+
+const iconColors: ColorMap = {
+    authored: 'color',
+    light: [{ color: { shades: 'ascending', against: 'surface' } }],
+    dark: [{ color: { shades: 'descending', against: 'surface' } }],
+}
+
+/** Shared message content, independent of popup timing and dismissal. */
+export function NotificationContent({
+    notification,
+    children,
+}: {
+    notification: NotificationContentProps
+    children?: ReactNode
+}) {
+    const { title, body, status, icon, iconColor, color } = notification
+    const background = useColor(color, badgeColors)
+    const foreground = useColor(iconColor ?? status, iconColors)
+    const heading = useInlineContent(title)
+    const description = useInlineContent(body ?? null)
+
+    return (
+        <div className="fi-no-notification" ref={background}>
+            {(icon || status) && (
+                <span className="fi-no-notification-icon" ref={foreground}>
+                    <Icon
+                        name={icon || `notifications::notification.${status}`}
+                    />
+                </span>
+            )}
+            <div className="fi-no-notification-main">
+                <div className="fi-no-notification-title">{heading.label}</div>
+                {body && (
+                    <div className="fi-no-notification-body">
+                        {description.label}
+                    </div>
+                )}
+            </div>
+            {children}
+        </div>
+    )
+}
+
+const Hosted = createContext(false)
+
+export function Notifications({
+    children,
+    duration,
+    alignment = 'end',
+    verticalAlignment = 'start',
+}: NotificationSettings & { children?: ReactNode }) {
+    const hosted = useContext(Hosted)
+    const [active, setActive] = useState(() => toaster.toasts().length > 0)
+    useLayoutEffect(() => {
+        if (hosted) return
+        setNotificationDuration(duration)
+        // A document restored from the back/forward cache must not revive old popups.
+        const clear = () => toaster.dismiss()
+        window.addEventListener('pagehide', clear)
+        return () => {
+            window.removeEventListener('pagehide', clear)
+            setNotificationDuration()
+        }
+    }, [duration, hosted])
+    useEffect(() => {
+        if (hosted || active) return
+        restoreNotifications()
+        if (toaster.toasts().length) setActive(true)
+        else return toaster.subscribe(() => setActive(true))
+    }, [hosted, active])
+
+    if (hosted) return children
+    return (
+        <Hosted.Provider value={true}>
+            {children}
+            {active && (
+                <ToastRegion
+                    toaster={toaster}
+                    expanded
+                    className="fi-no-notifications"
+                    data-position={alignment}
+                    data-vertical={verticalAlignment}
+                    align={
+                        alignment === 'left'
+                            ? 'start'
+                            : alignment === 'right'
+                              ? 'end'
+                              : alignment
+                    }
+                    side={verticalAlignment === 'end' ? 'bottom' : 'top'}
+                >
+                    {(item) => (
+                        <Toast aria-label={item.title as string}>
+                            <NotificationContent
+                                notification={
+                                    item.data as NotificationContentProps
+                                }
+                            >
+                                <ToastClose
+                                    className="fi-no-notification-close-btn"
+                                    aria-label="Dismiss notification"
+                                >
+                                    <Icon
+                                        alias="notifications::notification.close-button"
+                                        size="sm"
+                                    />
+                                </ToastClose>
+                            </NotificationContent>
+                        </Toast>
+                    )}
+                </ToastRegion>
+            )}
+        </Hosted.Provider>
+    )
+}

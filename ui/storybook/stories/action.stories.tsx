@@ -74,6 +74,36 @@ export const LostResponse: Story = {
     },
 }
 
+export const Notifications: Story = {
+    render: () => (
+        <SchemaStory
+            layout={inline}
+            schema={[
+                methodButton('Publish', 'publish', {
+                    successNotification: {
+                        title: 'Published',
+                        body: 'Your post is live.',
+                    },
+                }),
+                methodButton('Import', 'import', {
+                    color: 'gray',
+                    successNotification: {
+                        id: 'import',
+                        title: 'Three rows skipped',
+                        body: {
+                            html: '<a href="#results">Review the results</a> before trying again.',
+                            plain: 'Review the results before trying again.',
+                        },
+                        status: 'warning',
+                        color: 'warning',
+                        persistent: true,
+                    },
+                }),
+            ]}
+        />
+    ),
+}
+
 /** The same action drawn as each `trigger`. */
 export const Triggers: Story = {
     render: () => (

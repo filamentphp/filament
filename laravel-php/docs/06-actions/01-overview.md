@@ -163,9 +163,9 @@ The browser can change or omit any argument. Validate them separately from form 
 
 ### Sending notifications and redirecting
 
-Use `successNotificationTitle()` or `failureNotificationTitle()` to display a notification after the action runs.
+Use `successNotificationTitle()` or `failureNotificationTitle()` to display a notification after the action runs. To add a body or change its appearance, [pass a notification](../notifications/overview#customizing-action-feedback).
 
-To redirect instead, pass a trusted URL to `successRedirectUrl()` or `failureRedirectUrl()`. Validation errors leave the form open for corrections.
+To redirect with or without a notification, pass a trusted URL to `successRedirectUrl()` or `failureRedirectUrl()`. Validation errors leave the form open for corrections.
 
 <DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle() successRedirectUrl() failureRedirectUrl()" expressions="browser" />
 

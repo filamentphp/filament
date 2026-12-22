@@ -1,10 +1,31 @@
 // The data that Filament backends send to the shared frontend as Inertia props.
 
+export interface NotificationContentProps {
+    title: TextContent
+    body?: TextContent
+    status?: 'success' | 'info' | 'warning' | 'danger'
+    icon?: string
+    iconColor?: Color
+    color?: Color
+}
+
+export interface Notification extends NotificationContentProps {
+    id?: string
+    persistent?: boolean
+}
+
+export interface NotificationSettings {
+    duration?: number
+    alignment?: 'start' | 'left' | 'center' | 'right' | 'end'
+    verticalAlignment?: VerticalAlignment
+}
+
 /** The panel a page belongs to, sent as the `panel` prop. */
 export interface Panel {
     id: string
     path: string
     brandName: string
+    notifications?: NotificationSettings
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]
     /** Absent without tenancy or when the panel hides the menu. */
@@ -363,6 +384,7 @@ export interface ActionReplacement {
 /** The application result is independent of form updates and action transitions. */
 export interface MethodResponse<Result = unknown> {
     result: Result
+    notifications?: Notification[]
     outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown'
     /** The action's plain-text feedback for a failure, partial success or unknown outcome. */
     message?: string
@@ -659,6 +681,8 @@ export interface ActionProps extends ActionTriggerProps {
     resetFormAfterSubmit?: string[]
     /** Allow opening this dialog via the action query parameter. */
     openFromUrl?: boolean
+    successNotification?: Notification | null
+    failureNotification?: Notification | null
     successNotificationTitle?: string | null
     failureNotificationTitle?: string | null
     successRedirectUrl?: string | null

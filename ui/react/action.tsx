@@ -25,7 +25,11 @@ import type {
     ModalProps,
 } from '../core/contract'
 import { sameValue } from '../core/expression'
-import { navigate, navigationUrl, NotificationsContext } from './action-effects'
+import { navigate, navigationUrl, notifyError } from './action-effects'
+import {
+    redirectWithNotifications,
+    sendNotification,
+} from './notification-queue'
 import { useActionGroup } from './action-group'
 import { recovered, writeAction } from './action-receipt'
 import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
@@ -142,6 +146,8 @@ export function Action({
     openUrlInNewTab,
     openFromUrl,
     resetFormAfterSubmit,
+    successNotification,
+    failureNotification,
     successNotificationTitle,
     failureNotificationTitle,
     successRedirectUrl,
@@ -167,7 +173,6 @@ export function Action({
 }: ActionProps & { componentKey: string; surfaceKey?: string }) {
     const surface = requiresConfirmation ? configuredSurface : null
     const group = useActionGroup()
-    const notify = useContext(NotificationsContext)
     const element = useRef<HTMLElement | null>(null)
     const scope = useContext(ButtonScopeContext)
     const icon = ownIcon || scope.defaultIcon
@@ -282,24 +287,32 @@ export function Action({
         skipRedirect: boolean,
         refresh?: ReturnType<typeof bindRefresh>,
     ) => {
-        if (successNotificationTitle) notify?.success(successNotificationTitle)
+        if (successNotification || successNotificationTitle) {
+            sendNotification({
+                status: 'success',
+                ...(successNotification ?? {
+                    title: successNotificationTitle!,
+                }),
+            })
+        }
         if (refresh) {
             try {
                 await refresh.run()
             } catch {
-                notify?.error(
+                notifyError(
                     "The action succeeded, but the form couldn't refresh. Reload the page to see the changes.",
                 )
             }
         }
         const redirect = navigationUrl(successRedirectUrl)
-        if (redirect && !skipRedirect) window.location.assign(redirect)
+        if (redirect && !skipRedirect) redirectWithNotifications(redirect)
     }
     const failed = (invalid: boolean) => {
-        if (failureNotificationTitle) notify?.error(failureNotificationTitle)
+        const notification = failureNotification ?? failureNotificationTitle
+        if (notification) notifyError(notification)
         const redirect = navigationUrl(failureRedirectUrl)
         // Leave the page alone, so the user can correct invalid input.
-        if (redirect && !invalid) window.location.assign(redirect)
+        if (redirect && !invalid) redirectWithNotifications(redirect)
     }
 
     const identity = JSON.stringify([
@@ -377,7 +390,7 @@ export function Action({
                     trigger,
                     version,
                     unavailable: () =>
-                        notify?.error('The next action is unavailable.'),
+                        notifyError('The next action is unavailable.'),
                 })
             }
         }
@@ -541,7 +554,10 @@ export function Action({
                 if (blocked) targets?.block(address, message, completed)
                 if (signal && !detached) return { blocked, message, completed }
                 if (group || detached)
-                    notify?.[completed ? 'success' : 'error'](message)
+                    sendNotification({
+                        title: message,
+                        status: completed ? 'success' : 'danger',
+                    })
                 else setError(message)
                 return
             }
@@ -572,10 +588,11 @@ export function Action({
             if (
                 group &&
                 !surface &&
+                !failureNotification &&
                 !failureNotificationTitle &&
                 !reportedByForm
             ) {
-                notify?.error(message)
+                notifyError(message)
             } else if ((!surface || signal?.aborted) && !reportedByForm) {
                 if (form && action?.writing) form.reportFailure(message)
                 else setError(message)

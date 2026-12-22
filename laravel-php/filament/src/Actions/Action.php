@@ -8,6 +8,7 @@ use Filament\Actions\Concerns\RunsActions;
 use Filament\Actions\Concerns\RunsBulkActions;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Notifications\Notification;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -176,13 +177,31 @@ class Action extends ActionTrigger
         return $this;
     }
 
+    public function successNotification(Notification | Closure | null $notification): static
+    {
+        unset($this->options['successNotificationTitle']);
+
+        return $this->option('successNotification', $notification);
+    }
+
     public function successNotificationTitle(string | Expression | Closure | null $title): static
     {
+        unset($this->options['successNotification']);
+
         return $this->option('successNotificationTitle', $title);
+    }
+
+    public function failureNotification(Notification | Closure | null $notification): static
+    {
+        unset($this->options['failureNotificationTitle']);
+
+        return $this->option('failureNotification', $notification);
     }
 
     public function failureNotificationTitle(string | Expression | Closure | null $title): static
     {
+        unset($this->options['failureNotification']);
+
         return $this->option('failureNotificationTitle', $title);
     }
 
@@ -836,6 +855,12 @@ class Action extends ActionTrigger
 
         if ($this->handler !== null && $this->requiresReadIdentifier && $this->resource !== null && ($subject = $context->getSubject()) instanceof Model) {
             $props['arguments'] = (object) [...(array) ($props['arguments'] ?? []), 'readIdentifier' => $this->resource->getReadIdentifier($subject)];
+        }
+
+        foreach (['successNotification', 'failureNotification'] as $name) {
+            if (($props[$name] ?? null) instanceof Notification) {
+                $props[$name] = $props[$name]->popup();
+            }
         }
 
         if ($props['trigger'] === 'iconButton' && ! isset($props['icon'])) {

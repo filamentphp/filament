@@ -4,6 +4,7 @@ import type { FormValue, MethodResponse } from '../core/contract'
 import { xsrfToken } from '../core/xsrf'
 import type { WriteRequest } from './form-updates'
 import { isMethodResponse, MethodError } from './method-error'
+import { sendNotification } from './notification-queue'
 
 /** The page's `methodsUrl`, which runs its components' methods. */
 export const MethodsUrlContext = createContext<string | null>(null)
@@ -88,5 +89,6 @@ export async function callMethod<Result>(
     }
 
     signal?.throwIfAborted()
+    data.notifications?.forEach(sendNotification)
     return data as MethodResponse<Result>
 }

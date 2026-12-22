@@ -25,6 +25,7 @@ use super::{ActionHandle, Actions, Handler, RegisteredAction};
 use crate::context::{ActionState, ActionStop};
 use crate::expression::Operand;
 use crate::forms::Form;
+use crate::notifications::Notification;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
@@ -311,6 +312,12 @@ enum Fill {
     Server(Box<Form>),
 }
 
+#[derive(Clone, Debug)]
+enum Feedback {
+    Title(Prop<String>),
+    Message(Prop<Notification>),
+}
+
 /// A named schema button. Its trigger, operation and modal settings are independent.
 #[derive(Clone, Debug)]
 #[cfg_attr(
@@ -341,6 +348,7 @@ pub struct Action {
     pub(super) retryable: bool,
     triggers: Box<Triggers>,
     settings: Box<ActionSettings>,
+    feedback: BTreeMap<&'static str, Feedback>,
     lifecycle: Box<Lifecycle>,
     arguments: Option<Map<String, Value>>,
     reset_form_after_submit: Option<Vec<String>>,
@@ -367,10 +375,6 @@ crate::schemas::optional_settings!(Action, ActionSettings,
     post_to_url: bool => "postToUrl",
     /// Allows opening the dialog from the action query parameter.
     open_from_url: bool => "openFromUrl",
-    /// Sets the successful action notification title.
-    success_notification_title: String => "successNotificationTitle",
-    /// Sets the failed action notification title.
-    failure_notification_title: String => "failureNotificationTitle",
     /// Navigates after success.
     success_redirect_url: String => "successRedirectUrl",
     /// Navigates after a failure other than invalid input.
@@ -381,6 +385,42 @@ super::trigger_methods!(Action);
 crate::component_builders!(@scope Action);
 
 impl Action {
+    /// Shows a popup after success, replacing any title-only setting.
+    #[must_use]
+    pub fn success_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
+        self.feedback.insert(
+            "successNotification",
+            Feedback::Message(notification.into()),
+        );
+        self
+    }
+
+    /// Shows a popup after failure, replacing any title-only setting.
+    #[must_use]
+    pub fn failure_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
+        self.feedback.insert(
+            "failureNotification",
+            Feedback::Message(notification.into()),
+        );
+        self
+    }
+
+    /// Shows just this title after success.
+    #[must_use]
+    pub fn success_notification_title(mut self, title: impl Into<Prop<String>>) -> Self {
+        self.feedback
+            .insert("successNotification", Feedback::Title(title.into()));
+        self
+    }
+
+    /// Shows just this title after failure.
+    #[must_use]
+    pub fn failure_notification_title(mut self, title: impl Into<Prop<String>>) -> Self {
+        self.feedback
+            .insert("failureNotification", Feedback::Title(title.into()));
+        self
+    }
+
     /// Creates a button with a label inferred from its local key.
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
@@ -410,6 +450,7 @@ impl Action {
                 .with_action_behavior(),
             triggers: Box::default(),
             settings: Box::default(),
+            feedback: BTreeMap::new(),
             lifecycle: Box::default(),
             arguments: None,
             reset_form_after_submit: None,
@@ -503,7 +544,7 @@ impl Action {
     /// Suppresses the success notification, including a prebuilt action's default.
     #[must_use]
     pub fn without_success_notification_title(mut self) -> Self {
-        self.settings.success_notification_title = None;
+        self.feedback.remove("successNotification");
         self
     }
 
@@ -1289,6 +1330,7 @@ impl From<Action> for Component {
             base,
             action.triggers,
             action.settings,
+            action.feedback,
         ));
         action
             .component
@@ -1299,8 +1341,17 @@ impl From<Action> for Component {
                 #[cfg(feature = "database")]
                 let redirect = redirect.clone();
                 async move {
-                    let (label, icon, color, operation, confirmation, base, triggers, optional) =
-                        &*settings;
+                    let (
+                        label,
+                        icon,
+                        color,
+                        operation,
+                        confirmation,
+                        base,
+                        triggers,
+                        optional,
+                        feedback,
+                    ) = &*settings;
                     let mut props = base
                         .clone()
                         .prop("label", label, &context)
@@ -1333,6 +1384,16 @@ impl From<Action> for Component {
                         && let Some(url) = redirect.resolve(&context).await?
                     {
                         props = props.insert("successRedirectUrl", url);
+                    }
+                    for (name, value) in feedback {
+                        props = match value {
+                            Feedback::Title(title) => {
+                                props.prop(&format!("{name}Title"), title, &context).await?
+                            }
+                            Feedback::Message(message) => {
+                                props.insert(*name, message.resolve(&context).await?.popup()?)
+                            }
+                        };
                     }
                     Ok(match operation {
                         Some(Operation::Unbound) => unreachable!("validated before rendering"),

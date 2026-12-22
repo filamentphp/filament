@@ -165,9 +165,9 @@ The browser can change or omit any argument. Validate them separately from form 
 
 ### Sending notifications and redirecting
 
-Use `SuccessNotificationTitle()` or `FailureNotificationTitle()` to display a notification after the action runs.
+Use `SuccessNotificationTitle()` or `FailureNotificationTitle()` to display a notification after the action runs. To add a body or change its appearance, [pass a notification](../notifications/overview#customizing-action-feedback).
 
-To redirect instead, pass a trusted URL to `SuccessRedirectURL()` or `FailureRedirectURL()`. Validation errors leave the form open for corrections.
+To redirect with or without a notification, pass a trusted URL to `SuccessRedirectURL()` or `FailureRedirectURL()`. Validation errors leave the form open for corrections.
 
 <DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() SuccessRedirectURL() FailureRedirectURL()" expressions="browser" />
 

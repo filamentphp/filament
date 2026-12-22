@@ -30,7 +30,9 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 
 Model-backed sessions need a Laravel database driver such as `database-sqlite`. Model persistence, registration, profiles, tenancy, resources, table queries and model change observers also need Filament's `database` feature. Direct uploads to S3 need its `s3` feature.
 
-Notifications, widgets, and belongs-to and many-to-many persistence aren't available yet.
+See [notifications](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/10-notifications/01-overview.md) for popup messages and action feedback.
+
+Widgets and belongs-to and many-to-many persistence aren't available yet.
 
 ## Contributing
 

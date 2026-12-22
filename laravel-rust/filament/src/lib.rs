@@ -25,6 +25,7 @@ pub mod infolists;
 #[cfg(feature = "database")]
 mod models;
 pub mod navigation;
+pub mod notifications;
 mod page;
 mod panel;
 pub mod persistence;

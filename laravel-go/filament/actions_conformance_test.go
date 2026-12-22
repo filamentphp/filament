@@ -190,6 +190,20 @@ func actionsConformancePage() *filament.Page {
 	})
 }
 
+func notificationsConformancePage() *filament.Page {
+	return filament.NewPage("notifications").Content([]filament.Component{
+		actions.NewAction("publish").SuccessNotificationTitle("Old").
+			SuccessNotification(filament.NewNotification().ID("post").Title("Published").Body(filament.HTMLString("<strong>Ready</strong>")).Info().Persistent(true)).
+			FailureNotification(filament.NewNotification().Title("Old")).FailureNotificationTitle("Failed").
+			Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (bool, error) {
+				if err := filament.NewNotification().ID("first").Title("Saved").Success().Send(ctx.Request()); err != nil {
+					return false, err
+				}
+				return true, filament.NewNotification().ID("second").Title("Check").Warning().Icon("heroicon-bell").IconColor(filament.ColorPrimary).Color(filament.ColorInfo).Send(ctx.Request())
+			})),
+	})
+}
+
 func outcomesConformancePage() *filament.Page {
 	return filament.NewPage("outcomes").Content([]filament.Component{
 		actions.NewAction("checkout").

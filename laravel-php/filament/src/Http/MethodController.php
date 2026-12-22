@@ -5,6 +5,7 @@ namespace Filament\Http;
 use Closure;
 use Filament\Context;
 use Filament\Forms\Components\Form;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
@@ -161,7 +162,12 @@ class MethodController
 
         // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
         try {
-            return response()->json($page->call($context, $decoded, $readOnly));
+            $response = $page->call($context, $decoded, $readOnly);
+            if ($notifications = Notification::pull($request)) {
+                $response['notifications'] = $notifications;
+            }
+
+            return response()->json($response);
         } catch (Throwable $exception) {
             $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
 

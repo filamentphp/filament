@@ -11,6 +11,7 @@ use Filament\Http\MethodController;
 use Filament\Http\PageController;
 use Filament\Http\SchemaController;
 use Filament\Navigation\NavigationGroup;
+use Filament\Notifications\Notification;
 use Filament\Panel\Concerns\HasAuth;
 use Filament\Panel\Concerns\HasProfile;
 use Filament\Panel\Concerns\HasResourceApi;
@@ -40,6 +41,38 @@ class Panel
     protected string $path;
 
     protected ?string $brandName = null;
+
+    /** @var array<string, int | string> */
+    protected array $notifications = [];
+
+    public function notificationDuration(int $milliseconds): static
+    {
+        if ($milliseconds < 1 || $milliseconds > 2147483647) {
+            throw new LogicException('Invalid notification duration.');
+        }
+
+        $this->notifications['duration'] = $milliseconds;
+
+        return $this;
+    }
+
+    public function notificationsAlignment(Alignment $alignment): static
+    {
+        if (in_array($alignment, [Alignment::Between, Alignment::Justify], true)) {
+            throw new LogicException('Invalid notification alignment.');
+        }
+
+        $this->notifications['alignment'] = $alignment->value;
+
+        return $this;
+    }
+
+    public function notificationsVerticalAlignment(VerticalAlignment $alignment): static
+    {
+        $this->notifications['verticalAlignment'] = $alignment->value;
+
+        return $this;
+    }
 
     protected string $viteTheme = 'node_modules/@filament-hq/ui/core/theme.css';
 
@@ -435,13 +468,23 @@ class Panel
     /** @param array<string, mixed> $panel */
     protected function renderPage(Request $request, Page $page, string $url, array $panel): Response
     {
-        return Inertia::render('filament/Page', [
+        if ($this->notifications !== []) {
+            $panel['notifications'] = $this->notifications;
+        }
+
+        $response = Inertia::render('filament/Page', [
             'panel' => $panel,
             'page' => $page->getProps(app(Context::class, ['request' => $request]), $url),
         ])->withViewData('filament', [
             'theme' => $this->viteTheme,
             'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
         ]);
+
+        if ($notifications = Notification::pull($request)) {
+            $response->flash('filamentNotifications', $notifications);
+        }
+
+        return $response;
     }
 
     protected function url(Page $page): string

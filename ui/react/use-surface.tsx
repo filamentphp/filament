@@ -23,8 +23,9 @@ import type {
 } from '../core/contract'
 import { evaluate } from '../core/expression'
 import { ButtonScopeContext } from './action'
-import { NotificationsContext } from './action-effects'
+import { notifyError } from './action-effects'
 import { recovered, writeAction } from './action-receipt'
+import { sendNotification } from './notification-queue'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { Confirmation } from './confirmation'
@@ -413,7 +414,6 @@ function MountedSurface({
     const parentActivity = useContext(SurfaceActivityContext)
     const targets = useContext(FormTargetsContext)
     const actions = targets?.actions
-    const notify = useContext(NotificationsContext)
     const latest = useRef({
         methods,
         ownerForm,
@@ -458,7 +458,7 @@ function MountedSurface({
             version: invocation.version,
             unavailable: () => {
                 invocation.restoreFocus = true
-                notify?.error('The next action is unavailable.')
+                notifyError('The next action is unavailable.')
             },
         })
     }
@@ -769,8 +769,11 @@ function MountedSurface({
                                                 recovered in applied &&
                                                 applied[recovered] === true
                                             )
-                                                notify?.success(message)
-                                            else notify?.error(message)
+                                                sendNotification({
+                                                    title: message,
+                                                    status: 'success',
+                                                })
+                                            else notifyError(message)
                                             return
                                         }
                                         if (

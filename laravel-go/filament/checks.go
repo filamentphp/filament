@@ -30,6 +30,19 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 
 	pages := slices.Clip(p.pages)
 	slugs := map[string]int{}
+	if duration := p.notifications.Duration; duration != nil && (*duration < 1 || *duration > 2147483647) {
+		list(errors.New("invalid notification duration"))
+	}
+	switch p.notifications.Alignment {
+	case "", AlignmentStart, AlignmentLeft, AlignmentCenter, AlignmentRight, AlignmentEnd:
+	default:
+		list(errors.New("invalid notification alignment"))
+	}
+	switch p.notifications.VerticalAlignment {
+	case "", VerticalAlignmentStart, VerticalAlignmentCenter, VerticalAlignmentEnd:
+	default:
+		list(errors.New("invalid notification vertical alignment"))
+	}
 	if p.auth != nil {
 		list(p.auth.checkAuth()...)
 	}

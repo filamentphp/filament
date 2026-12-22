@@ -1,0 +1,72 @@
+{
+    "description": "Actions use the last notification setting and deliver messages in send order alongside the result.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/notifications",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "publish",
+                                    "props": {
+                                        "$etc": true,
+                                        "successNotification": {
+                                            "title": "Published",
+                                            "id": "post",
+                                            "body": {
+                                                "html": "<strong>Ready</strong>",
+                                                "plain": "Ready"
+                                            },
+                                            "status": "info",
+                                            "persistent": true
+                                        },
+                                        "failureNotificationTitle": "Failed"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/notifications",
+                "json": { "component": "publish", "method": "action" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": true,
+                    "notifications": [
+                        {
+                            "id": "first",
+                            "title": "Saved",
+                            "status": "success"
+                        },
+                        {
+                            "id": "second",
+                            "title": "Check",
+                            "status": "warning",
+                            "icon": "heroicon-bell",
+                            "iconColor": "primary",
+                            "color": "info"
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

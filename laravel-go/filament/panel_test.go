@@ -21,6 +21,23 @@ import (
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
 
+func TestPopupsCrossARedirectWithoutReplayingOnReload(t *testing.T) {
+	publish := web.MiddlewareFunc(func(request *web.Request, next web.Next) *web.Response {
+		if request.Header.Get("X-Publish") != "" {
+			if err := filament.NewNotification().ID("post").Title("Published").Persistent(true).Send(request); err != nil {
+				return web.Fail(err)
+			}
+		}
+		return next(request)
+	})
+	client := newClient(t, filament.NewPanel("admin").Middleware(publish).NotificationDuration(8500))
+	client.WithHeader("X-Publish", "1").WithoutRedirects().Get("/admin").AssertRedirect("/admin/dashboard")
+	client.WithHeader("X-Inertia", "true").Get("/admin/dashboard").AssertOK().
+		AssertJSONPath("props.panel.notifications.duration", 8500).
+		AssertJSONPath("flash.filamentNotifications.0", map[string]any{"id": "post", "title": "Published", "persistent": true})
+	client.WithHeader("X-Inertia", "true").Get("/admin/dashboard").AssertOK().AssertJSONMissingPath("flash.filamentNotifications")
+}
+
 func TestAPanelRedirectsToItsFirstPage(t *testing.T) {
 	client := newClient(t, filament.NewPanel("admin").Pages(filament.NewPage("posts"), filament.NewPage("users")))
 

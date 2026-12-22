@@ -1,6 +1,11 @@
 // Components ship without CSS. Panels load a theme built on `@filament-hq/ui/theme.css`, and
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
+export { sendNotification, closeNotification } from './notification-queue'
+export { NotificationContent, Notifications } from './notifications'
 export type {
+    Notification,
+    NotificationContentProps,
+    NotificationSettings,
     AffixProps,
     Alignment,
     CenterProps,

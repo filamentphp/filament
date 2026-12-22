@@ -221,6 +221,7 @@ fn fixture() -> Panel {
         section_slots::labels(),
         fieldsets::page(),
         actions::page(),
+        actions::notifications(),
         actions::outcomes(),
         entries::page(),
         entries::text(),

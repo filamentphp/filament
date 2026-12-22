@@ -193,11 +193,3 @@
         @apply 2xl:inline;
     }
 }
-
-.fi-action-notification {
-    @apply bg-fi-surface rounded-fi text-fi-tight max-w-xs px-3 py-2 wrap-anywhere;
-
-    color: var(--fi-text-color);
-    box-shadow: var(--fi-overlay-shadow);
-    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
-}

@@ -13,7 +13,7 @@ import type {
     ActionReplacement,
     SchemaComponent,
 } from '../core/contract'
-import { ActionNotifications } from './action-effects'
+import { Notifications } from './notifications'
 
 export interface Submitter extends Pick<
     ActionProps,
@@ -249,11 +249,7 @@ export function FormTargets({
     ])
     return (
         <FormTargetsContext.Provider value={targets}>
-            {parent ? (
-                children
-            ) : (
-                <ActionNotifications>{children}</ActionNotifications>
-            )}
+            {parent ? children : <Notifications>{children}</Notifications>}
         </FormTargetsContext.Provider>
     )
 }

@@ -151,9 +151,9 @@ The browser can change or omit any argument. Validate them separately from form 
 
 ### Sending notifications and redirecting
 
-Use `success_notification_title()` or `failure_notification_title()` to display a notification after the action runs.
+Use `success_notification_title()` or `failure_notification_title()` to display a notification after the action runs. To add a body or change its appearance, [pass a notification](../notifications/overview#customizing-action-feedback).
 
-To redirect instead, pass a trusted URL to `success_redirect_url()` or `failure_redirect_url()`. Validation errors leave the form open for corrections.
+To redirect with or without a notification, pass a trusted URL to `success_redirect_url()` or `failure_redirect_url()`. Validation errors leave the form open for corrections.
 
 <DynamicSetting language="rust" methods="success_notification_title() failure_notification_title() success_redirect_url() failure_redirect_url()" expressions="browser" />
 

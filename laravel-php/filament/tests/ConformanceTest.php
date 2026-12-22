@@ -35,6 +35,7 @@ use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
@@ -768,6 +769,19 @@ class ConformanceFixture
                     ->afterLabel(TextInput::make('code')->required()),
             ])]),
             static::actionsPage(),
+            Page::make('notifications')->content([
+                Action::make('publish')
+                    ->successNotificationTitle('Old')
+                    ->successNotification(Notification::make('post')->title('Published')->body(new HtmlString('<strong>Ready</strong>'))->info()->persistent())
+                    ->failureNotification(Notification::make()->title('Old'))
+                    ->failureNotificationTitle('Failed')
+                    ->action(static function (): bool {
+                        Notification::make('first')->title('Saved')->success()->send();
+                        Notification::make('second')->title('Check')->warning()->icon('heroicon-bell')->iconColor('primary')->color('info')->send();
+
+                        return true;
+                    }),
+            ]),
             Page::make('outcomes')->content([
                 Action::make('checkout')
                     ->action(static fn (): int => 42)

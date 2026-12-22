@@ -116,6 +116,7 @@ impl Panel {
                 path: normalize_path(&id),
                 id,
                 brand_name: None,
+                notifications: None,
                 vite_theme: None,
                 middleware_group: None,
                 middleware: MiddlewareGroup::new(),
@@ -182,6 +183,33 @@ impl<User, Tenant> Panel<User, Tenant> {
     #[must_use]
     pub fn brand_name(mut self, brand_name: impl Into<String>) -> Self {
         self.settings.brand_name = filled(brand_name.into());
+        self
+    }
+
+    /// Sets the default popup duration in milliseconds.
+    #[must_use]
+    pub fn notification_duration(mut self, milliseconds: u32) -> Self {
+        self.settings.notifications.get_or_insert_default().duration = Some(milliseconds);
+        self
+    }
+
+    /// Places popups horizontally, by default at the end of the reading direction.
+    #[must_use]
+    pub fn notifications_alignment(mut self, alignment: crate::Alignment) -> Self {
+        self.settings
+            .notifications
+            .get_or_insert_default()
+            .alignment = Some(alignment);
+        self
+    }
+
+    /// Places popups vertically, by default at the top.
+    #[must_use]
+    pub fn notifications_vertical_alignment(mut self, alignment: crate::VerticalAlignment) -> Self {
+        self.settings
+            .notifications
+            .get_or_insert_default()
+            .vertical_alignment = Some(alignment);
         self
     }
 
@@ -355,6 +383,7 @@ pub(crate) struct Settings {
     pub(crate) id: String,
     pub(crate) path: String,
     brand_name: Option<String>,
+    notifications: Option<crate::notifications::Settings>,
     vite_theme: Option<String>,
     middleware_group: Option<MiddlewareGroup>,
     middleware: MiddlewareGroup,
@@ -598,6 +627,7 @@ impl Settings {
             id: self.id.clone(),
             path: path.to_owned(),
             brand_name: self.brand_name(),
+            notifications: self.notifications,
             navigation: match current {
                 Some(page) => self.navigation_props(page, path, context).await?,
                 None => Vec::new(),
@@ -613,6 +643,9 @@ impl Settings {
         };
         let mut response = inertia::render("filament/Page", props! { panel, page })
             .with_view_data("filament", self.view_data());
+        if let Some(messages) = crate::notifications::pull(context.request()) {
+            response = response.flash("filamentNotifications", messages);
+        }
         if protected {
             response = response.encrypt_history(true);
         }
@@ -640,6 +673,20 @@ impl Settings {
     ) -> laravel::Result<Vec<String>> {
         let panel = format!("panel \"{}\"", self.id);
         let mut problems = Vec::new();
+        if let Some(settings) = self.notifications {
+            if matches!(
+                settings.alignment,
+                Some(crate::Alignment::Justify | crate::Alignment::Between)
+            ) {
+                problems.push(format!("{panel}: invalid notification alignment"));
+            }
+            if settings
+                .duration
+                .is_some_and(|duration| !(1..=2_147_483_647).contains(&duration))
+            {
+                problems.push(format!("{panel}: invalid notification duration"));
+            }
+        }
         let mut slugs = BTreeSet::new();
         if accounts.is_some_and(|accounts| accounts.login) {
             slugs.insert("logout");
@@ -1243,7 +1290,10 @@ async fn dispatch(
     }
     let input: MethodRequest = request.parse()?;
     input.require()?;
-    let response = page.call(context, input, dispatch).await?.or_abort(404)?;
+    let mut response = page.call(context, input, dispatch).await?.or_abort(404)?;
+    if let Some(messages) = crate::notifications::pull(request) {
+        response["notifications"] = Value::Array(messages);
+    }
     Ok(Some(Json(response).into_response()))
 }
 
@@ -1314,6 +1364,8 @@ struct PanelProps {
     id: String,
     path: String,
     brand_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notifications: Option<crate::notifications::Settings>,
     navigation: Vec<NavigationGroupProps>,
     #[serde(skip_serializing_if = "Option::is_none")]
     actions: Option<Vec<Node>>,

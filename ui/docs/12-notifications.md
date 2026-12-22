@@ -1,0 +1,39 @@
+---
+title: Notifications
+---
+
+## Sending a notification
+
+Call `sendNotification()` in a browser event handler on a panel page. Outside a panel, wrap your application in `<Notifications>` from `@filament-hq/ui/react`.
+
+```tsx
+import { sendNotification } from '@filament-hq/ui/react'
+
+sendNotification({
+    title: 'Import finished',
+    body: { html: '<a href="/imports">Review results</a>', plain: 'Review results' },
+    status: 'success',
+    persistent: true,
+    id: 'import',
+})
+```
+
+`title` and `body` accept plain strings or sanitized inline HTML with a plain-text equivalent for announcements. Choose `success`, `info`, `warning` or `danger`, or set `icon`, `iconColor` and `color` yourself. Use `<NotificationContent notification={message} />` to render just the content.
+
+## Closing a notification
+
+Use the ID returned by `sendNotification()` or the ID you supplied. Sending the same ID again replaces the open popup.
+
+```tsx
+import { closeNotification } from '@filament-hq/ui/react'
+
+closeNotification('import')
+```
+
+Press F6 to focus the notifications, then Escape to dismiss one. Timers pause while the region has focus or the pointer is over it.
+
+## Navigating between pages
+
+Open popups stay in the browser during Inertia visits. A same-origin action redirect uses session storage to carry open messages to the destination. If storage is unavailable, the destination changes or the page takes longer than a minute to load, the handoff may fail. Don't rely on exactly-once delivery.
+
+To send a message from a controller before redirecting, see [Laravel PHP](../../laravel-php/docs/10-notifications/01-overview.md), [Laravel Rust](../../laravel-rust/docs/10-notifications/01-overview.md) or [Laravel Go](../../laravel-go/docs/10-notifications/01-overview.md).

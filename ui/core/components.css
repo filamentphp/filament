@@ -6,6 +6,7 @@
 @import './tokens.css' layer(filament.tokens);
 @import './reset.css' layer(filament.base);
 @import './icon.css' layer(filament.components);
+@import './notifications.css' layer(filament.components);
 @import './field.css' layer(filament.components);
 @import './input-wrapper.css' layer(filament.components);
 @import './text-input.css' layer(filament.components);

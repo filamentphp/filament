@@ -1,6 +1,11 @@
-import type { Page as PageData, Panel } from '../../core/contract'
+import { usePage } from '@inertiajs/react'
+import { useEffect } from 'react'
+
+import type { Notification, Page as PageData, Panel } from '../../core/contract'
 import { MethodsUrlContext } from '../call-method'
 import { DisclosureScope } from '../disclosure'
+import { sendNotification } from '../notification-queue'
+import { Notifications } from '../notifications'
 import { PageHeader, PanelLayout } from '../panel-layout'
 import { Schema } from '../schema'
 import { SimpleLayout } from '../simple-layout'
@@ -12,6 +17,11 @@ export interface PageProps {
 
 /** Every panel page: the panel's layout around the page's schema. */
 export default function Page({ panel, page }: PageProps) {
+    const messages = usePage().flash?.filamentNotifications as
+        Notification[] | undefined
+    useEffect(() => {
+        messages?.forEach(sendNotification)
+    }, [messages])
     const Layout = page.simple ? SimpleLayout : PanelLayout
     const content = (
         <Schema
@@ -22,22 +32,27 @@ export default function Page({ panel, page }: PageProps) {
     )
 
     return (
-        <Layout panel={panel} page={page}>
-            <MethodsUrlContext.Provider
-                key={page.methodsUrl}
-                value={page.methodsUrl}
-            >
-                <DisclosureScope panelId={panel.id} pageUrl={page.methodsUrl}>
-                    {page.simple ? (
-                        content
-                    ) : (
-                        <>
-                            <PageHeader page={page} />
-                            <div className="fi-page-content">{content}</div>
-                        </>
-                    )}
-                </DisclosureScope>
-            </MethodsUrlContext.Provider>
-        </Layout>
+        <Notifications {...panel.notifications}>
+            <Layout panel={panel} page={page}>
+                <MethodsUrlContext.Provider
+                    key={page.methodsUrl}
+                    value={page.methodsUrl}
+                >
+                    <DisclosureScope
+                        panelId={panel.id}
+                        pageUrl={page.methodsUrl}
+                    >
+                        {page.simple ? (
+                            content
+                        ) : (
+                            <>
+                                <PageHeader page={page} />
+                                <div className="fi-page-content">{content}</div>
+                            </>
+                        )}
+                    </DisclosureScope>
+                </MethodsUrlContext.Provider>
+            </Layout>
+        </Notifications>
     )
 }
