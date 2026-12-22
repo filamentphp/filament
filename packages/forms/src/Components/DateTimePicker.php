@@ -124,11 +124,9 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
         $defaultFocusedDate = $this->getDefaultFocusedDate();
         $prefixActions = $this->getPrefixActions();
         $prefixIcon = $this->getPrefixIcon();
-        $prefixIconColor = $this->getPrefixIconColor();
         $prefixLabel = $this->getPrefixLabel();
         $suffixActions = $this->getSuffixActions();
         $suffixIcon = $this->getSuffixIcon();
-        $suffixIconColor = $this->getSuffixIconColor();
         $suffixLabel = $this->getSuffixLabel();
         $statePath = $this->getStatePath();
         $placeholder = $this->getPlaceholder();
