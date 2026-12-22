@@ -36,7 +36,7 @@ it('will not instantiate Eloquent Models not provided by name', function (): voi
 
     $this->expectException(BindingResolutionException::class);
 
-    $isEvaluatingClosures->evaluate(function (RecordModel $recordModel): void {
+    $isEvaluatingClosures->evaluate(function (RecordModel $recordModel): never {
         throw new RuntimeException('Should not be called because named parameter not provided.');
     });
 });
@@ -62,7 +62,7 @@ it('will not instantiate empty Models from container', function (): void {
 
     $this->expectException(BindingResolutionException::class);
 
-    $isEvaluatingClosures->evaluate(function (RecordModel $recordModel): void {
+    $isEvaluatingClosures->evaluate(function (RecordModel $recordModel): never {
         throw new RuntimeException('Should not be called.');
     });
 });
