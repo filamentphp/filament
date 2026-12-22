@@ -82,7 +82,7 @@ export function EnhancedSelect({
     searchable = false,
     managesOptions,
     search: searchList,
-    searchPage,
+    optionsPage,
     searchDebounce = 1000,
     optionsLimit = 50,
     searchLabels = true,
@@ -107,7 +107,7 @@ export function EnhancedSelect({
 }: SelectControlProps) {
     const { prefixActions, suffixActions } = wrapper?.slots ?? {}
     const inputWrapper = { ...affixes, prefixActions, suffixActions }
-    const search = searchPage ?? searchList
+    const search = optionsPage ?? searchList
     const [open, setOpen] = useState(false)
     const [query, setQuery] = useState('')
     // Switching between a select and a combobox mounts a fresh search input.
@@ -119,23 +119,23 @@ export function EnhancedSelect({
     // Other fields can change which records this source returns.
     const source = useMemo(() => {
         if (!open || !search) return
-        if (!searchPage) return formValues
-        if (!formValues) return searchPage
+        if (!optionsPage) return formValues
+        if (!formValues) return optionsPage
         return JSON.stringify({ ...formValues, [name]: undefined })
-    }, [open, search, searchPage, formValues, name])
+    }, [open, search, optionsPage, formValues, name])
     const selectedLabels = managesOptions && search ? optionLabels : undefined
-    const paging = !!searchPage
+    const paging = !!optionsPage
     // A new source or query must discard all pages, even if its first request fails.
     const loader = useMemo(
         () =>
             createAsyncOptions<SelectEntry[]>(
                 async (text, { signal, page }) => {
-                    if (!searchPage)
+                    if (!optionsPage)
                         return searchList
                             ? [await searchList(text, signal)]
                             : []
 
-                    const result = await searchPage(
+                    const result = await optionsPage(
                         text || null,
                         page + 1,
                         signal,

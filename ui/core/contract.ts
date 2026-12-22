@@ -1214,7 +1214,7 @@ export interface SelectFieldProps extends FieldProps, AffixProps {
     searchable: boolean
     /** Whether a server method supplies options instead of local filtering. */
     searchesServer: boolean
-    /** Whether `searchPage` loads options on open and on search, with null for browsing. */
+    /** Whether `optionsPage` loads options on open and on search, with null for browsing. */
     searchesPages?: boolean
     /** The full local list, or the initial options shown while a server search is empty. */
     options: (SelectOption | SelectOptionGroup)[]

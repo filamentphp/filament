@@ -113,7 +113,7 @@ const EnhancedSelect = lazy(async () => ({
 
 export function Select({ options, ...props }: SelectProps) {
     return typeof options === 'function' ? (
-        <SelectControl {...props} searchPage={options} />
+        <SelectControl {...props} optionsPage={options} />
     ) : (
         <SelectControl {...props} options={options} />
     )
@@ -122,7 +122,7 @@ export function Select({ options, ...props }: SelectProps) {
 export interface SelectControlProps extends Omit<SelectProps, 'options'> {
     options?: SelectEntry[]
     search?: (query: string, signal: AbortSignal) => Promise<SelectEntry[]>
-    searchPage?: Exclude<SelectProps['options'], SelectEntry[]>
+    optionsPage?: Exclude<SelectProps['options'], SelectEntry[]>
     formValues?: Record<string, FormValue>
 }
 
@@ -149,7 +149,7 @@ function SelectControl({ formValues, ...props }: SelectControlProps) {
         native &&
         !searchable &&
         !search &&
-        !props.searchPage &&
+        !props.optionsPage &&
         !multiple &&
         flattenOptions(props.options ?? []).every(
             (item) => typeof item.label === 'string',
@@ -643,11 +643,11 @@ export function SelectField({
                           call<SelectEntry[]>('search', { search }, signal)
                     : undefined
             }
-            searchPage={
+            optionsPage={
                 searchesPages && form
                     ? (search, page, signal) =>
                           call<SelectOptionPage>(
-                              'searchPage',
+                              'optionsPage',
                               { search, page },
                               signal,
                           )

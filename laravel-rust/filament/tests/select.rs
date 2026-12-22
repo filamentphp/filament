@@ -908,7 +908,7 @@ fn only_the_last_options_source_is_registered_and_remote_sources_require_a_label
         }));
     assert_eq!(
         select.methods().into_keys().collect::<Vec<_>>(),
-        ["searchPage"]
+        ["optionsPage"]
     );
     assert!(select.validate().unwrap_err()[0].contains("remote options()"));
 
@@ -956,7 +956,7 @@ async fn a_paginated_select_browses_without_search_and_rejects_typed_text_by_def
     let request = |search| {
         common::call(
             "settings.owner",
-            "searchPage",
+            "optionsPage",
             json!({"search":search, "page":2}),
             json!({}),
         )
@@ -1003,7 +1003,7 @@ async fn remote_options_check_dynamic_searchability_before_running_a_query() {
     );
     for (field, method, path) in [
         ("settings.owner", "search", "result.0.label"),
-        ("settings.project", "searchPage", "result.options.0.label"),
+        ("settings.project", "optionsPage", "result.options.0.label"),
     ] {
         let request = |country| {
             common::call(
@@ -1061,7 +1061,7 @@ async fn a_search_page_uses_the_scoped_limit_and_isolates_writes_from_option_dis
     let request = |arguments| {
         common::call(
             "settings.team.owner",
-            "searchPage",
+            "optionsPage",
             arguments,
             json!({"team.country":"forged", "team.owner":"1"}),
         )
@@ -1112,7 +1112,7 @@ async fn a_search_page_cannot_exceed_the_limit_inside_a_group() {
     app.post(METHODS)
         .json(common::call(
             "settings.owner",
-            "searchPage",
+            "optionsPage",
             json!({"search":"Ada", "page":1}),
             json!({}),
         ))
@@ -1195,7 +1195,7 @@ async fn a_paginated_select_batches_chosen_labels_and_queries_once_per_page() {
             app.post(METHODS)
                 .json(common::call(
                     "settings.projects",
-                    "searchPage",
+                    "optionsPage",
                     json!({"search":"Oak", "page":page}),
                     json!({"projects":["1", "10000"]}),
                 ))

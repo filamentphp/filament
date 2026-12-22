@@ -78,7 +78,7 @@ type Select struct {
 	searchable         filament.Prop[bool]
 	options            filament.Prop[[]SelectOption]
 	search             func(ctx *filament.Context, search *string) ([]SelectOption, error)
-	searchPage         func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
+	optionsPage         func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
 	optionLabels       func(ctx *filament.Context, values []string) ([]SelectOption, error)
 	disabling          optionDisabling
 	searchDebounce     filament.Prop[time.Duration]
@@ -170,7 +170,7 @@ func NewSelect(name string) *Select {
 func (s *Select) Options[V filament.SelectOptionSetting | func(ctx *filament.Context, search *string) ([]SelectOption, error) | func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)](options V) *Select {
 	s.boolean = false
 	s.search = nil
-	s.searchPage = nil
+	s.optionsPage = nil
 	s.options = filament.Prop[[]SelectOption]{}
 	switch options := any(options).(type) {
 	case []SelectOption:
@@ -184,7 +184,7 @@ func (s *Select) Options[V filament.SelectOptionSetting | func(ctx *filament.Con
 	case func(*filament.Context, *string) ([]SelectOption, error):
 		s.search = options
 	case func(*filament.Context, *string, int, int) (SelectOptionPage, error):
-		s.searchPage = options
+		s.optionsPage = options
 	}
 
 	return s
@@ -459,7 +459,7 @@ func (s *Select) MaxItemsMessage[V string | func(ctx *filament.Context) (string,
 	return s
 }
 
-// Methods exposes the configured read-only search, either search or searchPage.
+// Methods exposes the configured read-only search, either search or optionsPage.
 func (s *Select) Methods() map[string]filament.Method {
 	methods := map[string]filament.Method{}
 
@@ -484,8 +484,8 @@ func (s *Select) Methods() map[string]filament.Method {
 			return s.checkedOptions(ctx, options)
 		})
 	}
-	if s.searchPage != nil {
-		methods["searchPage"] = filament.NewMethod(func(ctx *filament.Context, arguments struct {
+	if s.optionsPage != nil {
+		methods["optionsPage"] = filament.NewMethod(func(ctx *filament.Context, arguments struct {
 			Search json.RawMessage `json:"search"`
 			Page   int             `json:"page"`
 		},
@@ -509,7 +509,7 @@ func (s *Select) Methods() map[string]filament.Method {
 				return SelectOptionPage{}, err
 			}
 
-			results, err := s.searchPage(ctx.Clone(), search, arguments.Page, perPage)
+			results, err := s.optionsPage(ctx.Clone(), search, arguments.Page, perPage)
 			if err != nil {
 				return SelectOptionPage{}, err
 			}
@@ -906,7 +906,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	if s.managesOptions() {
 		props["managesOptions"] = true
 	}
-	if s.searchPage != nil {
+	if s.optionsPage != nil {
 		props["searchesPages"] = true
 	}
 	if s.disabling.configured() {
@@ -917,7 +917,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 }
 
 func (s *Select) searchesServer() bool {
-	return s.search != nil || s.searchPage != nil
+	return s.search != nil || s.optionsPage != nil
 }
 
 func (s *Select) resolveOptionsLimit(ctx *filament.Context) (int, error) {
@@ -946,7 +946,7 @@ func (s *Select) placeholderProp(field filament.ResolvedField) any {
 }
 
 func (s *Select) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
-	if s.searchPage != nil {
+	if s.optionsPage != nil {
 		return []SelectOption{}, nil
 	}
 

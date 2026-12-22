@@ -6209,7 +6209,7 @@
                 },
                 "searchesPages": {
                     "type": "boolean",
-                    "description": "Whether `searchPage` loads options on open and on search, with null for browsing."
+                    "description": "Whether `optionsPage` loads options on open and on search, with null for browsing."
                 },
                 "options": {
                     "type": "array",

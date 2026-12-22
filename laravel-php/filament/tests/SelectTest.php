@@ -344,10 +344,10 @@ it('replaces and clears ordinary and paginated search callbacks', function (): v
     $search = static fn (?string $search): never => throw new RuntimeException('Search ran during configuration');
     $paginate = static fn (int $perPage): never => throw new RuntimeException('Pagination ran during configuration');
     $select = Select::make('author')->options($search)->options($paginate);
-    expect($select->getMethods())->toHaveKey('searchPage')->not->toHaveKey('search');
+    expect($select->getMethods())->toHaveKey('optionsPage')->not->toHaveKey('search');
 
     $select->options($search);
-    expect($select->getMethods())->toHaveKey('search')->not->toHaveKey('searchPage');
+    expect($select->getMethods())->toHaveKey('search')->not->toHaveKey('optionsPage');
 
     $select->options(null);
     expect($select->searchesServer())->toBeFalse();
@@ -381,12 +381,12 @@ it('browses pages without enabling search or loading options on render', functio
 
     foreach ([[], ['search' => ''], ['search' => 'Ada'], ['search' => 1]] as $arguments) {
         $this->postJson('/admin/settings', [
-            'component' => 'form.author', 'method' => 'searchPage', 'arguments' => ['page' => 1, ...$arguments],
+            'component' => 'form.author', 'method' => 'optionsPage', 'arguments' => ['page' => 1, ...$arguments],
         ])->assertUnprocessable()->assertJsonValidationErrors('arguments.search');
     }
 
     $this->postJson('/admin/settings', [
-        'component' => 'form.author', 'method' => 'searchPage', 'arguments' => ['search' => null, 'page' => 2],
+        'component' => 'form.author', 'method' => 'optionsPage', 'arguments' => ['search' => null, 'page' => 2],
     ])->assertOk()->assertExactJson(['result' => ['options' => [['value' => '1', 'label' => 'Ada']], 'hasMore' => false]]);
 
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['author' => '1']])
@@ -414,7 +414,7 @@ it('isolates paginated search writes from option disabling and injects the scope
     ])])->register();
 
     $this->postJson('/admin/settings', [
-        'component' => 'form.team.owner', 'method' => 'searchPage',
+        'component' => 'form.team.owner', 'method' => 'optionsPage',
         'arguments' => ['search' => 'Ada', 'page' => 3, 'perPage' => 999],
         'state' => ['team.country' => 'forged', 'team.owner' => '1'],
     ])->assertOk()->assertExactJson(['result' => [
@@ -434,7 +434,7 @@ it('rejects invalid paginated search results when the callback runs', function (
     ])])->register();
 
     expect(fn () => $this->withoutExceptionHandling()->postJson('/admin/settings', [
-        'component' => 'form.author', 'method' => 'searchPage', 'arguments' => ['search' => 'Ada', 'page' => 1],
+        'component' => 'form.author', 'method' => 'optionsPage', 'arguments' => ['search' => 'Ada', 'page' => 1],
     ]))->toThrow(LogicException::class, $message);
 })->with([
     'plain options' => [static fn (int $page): array => [1 => 'Ada'], 'must return a SelectOptionPage'],
@@ -474,7 +474,7 @@ it('loads at most one page and a lookahead row from 10,000 authors and batches s
         DB::flushQueryLog();
         $loaded = 0;
         $this->postJson('/admin/settings', [
-            'component' => 'form.authors', 'method' => 'searchPage', 'arguments' => ['search' => 'Ada', 'page' => $page],
+            'component' => 'form.authors', 'method' => 'optionsPage', 'arguments' => ['search' => 'Ada', 'page' => $page],
             'state' => ['authors' => ['1', '10000']],
         ])->assertOk()->assertJsonCount(50, 'result.options')
             ->assertJsonPath('result.options.0.value', (string) (($page - 1) * 50 + 1))

@@ -171,7 +171,7 @@ Copying needs HTTPS. Only copy text the user can already see.
 
 ## Reusing a select
 
-If your custom field sends `SelectFieldProps`, [reuse the select renderer](custom-components#reusing-a-built-in-renderer). It binds the selection to the form, calls the field's `search` or `searchPage` method for remote options and displays its create and edit actions:
+If your custom field sends `SelectFieldProps`, [reuse the select renderer](custom-components#reusing-a-built-in-renderer). It binds the selection to the form, calls the field's `search` or `optionsPage` method for remote options and displays its create and edit actions:
 
 ```tsx
 import { builtInRenderers } from '@filament-hq/ui/react'
@@ -187,7 +187,7 @@ Pass the backend's option `label` and selected `optionLabels` through unchanged.
 
 ### Paginating options
 
-For a custom schema field, set `searchesServer` and `searchesPages` to `true`. Its `searchPage` method receives `{ search, page }` and returns `{ options, hasMore }`. Opening the list or clearing the search requests page `1` with `search: null`.
+For a custom schema field, set `searchesServer` and `searchesPages` to `true`. Its `optionsPage` method receives `{ search, page }` and returns `{ options, hasMore }`. Opening the list or clearing the search requests page `1` with `search: null`.
 
 For a standalone `Select`, pass an `options` callback. Return `{ options, hasMore: true }` to load another page as users scroll or press the arrow keys. Return `{ options, hasMore: false }` on the last page. A plain array supplies a single list. Filament limits that list to `optionsLimit` only when `searchable` is enabled.
 

@@ -149,8 +149,58 @@ export const Variations: Story = {
 const pageSize = 20
 let failNextPage = false
 
+const projects = ['Atlas', 'Harbor'].flatMap((client) =>
+    Array.from({ length: 60 }, (_, index) => ({
+        value: `${client}-${index + 1}`,
+        label: `${client} · Project ${String(index + 1).padStart(2, '0')}`,
+    })),
+)
+
+const projectLabels = (state: Record<string, unknown>) =>
+    Object.fromEntries(
+        projects
+            .filter(({ value }) => Object.values(state).includes(value))
+            .map(({ value, label }) => [value, label]),
+    )
+
+const projectFields = (state: Record<string, unknown> = {}) => {
+    const optionLabels = projectLabels(state)
+
+    return [
+        select('project', 'Project', {
+            searchable: true,
+            searchesServer: true,
+            searchesPages: true,
+            optionsLimit: pageSize,
+            optionLabels,
+            searchDebounce: 250,
+            placeholder: 'Find a project',
+            searchPrompt: 'Search by client or project name',
+            helperText:
+                'Search “Atlas” and scroll, or try “Harbor” to retry a failed page.',
+            noSearchResultsMessage: 'No matching projects.',
+        }),
+        select('related', 'Related project', {
+            searchesServer: true,
+            searchesPages: true,
+            optionsLimit: pageSize,
+            optionLabels,
+            placeholder: 'Browse projects',
+        }),
+    ]
+}
+
 const projectServer: Server = (request) => {
-    if (request.method !== 'searchPage') return { result: null }
+    if (request.method === 'submit') {
+        return {
+            result: null,
+            submitted: {
+                state: request.state,
+                schema: projectFields(request.state),
+            },
+        }
+    }
+    if (request.method !== 'optionsPage') return { result: null }
 
     const { search, page } = request.arguments
     const query = typeof search === 'string' ? search.trim().toLowerCase() : ''
@@ -160,14 +210,9 @@ const projectServer: Server = (request) => {
         throw new Error('Could not load more projects.')
     }
 
-    const matches = ['Atlas', 'Harbor']
-        .flatMap((client) =>
-            Array.from({ length: 60 }, (_, index) => ({
-                value: `${client}-${index + 1}`,
-                label: `${client} · Project ${String(index + 1).padStart(2, '0')}`,
-            })),
-        )
-        .filter(({ label }) => label.toLowerCase().includes(query))
+    const matches = projects.filter(({ label }) =>
+        label.toLowerCase().includes(query),
+    )
     const start = (Number(page) - 1) * pageSize
 
     return {
@@ -183,31 +228,7 @@ export const PaginatedSearch: Story = {
     parameters: { server: projectServer },
     render: () => (
         <SchemaStory
-            schema={[
-                form(
-                    [
-                        select('project', 'Project', {
-                            searchable: true,
-                            searchesServer: true,
-                            searchesPages: true,
-                            optionsLimit: pageSize,
-                            searchDebounce: 250,
-                            placeholder: 'Find a project',
-                            searchPrompt: 'Search by client or project name',
-                            helperText:
-                                'Search “Atlas” and scroll, or try “Harbor” to retry a failed page.',
-                            noSearchResultsMessage: 'No matching projects.',
-                        }),
-                        select('related', 'Related project', {
-                            searchesServer: true,
-                            searchesPages: true,
-                            optionsLimit: pageSize,
-                            placeholder: 'Browse projects',
-                        }),
-                    ],
-                    { project: null, related: null },
-                ),
-            ]}
+            schema={[form(projectFields(), { project: null, related: null })]}
         />
     ),
 }

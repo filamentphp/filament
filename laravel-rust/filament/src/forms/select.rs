@@ -1289,7 +1289,7 @@ impl Field for Select {
         if let Some(SearchFn::Paginated(search_using)) = self.search.clone() {
             let select = self.clone();
             methods.insert(
-                "searchPage".to_owned(),
+                "optionsPage".to_owned(),
                 Method::new(move |context: Context, arguments: SearchPage| {
                     let search_using = Arc::clone(&search_using);
                     let select = select.clone();

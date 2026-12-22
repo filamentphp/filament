@@ -644,27 +644,27 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 }
 
 func TestASelectOnlyExposesItsLastSearchMethod(t *testing.T) {
-	searchPage := func(*filament.Context, *string, int, int) (forms.SelectOptionPage, error) {
+	optionsPage := func(*filament.Context, *string, int, int) (forms.SelectOptionPage, error) {
 		panic("search ran during configuration")
 	}
-	field := forms.NewSelect("owner").Options(searchPeople).Options(searchPage)
+	field := forms.NewSelect("owner").Options(searchPeople).Options(optionsPage)
 	if err := field.Validate(); err == nil || !strings.Contains(err.Error(), "GetOptionLabelsUsing") {
 		t.Fatalf("missing label resolver: got %v, want a GetOptionLabelsUsing error", err)
 	}
 	methods := field.Methods()
-	if _, ok := methods["searchPage"]; !ok || len(methods) != 1 {
-		t.Fatalf("got %v, want only searchPage", methods)
+	if _, ok := methods["optionsPage"]; !ok || len(methods) != 1 {
+		t.Fatalf("got %v, want only optionsPage", methods)
 	}
 	methods = field.Options(searchPeople).Methods()
 	if _, ok := methods["search"]; !ok || len(methods) != 1 {
 		t.Fatalf("got %v, want only search", methods)
 	}
-	for _, local := range []*forms.Select{forms.NewSelect("city").Options(searchPage).Options(people), forms.NewSelect("active").Options(searchPeople).Boolean()} {
+	for _, local := range []*forms.Select{forms.NewSelect("city").Options(optionsPage).Options(people), forms.NewSelect("active").Options(searchPeople).Boolean()} {
 		if err := local.Validate(); err != nil || len(local.Methods()) != 0 {
 			t.Fatalf("got methods %v and error %v, want local options", local.Methods(), err)
 		}
 	}
-	for _, remote := range []*forms.Select{field, forms.NewSelect("author").Options(searchPage)} {
+	for _, remote := range []*forms.Select{field, forms.NewSelect("author").Options(optionsPage)} {
 		remote.GetOptionLabelsUsing(resolvePeople).WithoutOptionLabelsUsing()
 		if err := remote.Validate(); err == nil || len(remote.Methods()) != 1 {
 			t.Fatalf("got methods %v and error %v, want remote options without labels", remote.Methods(), err)
@@ -698,7 +698,7 @@ func TestASelectCanBrowsePagesWithoutAllowingTextSearch(t *testing.T) {
 		AssertProp("page.schema.0.schema.0.props.searchesServer", true).
 		AssertProp("page.schema.0.schema.0.props.searchesPages", true).
 		AssertProp("page.schema.0.schema.0.props.options", []any{})
-	request := map[string]any{"component": "form.owner", "method": "searchPage"}
+	request := map[string]any{"component": "form.owner", "method": "optionsPage"}
 	for _, search := range []any{"Ada", "", false, 1} {
 		request["arguments"] = map[string]any{"search": search, "page": 1}
 		client.PostJSON(methodsURL, request).AssertUnprocessable()
@@ -723,7 +723,7 @@ func TestASelectChecksDynamicSearchabilityBeforeLoadingResults(t *testing.T) {
 			return forms.SelectOptionPage{Options: options}, err
 		}).GetOptionLabelsUsing(resolvePeople),
 	}))
-	for component, method := range map[string]string{"form.owner": "search", "form.author": "searchPage"} {
+	for component, method := range map[string]string{"form.owner": "search", "form.author": "optionsPage"} {
 		request := map[string]any{"component": component, "method": method, "arguments": map[string]any{"search": "Ada", "page": 1}}
 		client.PostJSON(methodsURL, request).AssertUnprocessable()
 		request["state"] = map[string]any{"mode": "search"}
@@ -748,7 +748,7 @@ func TestASelectIsolatesPaginatedSearchAndResolvesThePageSizeInScope(t *testing.
 		}),
 	}))
 	request := map[string]any{
-		"component": "form.team.owner", "method": "searchPage",
+		"component": "form.team.owner", "method": "optionsPage",
 		"arguments": map[string]any{"search": "Ada", "page": 4294967295, "perPage": 999},
 		"state":     map[string]any{"team.country": "forged", "team.owner": "1"},
 	}
@@ -772,7 +772,7 @@ func TestASelectRejectsOversizedSearchPagesIncludingGroupedOptions(t *testing.T)
 			}).GetOptionLabelsUsing(resolvePeople),
 	}))
 	client.PostJSON(methodsURL, map[string]any{
-		"component": "form.owner", "method": "searchPage", "arguments": map[string]any{"search": "Ada", "page": 1},
+		"component": "form.owner", "method": "optionsPage", "arguments": map[string]any{"search": "Ada", "page": 1},
 	}).AssertStatus(500)
 }
 
@@ -831,7 +831,7 @@ func TestASelectLoadsOnePageAndALookaheadRowAndBatchesLabelsSeparately(t *testin
 	for _, page := range []int{1, 2, 200} {
 		queries = nil
 		client.PostJSON(methodsURL, map[string]any{
-			"component": "form.authors", "method": "searchPage", "arguments": map[string]any{"search": "Ada", "page": page},
+			"component": "form.authors", "method": "optionsPage", "arguments": map[string]any{"search": "Ada", "page": page},
 			"state": map[string]any{"authors": []string{"1", "10000"}},
 		}).AssertOK().AssertJSONCount("result.options", 50).AssertJSONPath("result.options.0.value", fmt.Sprint((page-1)*50+1)).
 			AssertJSONPath("result.options.49.value", fmt.Sprint(page*50)).AssertJSONPath("result.hasMore", page < 200)

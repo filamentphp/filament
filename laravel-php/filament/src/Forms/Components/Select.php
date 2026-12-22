@@ -550,7 +550,7 @@ class Select extends Field
             return parent::getMethods();
         }
 
-        return [...parent::getMethods(), ($this->searchesPages ? 'searchPage' : 'search') => Method::make(function (Context $context, array $arguments): array {
+        return [...parent::getMethods(), ($this->searchesPages ? 'optionsPage' : 'search') => Method::make(function (Context $context, array $arguments): array {
             $search = $arguments['search'] ?? null;
 
             if (! is_string($search) && ! ($this->searchesPages && $search === null && array_key_exists('search', $arguments))) {
