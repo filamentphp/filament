@@ -1,5 +1,5 @@
 {
-    "description": "Every row that repeats a key gets an error on its key input. Keys compare as exact text, so 1 and 01 differ. A value needs a key, even when the value is 0 or false, and a key of only spaces counts as blank. Values can't be nested. Inside a repeater, keys only need to be unique within their own field, and the errors a handler returns address the submitted rows, so a blank row before them doesn't shift them.",
+    "description": "Every row that repeats a key gets an error on its key input. Keys compare as exact text, so 1 and 01 differ. A value needs a key, even when the value is 0 or false, and a key of only spaces, including Unicode ones, counts as blank. Values can't be nested. Inside a repeater, keys only need to be unique within their own field, and the errors a handler returns address the submitted rows, so a blank row before them doesn't shift them.",
     "steps": [
         {
             "request": {
@@ -9,7 +9,19 @@
                     "component": "defaults",
                     "method": "submit",
                     "state": {
-                        "meta": ["a", "b", "c", "d", "e", "f", "g", "h", "i"],
+                        "meta": [
+                            "a",
+                            "b",
+                            "c",
+                            "d",
+                            "e",
+                            "f",
+                            "g",
+                            "h",
+                            "i",
+                            "j",
+                            "k"
+                        ],
                         "meta.a.key": "x",
                         "meta.a.value": "1",
                         "meta.b.key": "1",
@@ -29,7 +41,11 @@
                         "meta.h.key": "",
                         "meta.h.value": false,
                         "meta.i.key": " ",
-                        "meta.i.value": null
+                        "meta.i.value": null,
+                        "meta.j.key": " ",
+                        "meta.j.value": "v",
+                        "meta.k.key": "​",
+                        "meta.k.value": 1
                     }
                 }
             },
@@ -43,7 +59,8 @@
                         "meta.e.key": "The key field is required.",
                         "meta.f.value": "The value field must be text, a number, true or false.",
                         "meta.g.key": "The key field is required.",
-                        "meta.h.key": "The key field is required."
+                        "meta.h.key": "The key field is required.",
+                        "meta.j.key": "The key field is required."
                     }
                 }
             }

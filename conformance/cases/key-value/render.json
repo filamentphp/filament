@@ -1,5 +1,5 @@
 {
-    "description": "A key-value field starts with one blank row and fills from ordered rows or a map of keys to values. Each row holds a text input for its key and an input for its value, which keeps numbers, booleans and null. The labels, placeholders and read-only settings of the inputs resolve beside the field, and a blank label falls back to its default. A row says when it can't be deleted.",
+    "description": "A key-value field starts with one blank row and fills from ordered rows or a map of keys to values. Each row holds a text input for its key and an input for its value, which keeps numbers, booleans and null. The labels, placeholders and read-only settings of the inputs resolve beside the field, also inside a repeater and for a dotted field name, and a blank label falls back to its default. A row says when it can't be deleted.",
     "steps": [
         {
             "request": {
@@ -369,7 +369,98 @@
                                     ]
                                 },
                                 "$any",
-                                "$any"
+                                "$any",
+                                {
+                                    "$etc": true,
+                                    "key": "nested",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "products": ["0"],
+                                            "products.0.mode": "locked",
+                                            "products.0.details.meta": ["0"],
+                                            "products.0.details.meta.0.key": "a",
+                                            "products.0.details.meta.0.value": "A"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "repeater",
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "schema": [
+                                                        "$any",
+                                                        {
+                                                            "$etc": true,
+                                                            "type": "key-value",
+                                                            "key": "nested.products.0.details.meta",
+                                                            "schema": [
+                                                                {
+                                                                    "type": "repeater-item",
+                                                                    "key": "nested.products.0.details.meta.0",
+                                                                    "props": {
+                                                                        "item": "0"
+                                                                    },
+                                                                    "schema": [
+                                                                        {
+                                                                            "type": "text-input",
+                                                                            "key": "nested.products.0.details.meta.0.key",
+                                                                            "props": {
+                                                                                "$etc": true,
+                                                                                "name": "products.0.details.meta.0.key",
+                                                                                "label": "Key",
+                                                                                "helperText": null,
+                                                                                "required": false,
+                                                                                "disabled": false,
+                                                                                "live": null,
+                                                                                "type": "text",
+                                                                                "placeholder": null,
+                                                                                "readOnly": false
+                                                                            }
+                                                                        },
+                                                                        {
+                                                                            "type": "key-value-input",
+                                                                            "key": "nested.products.0.details.meta.0.value",
+                                                                            "props": {
+                                                                                "name": "products.0.details.meta.0.value",
+                                                                                "label": "Value",
+                                                                                "helperText": null,
+                                                                                "required": false,
+                                                                                "disabled": false,
+                                                                                "live": null,
+                                                                                "placeholder": "Mode locked",
+                                                                                "readOnly": true
+                                                                            },
+                                                                            "expressions": {
+                                                                                "readOnly": {
+                                                                                    "not": {
+                                                                                        "not": {
+                                                                                            "eq": [
+                                                                                                {
+                                                                                                    "state": "products.0.mode"
+                                                                                                },
+                                                                                                {
+                                                                                                    "value": "locked"
+                                                                                                }
+                                                                                            ]
+                                                                                        }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            ]
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                }
                             ]
                         }
                     }

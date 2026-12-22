@@ -3583,6 +3583,27 @@ fn key_value() -> Page {
                         .into(),
                 )
             }),
+        recording(
+            "nested",
+            vec![
+                Repeater::new("products")
+                    .schema((
+                        TextInput::new("mode"),
+                        KeyValue::new("details.meta")
+                            .value_placeholder(|context: Context| async move {
+                                Ok(format!(
+                                    "Mode {}",
+                                    context.get_string("mode").unwrap_or_default()
+                                ))
+                            })
+                            .editable_values(state("mode").is_not("locked")),
+                    ))
+                    .into(),
+            ],
+        )
+        .fill_using(|_| async {
+            Ok(json!({ "products": [{ "mode": "locked", "details": { "meta": { "a": "A" } } }] }))
+        }),
     ])
 }
 

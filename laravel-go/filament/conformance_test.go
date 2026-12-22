@@ -1751,9 +1751,6 @@ func repeaterSimpleConformancePage() *filament.Page {
 	})
 }
 
-// recordingConformanceForm returns a form whose submit handler keeps the
-// values it receives, and whose last component, a text keyed received, lists
-// them: each by its path, sorted, with its JSON value.
 func keyValueConformancePage() *filament.Page {
 	return filament.NewPage("key-value").Content(filament.NewSchema(
 		recordingConformanceForm("defaults", forms.NewKeyValue("meta")),
@@ -1797,9 +1794,22 @@ func keyValueConformancePage() *filament.Page {
 
 			return &web.InputError{Fields: invalid}
 		}),
+		recordingConformanceFormWithFill("nested", map[string]any{"products": []map[string]any{
+			{"mode": "locked", "details": map[string]any{"meta": map[string]any{"a": "A"}}},
+		}},
+			forms.NewRepeater("products").Schema([]filament.Component{
+				forms.NewTextInput("mode"),
+				forms.NewKeyValue("details.meta").
+					ValuePlaceholder(func(ctx *filament.Context) (string, error) { return "Mode " + ctx.String("mode"), nil }).
+					EditableValues(filament.State("mode").IsNot("locked")),
+			}),
+		),
 	))
 }
 
+// recordingConformanceForm returns a form whose submit handler keeps the
+// values it receives, and whose last component, a text keyed received, lists
+// them: each by its path, sorted, with its JSON value.
 func recordingConformanceForm(key string, components ...filament.Component) *forms.Form {
 	return recordingConformanceFormWithFill(key, nil, components...)
 }

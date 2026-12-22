@@ -1103,6 +1103,14 @@ class ConformanceFixture
                 'products.0.meta.1.key' => 'Reserved.',
                 'products.0.meta.2.key' => 'Unknown row.',
             ])),
+            static::recordingForm('nested', [
+                Repeater::make('products')->schema([
+                    TextInput::make('mode'),
+                    KeyValue::make('details.meta')
+                        ->valuePlaceholder(static fn (Context $context): string => 'Mode ' . $context->getString('mode'))
+                        ->editableValues(Expression::state('mode')->isNot('locked')),
+                ]),
+            ])->fillUsing(static fn (): array => ['products' => [['mode' => 'locked', 'details' => ['meta' => ['a' => 'A']]]]]),
         ]);
     }
 
