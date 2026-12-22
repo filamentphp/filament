@@ -1,0 +1,380 @@
+{
+    "description": "A key-value field starts with one blank row and fills from ordered rows or a map of keys to values. Each row holds a text input for its key and an input for its value, which keeps numbers, booleans and null. The labels, placeholders and read-only settings of the inputs resolve beside the field, and a blank label falls back to its default. A row says when it can't be deleted.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/key-value",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "defaults",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "meta": ["0"],
+                                            "meta.0.key": "",
+                                            "meta.0.value": null
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "key-value",
+                                            "key": "defaults.meta",
+                                            "props": {
+                                                "name": "meta",
+                                                "label": "Meta",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null,
+                                                "keyLabel": "Key",
+                                                "valueLabel": "Value",
+                                                "addActionLabel": "Add row",
+                                                "deleteActionLabel": "Delete row",
+                                                "reorderActionLabel": "Reorder row",
+                                                "addable": true,
+                                                "reorderable": false
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "defaults.meta.0",
+                                                    "props": {
+                                                        "item": "0"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "defaults.meta.0.key",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "meta.0.key",
+                                                                "label": "Key",
+                                                                "helperText": null,
+                                                                "required": false,
+                                                                "disabled": false,
+                                                                "live": null,
+                                                                "type": "text",
+                                                                "placeholder": null,
+                                                                "readOnly": false
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "key-value-input",
+                                                            "key": "defaults.meta.0.value",
+                                                            "props": {
+                                                                "name": "meta.0.value",
+                                                                "label": "Value",
+                                                                "helperText": null,
+                                                                "required": false,
+                                                                "disabled": false,
+                                                                "live": null,
+                                                                "placeholder": null,
+                                                                "readOnly": false
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "filled",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "map": ["0", "1", "2", "3", "4"],
+                                            "map.0.key": "count",
+                                            "map.0.value": 5,
+                                            "map.1.key": "active",
+                                            "map.1.value": true,
+                                            "map.2.key": "stock",
+                                            "map.2.value": 0,
+                                            "map.3.key": "sold",
+                                            "map.3.value": false,
+                                            "map.4.key": "note",
+                                            "map.4.value": null,
+                                            "rows": ["0", "1"],
+                                            "rows.0.key": "b",
+                                            "rows.0.value": "B",
+                                            "rows.1.key": "a",
+                                            "rows.1.value": "A"
+                                        }
+                                    },
+                                    "schema": "$any"
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "custom",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "mode": "price",
+                                            "meta": ["0"],
+                                            "meta.0.key": "cost",
+                                            "meta.0.value": 5
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "key-value",
+                                            "key": "custom.meta",
+                                            "props": {
+                                                "name": "meta",
+                                                "label": "Meta",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null,
+                                                "keyLabel": "Property",
+                                                "valueLabel": "Price",
+                                                "addActionLabel": "Add property",
+                                                "deleteActionLabel": "Remove property",
+                                                "reorderActionLabel": "Move property",
+                                                "addable": true,
+                                                "reorderable": true
+                                            },
+                                            "expressions": {
+                                                "valueLabel": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "if": [
+                                                                    {
+                                                                        "eq": [
+                                                                            {
+                                                                                "state": "mode"
+                                                                            },
+                                                                            {
+                                                                                "value": "price"
+                                                                            }
+                                                                        ]
+                                                                    },
+                                                                    {
+                                                                        "value": "Price"
+                                                                    },
+                                                                    {
+                                                                        "value": " "
+                                                                    }
+                                                                ]
+                                                            }
+                                                        },
+                                                        {
+                                                            "if": [
+                                                                {
+                                                                    "eq": [
+                                                                        {
+                                                                            "state": "mode"
+                                                                        },
+                                                                        {
+                                                                            "value": "price"
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "value": "Price"
+                                                                },
+                                                                {
+                                                                    "value": " "
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "Value"
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "custom.meta.0",
+                                                    "props": {
+                                                        "item": "0"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "type": "text-input",
+                                                            "key": "custom.meta.0.key",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "name": "meta.0.key",
+                                                                "label": "Property",
+                                                                "helperText": null,
+                                                                "required": false,
+                                                                "disabled": false,
+                                                                "live": null,
+                                                                "type": "text",
+                                                                "placeholder": "Name",
+                                                                "readOnly": true
+                                                            }
+                                                        },
+                                                        {
+                                                            "type": "key-value-input",
+                                                            "key": "custom.meta.0.value",
+                                                            "props": {
+                                                                "name": "meta.0.value",
+                                                                "label": "Price",
+                                                                "helperText": null,
+                                                                "required": false,
+                                                                "disabled": false,
+                                                                "live": null,
+                                                                "placeholder": "Mode price",
+                                                                "readOnly": false
+                                                            },
+                                                            "expressions": {
+                                                                "label": {
+                                                                    "if": [
+                                                                        {
+                                                                            "filled": {
+                                                                                "if": [
+                                                                                    {
+                                                                                        "eq": [
+                                                                                            {
+                                                                                                "state": "mode"
+                                                                                            },
+                                                                                            {
+                                                                                                "value": "price"
+                                                                                            }
+                                                                                        ]
+                                                                                    },
+                                                                                    {
+                                                                                        "value": "Price"
+                                                                                    },
+                                                                                    {
+                                                                                        "value": " "
+                                                                                    }
+                                                                                ]
+                                                                            }
+                                                                        },
+                                                                        {
+                                                                            "if": [
+                                                                                {
+                                                                                    "eq": [
+                                                                                        {
+                                                                                            "state": "mode"
+                                                                                        },
+                                                                                        {
+                                                                                            "value": "price"
+                                                                                        }
+                                                                                    ]
+                                                                                },
+                                                                                {
+                                                                                    "value": "Price"
+                                                                                },
+                                                                                {
+                                                                                    "value": " "
+                                                                                }
+                                                                            ]
+                                                                        },
+                                                                        {
+                                                                            "value": "Value"
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                "readOnly": {
+                                                                    "not": {
+                                                                        "not": {
+                                                                            "eq": [
+                                                                                {
+                                                                                    "state": "mode"
+                                                                                },
+                                                                                {
+                                                                                    "value": "locked"
+                                                                                }
+                                                                            ]
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "fixed",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "meta": ["0", "1"],
+                                            "meta.0.key": "a",
+                                            "meta.0.value": "A",
+                                            "meta.1.key": "b",
+                                            "meta.1.value": "B"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "key-value",
+                                            "key": "fixed.meta",
+                                            "props": {
+                                                "name": "meta",
+                                                "label": "Meta",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null,
+                                                "keyLabel": "Key",
+                                                "valueLabel": "Value",
+                                                "addActionLabel": "Add row",
+                                                "deleteActionLabel": "Delete row",
+                                                "reorderActionLabel": "Reorder row",
+                                                "addable": false,
+                                                "reorderable": false
+                                            },
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "fixed.meta.0",
+                                                    "props": {
+                                                        "item": "0",
+                                                        "deletable": false
+                                                    },
+                                                    "schema": ["$any", "$any"]
+                                                },
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "fixed.meta.1",
+                                                    "props": {
+                                                        "item": "1",
+                                                        "deletable": false
+                                                    },
+                                                    "schema": ["$any", "$any"]
+                                                }
+                                            ]
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                "$any",
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}
