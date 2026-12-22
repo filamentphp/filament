@@ -7,6 +7,7 @@ pub(crate) mod tenancy;
 
 #[cfg(feature = "database")]
 use std::any::Any;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 #[cfg(feature = "database")]
 use std::fmt;
@@ -1185,6 +1186,22 @@ enum Host<'a> {
     Embedded,
 }
 
+fn form_header(request: &Request) -> laravel::Result<Option<Cow<'_, str>>> {
+    let mut headers = request.headers().get_all("x-filament-form").iter();
+    let Some(header) = headers.next() else {
+        return Ok(None);
+    };
+    if headers.next().is_some() {
+        return Err(laravel::abort(404));
+    }
+    let key = header.to_str().ok().or_abort(404)?;
+    let key = percent_decode_str(key).decode_utf8().ok().or_abort(404)?;
+    if key.is_empty() || key.len() > MAX_ADDRESS_BYTES {
+        return Err(laravel::abort(404));
+    }
+    Ok(Some(key))
+}
+
 /// Returns `None` for a successful direct submission so the route can choose its redirect.
 async fn dispatch(
     page: &Page,
@@ -1206,20 +1223,7 @@ async fn dispatch(
     if let Some(upload) = request.extension::<Arc<PendingUpload>>() {
         return upload.handle().await.map(Some);
     }
-    let mut headers = request.headers().get_all("x-filament-form").iter();
-    let form = if let Some(header) = headers.next() {
-        if headers.next().is_some() {
-            return Err(laravel::abort(404));
-        }
-        let key = header.to_str().ok().or_abort(404)?;
-        let key = percent_decode_str(key).decode_utf8().ok().or_abort(404)?;
-        if key.is_empty() || key.len() > MAX_ADDRESS_BYTES {
-            return Err(laravel::abort(404));
-        }
-        Some(key)
-    } else {
-        None
-    };
+    let form = form_header(request)?;
 
     let input = request.parse()?;
     limit_body(&input)?;

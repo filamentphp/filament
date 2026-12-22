@@ -74,6 +74,10 @@ pub struct Notification {
     color: Option<Color>,
 }
 
+#[expect(
+    clippy::ref_option,
+    reason = "Serde passes the field by reference to `serialize_with`."
+)]
 fn require_title<S: Serializer>(title: &Option<Text>, serializer: S) -> Result<S::Ok, S::Error> {
     title
         .as_ref()

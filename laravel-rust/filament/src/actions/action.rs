@@ -318,6 +318,22 @@ enum Feedback {
     Message(Prop<Notification>),
 }
 
+async fn render_feedback(
+    mut props: Props,
+    feedback: &BTreeMap<&'static str, Feedback>,
+    context: &Context,
+) -> laravel::Result<Props> {
+    for (name, value) in feedback {
+        props = match value {
+            Feedback::Title(title) => props.prop(&format!("{name}Title"), title, context).await?,
+            Feedback::Message(message) => {
+                props.insert(*name, message.resolve(context).await?.popup()?)
+            }
+        };
+    }
+    Ok(props)
+}
+
 /// A named schema button. Its trigger, operation and modal settings are independent.
 #[derive(Clone, Debug)]
 #[cfg_attr(
@@ -1329,8 +1345,7 @@ impl From<Action> for Component {
             action.requires_confirmation,
             base,
             action.triggers,
-            action.settings,
-            action.feedback,
+            (action.settings, action.feedback),
         ));
         action
             .component
@@ -1341,17 +1356,9 @@ impl From<Action> for Component {
                 #[cfg(feature = "database")]
                 let redirect = redirect.clone();
                 async move {
-                    let (
-                        label,
-                        icon,
-                        color,
-                        operation,
-                        confirmation,
-                        base,
-                        triggers,
-                        optional,
-                        feedback,
-                    ) = &*settings;
+                    let (label, icon, color, operation, confirmation, base, triggers, options) =
+                        &*settings;
+                    let (optional, feedback) = options;
                     let mut props = base
                         .clone()
                         .prop("label", label, &context)
@@ -1385,16 +1392,7 @@ impl From<Action> for Component {
                     {
                         props = props.insert("successRedirectUrl", url);
                     }
-                    for (name, value) in feedback {
-                        props = match value {
-                            Feedback::Title(title) => {
-                                props.prop(&format!("{name}Title"), title, &context).await?
-                            }
-                            Feedback::Message(message) => {
-                                props.insert(*name, message.resolve(&context).await?.popup()?)
-                            }
-                        };
-                    }
+                    props = render_feedback(props, feedback, &context).await?;
                     Ok(match operation {
                         Some(Operation::Unbound) => unreachable!("validated before rendering"),
                         Some(Operation::Call(method, call)) => {
