@@ -3,7 +3,6 @@ import {
     createContext,
     type ReactNode,
     useContext,
-    useEffect,
     useLayoutEffect,
     useState,
 } from 'react'
@@ -67,6 +66,9 @@ export function NotificationContent({
 
 const Hosted = createContext(false)
 
+// Sibling embedded schemas share one region, even across React roots.
+const hosts = new Set<() => void>()
+
 export function Notifications({
     children,
     duration,
@@ -74,24 +76,32 @@ export function Notifications({
     verticalAlignment = 'start',
 }: NotificationSettings & { children?: ReactNode }) {
     const hosted = useContext(Hosted)
-    const [active, setActive] = useState(() => toaster.toasts().length > 0)
+    const [active, setActive] = useState(false)
     useLayoutEffect(() => {
         if (hosted) return
-        setNotificationDuration(duration)
+        let unsubscribe: (() => void) | undefined
+        const claim = () => {
+            setNotificationDuration(duration)
+            restoreNotifications()
+            if (toaster.toasts().length) setActive(true)
+            else unsubscribe = toaster.subscribe(() => setActive(true))
+        }
+        hosts.add(claim)
+        if (hosts.size === 1) claim()
         // A document restored from the back/forward cache must not revive old popups.
         const clear = () => toaster.dismiss()
         window.addEventListener('pagehide', clear)
         return () => {
             window.removeEventListener('pagehide', clear)
+            const owner = hosts.values().next().value === claim
+            hosts.delete(claim)
+            if (!owner) return
+            unsubscribe?.()
+            setActive(false)
             setNotificationDuration()
+            hosts.values().next().value?.()
         }
     }, [duration, hosted])
-    useEffect(() => {
-        if (hosted || active) return
-        restoreNotifications()
-        if (toaster.toasts().length) setActive(true)
-        else return toaster.subscribe(() => setActive(true))
-    }, [hosted, active])
 
     if (hosted) return children
     return (

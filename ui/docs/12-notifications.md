@@ -34,6 +34,6 @@ Press F6 to focus the notifications, then Escape to dismiss one. Timers pause wh
 
 ## Navigating between pages
 
-Open popups stay in the browser during Inertia visits. A same-origin action redirect uses session storage to carry open messages to the destination. If storage is unavailable, the destination changes or the page takes longer than a minute to load, the handoff may fail. Don't rely on exactly-once delivery.
+Open popups stay in the browser during Inertia visits. When an action redirects or Filament reloads the document to switch themes, Filament uses session storage to carry messages to the same-origin destination. If storage is unavailable, the destination changes or the page takes longer than a minute to load, the handoff may fail. Don't rely on exactly-once delivery.
 
 To send a message from a controller before redirecting, see [Laravel PHP](../../laravel-php/docs/10-notifications/01-overview.md), [Laravel Rust](../../laravel-rust/docs/10-notifications/01-overview.md) or [Laravel Go](../../laravel-go/docs/10-notifications/01-overview.md).

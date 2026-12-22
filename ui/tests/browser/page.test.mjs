@@ -14,14 +14,32 @@ async function renderPage(context, schema, notifications) {
             resolveDir: 'ui',
             contents: `
                 import { createInertiaApp, router } from '@inertiajs/react'
-                import Page from './react/pages/page'
-                import { sendNotification, closeNotification } from './react/index'
+                import { createPageResolver } from './react/pages'
+                import { sendNotification, closeNotification, Schema } from './react/index'
+                import { createElement } from 'react'
 
                 Object.assign(window, { sendNotification, closeNotification })
                 window.visit = url => router.visit(url, { preserveState: true })
-                void createInertiaApp({ resolve: () => Page, progress: false })
+                if (window.initialMessage) sendNotification(window.initialMessage)
+                const App = () => [1, 2].map(key => createElement(Schema, { key, methodsUrl: '/methods', schema: [] }))
+                void createInertiaApp({ resolve: createPageResolver(async () => App), progress: false })
             `,
         },
+        plugins: [
+            {
+                name: 'components',
+                setup(build) {
+                    build.onResolve(
+                        { filter: /^virtual:filament\/components$/ },
+                        () => ({ path: 'components', namespace: 'virtual' }),
+                    )
+                    build.onLoad(
+                        { filter: /.*/, namespace: 'virtual' },
+                        () => ({ contents: 'export const components = {}' }),
+                    )
+                },
+            },
+        ],
         bundle: true,
         write: false,
         jsx: 'automatic',
@@ -34,17 +52,23 @@ async function renderPage(context, schema, notifications) {
         const url = new URL(request.url()).search
         const name = url === '?id=1' ? 'Ada' : 'Grace'
         const data = {
-            component: 'filament/Page',
+            component: url === '?app' ? 'App' : 'filament/Page',
             url: `/edit${url}`,
             version: null,
             flash:
                 visit === 0 && notifications
                     ? { filamentNotifications: notifications }
-                    : {},
+                    : url === '?staff' && request.headers()['x-inertia']
+                      ? {
+                            filamentNotifications: [
+                                { id: 'server', title: 'From controller' },
+                            ],
+                        }
+                      : {},
             props: {
                 errors: {},
                 panel: {
-                    id: 'admin',
+                    id: url === '?staff' ? 'staff' : 'admin',
                     path: '/',
                     brandName: 'Admin',
                     navigation: [],
@@ -96,6 +120,37 @@ async function renderPage(context, schema, notifications) {
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
     return { page, bundle }
 }
+
+test('a theme change carries flash and open popups alongside early destination messages', async (context) => {
+    const { page, bundle } = await renderPage(context)
+    await expect(page.getByRole('heading')).toHaveText('Ada 1')
+    await page.evaluate(() => {
+        window.sendNotification({
+            id: 'local',
+            title: 'Before navigation',
+            persistent: true,
+        })
+        window.visit('/edit?staff')
+    })
+    await page.waitForURL('**/edit?staff', { timeout: 5000 })
+    await page.evaluate(() => {
+        window.initialMessage = { title: 'Early' }
+    })
+    await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    for (const name of ['From controller', 'Before navigation', 'Early']) {
+        await expect(page.getByRole('listitem', { name })).toBeVisible()
+    }
+})
+
+test('sibling embedded schemas show one popup per send', async (context) => {
+    const { page, bundle } = await renderPage(context)
+    await page.goto('http://filament.test/edit?app')
+    await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    await page.evaluate(() => window.sendNotification({ title: 'One popup' }))
+    await expect(page.getByRole('listitem', { name: 'One popup' })).toHaveCount(
+        1,
+    )
+})
 
 test('success feedback survives an action redirect to a new document', async (context) => {
     const { page, bundle } = await renderPage(context, [

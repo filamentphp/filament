@@ -29,7 +29,7 @@ type notificationContent struct {
 type popup struct {
 	notificationContent
 	ID         string `json:"id,omitempty"`
-	Persistent bool   `json:"persistent,omitempty"`
+	Persistent bool   `json:"persistent,omitzero"`
 }
 
 // Notification describes a message independently of where it is delivered.

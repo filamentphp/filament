@@ -1,4 +1,4 @@
-import { createToaster } from '@ui-sdk/react/toast'
+import { createToaster } from '@ui-sdk/core/toast'
 
 import type { Notification, TextContent } from '../core/contract'
 
@@ -36,14 +36,17 @@ export function closeNotification(id: string) {
     toaster.dismiss(id)
 }
 
-export function redirectWithNotifications(url: string) {
-    const destination = new URL(url, location.href)
+export function redirectWithNotifications(
+    url: string,
+    flash: Notification[] = [],
+) {
     const messages = toaster
         .toasts()
         .map(({ id, data }) => ({ ...(data as Notification), id }))
         .reverse()
+    if (!messages.length && !flash.length) return window.location.assign(url)
+    const destination = new URL(url, location.href)
     if (
-        messages.length &&
         destination.origin === location.origin &&
         !(
             destination.hash &&
@@ -56,7 +59,7 @@ export function redirectWithNotifications(url: string) {
                 storageKey,
                 JSON.stringify({
                     destination: destination.href,
-                    messages,
+                    messages: [...messages, ...flash],
                     expires: Date.now() + 60000,
                 }),
             )
@@ -77,7 +80,10 @@ export function restoreNotifications() {
             pending.destination === location.href &&
             pending.expires > Date.now()
         ) {
-            for (const message of pending.messages) sendNotification(message)
+            const current = new Set(toaster.toasts().map(({ id }) => id))
+            for (const message of pending.messages) {
+                if (!current.has(message.id)) sendNotification(message)
+            }
         }
     } catch {
         // A blocked or unreadable handoff must not prevent rendering the page.
