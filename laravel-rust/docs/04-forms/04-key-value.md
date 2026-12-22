@@ -1,0 +1,266 @@
+---
+title: Key-value
+---
+
+## Introduction
+
+The key-value field edits named values, such as metadata or product details, as rows of a key and its value:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+```
+
+You may fill it with a JSON object of keys and values, or with a list of rows with `key` and `value`. It submits a list of rows in their current order, such as `[{ "key": "og:type", "value": "website" }]`. A `HashMap` has no stable order, so use rows to choose one.
+
+A number, `bool` or `null` that the user doesn't edit keeps its type. An edited value is submitted as text, and an emptied value as `null`. Values can't be nested objects or lists.
+
+Use a [key-value entry](../infolists/key-value-entry) to display the same rows without editing them.
+
+### Saving to a model
+
+If you save the rows in a model, use a JSON column and declare its field as a list of rows:
+
+```rust
+use laravel::db::Json;
+use laravel::model::model;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Property {
+    pub key: String,
+    pub value: Value,
+}
+
+#[model]
+pub struct Product {
+    pub id: u64,
+    pub meta: Json<Vec<Property>>,
+}
+```
+
+If the column already holds objects of keys and values, convert them to lists of rows first.
+
+## Setting default values
+
+The field starts with one blank row. To start with other rows, pass them to `default()`:
+
+```rust
+use filament::forms::KeyValue;
+use serde_json::json;
+
+KeyValue::new("meta")
+    .default(json!({
+        "og:type": "website",
+        "og:site_name": "Filament"
+    }))
+```
+
+<DynamicSetting language="rust" methods="default()" expressions="server" />
+
+## Adding rows
+
+An action button is displayed below the rows to allow the user to add a new row.
+
+### Setting the add action button's label
+
+You may change the button's label using the `add_action_label()` method:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .add_action_label("Add property")
+```
+
+<DynamicSetting language="rust" methods="add_action_label()" expressions="browser" />
+
+### Preventing the user from adding rows
+
+You may prevent the user from adding rows using the `addable(false)` method:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .addable(false)
+```
+
+<DynamicSetting language="rust" methods="addable()" expressions="browser" />
+
+`addable()`, `deletable()`, `reorderable()`, `editable_keys()` and `editable_values()` control the field's interface, not what a request may submit. To protect saved rows, check the submitted rows before saving them.
+
+## Deleting rows
+
+An action button is displayed on each row to allow the user to delete it. You may change its label using the `delete_action_label()` method:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .delete_action_label("Remove property")
+```
+
+<DynamicSetting language="rust" methods="delete_action_label()" expressions="browser" />
+
+### Preventing the user from deleting rows
+
+You may prevent the user from deleting rows using the `deletable(false)` method:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .deletable(false)
+```
+
+<DynamicSetting language="rust" methods="deletable()" expressions="browser" />
+
+`deletable()` is evaluated for each row, so `context.get()` reads that row's `key` and `value`:
+
+```rust
+use filament::Context;
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .deletable(|context: Context| async move { Ok(context.get("key") != "og:type") })
+```
+
+## Reordering rows
+
+You may allow the user to reorder rows using the `reorderable()` method. The handle on each row also works with the keyboard:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .reorderable(true)
+    .reorder_action_label("Move property")
+```
+
+<DynamicSetting language="rust" methods="reorderable() reorder_action_label()" expressions="browser" />
+
+## Editing keys
+
+### Customizing the key inputs' label
+
+You may change the label of the key inputs using the `key_label()` method:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .key_label("Property name")
+```
+
+<DynamicSetting language="rust" methods="key_label()" expressions="browser" />
+
+### Adding key input placeholders
+
+You may add a placeholder to the key inputs using the `key_placeholder()` method:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .key_placeholder("og:title")
+```
+
+<DynamicSetting language="rust" methods="key_placeholder()" expressions="browser" />
+
+### Preventing the user from editing keys
+
+You may make the key inputs read-only using the `editable_keys(false)` method. New rows have read-only keys too, so prevent adding rows as well:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .editable_keys(false)
+    .addable(false)
+```
+
+<DynamicSetting language="rust" methods="editable_keys()" expressions="browser" />
+
+## Editing values
+
+### Customizing the value inputs' label
+
+You may change the label of the value inputs using the `value_label()` method:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .value_label("Property value")
+```
+
+<DynamicSetting language="rust" methods="value_label()" expressions="browser" />
+
+### Adding value input placeholders
+
+You may add a placeholder to the value inputs using the `value_placeholder()` method:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .value_placeholder("My website")
+```
+
+<DynamicSetting language="rust" methods="value_placeholder()" expressions="browser" />
+
+### Preventing the user from editing values
+
+You may make the value inputs read-only using the `editable_values(false)` method:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .editable_values(false)
+```
+
+<DynamicSetting language="rust" methods="editable_values()" expressions="browser" />
+
+## Key-value validation
+
+Rows with a blank key and value aren't submitted. A row with a value needs a key, and each key must be unique. Keys are compared as exact text, so `1` and `01` are different keys.
+
+Use `required()` to require at least one row with a key:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .required(true)
+```
+
+The field processes at most 100 rows, which count towards the form's [processing limit](repeater#limiting-item-processing). You may change the field's limit using `max_items_for_processing()`.
+
+<DynamicSetting language="rust" methods="max_items_for_processing()" expressions="none" />
+
+## Customizing the row actions
+
+This field uses action objects for customization of its buttons. Pass a closure to an action registration method. It receives the [`Action`](../actions/overview), which you can customize, and returns it. To read the form or return another component, pass an async closure that also receives the `Context`. The delete and reorder actions run inside their row, so `context.get()` reads its `key` and `value`:
+
+- `add_action()`
+- `delete_action()`
+- `reorder_action()`
+
+For example, you may ask the user to confirm before deleting a row:
+
+```rust
+use filament::actions::Action;
+use filament::forms::KeyValue;
+use filament::schemas::Modal;
+
+KeyValue::new("meta")
+    .delete_action(|action: Action| action
+        .modal(Modal::new()
+            .heading("Delete this property?")))
+```
+
+Calling a method again replaces its callback, and passing `true` restores the default button.

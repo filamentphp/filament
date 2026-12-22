@@ -225,6 +225,8 @@ By default, [targeting an item](live-updates#rendering-only-some-components-agai
 
 If each item holds one field, return its name from `simple_item()`, and the collection fills from and submits a flat list of that field's values, as a [simple repeater](repeater#simple-repeaters-with-one-field) does.
 
+If the field fills from a value that isn't a list of items, convert it in `filled_items()`, which runs after `fill_using()`. To leave an item out of the submitted list, return `false` for it from `should_submit_item()`, as the [key-value field](key-value#key-value-validation) does for blank rows. It receives the values the item's fields submit.
+
 ## Shipping a custom field in a package
 
 You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option.
