@@ -229,6 +229,8 @@ export interface SchemaComponentProps {
     'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
     'repeater-item': RepeaterItemProps
+    'key-value': KeyValueFieldProps
+    'key-value-input': KeyValueInputFieldProps
 }
 
 export interface RealtimeSubscription {
@@ -1445,6 +1447,36 @@ export interface RepeaterFieldProps extends FieldProps {
     simple: boolean
     /** One heading per immediate component in the item schema, excluding the actions. */
     table?: TableColumn[]
+}
+
+/**
+ * The `props` of a `key-value` component, which edits named values in a table.
+ * As with a repeater, its value is its row keys in order, its `schema` holds a
+ * `repeater-item` for each row, and `add`, `delete` and `reorder` change the
+ * rows. Each row holds a `text-input` at `key` and a `key-value-input` at `value`.
+ */
+export interface KeyValueFieldProps extends FieldProps {
+    /** The columns' headings, which also name each row's inputs. */
+    keyLabel: string
+    valueLabel: string
+    addActionLabel: string
+    deleteActionLabel: string
+    reorderActionLabel: string
+    /** Whether the user can add rows. */
+    addable: boolean
+    /** Whether the user can reorder the rows. */
+    reorderable: boolean
+}
+
+/**
+ * The `props` of a `key-value-input` component, the value of one `key-value`
+ * row. An untouched number, boolean or `null` keeps its type, and typing
+ * replaces it with text.
+ */
+export interface KeyValueInputFieldProps extends FieldProps {
+    placeholder: string | null
+    /** Whether the user can focus and copy the value but not change it. It's still submitted. */
+    readOnly: boolean
 }
 
 export interface CollectionItemProps {
