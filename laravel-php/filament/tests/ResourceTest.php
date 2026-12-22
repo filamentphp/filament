@@ -469,7 +469,7 @@ it('mounts a named list, shares its controls and rechecks the selected key on ev
         ->assertJsonPath('result.paginationPageOptions', [2, 5]);
     expect($calls)->toBe(1);
     $this->postJson('/admin/overview', $read + ['arguments' => ['page' => 10]])->assertOk()
-        ->assertJsonPath('result.records', [])->assertJsonPath('result.columns.0.sortable', true);
+        ->assertJsonPath('result.page', 3)->assertJsonCount(1, 'result.records')->assertJsonPath('result.columns.0.sortable', true);
     $this->postJson('/admin/overview', $read + ['arguments' => ['filters' => ['status' => 'bad']]])->assertUnprocessable();
 
     $open = fn (string $key, array $options = []) => $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'openRecord', 'arguments' => ['key' => $key, ...$options]]);

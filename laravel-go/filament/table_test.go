@@ -738,7 +738,9 @@ func TestTableOpeningRequiresCurrentPageMembershipWithoutCheckingTheRecord(t *te
 	}
 	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.records.0.key", "2").
 		AssertProp("page.schema.0.props.columns", []map[string]any{{"name": "name", "label": "Name", "sortable": false}})
-	for _, arguments := range []map[string]any{{"key": "1", "list": "", "resource": "other"}, {"key": "3"}, {"key": "03", "page": 2}} {
+	client.PostJSON(methodsURL, call("current", "getRecords", map[string]any{"page": 3}, nil)).
+		AssertOK().AssertJSONPath("result.page", 2).AssertJSONPath("result.records.0.key", "3")
+	for _, arguments := range []map[string]any{{"key": "1", "list": "", "resource": "other"}, {"key": "3"}, {"key": "03", "page": 2}, {"key": "3", "page": 3}} {
 		client.PostJSON(methodsURL, call("current", "openRecord", arguments, nil)).AssertNotFound()
 	}
 	client.PostJSON(methodsURL, call("current", "openRecord", map[string]any{"key": "2"}, nil)).

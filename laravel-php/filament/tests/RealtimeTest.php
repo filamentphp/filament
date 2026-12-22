@@ -10,12 +10,17 @@ use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\RecordList;
+use Filament\Resources\Resource;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Broadcasting\Broadcasters\NullBroadcaster;
 use Illuminate\Contracts\Broadcasting\Broadcaster;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\DatabaseTransactionsManager;
@@ -57,6 +62,7 @@ beforeEach(function (): void {
     Schema::create('live_projects', static function (Blueprint $table): void {
         $table->id();
         $table->string('name');
+        $table->boolean('completed')->default(false);
     });
     app()->instance(Broadcaster::class, $this->broadcaster = new ProjectBroadcaster);
     FilamentRealtime::observe(LiveProject::class);
@@ -89,6 +95,54 @@ it('signals only after the outer commit on the writing connection, including man
     $channel = $this->broadcaster->messages[0][0][0];
     expect($channel)->toStartWith('private-')
         ->and($this->broadcaster->messages)->toBe(array_fill(0, 4, [[$channel], 'filament.subject.changed', []]));
+});
+
+it('signals both lists after commit and rechecks access on reconnect and refresh', function (): void {
+    $access = (object) ['allowed' => true];
+    $projects = Resource::make(LiveProject::class)->authorizeResourceUsing(static fn (): bool => $access->allowed)
+        ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->defaultSort('name')->paginated([1])->realtime())
+        ->lists([
+            'pending' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('completed', false)),
+            'completed' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('completed', true)),
+        ]);
+    Panel::make('admin')->resources([$projects])->pages([Page::make('projects')->content([
+        $projects->getTableForList('pending')->key('pending'), $projects->getTableForList('completed')->key('completed'),
+    ])])->register();
+
+    LiveProject::insert([['name' => 'Ash'], ['name' => 'Oak']]);
+    $reader = new GenericUser(['id' => 1]);
+    $this->actingAs($reader);
+    $nodes = $this->get('/admin/projects', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.total', 2)->assertJsonPath('props.page.schema.1.props.total', 0)->json('props.page.schema');
+    $channel = $nodes[0]['realtime']['channel'];
+    expect($nodes[1]['realtime']['channel'])->toBe($channel);
+    $this->actingAs(new GenericUser(['id' => 2]));
+    DB::beginTransaction();
+    LiveProject::create(['name' => 'Discarded']);
+    DB::rollBack();
+    DB::beginTransaction();
+    $project = LiveProject::where('name', 'Oak')->firstOrFail();
+    $project->update(['completed' => true]);
+    expect($this->broadcaster->messages)->toBeEmpty();
+    DB::commit();
+    $this->actingAs($reader);
+    foreach ($nodes as $index => $node) {
+        $this->postJson('/admin/projects', ['component' => $node['key'], 'method' => 'filament:refreshSubject', 'arguments' => ['scope' => $node['realtime']['scope']]])
+            ->assertOk()->assertJsonPath('result.props.total', 1)->assertJsonPath('result.props.records.0.cells.0.props.state', $index ? 'Oak' : 'Ash');
+    }
+    $new = LiveProject::create(['name' => 'Alder']);
+    $new->delete();
+    expect($this->broadcaster->messages)->toHaveCount(3);
+    foreach ($this->broadcaster->messages as [$channels, $event, $payload]) {
+        expect($channels)->toContain($channel)->and($event)->toBe('filament.subject.changed')->and($payload)->toBeEmpty();
+    }
+
+    $request = ['component' => 'pending', 'arguments' => ['scope' => $nodes[0]['realtime']['scope'], 'socketId' => '12.34']];
+    $this->postJson('/admin/projects', [...$request, 'method' => 'filament:authorizeRealtime'])->assertOk();
+    $access->allowed = false;
+    foreach (['filament:authorizeRealtime', 'filament:refreshSubject', 'getRecords'] as $method) {
+        $this->postJson('/admin/projects', [...$request, 'method' => $method])->assertForbidden();
+    }
 });
 
 it('rechecks a protected form on subscription, refresh and reconnect', function (): void {

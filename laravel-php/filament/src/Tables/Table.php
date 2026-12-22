@@ -46,6 +46,8 @@ class Table extends Component
 
     private ?string $listName = null;
 
+    private ?string $resourceSlug = null;
+
     protected bool $isPaginated = false;
 
     protected bool | Closure $isEmbeddable = true;
@@ -101,12 +103,19 @@ class Table extends Component
     }
 
     /** @internal */
-    public function listDefaults(RecordList $list, ?string $name = null): static
+    public function listDefaults(RecordList $list, string $resourceSlug, ?string $name = null): static
     {
         $this->defaults = $list;
+        $this->resourceSlug = $resourceSlug;
         $this->listName = $name;
 
         return $this;
+    }
+
+    /** @internal */
+    public function getResourceSlug(): ?string
+    {
+        return $this->resourceSlug;
     }
 
     /** @param Builder<covariant Model> | Closure | null $query */
@@ -323,6 +332,11 @@ class Table extends Component
 
         try {
             [$rows, $total, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening);
+
+            if (! $opening && ($page > 1) && ($rows === []) && ($page > ($lastPage = max(1, (int) ceil($total / $selection->perPage))))) {
+                $page = $lastPage;
+                [$rows, $total, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening);
+            }
         } catch (InvalidSelection $exception) {
             throw ValidationException::withMessages(['arguments.' . $exception->field => $exception->getMessage()]);
         }

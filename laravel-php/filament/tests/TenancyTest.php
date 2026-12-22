@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\DeleteAction;
 use Filament\Context;
+use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
@@ -26,7 +27,9 @@ use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Filament\Upload;
+use Illuminate\Broadcasting\Broadcasters\NullBroadcaster;
 use Illuminate\Container\Attributes\RouteParameter;
+use Illuminate\Contracts\Broadcasting\Broadcaster;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
@@ -48,6 +51,14 @@ class Organization extends Model
     public function projects(): HasMany
     {
         return $this->hasMany(Project::class);
+    }
+}
+
+class SponsoredProjectResource extends Resource
+{
+    public function getTenantOwnershipRelationshipName(): string
+    {
+        return 'sponsor';
     }
 }
 
@@ -976,6 +987,43 @@ it('scopes the same resource instance only on the panel with tenancy', function 
     $this->get('/staff/projects')->assertOk()->assertJsonPath('props.page.schema.0.props.content', '3')
         ->assertJsonPath('props.page.methodsUrl', '/staff/projects');
     $this->get('/app/2/projects')->assertOk()->assertJsonPath('props.page.schema.0.props.content', '1');
+});
+
+it('routes list signals to the current and previous tenant and the shared catalogue', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $broadcaster = new class extends NullBroadcaster
+    {
+        public array $destinations = [];
+
+        public function broadcast(array $channels, $event, array $payload = []): void
+        {
+            $this->destinations = $channels;
+        }
+    };
+    app()->instance(Broadcaster::class, $broadcaster);
+    FilamentRealtime::observe(Project::class);
+    $table = Table::make()->columns([TextColumn::make('id')])->realtime();
+    $projects = Resource::make(Project::class)->table($table);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table);
+    $sponsored = SponsoredProjectResource::make(Project::class)->slug('sponsored')->table($table);
+    Panel::make('app')->resources([$projects, $shared, $sponsored])->tenant(Organization::class)
+        ->pages([Page::make('projects')->content([$projects->getTable(), $shared->getTable(), $sponsored->getTable()])])->register();
+
+    $channels = fn (int $id): array => $this->get("/app/{$id}/projects", ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.*.realtime.channel');
+    [$north, $catalogue, $northSponsor] = $channels(1);
+    [$south, $otherCatalogue, $southSponsor] = $channels(2);
+    expect($north)->not->toBe($south)->and($catalogue)->toBe($otherCatalogue);
+    $project = Project::withoutGlobalScopes()->findOrFail(11);
+    FilamentRealtime::broadcastChange($project);
+    expect($broadcaster->destinations)->toContain($north, $catalogue, $southSponsor)->not->toContain($south, $northSponsor);
+    $project->organization_id = 2;
+    $project->save();
+    expect($broadcaster->destinations)->toContain($north, $south, $catalogue);
+
+    $project->organization_id = 1;
+    $project->delete();
+    expect($broadcaster->destinations)->toContain($south, $catalogue)->not->toContain($north);
 });
 
 it('scopes resource tables to the current tenant unless the resource opts out', function (): void {

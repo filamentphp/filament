@@ -14,6 +14,12 @@
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     box-shadow: var(--fi-surface-shadow);
 
+    & > .fi-sc-refresh-notice {
+        @apply px-fi-section py-fi-action;
+
+        border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
     & > .fi-ta-header-toolbar,
     & > .fi-pagination {
         @apply gap-fi-action px-fi-section py-fi-action flex min-w-0 flex-wrap items-center;
@@ -372,6 +378,7 @@ button.fi-ta-col,
 }
 
 @container fi-table (width < 40rem) {
+    .fi-ta-ctn > .fi-sc-refresh-notice,
     .fi-ta-ctn > .fi-ta-header-toolbar,
     .fi-ta-ctn > .fi-pagination {
         @apply px-fi-group;

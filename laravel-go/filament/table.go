@@ -25,6 +25,7 @@ type Table struct {
 	embeddable       Prop[bool]
 	columns          []Column
 	defaults         RecordList
+	resource         func(*Context) (ResourceReader, error)
 	query            func(*Context, listRead, ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	records          func(*Context, ListOptions) (*pagination.Paginator[Record], error)
 	paginatedRecords bool
@@ -382,6 +383,12 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		return nil, wire.InvalidArguments("arguments", "The table selection is invalid.")
 	}
 	page, selection, err := t.load(ctx, request, operation != openRecord)
+	if err == nil && operation == getRecords && page != nil && request.Page > 1 && len(page.Items()) == 0 {
+		if last := max(1, (page.Total()-1)/selection.options.PerPage+1); request.Page > last {
+			request.Page = last
+			page, selection, err = t.load(ctx, request, true)
+		}
+	}
 	if field, invalid := errors.AsType[InvalidSelection](err); invalid {
 		return nil, wire.InvalidArguments("arguments."+string(field), "The table selection is invalid.")
 	}

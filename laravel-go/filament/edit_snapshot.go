@@ -532,7 +532,7 @@ func (f *formSettings) editBaseline(ctx *Context, key string, state *FormState, 
 			}
 		}
 	}
-	updates, err := subscription(ctx, key, "form", f.realtime, f.subjectKey)
+	updates, err := subscription(ctx, key, "form", f.realtime, f.subjectKey, nil)
 	if err != nil {
 		return "", nil, err
 	}

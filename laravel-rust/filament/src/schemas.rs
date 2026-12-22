@@ -41,6 +41,8 @@ use crate::actions::ParentForm;
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, FormState};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
+#[cfg(feature = "database")]
+use crate::realtime::ListSubscription;
 use crate::tree::lock;
 use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
@@ -477,7 +479,11 @@ macro_rules! component_builders {
         $crate::__persistence_component_builders!($type);
         $crate::component_builders!(@display $type);
         $crate::component_builders!(@lazy [] $type);
-        impl $type {
+        $crate::component_builders!(@updates [] $type);
+        $crate::component_builders!(@state $type);
+    };
+    (@updates [$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
             /// Refreshes this keyed, read-only page component when its subject changes.
             #[must_use]
             pub fn realtime(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
@@ -516,7 +522,10 @@ macro_rules! component_builders {
                 self.component = self.component.without_subject_key();
                 self
             }
-
+        }
+    };
+    (@state $type:ty) => {
+        impl $type {
             /// Nests fields and entries inside the component under `path`, as
             /// [`CustomComponent::state_path`]($crate::schemas::CustomComponent::state_path) does.
             #[must_use]
@@ -816,6 +825,8 @@ pub struct CustomComponent {
     pub(crate) lazy_loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
     pub(crate) polling_interval: Option<Arc<Prop<Option<Duration>>>>,
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
+    #[cfg(feature = "database")]
+    pub(crate) list_subscription: Option<Arc<ListSubscription>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -954,6 +965,8 @@ impl CustomComponent {
             lazy_loading_placeholder: None,
             polling_interval: None,
             subject_key: None,
+            #[cfg(feature = "database")]
+            list_subscription: None,
             subject: None,
             kind: kind.into(),
             key: None,

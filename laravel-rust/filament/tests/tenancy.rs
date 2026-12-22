@@ -11,6 +11,7 @@ use filament::actions::{Action, ActionFailed, DeleteAction, StaleRecord};
 use filament::forms::{FileUpload, Form, Repeater, TextInput};
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
+use filament::realtime;
 use filament::resources::pages::ListRecords;
 use filament::resources::{Record, Resource};
 use filament::schemas::{Method, Section, Text};
@@ -26,7 +27,7 @@ use laravel::model::{
     BelongsTo, Draft, HasMany, HasOne, Hooks, ModelList, Relation, create, model, update,
 };
 use laravel::testing::prelude::*;
-use laravel::{OrAbort, auth, storage};
+use laravel::{OrAbort, auth, broadcast, storage};
 use serde_json::Value;
 
 use common::Submission;
@@ -2334,6 +2335,70 @@ fn resolve_slug(
             .first()
             .await
     }
+}
+
+#[laravel::test]
+async fn a_transfer_signals_both_tenant_lists_and_the_shared_catalogue() -> laravel::Result<()> {
+    let projects = || {
+        Resource::<_, User>::new(Project::query).table(|table| {
+            table
+                .columns([TextColumn::new(Project::name)])
+                .realtime(true)
+        })
+    };
+    let shared = projects().slug("catalogue").scope_to_tenant(false);
+    let projects = projects();
+    let page = Page::new("projects").content([projects.get_table(), shared.get_table()]);
+    let app = common::configure([])
+        .with_providers(move |providers| {
+            providers.add(Realtime::new().observe::<Project>());
+            providers.add(panel().resources([projects, shared]).pages([page]));
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        seed_projects().await?;
+        let broadcasts = broadcast::fake();
+        let channels = async |tenant: &str| {
+            let page = app
+                .get(format!("/app/{tenant}/projects"))
+                .acting_as(&member())
+                .await
+                .assert_ok()
+                .assert_inertia();
+            [0, 1].map(|index| {
+                page.prop(&format!("page.schema.{index}.realtime.channel"))
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+        };
+        let [north, catalogue] = channels("north").await;
+        let [south, other_catalogue] = channels("south").await;
+        assert_ne!(north, south);
+        assert_eq!(catalogue, other_catalogue);
+        let mut project = Project::find(11).await?.unwrap();
+        realtime::broadcast_change(&project).await?;
+        update!(project {
+            organization_id: 2_u64
+        })
+        .await?;
+        project.delete().await?;
+        create!(Project { name: "Unowned" }).await?;
+        let signals = broadcasts.broadcast_named("filament.subject.changed");
+        let destinations = signals
+            .iter()
+            .map(|signal| signal.channels[0].as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(destinations.len(), 12);
+        assert_eq!(destinations[1..3], [north.as_str(), &catalogue]);
+        assert_eq!(destinations[4..7], [south.as_str(), &north, &catalogue]);
+        assert_eq!(destinations[8..10], [south.as_str(), &catalogue]);
+        assert_eq!(destinations[11], catalogue);
+        Ok(())
+    })
+    .await
 }
 
 /// Keeps the same shared subject and page URL even when the slug changes hands.

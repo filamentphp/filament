@@ -658,6 +658,7 @@ func conformanceFixture() *filament.Panel {
 		repeatableEntriesConformancePage(),
 		keyValueEntriesConformancePage(),
 		tablesConformancePage(),
+		liveTasksConformancePage(),
 		formSettingsConformancePage(),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
 			recordingConformanceForm("form",
@@ -3441,7 +3442,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 						comparison = conflict.Fields[0]["token"].(string)
 					}
 				}
-				if step.Request["method"] == http.MethodGet && (step.Request["path"] == "/admin/record-updates" || step.Request["path"] == "/admin/shipment") {
+				if step.Request["method"] == http.MethodGet && (step.Request["path"] == "/admin/record-updates" || step.Request["path"] == "/admin/shipment" || step.Request["path"] == "/admin/live-tasks") {
 					realtimeScope = response.Prop[string]("page.schema.0.realtime.scope")
 				}
 				headers, _ := step.Request["headers"].(map[string]any)

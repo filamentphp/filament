@@ -42,6 +42,7 @@ type panelTenancy struct {
 	createPolicy, updatePolicy         func(*Context) error
 	updateModel                        reflect.Type
 	model                              reflect.Type
+	keyColumn                          string
 	slug, prefix, domain, relationship string
 	scopedModels                       map[reflect.Type]string
 	middleware                         []web.Middleware
@@ -75,6 +76,9 @@ func tenantSignature(ctx context.Context) string {
 // Tenant enables tenancy using the application's authenticated user and T's route key.
 func (p *Panel) Tenant[T any]() *Panel {
 	p.tenancy.model = reflect.TypeFor[T]()
+	if key, err := model.KeyField(p.tenancy.model); err == nil {
+		p.tenancy.keyColumn = keyColumn[T](key)
+	}
 	p.tenancy.identify = identifyTenant[T]
 	p.tenancy.menuProps = tenantMenu[T]
 	p.tenancy.slug = ""
@@ -86,6 +90,7 @@ func (p *Panel) Tenant[T any]() *Panel {
 // WithoutTenant disables tenancy and clears the tenant's column and relationship overrides.
 func (p *Panel) WithoutTenant() *Panel {
 	p.tenancy.model = nil
+	p.tenancy.keyColumn = ""
 	p.tenancy.identify = nil
 	p.tenancy.slug = ""
 	p.tenancy.relationship = ""

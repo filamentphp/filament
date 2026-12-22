@@ -39,6 +39,7 @@ export async function callMethod<Result>(
         'filament:refreshForm',
         'filament:refresh',
         'filament:load',
+        'getRecords',
         'readSurface',
     ].includes(body.method)
         ? 'manual'

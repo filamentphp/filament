@@ -196,7 +196,7 @@ it('passes the shared HTTP contract', function (string $name): void {
             $comparison = $response->json('conflict.fields.0.token');
         }
 
-        if ($request->method === 'GET' && in_array($request->path, ['/admin/record-updates', '/admin/shipment'], true)) {
+        if ($request->method === 'GET' && in_array($request->path, ['/admin/record-updates', '/admin/shipment', '/admin/live-tasks'], true)) {
             $realtimeScope = $response->json('props.page.schema.0.realtime.scope');
         }
 
@@ -453,6 +453,14 @@ class ConformanceFixture
                     ->subject(['id' => 7, 'status' => 'In transit'])
                     ->subjectKey(static fn (array $subject): string => "shipments.{$subject['id']}")
                     ->realtime(),
+            ]),
+            Page::make('live-tasks')->content([
+                Table::make()->key('tasks')->subjectKey('tasks.7')->realtime()
+                    ->columns([TextColumn::make('name')])
+                    ->paginated([1])
+                    ->records(static fn (int $page): \Illuminate\Pagination\LengthAwarePaginator => new \Illuminate\Pagination\LengthAwarePaginator(
+                        $page === 1 ? ['a' => ['name' => 'Review']] : [], 1, 1, $page,
+                    )),
             ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')

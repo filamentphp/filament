@@ -279,6 +279,19 @@ impl<User, T: Model> Panel<User, T> {
 }
 
 impl Settings {
+    pub(crate) fn list_column<M: Model>(
+        &self,
+        relationship: Option<&str>,
+    ) -> laravel::Result<&'static str> {
+        let tenancy = self.tenancy.as_ref().or_abort(403)?;
+        let scope = tenancy.scope::<M>().or_abort(403)?;
+        (scope.list_column)(
+            relationship
+                .or(scope.relationship.as_deref())
+                .unwrap_or(&tenancy.relationship),
+        )
+    }
+
     fn check_tenant_change(&self) {
         assert!(
             !self

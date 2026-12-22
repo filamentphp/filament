@@ -1,0 +1,59 @@
+{
+    "description": "A collection without a record subject refreshes by its private key and reads the last remaining page.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/live-tasks",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": { "status": 200 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/live-tasks",
+                "json": {
+                    "method": "filament:refreshSubject",
+                    "component": "tasks",
+                    "arguments": { "scope": "$realtimeScope" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "type": "table",
+                        "key": "tasks",
+                        "realtime": { "channel": "$any", "scope": "$any" },
+                        "props": { "$etc": true, "total": 1 }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/live-tasks",
+                "json": {
+                    "method": "getRecords",
+                    "component": "tasks",
+                    "arguments": { "page": 3, "perPage": 1 }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "page": 1,
+                        "total": 1,
+                        "perPage": 1,
+                        "records": [{ "$etc": true, "key": "a" }]
+                    }
+                }
+            }
+        }
+    ]
+}

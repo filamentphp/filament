@@ -71,6 +71,7 @@ export const iconAliases = {
     'pagination.previous-button': 'heroicon-m-chevron-left',
     'panels::tenant-menu.toggle-button': 'heroicon-m-chevron-down',
     'panels::topbar.group.toggle-button': 'heroicon-m-chevron-down',
+    'schemas::refresh-notice': 'heroicon-m-exclamation-triangle',
     'section.collapse-button': 'heroicon-m-chevron-down',
     'tables::actions.filter': 'heroicon-m-funnel',
     'tables::empty-state': 'heroicon-o-inbox',

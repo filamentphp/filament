@@ -3,6 +3,7 @@ package filament_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -26,6 +27,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
 )
 
 func TestRecordChangesOnlySignalAfterTheOuterCommit(t *testing.T) {
@@ -93,6 +95,154 @@ func TestRecordChangesOnlySignalAfterTheOuterCommit(t *testing.T) {
 			message.Channels[0] != messages[0].Channels[0] || !strings.HasPrefix(message.Channels[0].String(), "private-filament.subject.") {
 			t.Fatalf("unexpected signal: %+v", message)
 		}
+	}
+}
+
+func TestRealtimeResourceListsShareCommittedSignalsAndRecheckAccess(t *testing.T) {
+	configureReverb(t)
+	allowed := true
+	projects := filament.NewResource[project]().AuthorizeResourceUsing(func(context.Context) error { return auth.Allow(allowed) }).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true)).DefaultSort("name").Paginated(1).Realtime(true)).
+		Lists(map[string]*filament.RecordList{
+			"open":   filament.NewRecordList().Where("status", "open"),
+			"closed": filament.NewRecordList().Where("status", "closed"),
+		})
+	page := filament.NewPage("edit").Content(filament.NewSchema(
+		projects.GetTableForList("open").Key("open"), projects.GetTableForList("closed").Key("closed"),
+	))
+	client := newClient(t, realtime.New().Observe[project](), filament.NewPanel("admin").Resources(projects).Pages(page))
+	ctx := client.Context()
+	oak := project{Name: "Oak", Status: "open"}
+	for _, record := range []*project{&oak, {Name: "Ash", Status: "open"}} {
+		if err := model.Create(event.Muted(ctx), record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reader := client.ActingAs(&subjectUser{ID: "one"})
+	response := reader.Get(editPage).AssertOK().AssertProp("page.schema.0.props.total", 2).AssertProp("page.schema.1.props.total", 0)
+	open := response.Prop[map[string]string]("page.schema.0.realtime")
+	closed := response.Prop[map[string]string]("page.schema.1.realtime")
+	if open["channel"] != closed["channel"] {
+		t.Fatal("the same resource's lists should share a channel")
+	}
+	broadcasts := broadcasttest.New(client)
+	rollback := errors.New("rollback")
+	if err := db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Create(ctx, &project{Name: "Discarded"}); err != nil {
+			return err
+		}
+
+		return rollback
+	}); !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	if err := db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, &oak, db.Values{"status": "closed"}); err != nil {
+			return err
+		}
+		broadcasts.AssertNothingBroadcasted()
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	arguments := map[string]any{"scope": open["scope"], "socketId": "12.34"}
+	reader.PostJSON(methodsURL, call("open", "filament:refreshSubject", arguments, nil)).AssertOK().
+		AssertJSONPath("result.props.total", 1).AssertJSONPath("result.props.records.0.cells.0.props.state", "Ash")
+	reader.PostJSON(methodsURL, call("closed", "filament:refreshSubject", map[string]any{"scope": closed["scope"]}, nil)).AssertOK().
+		AssertJSONPath("result.props.total", 1).AssertJSONPath("result.props.records.0.cells.0.props.state", "Oak")
+	alder := project{Name: "Alder", Status: "open"}
+	if err := model.Create(ctx, &alder); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Delete(ctx, &alder); err != nil {
+		t.Fatal(err)
+	}
+	messages := broadcasts.Broadcasts()
+	if len(messages) != 3 {
+		t.Fatalf("got %d signals, want three", len(messages))
+	}
+	for _, message := range messages {
+		if message.Queued || message.Name != "filament.subject.changed" || string(message.Data) != "{}" || len(message.Channels) != 2 || message.Channels[1].String() != open["channel"] {
+			t.Fatalf("unexpected signal: %+v", message)
+		}
+	}
+	reader.PostJSON(methodsURL, call("open", "filament:authorizeRealtime", arguments, nil)).AssertOK()
+	allowed = false
+	for _, method := range []string{"filament:authorizeRealtime", "filament:refreshSubject", "getRecords"} {
+		reader.PostJSON(methodsURL, call("open", method, arguments, nil)).AssertForbidden()
+	}
+}
+
+func TestRealtimeListChangesReachOnlyCurrentAndPreviousTenantsAndSharedResources(t *testing.T) {
+	table := tables.NewTable().Columns(tables.NewTextColumn("name")).Realtime(true)
+	projects := filament.NewResource[tenantProject]().Table(table)
+	shared := filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Table(table)
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().Resources(projects, shared).
+		Pages(filament.NewPage("projects").Content(filament.NewSchema(projects.GetTable(), shared.GetTable())))
+	client := newClient(t, panel, realtime.New().Observe[tenantProject]())
+	cases := seedTenants(t, client)
+	ctx := client.Context()
+	if err := db.Table("tenant_projects").Insert(ctx, cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	reader := client.ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	first := reader.Get("/app/1/projects").AssertOK()
+	north := first.Prop[string]("page.schema.0.realtime.channel")
+	catalogue := first.Prop[string]("page.schema.1.realtime.channel")
+	second := reader.Get("/app/2/projects").AssertOK().AssertProp("page.schema.1.realtime.channel", catalogue)
+	south := second.Prop[string]("page.schema.0.realtime.channel")
+	if north == south || north == catalogue || south == catalogue {
+		t.Fatal("tenant lists and shared lists must have different channels")
+	}
+	broadcasts := broadcasttest.New(client)
+	record, err := model.Find[tenantProject](ctx, 11)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := realtime.BroadcastChange(ctx, &record); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Update(ctx, &record, db.Values{"organization_id": 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Delete(ctx, &record); err != nil {
+		t.Fatal(err)
+	}
+	messages := broadcasts.Broadcasts()
+	if len(messages) != 3 {
+		t.Fatalf("got %d signals, want three", len(messages))
+	}
+	for index, destinations := range [][]string{{north, catalogue}, {north, south, catalogue}, {south, catalogue}} {
+		channels := messages[index].Channels
+		if len(channels) != len(destinations)+1 {
+			t.Fatalf("unexpected destinations: %v", channels)
+		}
+		for _, destination := range destinations {
+			if !slices.ContainsFunc(channels, func(channel broadcast.Channel) bool { return channel.String() == destination }) {
+				t.Fatalf("missing %s from %v", destination, channels)
+			}
+		}
+	}
+}
+
+func TestRealtimeListsNeverFallBackToSharedSignalsForIndirectOwnership(t *testing.T) {
+	projects := filament.NewResource[tenantProject]().TenantOwnershipRelationshipName("organizations").
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name")).Realtime(true))
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().Resources(projects).
+		Pages(filament.NewPage("projects").Content(filament.NewSchema(projects.GetTable())))
+	client := newClient(t, panel, realtime.New().Observe[tenantProject]())
+	seedTenants(t, client)
+	client.ActingAs(&tenantMember{ID: 7, Memberships: []int64{1}}).Get("/app/1/projects").
+		AssertInternalServerError().AssertErrorWhere(func(err error) bool {
+		return strings.Contains(err.Error(), "direct tenant relationship")
+	})
+	broadcasts := broadcasttest.New(client)
+	if err := realtime.BroadcastChange(client.Context(), tenantProject{ID: 11}); err != nil {
+		t.Fatal(err)
+	}
+	if messages := broadcasts.Broadcasts(); len(messages) != 1 || len(messages[0].Channels) != 1 {
+		t.Fatalf("expected only the record signal, got %+v", messages)
 	}
 }
 
@@ -213,13 +363,13 @@ func TestRealtimeBroadcastsAnExplicitKeyOnlyAfterCommit(t *testing.T) {
 	}
 }
 
-func TestRealtimeRequiresAResolvedSubjectAndANonblankSubjectKey(t *testing.T) {
+func TestRealtimeRequiresAResolvedSubjectOrANonblankSubjectKey(t *testing.T) {
 	page := filament.NewPage("edit").Content([]filament.Component{
-		schemas.NewText("Missing").Key("status").Subject(filament.NewSubject[persistedArticle]()).SubjectKey("posts.7").Realtime(true),
+		schemas.NewText("Missing").Key("status").Subject(filament.NewSubject[persistedArticle]()).Realtime(true),
 	})
 	client := newClient(t, realtime.New(), filament.NewPanel("admin").Pages(page))
 	client.ActingAs(&subjectUser{ID: "one"}).Get(editPage).AssertInternalServerError().AssertErrorWhere(func(err error) bool {
-		return strings.Contains(err.Error(), "resolved subject")
+		return strings.Contains(err.Error(), "an existing model or an explicit subject key")
 	})
 	if err := realtime.BroadcastChange(client.Context(), " \t"); err == nil {
 		t.Fatal("expected a blank subject key to be rejected")

@@ -167,4 +167,6 @@ export function poll(
     document.addEventListener('visibilitychange', tick, { signal })
     window.addEventListener('online', tick, { signal })
     signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+
+    return tick
 }

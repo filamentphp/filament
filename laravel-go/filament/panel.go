@@ -15,6 +15,7 @@ import (
 	"sync"
 	"weak"
 
+	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -262,6 +263,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	// Laravel may register the same package in more than one application.
 	p.pages = slices.Clip(p.panelPages)
 	for _, resource := range p.orderedResources {
+		if record, field, err := resource.listOwner(p); err == nil {
+			laravel.Builder[subjects.Lists](app).Register(record, field)
+		}
 		pages, err := resource.resourcePages()
 		if err != nil {
 			return err

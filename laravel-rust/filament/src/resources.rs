@@ -48,11 +48,13 @@ use crate::forms::BoxFuture;
 #[cfg(feature = "database")]
 use crate::models::{TenantOwnership, TenantScope};
 #[cfg(feature = "database")]
-use crate::panel::Public;
-#[cfg(feature = "database")]
 use crate::panel::auth::PanelUser;
 #[cfg(feature = "database")]
 use crate::panel::tenancy::Verified;
+#[cfg(feature = "database")]
+use crate::panel::{Public, Settings};
+#[cfg(feature = "database")]
+use crate::realtime::{ListSubscription, Realtime};
 #[cfg(feature = "database")]
 use crate::subject::Instance;
 use crate::tables::Direction;
@@ -573,6 +575,24 @@ impl<M: Model, A> Resource<M, A> {
         table.named = list.map(|name| Arc::clone(&self.lists[name]));
         table.default_list.clone_from(&self.list);
         table.access = Some(access);
+        let slug = self.slug.clone();
+        let channel_slug = slug.clone();
+        table.component.list_subscription = Some(Arc::new(ListSubscription {
+            authorize: (move |context: Context| {
+                let slug = slug.clone();
+                async move {
+                    let resource = context.panel.resource::<M, A>(&slug)?;
+                    let caller = access(&context).await?;
+                    resource.authorize_view_any(&caller).await
+                }
+            })
+            .into(),
+            channel: (move |context: Context| {
+                let slug = channel_slug.clone();
+                async move { Realtime::list_channel::<M>(&context, &slug).await }
+            })
+            .into(),
+        }));
         table.read_resource::<M>(self.slug.clone(), list.map(str::to_owned))
     }
 
@@ -863,6 +883,7 @@ pub struct RegisteredResource<Tenant = Public> {
 #[derive(Clone, Debug)]
 pub(crate) struct Registration {
     pub(crate) slug: String,
+    pub(crate) register_list: fn(&Realtime, &Settings, &str),
     pub(crate) pages: Vec<Arc<Page>>,
     pub(crate) panels: pages::Panels,
     pub(crate) definition: Arc<dyn api::Definition>,
@@ -882,6 +903,20 @@ impl<T> RegisteredResource<T> {
         Self {
             registration: Registration {
                 slug: resource.slug.clone(),
+                register_list: |realtime, panel, slug| {
+                    let resource = panel.resource::<M, A>(slug).expect("registered resource");
+                    let column = if resource.requires_tenant.get() == Some(&true) {
+                        let Ok(column) =
+                            panel.list_column::<M>(resource.tenant_relationship.as_deref())
+                        else {
+                            return;
+                        };
+                        Some(column)
+                    } else {
+                        None
+                    };
+                    realtime.register_list::<M>(&panel.id, slug, column);
+                },
                 pages: resource.register_pages(),
                 panels: Arc::clone(&resource.pages.panels),
                 is_scoped_to_tenant: resource.is_scoped_to_tenant,

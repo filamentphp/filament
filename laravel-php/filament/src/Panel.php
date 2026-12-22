@@ -248,6 +248,8 @@ class Panel
         $recordPages = [];
 
         foreach ($this->resources as $resource) {
+            app(Realtime::class)->registerResource($this, $resource);
+
             foreach ($resource->getPages() as $name => $page) {
                 $page = (clone $page)->registerOnResource($resource, $name);
 

@@ -1536,11 +1536,25 @@ impl Tree {
         if !condition.resolve(at).await? {
             return Ok(None);
         }
+        #[cfg(feature = "database")]
+        let list_channel = if let Some(list) = &node.list_subscription {
+            list.authorize.resolve(at).await?;
+            if node.subject_key.is_none() {
+                Some(list.channel.resolve(at).await?)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        #[cfg(not(feature = "database"))]
+        let list_channel = None;
         Realtime::subscription(
             at,
             entry.key.as_deref().expect("real-time target"),
             entry.kind(),
             node.subject_key.as_deref(),
+            list_channel,
         )
         .await
         .map(Some)

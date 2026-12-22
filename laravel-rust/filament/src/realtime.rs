@@ -4,6 +4,8 @@ use std::any::TypeId;
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::Mutex;
 
 use laravel::config::broadcasting::ConnectionConfig;
 #[cfg(feature = "database")]
@@ -16,7 +18,7 @@ use laravel::db::{self, Connection};
 use laravel::event::Event;
 use laravel::foundation::ServiceProvider;
 #[cfg(feature = "database")]
-use laravel::model::{Created, Deleted, Model, Updated};
+use laravel::model::{Changes, Created, Deleted, Model, Updated};
 use laravel::{OrAbort, broadcast};
 use laravel_http::broadcast::{connection, grant, validate_socket};
 use laravel_http::crypt::hmac;
@@ -25,7 +27,11 @@ use serde_json::{Value, json};
 
 use crate::Context;
 use crate::forms::CallbackFuture;
+#[cfg(feature = "database")]
+use crate::panel::tenancy::Verified;
 use crate::props::Prop;
+#[cfg(feature = "database")]
+use crate::resources::attribute_value;
 use crate::subject::Instance;
 
 // The host may use Laravel transactions without enabling Filament's model support.
@@ -39,6 +45,22 @@ type Scope = Arc<dyn Fn(Context) -> CallbackFuture<String> + Send + Sync>;
 struct Registration {
     listen: fn(&mut Registrar),
     channel: fn(&Instance) -> laravel::Result<String>,
+    #[cfg(feature = "database")]
+    lists: Arc<Mutex<Vec<ListRoute>>>,
+}
+
+#[cfg(feature = "database")]
+struct ListRoute {
+    panel: String,
+    slug: String,
+    column: Option<&'static str>,
+}
+
+#[cfg(feature = "database")]
+#[derive(Debug)]
+pub(crate) struct ListSubscription {
+    pub(crate) authorize: Prop<()>,
+    pub(crate) channel: Prop<String>,
 }
 
 /// A service provider for real-time updates to read-only components and protected forms.
@@ -62,18 +84,19 @@ impl Realtime {
         self.models.insert(
             TypeId::of::<M>(),
             Registration {
+                lists: Arc::default(),
                 listen: |app| {
                     app.events()
                         .listen_at_dispatch(|event: Event<Created<M>>| async move {
-                            publish(&event.model).await;
+                            publish(&event.model, None).await;
                         });
                     app.events()
                         .listen_at_dispatch(|event: Event<Updated<M>>| async move {
-                            publish(&event.model).await;
+                            publish(&event.model, Some(&event.changes)).await;
                         });
                     app.events()
                         .listen_at_dispatch(|event: Event<Deleted<M>>| async move {
-                            publish(&event.model).await;
+                            publish(&event.model, None).await;
                         });
                 },
                 channel: |subject| {
@@ -108,20 +131,67 @@ impl Realtime {
         self
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn register_list<M: Model>(
+        &self,
+        panel: &str,
+        slug: &str,
+        column: Option<&'static str>,
+    ) {
+        if let Some(model) = self.models.get(&TypeId::of::<M>()) {
+            model.lists.lock().expect("list routes").push(ListRoute {
+                panel: panel.to_owned(),
+                slug: slug.to_owned(),
+                column,
+            });
+        }
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) async fn list_channel<M: Model>(
+        context: &Context,
+        slug: &str,
+    ) -> laravel::Result<String> {
+        let realtime = container::resolve::<Self>().await?;
+        let model = realtime.models.get(&TypeId::of::<M>()).ok_or_else(|| {
+            laravel::Error::msg(
+                "real-time lists require an observed model or an explicit subject key",
+            )
+        })?;
+        let column = model.lists.lock().expect("list routes").iter()
+            .find(|route| route.panel == context.panel.id && route.slug == slug)
+            .ok_or_else(|| laravel::Error::msg("automatic list updates require a direct tenant relationship to its primary key; use an explicit subject key instead"))?.column;
+        let owner = if column.is_some() {
+            let verified = context.request().extension::<Verified>().or_abort(403)?;
+            (verified.scope::<M>().or_abort(403)?.list_owner)(verified)?
+        } else {
+            Value::Null
+        };
+        let connection = M::META
+            .connection
+            .map_or_else(db::default_connection, db::connection)?;
+        model_channel::<M>(&connection, "list", json!([column, owner]))
+    }
+
     pub(crate) async fn subscription(
         context: &Context,
         key: &str,
         kind: &str,
         subject_key: Option<&Prop<String>>,
+        list_channel: Option<String>,
     ) -> laravel::Result<Subscription> {
-        let subject = context
-            .subject_instance()
-            .filter(|subject| !subject.downcast_ref::<Value>().is_some_and(Value::is_null))
-            .ok_or_else(|| laravel::Error::msg("real-time updates require a resolved subject"))?;
         let realtime = container::resolve::<Self>().await?;
-        let channel = if let Some(key) = subject_key {
+        let channel = if let Some(channel) = list_channel {
+            channel
+        } else if let Some(key) = subject_key {
             key_channel(&key.resolve(context).await?)?
         } else {
+            let subject = context
+                .subject_instance()
+                .filter(|subject| !subject.downcast_ref::<Value>().is_some_and(Value::is_null))
+                .ok_or_else(|| {
+                    laravel::Error::msg("real-time updates require a resolved subject")
+                })?;
             let model = realtime
                 .models
                 .get(&subject.as_ref().type_id())
@@ -163,10 +233,15 @@ impl Realtime {
 
 impl ServiceProvider for Realtime {
     fn register(&self, app: &mut Registrar) {
-        for model in self.models.values() {
+        let mut realtime = self.clone();
+        for model in realtime.models.values_mut() {
             (model.listen)(app);
+            #[cfg(feature = "database")]
+            {
+                model.lists = Arc::default();
+            }
         }
-        app.instance(self.clone());
+        app.instance(realtime);
     }
 }
 
@@ -209,16 +284,7 @@ impl Subscription {
 /// Returns an error for an unobserved model, invalid configuration or closed transaction.
 #[cfg(feature = "database")]
 pub async fn broadcast_change<M: Model>(record: &M) -> laravel::Result<()> {
-    if !container::resolve::<Realtime>()
-        .await?
-        .models
-        .contains_key(&TypeId::of::<M>())
-    {
-        return Err(laravel::Error::msg(
-            "real-time updates require an observed model",
-        ));
-    }
-    after_commit(record).await
+    after_commit(record, None).await
 }
 
 /// Signals a change to an explicit subject key after the current transaction commits,
@@ -246,23 +312,60 @@ fn key_channel(key: &str) -> laravel::Result<String> {
 }
 
 #[cfg(feature = "database")]
-async fn publish<M: Model>(record: &M) {
-    if let Err(error) = after_commit(record).await {
+async fn publish<M: Model>(record: &M, changes: Option<&Changes<M>>) {
+    if let Err(error) = after_commit(record, changes).await {
         laravel::report(error);
     }
 }
 
 #[cfg(feature = "database")]
-async fn after_commit<M: Model>(record: &M) -> laravel::Result<()> {
+async fn after_commit<M: Model>(record: &M, changes: Option<&Changes<M>>) -> laravel::Result<()> {
+    let realtime = container::resolve::<Realtime>().await?;
+    let model = realtime
+        .models
+        .get(&TypeId::of::<M>())
+        .ok_or_else(|| laravel::Error::msg("real-time updates require an observed model"))?;
     let (connection, channel) = destination(record)?;
+    let mut channels = vec![channel];
+    for route in model.lists.lock().expect("list routes").iter() {
+        let column = route.column;
+        let mut add = |owner: Value| -> laravel::Result<()> {
+            if column.is_some() && owner.is_null() {
+                return Ok(());
+            }
+            let channel = model_channel::<M>(&connection, "list", json!([column, owner]))?;
+            if !channels.contains(&channel) {
+                channels.push(channel);
+            }
+            Ok(())
+        };
+        if let Some(name) = column {
+            if let Some(field) = M::META.columns.iter().find(|field| field.name == name) {
+                add(attribute_value((field.value)(record))?)?;
+            }
+            if let Some(change) =
+                changes.and_then(|changes| changes.iter().find(|change| change.column == name))
+            {
+                add(attribute_value(change.old.clone())?)?;
+            }
+        } else {
+            add(Value::Null)?;
+        }
+    }
+    let publish = move || async move {
+        for channel in channels {
+            send(channel).await?;
+        }
+        Ok(())
+    };
     if callbacks::current().is_none() {
-        return send(channel).await;
+        return publish().await;
     }
 
     // `db::after_commit()` follows the innermost transaction, even on another connection.
     // A savepoint joins the same transaction as the model's write.
     connection
-        .transaction(async move |transaction| transaction.after_commit(move || send(channel)).await)
+        .transaction(async move |transaction| transaction.after_commit(publish).await)
         .await
 }
 
@@ -289,6 +392,16 @@ fn destination<M: Model>(record: &M) -> laravel::Result<(Connection, String)> {
         .name()
         .or(M::META.connection)
         .map_or_else(db::default_connection, db::connection)?;
+    let channel = model_channel::<M>(&connection, "model", key)?;
+    Ok((connection, channel))
+}
+
+#[cfg(feature = "database")]
+fn model_channel<M: Model>(
+    connection: &Connection,
+    kind: &str,
+    key: Value,
+) -> laravel::Result<String> {
     let config = connection.configuration();
     // Typed SQLx options are driver-specific. Distinct sources must have distinct names.
     let source = match &config.source {
@@ -303,16 +416,15 @@ fn destination<M: Model>(record: &M) -> laravel::Result<(Connection, String)> {
             Host::Address(address) | Host::Url(address) => address,
         })
         .collect::<Vec<_>>();
-    let channel = channel((
-        "model",
+    channel((
+        kind,
         M::META.morph,
         connection.name(),
         source,
         writers,
         M::META.table,
         key,
-    ))?;
-    Ok((connection, channel))
+    ))
 }
 
 fn channel(identity: impl Serialize) -> laravel::Result<String> {

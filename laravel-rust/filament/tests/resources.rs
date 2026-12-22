@@ -1650,14 +1650,14 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_the_page_when_o
             ))
             .await
             .assert_ok()
-            .assert_json_path("result.records", json!([]))
-            .assert_json_path("result.emptyState.0.key", "projects.emptyState")
-            .assert_json_path("result.emptyState.0.schema.0.props.heading", "No records")
+            .assert_json_path("result.page", 2)
+            .assert_json_path("result.records.1.cells.1.props.state", "open")
+            .assert_dont_see("emptyState")
             .assert_json_path("result.total", 4)
             .assert_json_path("result.filters.0.props.options.0.label", "Open")
             .assert_json_path("result.columns.0.sortable", true)
             .assert_json_path("result.paginationPageOptions", json!([5, 2]));
-        assert_eq!(calls.load(Ordering::Relaxed), 2);
+        assert_eq!(calls.load(Ordering::Relaxed), 3);
         for key in ["1", "2", "3", "06"] {
             app.post(common::PAGE)
                 .acting_as(&user)

@@ -8,8 +8,10 @@ import type {
 } from '../core/contract'
 
 export const visibleWhenEmbedded = Symbol('visibleWhenEmbedded')
+export const retryRefresh = Symbol('retryRefresh')
 
 export interface ComponentRendererContext {
+    [retryRefresh]?: () => Promise<void>
     children: ReactNode
     schema: SchemaComponent[]
     key: string
@@ -43,6 +45,8 @@ export type ComponentRenderer<Props = Record<string, unknown>> = ((
     isRegistration?: (props: Props) => boolean
     /** Whether a control is usable in a read-only embedded schema. */
     [visibleWhenEmbedded]?: (props: Props) => boolean
+    /** The renderer places the retry notice alongside its own refresh controls. */
+    [retryRefresh]?: boolean
     /** Preserve empty slots as `null` when their presence suppresses a fallback. */
     preserveEmptySlots?: boolean
     /** Give repeated content its own HTML IDs and local references. */

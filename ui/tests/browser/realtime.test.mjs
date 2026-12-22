@@ -633,6 +633,7 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
 
     await page.evaluate(() => {
         const pending = new Map()
+        window.reading = (key) => pending.has(key)
         window.fetch = (_, options) =>
             new Promise((resolve) => {
                 pending.set(JSON.parse(options.body).component, resolve)
@@ -652,12 +653,15 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
         project('Updated', 'Alex').schema[0],
     )
     await expect(page.getByText('Alex')).toBeVisible()
+    async function startRefreshes() {
+        await page.evaluate(() => window.signal('private-owner'))
+        await page.waitForFunction(() => window.reading('project.owner'))
+        await page.evaluate(() => window.signal('private-project'))
+        await page.waitForFunction(() => window.reading('project'))
+    }
+    await startRefreshes()
     await page.evaluate(
-        (result) => {
-            window.signal('private-owner')
-            window.signal('private-project')
-            window.answer('project', result)
-        },
+        (result) => window.answer('project', result),
         project('Confidential', 'Private'),
     )
     await expect(page.getByText('Private')).toBeVisible()
@@ -668,10 +672,9 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
     await expect(page.getByText('Private')).toBeVisible()
 
     // Settle the newer parent and the superseded child before React commits either response.
+    await startRefreshes()
     await page.evaluate(
         (result) => {
-            window.signal('private-owner')
-            window.signal('private-project')
             window.signal('private-owner')
             window.answer('project', result)
             window.answer('project.owner', 404)
@@ -693,11 +696,10 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
         window.answer('project.owner', 403)
     })
     await expect(page.getByRole('status')).toContainText('no longer available')
+    await page.evaluate(() => window.signal('private-project'))
+    await page.waitForFunction(() => window.reading('project'))
     await page.evaluate(
-        (result) => {
-            window.signal('private-project')
-            window.answer('project', result)
-        },
+        (result) => window.answer('project', result),
         project('Updated', 'Jordan'),
     )
     await expect(page.getByText('Jordan')).toBeVisible()
@@ -787,6 +789,202 @@ test('a newer parent snapshot keeps the child listening after a delayed join ref
     await expect(
         page.getByText('This content is no longer available.'),
     ).toHaveCount(0)
+})
+
+test('a colleague completing an off-page task refreshes both lists during a filtered read', async (context) => {
+    let completed = false
+    const reads = []
+    function tasks(key) {
+        const pending = key === 'pending'
+        const total = pending ? (completed ? 1 : 2) : Number(completed)
+        return {
+            type: 'table',
+            key,
+            realtime: { channel: 'private-tasks', scope: key },
+            props: {
+                columns: [{ name: 'name', label: 'Task', sortable: true }],
+                records: total
+                    ? [
+                          {
+                              key: pending ? '1' : '2',
+                              cells: [
+                                  {
+                                      type: 'text-column',
+                                      props: {
+                                          state: pending ? 'Review' : 'Publish',
+                                      },
+                                  },
+                              ],
+                          },
+                      ]
+                    : [],
+                filters: pending
+                    ? [
+                          {
+                              type: 'text-input',
+                              props: {
+                                  name: 'name',
+                                  label: 'Task name',
+                                  type: 'text',
+                              },
+                          },
+                      ]
+                    : [],
+                total,
+                page: 1,
+                perPage: 1,
+                paginationPageOptions: [1],
+                sort: null,
+                direction: 'asc',
+                hasRecordUrl: false,
+            },
+        }
+    }
+    const page = await schemaPage(
+        context,
+        [tasks('pending'), tasks('completed')],
+        (request) => {
+            if (request.method === 'filament:authorizeRealtime')
+                return { result: { auth: 'signed' } }
+            reads.push(request)
+            const table = tasks(request.component)
+            return {
+                result: request.method === 'getRecords' ? table.props : table,
+            }
+        },
+        setup,
+    )
+    await page.waitForFunction(() => window.grant?.auth === 'signed')
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect.poll(() => reads.length).toBe(2)
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const name = page.getByRole('textbox', { name: 'Task name' })
+    await filters.click()
+    await name.fill('Review')
+    let delayed
+    await page.route(
+        'http://filament.test/',
+        (route) => {
+            delayed = route
+        },
+        { times: 1 },
+    )
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await expect
+        .poll(() => delayed?.request().postDataJSON().arguments.filters)
+        .toEqual({ name: 'Review' })
+    completed = true
+    await page.evaluate(() => {
+        for (let index = 0; index < 10; index++)
+            window.signal('filament.subject.changed')
+    })
+    await expect(page.getByText('Publish', { exact: true })).toBeVisible()
+    await expect(page.getByText('Task name: Review')).toBeVisible()
+    await delayed.fulfill({
+        json: { result: { ...tasks('pending').props, total: 2 } },
+    })
+    await expect(page.getByText('Showing 1 to 1 of 1 result')).toHaveCount(2)
+    expect(
+        reads.filter(({ method }) => method === 'filament:refreshSubject'),
+    ).toHaveLength(4)
+    expect(
+        reads.find(({ method }) => method === 'getRecords').arguments.filters,
+    ).toEqual({ name: 'Review' })
+
+    await filters.click()
+    await name.fill('Unfinished')
+    await name.press('Escape')
+    const failRecords = (route) =>
+        route.request().postDataJSON().method === 'getRecords'
+            ? route.fulfill({ status: 500 })
+            : route.fallback()
+    await page.route('http://filament.test/', failRecords)
+    await page.evaluate(() => window.signal('filament.subject.changed'))
+    await expect(
+        page.getByText('This content may be out of date.'),
+    ).toBeVisible()
+    await expect(page.getByText('Review', { exact: true })).toBeVisible()
+    await page.evaluate(() => window.signal('disconnected'))
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(2)
+    for (const card of await page.locator('.fi-ta-ctn').all()) {
+        await expect(
+            card.getByRole('button', { name: 'Try again' }),
+        ).toHaveCount(1)
+    }
+    await page.unroute('http://filament.test/', failRecords)
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect(
+        page.getByText('This content may be out of date.'),
+    ).toHaveCount(0)
+    await filters.click()
+    await expect(name).toHaveValue('Unfinished')
+    await name.press('Escape')
+    await page.route('http://filament.test/login', (route) =>
+        route.fulfill({ contentType: 'text/html', body: 'Sign in' }),
+    )
+    await page.route('http://filament.test/', (route) =>
+        route.request().postDataJSON().method === 'getRecords'
+            ? route.fulfill({ status: 302, headers: { Location: '/login' } })
+            : route.fallback(),
+    )
+    await page.evaluate(() => window.signal('filament.subject.changed'))
+    await expect(page.getByRole('table')).toHaveCount(1)
+    await expect(page.getByText('Review', { exact: true })).toHaveCount(0)
+    await page.route('http://filament.test/', (route) =>
+        route.fulfill({ status: 403 }),
+    )
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect(page.getByRole('table')).toHaveCount(0)
+    await expect(
+        page.getByText('This content is no longer available.'),
+    ).toHaveCount(2)
+})
+
+test('a disconnected lazy summary keeps its last read until rejoining or losing access', async (context) => {
+    let content = 'Loaded'
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'text',
+                key: 'summary',
+                props: {},
+                lazyLoaded: { target: 'component' },
+            },
+        ],
+        ({ method }) => ({
+            result:
+                method === 'filament:authorizeRealtime'
+                    ? { auth: 'signed' }
+                    : summary(content),
+        }),
+        setup,
+    )
+    await expect(page.getByText('Loaded')).toBeVisible()
+    await page.waitForFunction(() => window.grant?.auth === 'signed')
+    await page.evaluate(() => window.signal('disconnected'))
+    const retry = page.getByRole('button', { name: 'Try again' })
+    await expect(retry).toBeVisible()
+    content = 'Read offline'
+    await retry.click()
+    await expect(page.getByText(content)).toBeVisible()
+    await expect(retry).toBeVisible()
+    content = 'Reconnected'
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect(page.getByText(content)).toBeVisible()
+    await expect(retry).toHaveCount(0)
+    let pending
+    await page.route('http://filament.test/', (route) => {
+        pending = route
+    })
+    await page.evaluate(() => window.signal('filament.subject.changed'))
+    await expect
+        .poll(() => pending?.request().postDataJSON().method)
+        .toBe('filament:refreshSubject')
+    await page.evaluate(() => window.signal('disconnected'))
+    await pending.fulfill({ status: 403 })
+    await expect(page.getByRole('status')).toContainText('no longer available')
+    await expect(retry).toHaveCount(0)
 })
 
 test('a private join and a burst of changes refresh only the latest summary', async (context) => {

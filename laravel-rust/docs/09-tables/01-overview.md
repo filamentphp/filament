@@ -6,7 +6,7 @@ title: Overview
 
 A `Table` displays a [resource list](../resources/overview), [records from a query](#displaying-records-from-a-query) or [records you supply](#supplying-your-own-records). Add it to a page's schema where you want it to appear.
 
-When the surrounding form refreshes or saves, or [polling](../schemas/polling) or [real-time updates](../schemas/realtime) refresh the table or a layout containing it, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters.
+When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or page 1 if the list is empty. If the server rejects the table settings, Filament restores the initial settings.
 
 Use `table()` on the resource to configure its columns and list defaults. The callback receives a table without columns. This example uses the `Project` model and signed-in `User` from the [resources guide](../resources/overview#defining-a-resource), with an additional `active: bool` field on `Project`:
 
@@ -142,6 +142,68 @@ Each column displays one aggregate. The last aggregate replaces the previous one
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
 
 `sortable(true)` makes the column sortable in the table. For `find()`, `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+
+## Refreshing live lists
+
+[Observe the resource model](../schemas/realtime#observing-model-changes) and enable `realtime(true)` on each table that should refresh. This example assumes the resource defines `open` and `closed` lists filtered by status. When a project closes, both lists refresh their records and counts, even if the project was on another page or the closed list was empty:
+
+```rust
+use filament::resources::Resource;
+use filament::tables::Table;
+
+use crate::models::{Project, User};
+
+fn project_lists(projects: &Resource<Project, User>) -> [Table<User>; 2] {
+    [
+        projects.get_table_for_list("open")
+            .key("open")
+            .realtime(true),
+        projects.get_table_for_list("closed")
+            .key("closed")
+            .realtime(true),
+    ]
+}
+```
+
+Filament rechecks access to the resource list on subscription and refresh. Subscribers can tell when the model changes within their tenant, even for records they can't see. Shared resources expose model-wide activity.
+
+Automatic tenant routing requires a direct relationship to the tenant's primary key. Load the tenant key before transferring a record. Delete a freshly loaded model without changing its tenant key.
+
+For [custom records](#supplying-your-own-records), include the tenant ID in the application-wide subject key. Use `subject_key("shipments.7")` if everyone with access to the page may know when tenant 7's shipments change.
+
+Otherwise, check access in `subject_key()`. In either case, return only authorized records from `records()`:
+
+```rust
+use filament::Context;
+use filament::resources::Record;
+use filament::tables::{ListOptions, Table, TextColumn};
+use laravel::OrAbort;
+
+use crate::models::User;
+
+fn shipments<Fut>(load_shipments: impl Fn(Context, ListOptions) -> Fut + Send + Sync + 'static) -> Table
+where
+    Fut: Future<Output = laravel::Result<Vec<Record<String>>>> + Send + 'static,
+{
+    Table::new()
+        .key("shipments")
+        .columns([TextColumn::new("status")])
+        .records(load_shipments)
+        .subject_key(|context: Context| async move {
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+            if user.organization_id != 7 {
+                return Err(laravel::abort(403));
+            }
+
+            Ok("shipments.7".to_owned())
+        })
+        .realtime(true)
+}
+```
+
+Once the changes are available, call `realtime::broadcast_change_for_key("shipments.7").await` [with the same key](../schemas/realtime#refreshing-data-from-an-api). A separate count or summary can listen to the same key. For sources without change notifications, use [polling](../schemas/polling) instead.
+
+Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
 
 ## Customizing headings
 

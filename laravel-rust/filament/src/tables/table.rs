@@ -402,6 +402,7 @@ impl<A> Table<A> {
 
 crate::component_builders!(@leaf [A] Table<A>);
 crate::component_builders!(@lazy [A] Table<A>);
+crate::component_builders!(@updates [A] Table<A>);
 
 impl<A> Table<A> {
     /// Sets the eligible models for a standalone table. The table applies filters,
@@ -508,7 +509,7 @@ impl<A> Table<A> {
         Ok(default.into())
     }
 
-    async fn read(&self, context: &Context, arguments: Arguments) -> laravel::Result<Value>
+    async fn read(&self, context: &Context, mut arguments: Arguments) -> laravel::Result<Value>
     where
         A: Send + Sync + 'static,
     {
@@ -570,25 +571,31 @@ impl<A> Table<A> {
                 .ok_or_else(|| invalid_selection(format!("filters.{name}")))?;
             filters.insert(name.clone(), filter.value(access, value)?.clone());
         }
-        let options = ListOptions {
-            filters,
-            page: arguments.page,
-            per_page: list.size,
-            sort: arguments
-                .sort
-                .clone()
-                .or_else(|| list.sort.map(|sort| sort.name.to_owned())),
-            direction: if arguments.sort.is_some() {
-                arguments.direction()?
-            } else {
-                list.direction
-            },
+        let sort = arguments
+            .sort
+            .clone()
+            .or_else(|| list.sort.map(|sort| sort.name.to_owned()));
+        let direction = if arguments.sort.is_some() {
+            arguments.direction()?
+        } else {
+            list.direction
         };
-        let mut records = load(context.clone(), options).await?;
+        let options = |page| ListOptions {
+            filters: filters.clone(),
+            page,
+            per_page: list.size,
+            sort: sort.clone(),
+            direction,
+        };
+        let mut records = load(context.clone(), options(arguments.page)).await?;
         if list.sizes.is_empty() != records.total.is_none() {
             return Err(laravel::Error::msg(
                 "return a paginator for a paginated table or a vector of records otherwise",
             ));
+        }
+        if let Some(page) = arguments.last_page(records.rows.is_empty(), records.total, list.size) {
+            arguments.page = page;
+            records = load(context.clone(), options(page)).await?;
         }
         let index = arguments.selected(&records.rows)?;
         if let Some(index) = index {
@@ -604,7 +611,7 @@ impl<A> Table<A> {
         &self,
         context: &Context,
         source: Builder<M>,
-        arguments: Arguments,
+        mut arguments: Arguments,
         access: &A,
         resource: Option<DisplaySource<'_, M, A>>,
     ) -> laravel::Result<Value>
@@ -621,20 +628,30 @@ impl<A> Table<A> {
             arguments.key.is_some(),
         )
         .await?;
-        let mut query = Paginate::new(ListSource::Query(self, Box::new(source)), access)
-            .page(arguments.page)
-            .direction(arguments.direction()?);
-        if let Some(size) = arguments.per_page {
-            query = query.per_page(size);
-        }
-        if let Some(sort) = &arguments.sort {
-            query = query.sort(sort);
-        }
-        for (name, value) in &arguments.filters {
-            query = query.filter(name, value.clone());
-        }
+        let paginate = |page| -> laravel::Result<_> {
+            let mut query =
+                Paginate::new(ListSource::Query(self, Box::new(source.clone())), access)
+                    .page(page)
+                    .direction(arguments.direction()?);
+            if let Some(size) = arguments.per_page {
+                query = query.per_page(size);
+            }
+            if let Some(sort) = &arguments.sort {
+                query = query.sort(sort);
+            }
+            for (name, value) in &arguments.filters {
+                query = query.filter(name, value.clone());
+            }
+            Ok(query)
+        };
 
-        let (page, list) = query.read(Some(&plan)).await?;
+        let (mut page, mut list) = paginate(arguments.page)?.read(Some(&plan)).await?;
+        if let Some(last) =
+            arguments.last_page(page.items().is_empty(), Some(page.total()), list.size)
+        {
+            (page, list) = paginate(last)?.read(Some(&plan)).await?;
+            arguments.page = last;
+        }
         display.inputs = plan.inputs;
         let index = arguments.selected(page.items())?;
         let total = page.total();
@@ -761,6 +778,12 @@ struct Arguments {
 }
 
 impl Arguments {
+    /// The last remaining page when a list read past its end, as after rows were removed.
+    fn last_page(&self, empty: bool, total: Option<u64>, size: u64) -> Option<u64> {
+        let last = total?.div_ceil(size).max(1);
+        (self.key.is_none() && empty && self.page > last).then_some(last)
+    }
+
     fn direction(&self) -> laravel::Result<Direction> {
         match self.direction.as_str() {
             "asc" => Ok(Direction::Asc),

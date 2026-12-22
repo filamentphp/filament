@@ -318,7 +318,15 @@ impl Form {
         if let Some(condition) = &self.realtime
             && condition.resolve(context).await?
         {
-            return Realtime::subscription(context, key, "form", self.subject_key.as_deref())
+            if context
+                .subject_instance()
+                .is_none_or(|subject| subject.downcast_ref::<Value>().is_some_and(Value::is_null))
+            {
+                return Err(laravel::Error::msg(
+                    "real-time updates require a resolved subject",
+                ));
+            }
+            return Realtime::subscription(context, key, "form", self.subject_key.as_deref(), None)
                 .await
                 .map(Some);
         }

@@ -1,7 +1,7 @@
 import type { RealtimeSubscription, SchemaComponent } from '../core/contract'
 import { callMethod } from './call-method'
 import { MethodError, unconfirmed } from './method-error'
-import { nextRefreshSequence, poll } from './poll'
+import { independentRead, nextRefreshSequence, poll } from './poll'
 
 interface Subscription {
     subscribed: boolean
@@ -96,6 +96,8 @@ export function subscribeToSubject(
         sequence: number,
     ) => void,
     rejoinIfAvailable: (sequence: number) => void,
+    stale: (retry: () => Promise<void>, sequence: number) => void,
+    lazy: boolean,
     polling?: {
         interval: number
         visible: () => boolean
@@ -106,6 +108,10 @@ export function subscribeToSubject(
     let pending: Promise<void> | undefined
     let dirty = false
     let generation = 0
+    let disconnected = false
+    let trailing = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let nextRefresh = 0
 
     async function read<Result>(method: string, socketId?: string) {
         const body = {
@@ -117,15 +123,17 @@ export function subscribeToSubject(
         for (let delay = 1000; ; delay *= 2) {
             const sequence = nextRefreshSequence()
             try {
-                const { result } = await callMethod<Result>(
-                    url,
-                    body,
-                    AbortSignal.any([
-                        controller.signal,
-                        AbortSignal.timeout(15000),
-                    ]),
-                    'manual',
-                )
+                const send = (signal: AbortSignal) =>
+                    callMethod<Result>(url, body, signal, 'manual')
+                const { result } =
+                    lazy && !socketId
+                        ? await independentRead(send, controller.signal)
+                        : await send(
+                              AbortSignal.any([
+                                  controller.signal,
+                                  AbortSignal.timeout(15000),
+                              ]),
+                          )
                 return { result, sequence }
             } catch (error) {
                 if (denied(error)) return { result: null, sequence }
@@ -148,58 +156,71 @@ export function subscribeToSubject(
         }
     }
 
+    function changed() {
+        if (pending) {
+            dirty = true
+        } else if (!timer) {
+            timer = setTimeout(refresh, Math.max(50, nextRefresh - Date.now()))
+        }
+    }
+
     function refresh(): Promise<void> {
+        clearTimeout(timer)
+        timer = undefined
         if (pending) {
             dirty = true
             return pending
         }
         pending = refreshPending().finally(() => {
             pending = undefined
+            nextRefresh = Date.now() + 1000
+            if (dirty && !controller.signal.aborted) changed()
         })
         return pending
     }
 
     async function refreshPending() {
         if (controller.signal.aborted) return
-        let trailing = false
-        do {
-            dirty = false
-            const started = generation
-            try {
-                const sequence = nextRefreshSequence()
-                const response = polling
-                    ? {
-                          result: await polling
-                              .read(controller.signal)
-                              .catch((error) => {
-                                  if (denied(error)) return null
-                                  throw error
-                              }),
-                          sequence,
-                      }
-                    : await read<SchemaComponent>('filament:refreshSubject')
-                const result = response.result
-                if (controller.signal.aborted || started !== generation)
-                    continue
-                if (
-                    !result ||
-                    result.hidden ||
-                    result.key !== component ||
-                    (!polling &&
-                        (result.realtime?.scope !== scope ||
-                            result.realtime.channel !== channel))
-                ) {
-                    replace(null, response.sequence)
-                    if (dirty) rejoinIfAvailable(response.sequence)
-                    break
-                }
-                // Skip the first superseded read, but keep showing progress under continuous writes.
-                if (!dirty || trailing) replace(result, response.sequence)
-                trailing = true
-            } catch {
-                // Keep the previous content until the next signal or reconnect.
+        dirty = false
+        const started = generation
+        const sequence = nextRefreshSequence()
+        try {
+            const response = polling
+                ? {
+                      result: await polling
+                          .read(controller.signal)
+                          .catch((error) => {
+                              if (denied(error)) return null
+                              throw error
+                          }),
+                      sequence,
+                  }
+                : await read<SchemaComponent>('filament:refreshSubject')
+            const result = response.result
+            if (controller.signal.aborted || started !== generation) return
+            if (
+                !result ||
+                result.hidden ||
+                result.key !== component ||
+                (!polling &&
+                    (result.realtime?.scope !== scope ||
+                        result.realtime.channel !== channel))
+            ) {
+                replace(null, response.sequence)
+                if (dirty) rejoinIfAvailable(response.sequence)
+                dirty = false
+                return
             }
-        } while (dirty && !controller.signal.aborted)
+            // Keep showing progress under continuous writes, with one follow-up queued.
+            if (!dirty || trailing) {
+                replace(result, response.sequence)
+                if (disconnected) stale(refresh, response.sequence)
+            }
+            trailing = dirty
+        } catch {
+            if (!controller.signal.aborted && started === generation)
+                stale(refresh, sequence)
+        }
     }
 
     const unsubscribe = listen(
@@ -218,8 +239,19 @@ export function subscribeToSubject(
             },
         },
         refresh,
-        () => generation++,
+        () => {
+            generation++
+            disconnected = false
+        },
+        () => {
+            disconnected = true
+            stale(refresh, nextRefreshSequence())
+        },
+        changed,
     )
+    controller.signal.addEventListener('abort', () => clearTimeout(timer), {
+        once: true,
+    })
     // After `listen()`, so a returning tab reuses its refresh instead of reading twice.
     if (polling)
         poll(
@@ -297,6 +329,7 @@ function listen(
     refresh: () => Promise<void>,
     joined: () => void,
     disconnected?: () => void,
+    changed: () => void = refresh,
 ) {
     function ready() {
         rejectedSockets.delete(subscription)
@@ -357,7 +390,7 @@ function listen(
     }
     subscription.bind('pusher:subscription_succeeded', ready)
     subscription.bind('pusher:subscription_error', rejected)
-    subscription.bind('filament.subject.changed', refresh)
+    subscription.bind('filament.subject.changed', changed)
     if (socket.connection.state === 'disconnected') socket.connect()
     if (subscription.subscribed) ready()
 
@@ -369,7 +402,7 @@ function listen(
         }
         subscription.unbind('pusher:subscription_succeeded', ready)
         subscription.unbind('pusher:subscription_error', rejected)
-        subscription.unbind('filament.subject.changed', refresh)
+        subscription.unbind('filament.subject.changed', changed)
         members.delete(member)
         if (members.size) return
         rejectedSockets.delete(subscription)

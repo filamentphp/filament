@@ -323,7 +323,7 @@ class Resource
         }
 
         return $table
-            ->listDefaults($definition, $list)
+            ->listDefaults($definition, $slug, $list)
             ->query($this->registeredResource());
     }
 

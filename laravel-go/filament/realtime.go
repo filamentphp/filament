@@ -10,6 +10,7 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/broadcast"
 
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 )
 
@@ -75,18 +76,25 @@ func (t *tree) subscription(ctx *Context, index int) (*realtimeSubscription, err
 		return nil, errors.New("filament: real-time updates require a keyed, read-only page component")
 	}
 
-	return subscription(ctx, entry.key, entry.kind(), settings.realtime, settings.subjectKey)
+	return subscription(ctx, entry.key, entry.kind(), settings.realtime, settings.subjectKey, entry.component)
 }
 
-func subscription(ctx *Context, key, kind string, realtime Prop[bool], subjectKey *Prop[string]) (*realtimeSubscription, error) {
+func subscription(ctx *Context, key, kind string, realtime Prop[bool], subjectKey *Prop[string], component Component) (*realtimeSubscription, error) {
 	enabled, err := realtime.Resolve(ctx)
 	if err != nil || !enabled {
 		return nil, err
 	}
 
 	subject := ctx.subjectInstance()
-	if subject == nil {
+	if component == nil && subject == nil {
 		return nil, errors.New("filament: real-time updates require a resolved subject")
+	}
+	var resource ResourceReader
+	if table, ok := component.(*Table); ok && table.resource != nil {
+		resource, err = table.resource(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if subjectKey != nil {
 		subject, err = subjectKey.Resolve(ctx)
@@ -107,7 +115,12 @@ func subscription(ctx *Context, key, kind string, realtime Prop[bool], subjectKe
 	if (registry.Scope != nil || viewer == "") && strings.TrimSpace(scope) == "" {
 		return nil, auth.Allow(false)
 	}
-	channel, err := registry.Channel(ctx, subject)
+	var channel broadcast.Channel
+	if resource != nil && subjectKey == nil {
+		channel, err = listChannel(ctx, registry, resource)
+	} else {
+		channel, err = registry.Channel(ctx, subject)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -124,6 +137,27 @@ func subscription(ctx *Context, key, kind string, realtime Prop[bool], subjectKe
 	}
 
 	return &realtimeSubscription{Channel: channel, Scope: binding}, nil
+}
+
+func listChannel(ctx *Context, registry *subjects.Registry[Context], resource ResourceReader) (broadcast.Channel, error) {
+	panel := memoOf(ctx).panel
+	record, field, err := resource.listOwner(panel)
+	if err != nil {
+		return broadcast.Channel{}, err
+	}
+	var owner string
+	if field.Column != "" {
+		tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant)
+		if !ok || tenant.panel != panel {
+			return broadcast.Channel{}, auth.Allow(false)
+		}
+		owner, err = keys.Model(tenant.key)
+		if err != nil {
+			return broadcast.Channel{}, err
+		}
+	}
+
+	return registry.ListChannel(ctx, record, field.Column, owner)
 }
 
 func (t *tree) realtimeTarget(index int) bool {

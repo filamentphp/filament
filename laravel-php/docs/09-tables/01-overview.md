@@ -130,9 +130,61 @@ TextColumn::make('tasks_sum_hours')
 
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
 
-When the surrounding form refreshes or saves, or [polling](../schemas/polling) or [real-time updates](../schemas/realtime) refresh the table or a layout containing it, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters.
+When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or page 1 if the list is empty. If the server rejects the table settings, Filament restores the initial settings.
 
 `sortable()` makes the column sortable in the table. For `find()`, `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+
+## Refreshing live lists
+
+[Observe the resource model](../schemas/realtime#observing-model-changes) and enable `realtime()` on each table that should refresh. This example assumes the resource defines `open` and `closed` lists filtered by status. When a project closes, both lists refresh their records and counts, even if the project was on another page or the closed list was empty:
+
+```php
+use Filament\Resources\Resource;
+
+function projectLists(Resource $projects): array
+{
+    return [
+        $projects->getTableForList('open')
+            ->key('open')
+            ->realtime(),
+        $projects->getTableForList('closed')
+            ->key('closed')
+            ->realtime(),
+    ];
+}
+```
+
+Filament rechecks access to the resource list on subscription and refresh. Subscribers can tell when the model changes within their tenant, even for records they can't see. Shared resources expose model-wide activity.
+
+Automatic tenant routing requires a direct relationship to the tenant's primary key. Load the tenant key before updating or deleting a record so Filament can notify the original tenant.
+
+For [custom records](#supplying-your-own-records), include the tenant ID in the application-wide subject key. Use `subjectKey('shipments.7')` if everyone with access to the page may know when tenant 7's shipments change.
+
+Otherwise, check access in `subjectKey()`. In either case, return only authorized records from `records()`:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\Gate;
+
+function shipments(Closure $loadShipments): Table
+{
+    return Table::make()
+        ->key('shipments')
+        ->columns([TextColumn::make('status')])
+        ->records($loadShipments)
+        ->subjectKey(static function (): string {
+            Gate::authorize('view-shipments', 7);
+
+            return 'shipments.7';
+        })
+        ->realtime();
+}
+```
+
+Once the changes are available, call `FilamentRealtime::broadcastChange('shipments.7')` [with the same key](../schemas/realtime#refreshing-data-from-an-api). A separate count or summary can listen to the same key. For sources without change notifications, use [polling](../schemas/polling) instead.
+
+Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
 
 ## Customizing headings
 

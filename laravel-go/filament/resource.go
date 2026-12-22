@@ -49,6 +49,7 @@ type ResourceReader interface {
 	verifiedTenant(context.Context) (*identifiedTenant, error)
 	resourcePanels() []*Panel
 	tenantScopedModel() reflect.Type
+	listOwner(*Panel) (reflect.Type, db.Field, error)
 }
 
 // Resource scopes reads and action lookups of a Laravel Go model to the current caller.
@@ -277,6 +278,14 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 	table.defaults.conditions = nil
 	slug := r.slug
 
+	table.resource = func(ctx *Context) (ResourceReader, error) {
+		resource, err := registeredResource[T](ctx, slug)
+		if err != nil {
+			return nil, err
+		}
+
+		return resource, resource.AuthorizeViewAny(ctx)
+	}
 	table.query = func(ctx *Context, read listRead, request ListOptions) (*pagination.Paginator[Record], *resolvedList, error) {
 		resource, err := registeredResource[T](ctx, slug)
 		if err != nil {
@@ -506,6 +515,26 @@ func (r *Resource[T]) resourceSlug() string { return r.slug }
 func (r *Resource[T]) resourcePanels() []*Panel { return r.panels }
 
 func (r *Resource[T]) registerPanel(panel *Panel) { r.panels = append(r.panels, panel) }
+
+func (r *Resource[T]) listOwner(panel *Panel) (reflect.Type, db.Field, error) {
+	record := reflect.TypeFor[T]()
+	if !panel.HasTenancy() || !r.isScopedToTenant {
+		return record, db.Field{}, nil
+	}
+	if record == panel.tenancy.model {
+		return record, r.key, nil
+	}
+	ownership, err := ownershipFor[T](&identifiedTenant{panel: panel}, r.ownership)
+	if err != nil {
+		return nil, db.Field{}, err
+	}
+	if ownership.kind != "belongs_to" || (ownership.options["owner_key"] != "" && ownership.options["owner_key"] != panel.tenancy.keyColumn) {
+		return nil, db.Field{}, errors.New("filament: automatic list updates require a direct tenant relationship to its primary key; use an explicit subject key instead")
+	}
+	field, err := persistenceColumn[T](cmp.Or(ownership.options["foreign_key"], ownership.name+"_id"))
+
+	return record, field, err
+}
 
 func (r *Resource[T]) tenantScopedModel() reflect.Type {
 	if !r.isScopedToTenant {

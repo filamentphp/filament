@@ -39,17 +39,19 @@ func (r *Realtime) Observe[T any]() *Realtime {
 		return r
 	}
 	r.registry.Models[typeOf] = key
-	signal := func(ctx context.Context, record T) error {
-		if err := BroadcastChange(ctx, record); err != nil {
+	signal := func(ctx context.Context, record T, changes []model.Change) error {
+		if err := broadcastChange(ctx, record, changes); err != nil {
 			laravel.Report(ctx, err)
 		}
 
 		return nil
 	}
 	r.listeners = append(r.listeners,
-		laravel.ListenAtDispatch(func(ctx context.Context, event model.Created[T]) error { return signal(ctx, event.Model) }),
-		laravel.ListenAtDispatch(func(ctx context.Context, event model.Updated[T]) error { return signal(ctx, event.Model) }),
-		laravel.ListenAtDispatch(func(ctx context.Context, event model.Deleted[T]) error { return signal(ctx, event.Model) }),
+		laravel.ListenAtDispatch(func(ctx context.Context, event model.Created[T]) error { return signal(ctx, event.Model, nil) }),
+		laravel.ListenAtDispatch(func(ctx context.Context, event model.Updated[T]) error {
+			return signal(ctx, event.Model, event.Changes)
+		}),
+		laravel.ListenAtDispatch(func(ctx context.Context, event model.Deleted[T]) error { return signal(ctx, event.Model, nil) }),
 	)
 
 	return r
@@ -78,7 +80,9 @@ func (r *Realtime) Register(app *laravel.Registrar) error {
 	if r.problem != nil {
 		return r.problem
 	}
-	app.Services(&r.registry)
+	registry := r.registry
+	registry.Lists = laravel.Builder[subjects.Lists](app)
+	app.Services(&registry)
 	app.Listeners(r.listeners...)
 
 	return nil
@@ -88,14 +92,25 @@ func (r *Realtime) Register(app *laravel.Registrar) error {
 // an explicit subject key after the outermost transaction in ctx commits.
 // Delivery errors are reported separately and never fail the write.
 func BroadcastChange(ctx context.Context, subject any) error {
+	return broadcastChange(ctx, subject, nil)
+}
+
+type subjectChanged struct{ channels []broadcast.Channel }
+
+func (s subjectChanged) BroadcastOn() []broadcast.Channel { return s.channels }
+func (subjectChanged) BroadcastAs() string                { return "filament.subject.changed" }
+func (subjectChanged) BroadcastWith() any                 { return struct{}{} }
+func (subjectChanged) BroadcastNow() bool                 { return true }
+
+func broadcastChange(ctx context.Context, subject any, changes []model.Change) error {
 	registry := laravel.ServicesOf[*subjects.Registry[filament.Context]](ctx)
-	channel, err := registry.Channel(ctx, subject)
+	channels, err := registry.Channels(ctx, subject, changes)
 	if err != nil {
 		return err
 	}
 
 	return db.AfterCommit(ctx, func(ctx context.Context) error {
-		if err := broadcast.SendNow(ctx, channel, "filament.subject.changed", struct{}{}); err != nil {
+		if err := broadcast.From(ctx).Event(ctx, subjectChanged{channels: channels}); err != nil {
 			laravel.Report(ctx, err)
 		}
 

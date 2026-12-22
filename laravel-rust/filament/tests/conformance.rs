@@ -417,6 +417,7 @@ fn fixture() -> Panel {
             Ok(format!("shipments.{}", shipment["id"]))
         })
         .realtime(true)]),
+        tables::live_tasks(),
         tables::page(),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
@@ -5580,7 +5581,7 @@ async fn every_conformance_case_passes() {
             if step["request"]["method"] == "GET"
                 && matches!(
                     step["request"]["path"].as_str(),
-                    Some("/admin/record-updates" | "/admin/shipment")
+                    Some("/admin/record-updates" | "/admin/shipment" | "/admin/live-tasks")
                 )
             {
                 realtime_scope = response

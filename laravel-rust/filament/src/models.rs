@@ -1,11 +1,13 @@
 use std::any::TypeId;
 
 use laravel::OrAbort;
-use laravel::db::{Builder, Condition, IntoExpr};
+use laravel::db::{Builder, Condition, IntoExpr, col, exists};
 use laravel::model::{self, AnyRelation, Column, CreateBuilder, Draft, ForeignKey, Model, Parent};
+use serde_json::Value;
 
 use crate::Context;
 use crate::panel::tenancy::Verified;
+use crate::resources::attribute_value;
 
 impl Context {
     /// Starts a model query, scoped only when the panel scopes `M` and has verified a tenant.
@@ -76,6 +78,8 @@ where
 pub(crate) struct TenantScope<M: Model> {
     pub(crate) relationship: Option<String>,
     ownership: fn(&Verified, &str) -> laravel::Result<TenantOwnership<M>>,
+    pub(crate) list_column: fn(&str) -> laravel::Result<&'static str>,
+    pub(crate) list_owner: fn(&Verified) -> laravel::Result<Value>,
 }
 
 impl<M: Model> TenantScope<M> {
@@ -85,6 +89,16 @@ impl<M: Model> TenantScope<M> {
             ownership: |verified, name| {
                 let tenant = verified.model.downcast_ref::<T>().or_abort(403)?;
                 TenantOwnership::resolve(tenant, name)
+            },
+            list_column: TenantOwnership::<M>::list_column::<T>,
+            list_owner: |verified| {
+                let tenant = verified.model.downcast_ref::<T>().or_abort(403)?;
+                let key = T::META
+                    .columns
+                    .iter()
+                    .find(|field| field.name == T::META.key.name())
+                    .or_abort(403)?;
+                attribute_value((key.value)(tenant))
             },
         }
     }
@@ -137,6 +151,24 @@ impl<M: Model> TenantOwnership<M> {
                 associate: None,
             });
         }
+        let (column, relation) = Self::relationship::<T>(name)?;
+        let set = relation.parent_setter().expect("belongs_to relationship");
+        let tenant = tenant.clone();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "match the specified tenant's own primary key, independent of the request"
+        )]
+        let target = model::__query::<T>().filter(key);
+        Ok(Self {
+            condition: relation.exists(target),
+            column,
+            associate: Some(Box::new(move |create| set(create, Parent::Model(tenant)))),
+        })
+    }
+
+    fn relationship<T: Model>(
+        name: &str,
+    ) -> laravel::Result<(&'static str, &'static dyn AnyRelation<M, T>)> {
         let invalid = || {
             laravel::Error::msg(format!(
                 "[{name}] must be a belongs_to relationship from [{}] to [{}]",
@@ -152,20 +184,42 @@ impl<M: Model> TenantOwnership<M> {
         // `__inverse` returns the first relationship when several share a foreign key.
         let relation = M::__inverse(TypeId::of::<T>(), field.name)
             .and_then(|relation| relation.downcast_ref::<&dyn AnyRelation<M, T>>())
-            .filter(|relation| relation.name().rsplit("::").next() == Some(name))
+            .filter(|relation| {
+                relation.name().rsplit("::").next() == Some(name)
+                    && relation.parent_setter().is_some()
+            })
             .ok_or_else(invalid)?;
-        let set = relation.parent_setter().ok_or_else(invalid)?;
-        let tenant = tenant.clone();
-        #[expect(
-            clippy::disallowed_methods,
-            reason = "match the specified tenant's own primary key, independent of the request"
-        )]
-        let target = model::__query::<T>().filter(key);
-        Ok(Self {
-            condition: relation.exists(target),
-            column: field.name,
-            associate: Some(Box::new(move |create| set(create, Parent::Model(tenant)))),
-        })
+        Ok((field.name, *relation))
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "compile the ownership predicate without reading any records"
+    )]
+    fn list_column<T: Model>(name: &str) -> laravel::Result<&'static str> {
+        if TypeId::of::<M>() == TypeId::of::<T>() {
+            return Ok(M::META.key.name());
+        }
+        let (column, relation) = Self::relationship::<T>(name)?;
+        // `AnyRelation` doesn't expose the owner key. Require the same predicate as
+        // a direct join to the primary key rather than guessing from the foreign key.
+        let query = model::__query::<M>();
+        let tenant = model::__query::<T>();
+        let actual = query
+            .clone()
+            .filter(relation.exists(tenant.clone()))
+            .to_sql()?;
+        let foreign = col(format!("{}.{}", M::META.table, column));
+        let primary = col(format!("{}.{}", T::META.table, T::META.key.name()));
+        let expected = query
+            .filter(exists(tenant.filter(primary.eq(foreign))))
+            .to_sql()?;
+        if actual.text() != expected.text() {
+            return Err(laravel::Error::msg(
+                "automatic list updates require a direct tenant relationship to its primary key; use an explicit subject key instead",
+            ));
+        }
+        Ok(column)
     }
 
     pub(crate) fn associate(

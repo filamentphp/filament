@@ -46,6 +46,8 @@ use crate::actions::{Action, Actions, RegisteredAction};
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, ResourcePage, filled};
 #[cfg(feature = "database")]
+use crate::realtime::Realtime;
+#[cfg(feature = "database")]
 use crate::resources::{RegisteredResource, Registration, Resource, open_api, valid_segment};
 use crate::schemas::{Dispatch, Node};
 use crate::tree::{self, Mode};
@@ -1119,6 +1121,12 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
                 )));
             }
 
+            #[cfg(feature = "database")]
+            if let Ok(realtime) = app.resolve::<Realtime>().await {
+                for resource in &panel.resources {
+                    (resource.register_list)(&realtime, &panel, &resource.slug);
+                }
+            }
             let problems = panel
                 .problems(&app.config().filesystems, accounts.as_ref())
                 .await?;

@@ -32,7 +32,14 @@ import { hasValidationErrors, refused } from './form-updates'
 import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
-import { Schema, useSchemaVisibility } from './schema'
+import { MethodError } from './method-error'
+import { denied } from './realtime'
+import {
+    RefuseRefreshContext,
+    RefreshNotice,
+    Schema,
+    useSchemaVisibility,
+} from './schema'
 import { fieldNames, shownValues } from './schema-values'
 import { flattenOptions, plainLabel, Select } from './select'
 
@@ -319,10 +326,12 @@ export function Table({
     componentKey,
     initial,
     schema,
+    retry,
 }: {
     componentKey: string
     initial: TableProps
     schema: SchemaComponent[]
+    retry?: () => Promise<void>
 }) {
     const { read } = useComponentMethod(componentKey)
     const form = useContext(FormContext)
@@ -331,21 +340,42 @@ export function Table({
     const [filters, setFilters] = useState(emptyFilters)
     const [status, setStatus] = useState('')
     const [error, setError] = useState('')
+    const [stale, setStale] = useState<Selection>()
+    const refuseRefresh = useContext(RefuseRefreshContext)
     const request = useRef<AbortController | null>(null)
+    const refreshing = useRef(false)
+    const queued = useRef(false)
     const wanted = useRef<Selection | null>(null)
     const shownKey = useRef(componentKey)
     const loading = !!status
     const table = loaded ?? initial
     const emptyState = form ? schema : (table.emptyState ?? schema)
 
+    useLayoutEffect(
+        () => () => {
+            request.current?.abort()
+            request.current = null
+            refreshing.current = queued.current = false
+        },
+        [componentKey, form?.resetVersion],
+    )
+
     // Scoping IDs in a repeater copies the props, but only a new server
     // render replaces the initial records array. A new render or a form reset
     // reloads the selection the user chose instead of resetting it, so the
     // records and the form's empty state slot stay current.
     useLayoutEffect(() => {
+        // Let a slow automatic read finish under continuous writes.
+        if (refreshing.current) {
+            queued.current = true
+            return
+        }
+        request.current?.abort()
+        request.current = null
         const selection =
             shownKey.current === componentKey ? wanted.current : null
         shownKey.current = componentKey
+        setStale(undefined)
         setStatus('')
         setError('')
 
@@ -360,11 +390,6 @@ export function Table({
             void requestRecords(selection, undefined, true)
         } else {
             showInitial()
-        }
-
-        return () => {
-            request.current?.abort()
-            request.current = null
         }
     }, [componentKey, initial.records, form?.resetVersion])
 
@@ -382,9 +407,15 @@ export function Table({
         key?: string,
         reloading = false,
     ) {
-        if (request.current) return
+        const interrupted = refreshing.current
+        if (request.current) {
+            if (!interrupted || reloading) return
+            request.current.abort()
+            queued.current = false
+        }
         const controller = new AbortController()
         request.current = controller
+        refreshing.current = reloading && !form
         const { signal } = controller
         const finishSlotRead =
             key === undefined ? form?.beginSlotRead() : undefined
@@ -392,13 +423,25 @@ export function Table({
         let rejected = false
         const previous = wanted.current
         if (key === undefined) wanted.current = next
-        setStatus(key === undefined ? 'Loading records…' : 'Opening record…')
+        if (!refreshing.current)
+            setStatus(
+                key === undefined ? 'Loading records…' : 'Opening record…',
+            )
         setError('')
 
         try {
             const response =
                 key === undefined
-                    ? await read('getRecords', next, signal)
+                    ? await read(
+                          'getRecords',
+                          next,
+                          refreshing.current
+                              ? AbortSignal.any([
+                                    signal,
+                                    AbortSignal.timeout(15000),
+                                ])
+                              : signal,
+                      )
                     : await read('openRecord', { ...next, key }, signal)
             if (signal.aborted) return
             const { result } = response
@@ -410,6 +453,9 @@ export function Table({
             if (key === undefined) {
                 const page = result as TableProps
                 slot = page.emptyState?.[0]
+                if (!queued.current)
+                    wanted.current = { ...next, page: page.page }
+                setStale(undefined)
                 setLoaded(page)
                 setFilters(next.filters)
             } else {
@@ -419,10 +465,31 @@ export function Table({
             }
         } catch (error) {
             if (signal.aborted) return
-            // The new render is current, so a reload falls back to it, and
-            // explains the fallback unless the server rejected the selection.
+            if (
+                (reloading || interrupted) &&
+                key === undefined &&
+                denied(error) &&
+                refuseRefresh
+            ) {
+                queued.current = false
+                refuseRefresh(componentKey)
+                return
+            }
+            if (
+                reloading &&
+                !form &&
+                !rejected &&
+                (!refused(error) ||
+                    (error instanceof MethodError && error.status >= 500))
+            ) {
+                setStale(next)
+                return
+            }
             if (reloading) showInitial()
-            else wanted.current = previous
+            else {
+                wanted.current = previous
+                if (interrupted && previous) setStale(previous)
+            }
             if (!reloading || !(rejected || refused(error)))
                 setError(
                     key === undefined
@@ -433,7 +500,13 @@ export function Table({
             finishSlotRead?.(slot)
             if (!signal.aborted) {
                 request.current = null
+                refreshing.current = false
                 setStatus('')
+                if (queued.current) {
+                    queued.current = false
+                    if (wanted.current)
+                        void requestRecords(wanted.current, undefined, true)
+                }
             }
         }
     }
@@ -519,11 +592,15 @@ export function Table({
         </tr>
     ))
 
+    const retryRead =
+        retry ?? (stale && (() => requestRecords(stale, undefined, true)))
+
     return (
         <div
             {...withAttributes(initial.extraAttributes, { className: 'fi-ta' })}
         >
             <div className="fi-ta-ctn">
+                {retryRead && <RefreshNotice retry={retryRead} />}
                 {table.filters.length > 0 && (
                     <TableFilters
                         key={componentKey}

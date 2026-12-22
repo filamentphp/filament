@@ -11,7 +11,9 @@ use filament::actions::Action;
 use filament::forms::{Form, TextInput};
 use filament::persistence::ModelPersistence;
 use filament::realtime;
+use filament::resources::{RecordList, Resource};
 use filament::schemas::{Component, CustomComponent, Section, Text};
+use filament::tables::TextColumn;
 use filament::{Context, Page, Panel, Realtime, Subject};
 use laravel::auth::Authenticatable;
 use laravel::config::broadcasting::Reverb;
@@ -72,7 +74,11 @@ impl Authenticatable for User {
 }
 
 fn configure(pages: impl IntoIterator<Item = Page>) -> ApplicationBuilder {
-    common::configure([Panel::new("admin").pages(pages)])
+    configure_panel(Panel::new("admin").pages(pages))
+}
+
+fn configure_panel(panel: Panel) -> ApplicationBuilder {
+    common::configure([panel])
         .with_providers(|providers| {
             providers.add(
                 Realtime::new()
@@ -88,6 +94,163 @@ fn configure(pages: impl IntoIterator<Item = Page>) -> ApplicationBuilder {
                 .add_connection("reverb", Reverb::new("app", "key", "secret"));
         })
         .with_migrations(migrations())
+}
+
+fn article_lists() -> Application {
+    let articles = Resource::<_, User>::new(Article::query)
+        .authorize_resource_using(|user: &User| user.0 == 1)
+        .lists([
+            ("ada", RecordList::new().filter(Article::owner.eq("Ada"))),
+            (
+                "grace",
+                RecordList::new().filter(Article::owner.eq("Grace")),
+            ),
+        ])
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Article::title).sortable(true)])
+                .default_sort(Article::title)
+                .paginated([1])
+                .record_url("/article")
+                .realtime(true)
+        });
+    let page = Page::new("settings").content([
+        articles.get_table_for_list("ada").key("ada"),
+        articles.get_table_for_list("grace").key("grace"),
+        articles.get_table().key("manual").subject_key("articles.7"),
+    ]);
+    configure_panel(Panel::new("admin").resources([articles]).pages([page])).create()
+}
+
+#[laravel::test]
+async fn committed_signals_refresh_both_resource_lists() -> laravel::Result<()> {
+    let app = article_lists();
+    app.scope(async || {
+        create!(Article {
+            title: "Ash",
+            owner: "Ada"
+        })
+        .quietly()
+        .await?;
+        let mut article = create!(Article {
+            title: "Oak",
+            owner: "Ada"
+        })
+        .quietly()
+        .await?;
+        let broadcasts = broadcast::fake();
+        let viewer = User(1);
+        let page = app
+            .get(PAGE)
+            .acting_as(&viewer)
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let schema = page.prop("page.schema").unwrap();
+        assert_eq!(schema[0]["props"]["total"], 2);
+        assert_eq!(schema[1]["props"]["total"], 0);
+        let channel = &schema[0]["realtime"]["channel"];
+        assert_eq!(channel, &schema[1]["realtime"]["channel"]);
+        assert_ne!(channel, &schema[2]["realtime"]["channel"]);
+        let rollback = db::transaction(async |_| {
+            create!(Article {
+                title: "Discarded",
+                owner: "Ada"
+            })
+            .await?;
+            Err::<(), _>(laravel::abort(409))
+        })
+        .await;
+        assert_eq!(rollback.unwrap_err().status(), 409);
+        db::transaction(async |_| {
+            update!(article { owner: "Grace" }).await?;
+            broadcasts.assert_nothing_broadcasted();
+            Ok(())
+        })
+        .await?;
+        let read = |component: &str, method: &str, arguments| {
+            app.post(PAGE).acting_as(&viewer).json(common::call(
+                component,
+                method,
+                arguments,
+                json!({}),
+            ))
+        };
+        let arguments =
+            |index: usize| json!({"scope":schema[index]["realtime"]["scope"],"socketId":"41.2"});
+        for (index, key, title) in [(0, "ada", "Ash"), (1, "grace", "Oak")] {
+            read(key, "filament:refreshSubject", arguments(index))
+                .await
+                .assert_ok()
+                .assert_json_path("result.props.total", 1)
+                .assert_json_path("result.props.records.0.cells.0.props.state", title);
+        }
+        read(
+            "grace",
+            "openRecord",
+            json!({"page":3,"key":article.id.to_string()}),
+        )
+        .await
+        .assert_not_found();
+        create!(Article {
+            title: "Alder",
+            owner: "Ada"
+        })
+        .await?;
+        article.delete().await?;
+        let messages = broadcasts.broadcast_named("filament.subject.changed");
+        assert_eq!(messages.len(), 6);
+        assert_eq!(
+            messages
+                .iter()
+                .filter(|message| message.channels[0] == channel.as_str().unwrap())
+                .count(),
+            3
+        );
+        read("grace", "getRecords", json!({"page":3}))
+            .await
+            .assert_ok()
+            .assert_json_path("result.page", 1);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn rejoining_and_refreshing_a_list_rechecks_access_even_with_an_explicit_key() {
+    let app = article_lists();
+    let viewer = User(1);
+    let page = app
+        .get(PAGE)
+        .acting_as(&viewer)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let schema = page.prop("page.schema").unwrap();
+    let read = |index: usize, key: &str, method: &str| {
+        app.post(PAGE).json(common::call(
+            key,
+            method,
+            json!({"scope":schema[index]["realtime"]["scope"],"socketId":"41.2"}),
+            json!({}),
+        ))
+    };
+    read(0, "ada", "filament:authorizeRealtime")
+        .acting_as(&viewer)
+        .await
+        .assert_ok();
+    for (index, key) in [(0, "ada"), (2, "manual")] {
+        for method in [
+            "filament:authorizeRealtime",
+            "filament:refreshSubject",
+            "getRecords",
+        ] {
+            read(index, key, method)
+                .acting_as(&User(2))
+                .await
+                .assert_forbidden();
+        }
+    }
 }
 
 #[laravel::test]
@@ -618,20 +781,42 @@ async fn an_explicit_key_overrides_model_identity_until_removed() -> laravel::Re
 }
 
 #[laravel::test]
-async fn explicit_keys_must_be_nonblank_and_have_a_resolved_subject() {
+async fn read_only_collections_need_a_nonblank_key_instead_of_a_subject() -> laravel::Result<()> {
     let summary = Text::new("Summary")
         .key("summary")
         .subject_key("summary")
         .realtime(true);
+    let app = configure([Page::new("settings").content([summary.clone()])]).create();
+    app.scope(async || {
+        let broadcasts = broadcast::fake();
+        realtime::broadcast_change_for_key("summary").await?;
+        let page = app
+            .get(PAGE)
+            .acting_as(&User(1))
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let messages = broadcasts.broadcast_named("filament.subject.changed");
+        assert_eq!(
+            page.prop("page.schema.0.realtime.channel").unwrap(),
+            &messages[0].channels[0]
+        );
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
     for invalid in [
-        summary.clone(),
-        summary.clone().subject(Subject::of::<Shipment>()),
-        summary.clone().subject(Value::Null),
+        summary.clone().without_subject_key(),
+        summary
+            .clone()
+            .subject(Subject::of::<Shipment>())
+            .without_subject_key(),
+        summary.clone().subject(Value::Null).without_subject_key(),
         summary.subject(json!({"id": 7})).subject_key(" "),
     ] {
         let app = configure([Page::new("settings").content([invalid])]).create();
         app.get(PAGE).acting_as(&User(1)).await.assert_status(500);
     }
+    Ok(())
 }
 
 #[laravel::test]

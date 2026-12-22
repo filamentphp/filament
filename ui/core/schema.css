@@ -1,3 +1,11 @@
+.fi-sc-refresh-notice {
+    @apply gap-fi-action text-fi-tight text-fi-text flex flex-wrap items-center;
+
+    & > p {
+        @apply gap-fi-control-gap m-0 flex items-center;
+    }
+}
+
 .fi-sc {
     @apply gap-fi-schema grid min-w-0;
 
