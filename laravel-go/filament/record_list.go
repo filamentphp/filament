@@ -351,11 +351,12 @@ func validatePageSizes(sizes []int) error {
 // Opening a row still enforces the mounted table's sorts, but doesn't need
 // controls for choices the caller didn't request.
 type listRead struct {
-	only     []string
-	override apiListOverride
-	table    *Table
-	controls bool
-	describe bool
+	only          []string
+	override      apiListOverride
+	table         *Table
+	controls      bool
+	describe      bool
+	activeFilters map[string]listCondition
 }
 
 // No resolved settings live on the shared declarations.
@@ -478,7 +479,11 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 			return InvalidSelection("filters." + name)
 		}
 		selection.options.Filters[name] = value
-		selection.conditions = append(selection.conditions, listCondition{filter.Column(), value})
+		condition := listCondition{filter.Column(), value}
+		selection.conditions = append(selection.conditions, condition)
+		if read.activeFilters != nil {
+			read.activeFilters[name] = condition
+		}
 	}
 
 	return nil
@@ -627,22 +632,31 @@ func (r *RecordList) canSort(ctx context.Context, attribute *Attribute) (bool, e
 }
 
 // List modifiers are applied by the resource's tenant-aware query.
-func (r *RecordList) apply[T any](ctx context.Context, query *model.Builder[T], selection *resolvedList, key string) (*pagination.Paginator[T], error) {
-	query, err := applyListConditions(ctx, query, r.conditions)
+func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Builder[T]) (*model.Builder[T], error) {
+	query, err := applyListConditions(ctx, query, s.definition.conditions)
 	if err != nil {
 		return nil, err
 	}
-	if len(selection.conditions) > 0 {
+	if len(s.conditions) > 0 {
 		// Apply filters to every branch of a source query containing OR.
 		query = query.Scope(func(query *model.Builder[T]) *model.Builder[T] {
-			for _, condition := range selection.conditions {
+			for _, condition := range s.conditions {
 				query = query.WhereEq(condition.column, condition.value)
 			}
 
 			return query
 		})
 	}
-	options := selection.options
+
+	return query, nil
+}
+
+func (s *resolvedList) paginate[T any](ctx context.Context, query *model.Builder[T], key string) (*pagination.Paginator[T], error) {
+	query, err := s.filteredQuery(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	options := s.options
 	direction := db.Asc
 	if options.Direction == "desc" {
 		direction = db.Desc

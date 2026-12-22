@@ -9,6 +9,8 @@ pub mod filters;
 #[cfg(feature = "database")]
 pub mod pages;
 mod record_list;
+#[cfg(feature = "database")]
+mod record_selection;
 
 use std::fmt;
 #[cfg(feature = "database")]
@@ -69,6 +71,8 @@ pub(crate) use record_list::ListSource;
 pub use record_list::Paginate;
 pub use record_list::{IntoDefaultSort, RecordList};
 pub(crate) use record_list::{ListLayers, ResolvedList};
+#[cfg(feature = "database")]
+pub use record_selection::{RecordSelection, SelectRecords};
 
 #[derive(Debug)]
 pub(crate) struct InvalidSelection(pub(crate) String);
@@ -194,6 +198,7 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
 /// A model query, reads and actions for callers with verified application access `A`.
 #[cfg(feature = "database")]
 pub struct Resource<M: Model, A> {
+    identity: Arc<()>,
     slug: String,
     pages: pages::Pages<M, A>,
     query: fn() -> Builder<M>,
@@ -221,6 +226,7 @@ impl<M: Model, A> Resource<M, A> {
     #[must_use]
     pub fn new(query: fn() -> Builder<M>) -> Self {
         Self {
+            identity: Arc::new(()),
             slug: M::META.name.plural().kebab(),
             pages: pages::Pages::new(),
             query,
@@ -618,7 +624,7 @@ impl<M: Model, A> Resource<M, A> {
             let query = self.scoped(access, Some(&key))?;
             return run(query.find_or_fail(key).await?).await;
         }
-        self.action_transaction(access, key, required, identifier, run)
+        self.action_transaction(access, key, required, identifier, None, run)
             .await
     }
 
@@ -628,9 +634,14 @@ impl<M: Model, A> Resource<M, A> {
         key: M::Key,
         required: bool,
         identifier: Option<&str>,
+        selection: Option<Builder<M>>,
         run: impl AsyncFnOnce(M) -> laravel::Result<R>,
     ) -> laravel::Result<R> {
-        let query = self.scoped(access, Some(&key))?;
+        let bulk = selection.is_some();
+        let query = match selection {
+            Some(query) => query,
+            None => self.scoped(access, Some(&key))?,
+        };
         // Laravel 0.4 exposes the effective connection on hydrated models, not builders.
         // Use this lookup only to locate the writer. Run on a fresh read inside the transaction.
         let source = query
@@ -642,14 +653,25 @@ impl<M: Model, A> Resource<M, A> {
             laravel::Error::msg("the scoped action record has no database connection")
         })?;
         let connection = db::connection(name)?;
+        if bulk && connection.in_transaction() {
+            return Err(laravel::Error::msg(
+                "bulk actions require independent transactions",
+            ));
+        }
         // Laravel reserves the SQLite writer with BEGIN IMMEDIATE. Never retry the handler.
         connection
             .transaction(async |_| {
                 let query = query.connection(connection.name());
-                if !required && identifier.is_none() {
-                    return run(query.find_or_fail(key).await?).await;
+                let check = required || identifier.is_some();
+                let query = if bulk || check {
+                    query.lock_for_update()
+                } else {
+                    query
+                };
+                let model = query.find_or_fail(key).await?;
+                if !check {
+                    return run(model).await;
                 }
-                let model = query.lock_for_update().find_or_fail(key).await?;
                 let Some((identifier, payload)) =
                     identifier.zip(self.read_binding(access, &model)?)
                 else {

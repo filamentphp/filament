@@ -546,6 +546,72 @@ Use `Action::new("archive").record_handler(archive_project)` for a function taki
 
 Register both actions with `actions([&rename, &archive])`. Use `archive.for_subject(&projects)?` in a schema or `archive.run(&projects, &user, id).await?` without a page.
 
+### Running an action on selected records
+
+Use `select_records()` to choose records by key across pages. To select every matching record except a few, use `select_all_records()` with `except()` instead. Both accept the same `list()` and `filter()` calls as [resource pagination](../resources/overview).
+
+```rust
+use filament::actions::Action;
+use filament::resources::filters::Filter;
+use filament::resources::{Attribute, RecordList, Resource};
+
+use crate::models::{Project, User};
+
+async fn archive_project(user: &User, mut project: Project) -> laravel::Result<()> {
+    if !user.editor {
+        return Err(laravel::abort(403));
+    }
+    project.update().status("archived").await?;
+    Ok(())
+}
+
+let archive = Action::new("archive")
+    .record_handler(archive_project);
+let projects = Resource::new(Project::query)
+    .modify_query_using(|user: &User, query| {
+        query.filter(Project::organization_id.eq(user.organization_id))
+    })
+    .attributes([Attribute::new(Project::status)])
+    .list(RecordList::new()
+        .filters([Filter::new(Project::status)]))
+    .actions([&archive]);
+
+let archive_projects = async |user: &User, all: bool| {
+    let selection = if all {
+        projects.select_all_records(user)
+            .filter(Project::status, "open")
+            .except([3, 5])
+            .await?
+    } else {
+        projects.select_records(user, [1, 8])
+            .filter(Project::status, "open")
+            .await?
+    };
+
+    archive.run_bulk(&projects, user, &selection).await
+};
+```
+
+Keep the selection on the server. It stores the permitted keys for the current `Authenticatable` caller, panel, tenant and resource. New matches never join it. If your interface applies new filters, clear the selection. Pass the current filters using `filter()` on `run_bulk()`, or `without_filters()` if they're empty, to reject a mismatch before writing.
+
+Filament rechecks the list, record access and any required read identifier before calling your handler for each key. Enforce the permission to archive in the handler. For a handler with input, pass a `Clone` value as the fourth argument to `run_bulk()`.
+
+#### Continuing after a failure
+
+Each record runs in its own transaction in string key order. Call `run_bulk()` outside a transaction. By default, processing continues after a rejection and stops on a failure or uncertain outcome. To continue after a known failure too, chain `continue_using(|result| result.status != BulkStatus::Unknown)` before `.await`.
+
+Each result contains a string `key` and a `status` from `filament::actions::BulkStatus`:
+
+| Status | Meaning |
+| --- | --- |
+| `Completed` | The handler returned normally and the transaction committed. |
+| `Rejected` | The record was missing, out of scope, stale, denied or invalid. |
+| `Failed` | The handler returned `Err(filament::actions::ActionFailed.into())` to signal a known failure and the transaction rolled back. |
+| `Unknown` | Filament couldn't confirm the outcome, for example after losing a response from another service. |
+| `Unattempted` | Processing stopped before this key. |
+
+Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
+
 ### Registering an action without a record
 
 Omit the model argument to receive the caller and optional input. You may register these actions on a resource or directly on a panel. For example, use your application's `async fn sync_catalogue(user: &User) -> laravel::Result<u64>` to authorize the user and return the number of updated products:

@@ -1,0 +1,118 @@
+<?php
+
+namespace Filament\Resources;
+
+use Filament\Context;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\ConnectionInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+
+class RecordSelection
+{
+    /**
+     * @param  list<mixed>  $owner
+     * @param  array<string, mixed>  $input
+     * @param  array<string, scalar>  $filters
+     * @param  array<string, string>  $attributes
+     * @param  array<int|string, string|null>  $targets
+     */
+    private function __construct(
+        private Resource $resource,
+        private ConnectionInterface $connection,
+        private array $owner,
+        public readonly bool $all,
+        public readonly ?string $list,
+        private array $input,
+        public readonly array $filters,
+        private array $attributes,
+        private array $targets,
+    ) {}
+
+    /** @return list<mixed> */
+    private static function owner(): array
+    {
+        $user = Context::currentUser() ?? throw new AuthenticationException;
+        $tenant = request()->attributes->get('filament.tenant');
+
+        return [
+            $user::class,
+            $user->getAuthIdentifier() ?? throw new AuthenticationException,
+            request()->route('filamentPanel'),
+            $tenant instanceof Model ? [$tenant::class, $tenant->getKey()] : null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @param  list<int | string>  $keys
+     *
+     * @internal
+     */
+    public static function capture(Resource $resource, ?string $list, array $filters, array $keys, bool $all): self
+    {
+        $owner = self::owner();
+        [$query, $values, $attributes] = $resource->selectionQuery($list, $filters, validateInput: true);
+        $requested = array_fill_keys($keys, true);
+        $targets = [];
+        $model = $query->getModel();
+
+        foreach ($all ? [null] : array_chunk(array_keys($requested), 250) as $batch) {
+            $matches = $batch === null ? $query : (clone $query)->whereKey($batch);
+
+            foreach ($matches->lazyById(250, $model->getQualifiedKeyName(), $model->getKeyName()) as $record) {
+                $key = $record->getKey();
+
+                if (! is_string($key) && ! is_int($key)) {
+                    throw new InvalidSelection('key');
+                }
+
+                if (isset($requested[$key]) === $all || ! $resource->canView($record)) {
+                    continue;
+                }
+
+                $targets[$key] = $resource->getReadIdentifier($record);
+            }
+        }
+
+        ksort($targets, SORT_STRING);
+
+        return new self($resource, $query->getConnection(), $owner, $all, $list, $filters, $values, $attributes, $targets);
+    }
+
+    /**
+     * @return array<int|string, string|null>
+     *
+     * @internal
+     */
+    public function targets(Resource $resource): array
+    {
+        if ($resource !== $this->resource || $this->owner !== self::owner()) {
+            throw new InvalidSelection('scope');
+        }
+
+        return $this->targets;
+    }
+
+    /**
+     * @param  array<string, mixed> | null  $filters
+     * @return Builder<Model>
+     *
+     * @internal
+     */
+    public function query(Resource $resource, ?array $filters = null): Builder
+    {
+        $this->targets($resource);
+        [$query, $values, $attributes] = $resource->selectionQuery($this->list, $filters ?? $this->input);
+
+        if ($query->getConnection() !== $this->connection) {
+            throw new InvalidSelection('scope');
+        }
+
+        if ($values !== $this->filters || $attributes !== $this->attributes) {
+            throw new InvalidSelection('filters');
+        }
+
+        return $query;
+    }
+}

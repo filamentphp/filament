@@ -1190,6 +1190,88 @@ async fn serves_the_resource_api_and_its_open_api_document_under_the_tenant_rout
 }
 
 #[laravel::test]
+async fn bulk_actions_preserve_the_tenant_scope_and_bind_even_shared_selections_to_the_panel_and_tenant()
+-> laravel::Result<()> {
+    async fn publish(_: &User, mut project: Project) -> laravel::Result<()> {
+        let name = format!("{}!", project.name);
+        update!(project { name: name }).await
+    }
+
+    let publish = Arc::new(Action::new("publish").record_handler(publish));
+    let owned = Arc::new(
+        Resource::<_, User>::new(Project::query)
+            .modify_query_using(|_, _| Project::query())
+            .actions([publish.as_ref()]),
+    );
+    let shared = Arc::new(
+        Resource::<_, User>::new(Project::query)
+            .slug("catalogue")
+            .scope_to_tenant(false)
+            .actions([publish.as_ref()]),
+    );
+    let resources = [owned.clone(), shared.clone()];
+    let saved = Arc::new(Mutex::new(None));
+    let run = Action::new("run").action(Method::write(move |context, _: Value| {
+        let (owned, shared, publish, saved) = (
+            owned.clone(),
+            shared.clone(),
+            publish.clone(),
+            saved.clone(),
+        );
+        async move {
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+            let previous = saved.lock().unwrap().take();
+            if let Some(previous) = previous {
+                assert!(publish.run_bulk(&shared, &user, &previous).await.is_err());
+                *saved.lock().unwrap() = Some(previous);
+            } else {
+                let selection = shared.select_all_records(&user).await?;
+                assert_eq!(publish.run_bulk(&shared, &user, &selection).await?.len(), 3);
+                *saved.lock().unwrap() = Some(selection);
+            }
+            let selection = owned.select_all_records(&user).await?;
+            publish.run_bulk(&owned, &user, &selection).await
+        }
+    }));
+    let page = Page::new("projects").content([run]);
+    let app = app([
+        panel().resources(resources.clone()).pages([page.clone()]),
+        Panel::new("staff")
+            .can_access_panel::<User>(true)
+            .tenant::<Organization>()
+            .tenant_slug_attribute(Organization::slug)
+            .resources(resources)
+            .pages([page]),
+    ]);
+    app.scope(async || {
+        let cases = seed_projects().await?;
+        let mut writes = Vec::new();
+        for (index, prefix) in [(0, "app"), (1, "app"), (0, "staff")] {
+            let visit = &cases["visits"][index];
+            let path = visit["path"]
+                .as_str()
+                .unwrap()
+                .replace("/app/", &format!("/{prefix}/"));
+            let url = methods_url(&app, &path).await;
+            app.post(url)
+                .acting_as(&member())
+                .json(common::call("run", "action", json!({}), json!({})))
+                .await
+                .assert_ok();
+            writes.extend(visit["projects"].as_array().unwrap().iter().cloned());
+            for project in cases["projects"].as_array().unwrap() {
+                let key = project["id"].as_u64().unwrap();
+                let owned_writes = writes.iter().filter(|id| **id == key).count();
+                let expected = format!("Launch!{}", "!".repeat(owned_writes));
+                assert_eq!(Project::find_or_fail(key).await?.name, expected);
+            }
+        }
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
 async fn shared_record_actions_use_the_registered_resources_ownership_even_when_bound_first()
 -> laravel::Result<()> {
     async fn publish(_: &User, mut project: Project) -> laravel::Result<()> {

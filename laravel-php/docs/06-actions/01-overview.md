@@ -532,6 +532,59 @@ Direct calls don't run panel middleware or check [`canAccessPanel()`](../panels/
 
 For ordinary model edits, use [model persistence](../forms/persistence) instead.
 
+### Running an action on selected records
+
+Use `selectRecords()` to choose records by key across pages. To select every matching record except a few, pass the excluded keys to `selectAllRecords()` instead. Both methods accept the same list name and filters as [resource pagination](../resources/overview).
+
+For this example, register an `archive` record action on the resource and configure a `status` filter on its list.
+
+```php
+use Filament\Resources\Resource;
+
+function archiveProjects(Resource $projects, bool $all): array
+{
+    $filters = ['status' => 'open'];
+    $selection = $all
+        ? $projects->selectAllRecords(filters: $filters, except: [3, 5])
+        : $projects->selectRecords([1, 8], filters: $filters);
+
+    return $projects->getAction('archive')->runBulk($selection);
+}
+```
+
+Keep the selection on the server. It stores the permitted keys for the current caller, panel, tenant and resource. New matches never join it. If your interface applies new filters, clear the selection. Pass the current filters as `filters:` to `runBulk()` to reject a mismatch before writing.
+
+Filament rechecks the list, record access and any required read identifier before calling your handler for each key. Enforce the permission to archive in the handler. Pass shared input as the second argument to `runBulk()`.
+
+#### Continuing after a failure
+
+Each record runs in its own transaction in string key order. Call `runBulk()` outside a transaction. By default, processing continues after a rejection and stops on a failure or uncertain outcome. To continue after a known failure too:
+
+```php
+use Filament\Actions\Action;
+use Filament\Resources\RecordSelection;
+
+function archiveRemaining(Action $archive, RecordSelection $selection): array
+{
+    return $archive->runBulk(
+        $selection,
+        continueUsing: static fn (array $result): bool => $result['status'] !== 'unknown',
+    );
+}
+```
+
+Each result contains a string `key` and a `status`:
+
+| Status | Meaning |
+| --- | --- |
+| `completed` | The handler returned normally and the transaction committed. |
+| `rejected` | The record left the scope or failed an access, validation or freshness check. |
+| `failed` | The handler threw `Filament\Actions\ActionFailed` to signal a known failure and the transaction rolled back. |
+| `unknown` | Filament couldn't confirm the outcome, for example after losing a response from another service. |
+| `unattempted` | Processing stopped before reaching this record. |
+
+Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
+
 ### Calling an action from a form
 
 If your form calls the project name `title`, pass it as `name` and [map validation errors](#associating-errors-with-inputs) back to `title`. Use a `void` callback to keep the returned project on the server:

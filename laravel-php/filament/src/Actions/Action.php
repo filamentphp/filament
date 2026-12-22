@@ -4,8 +4,10 @@ namespace Filament\Actions;
 
 use Closure;
 use Filament\Actions\Concerns\RunsActions;
+use Filament\Actions\Concerns\RunsBulkActions;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
@@ -28,6 +30,7 @@ use ReflectionParameter;
 class Action extends ActionTrigger
 {
     use RunsActions;
+    use RunsBulkActions;
 
     /** @var Schema | Closure(mixed ...): (list<Component | string | Htmlable> | Schema) | null */
     protected Schema | Closure | null $actionSchema = null;
@@ -61,6 +64,9 @@ class Action extends ActionTrigger
 
     /** @var class-string | null */
     protected ?string $handler = null;
+
+    /** @var class-string | null */
+    private ?string $registeredHandler = null;
 
     protected ?Closure $ensureRegistered = null;
 
@@ -413,6 +419,7 @@ class Action extends ActionTrigger
     public function bindRegistration(Closure $ensureRegistered, ?Resource $resource): static
     {
         $this->ensureRegistered = $ensureRegistered;
+        $this->registeredHandler = $this->handler;
         $this->resource = $resource;
 
         return $this;
@@ -446,23 +453,28 @@ class Action extends ActionTrigger
     /** @internal */
     public function prepareRecordAction(): void
     {
+        $this->ensureRecordHandler();
+
+        if ($this->api !== null) {
+            $this->api = clone $this->api;
+            $this->api->prepare($this->actionSchema);
+        }
+    }
+
+    private function ensureRecordHandler(): void
+    {
         if (($this->handler === null) || ($this->resource === null)) {
-            throw new LogicException('An API action needs a shared resource handler.');
+            throw new LogicException('A record action needs a shared resource handler.');
         }
 
         $parameters = new ReflectionMethod($this->handler, '__invoke')->getParameters();
 
         if (! array_any($parameters, $this->isRecordParameter(...))) {
-            throw new LogicException('An API action or read identifier requires a handler that accepts the resource record.');
+            throw new LogicException('A record action requires a handler that accepts the resource record.');
         }
 
         if ($this->requiresReadIdentifier && ! $this->resource->hasReadIdentifier()) {
             throw new LogicException('Configure `readIdentifierUsing()` on the resource.');
-        }
-
-        if ($this->api !== null) {
-            $this->api = clone $this->api;
-            $this->api->prepare($this->actionSchema);
         }
     }
 
@@ -530,15 +542,15 @@ class Action extends ActionTrigger
         return $this->withCurrentRecord($key, null, $readIdentifier, static fn (Action $action): mixed => $action->invokeHandler($key, $data, null));
     }
 
-    private function withCurrentRecord(int | string | null $key, ?Context $context, ?string $identifier, Closure $run): mixed
+    private function withCurrentRecord(int | string | null $key, ?Context $context, ?string $identifier, Closure $run, ?RecordSelection $selection = null): mixed
     {
         Context::currentUser() ?? throw new AuthenticationException;
         $resource = $this->resource ?? throw new LogicException('Read identifiers require a resource action.');
-        $query = $resource->scopedQuery();
+        $query = $selection?->query($resource) ?? $resource->scopedQuery();
 
-        $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run): mixed {
+        $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run, $selection): mixed {
             $check = $this->requiresReadIdentifier || $identifier !== null;
-            $record = $this->resolveHandlerRecord($key, $context, $query, $check);
+            $record = $this->resolveHandlerRecord($key, $context, $query, $check || $selection !== null);
 
             if ($check && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier))) {
                 throw new StaleRecord('Refresh the record and review your changes before continuing.');

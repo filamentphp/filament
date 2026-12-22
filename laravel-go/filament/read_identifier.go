@@ -63,11 +63,15 @@ func (r *Resource[T]) checkReadIdentifiers(at location) []error {
 	return problems
 }
 
+func (r *Resource[T]) recordKey(record *T) (string, error) {
+	return keys.Model(r.key.Value(reflect.ValueOf(record).Elem()).Interface())
+}
+
 func (r *Resource[T]) readIdentifier(ctx context.Context, record *T) (string, error) {
 	if r.version == nil {
 		return "", nil
 	}
-	key, err := keys.Model(r.key.Value(reflect.ValueOf(record).Elem()).Interface())
+	key, err := r.recordKey(record)
 	if err != nil {
 		return "", err
 	}
@@ -79,6 +83,15 @@ func (r *Resource[T]) readIdentifier(ctx context.Context, record *T) (string, er
 	if err != nil {
 		return "", err
 	}
+	panel, tenantKeyValue, err := recordScope(ctx)
+	if err != nil {
+		return "", err
+	}
+
+	return subjects.Digest(ctx, "read", panel, tenantKeyValue, auth.ID(ctx), r.slug, identity, version)
+}
+
+func recordScope(ctx context.Context) (string, string, error) {
 	var panel, tenantKeyValue string
 	memo := memoOf(ctx)
 	for memo != nil && memo.owner != nil {
@@ -89,13 +102,14 @@ func (r *Resource[T]) readIdentifier(ctx context.Context, record *T) (string, er
 	}
 	if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok {
 		panel = tenant.panel.id
+		var err error
 		tenantKeyValue, err = keys.Model(tenant.key)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 
-	return subjects.Digest(ctx, "read", panel, tenantKeyValue, auth.ID(ctx), r.slug, identity, version)
+	return panel, tenantKeyValue, nil
 }
 
 func (r *Resource[T]) actionRecord(ctx context.Context, key any, check bool, identifier *string) (T, error) {
@@ -103,13 +117,18 @@ func (r *Resource[T]) actionRecord(ctx context.Context, key any, check bool, ide
 	if err != nil || !check {
 		return record, err
 	}
-	current, err := r.readIdentifier(ctx, &record)
+
+	return record, r.checkReadIdentifier(ctx, &record, identifier)
+}
+
+func (r *Resource[T]) checkReadIdentifier(ctx context.Context, record *T, identifier *string) error {
+	current, err := r.readIdentifier(ctx, record)
 	if err != nil {
-		return record, err
+		return err
 	}
 	if current == "" || identifier == nil || !hmac.Equal([]byte(current), []byte(*identifier)) {
-		return record, ErrStaleRecord
+		return ErrStaleRecord
 	}
 
-	return record, nil
+	return nil
 }

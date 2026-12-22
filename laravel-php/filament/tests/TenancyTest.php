@@ -235,6 +235,37 @@ it('rejects collisions between resource and panel pages', function (): void {
     ])->register();
 })->throws(LogicException::class, 'more than one page');
 
+class MarkProject
+{
+    public function __invoke(Project $record): void
+    {
+        $record->marked++;
+        $record->saveOrFail();
+    }
+}
+
+it('runs bulk actions within the tenant or the explicitly shared catalogue', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, marked integer default 0)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $actions = [Action::make('mark')->action(MarkProject::class)];
+    $projects = Resource::make(Project::class)->actions($actions);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->actions($actions);
+    Panel::make('app')->resources([$projects, $shared])->tenant(Organization::class, 'slug')
+        ->pages([Page::make('projects')->content([
+            Action::make('mark')->action(static function () use ($projects, $shared): void {
+                $projects->getAction('mark')->runBulk($projects->selectAllRecords());
+                $shared->getAction('mark')->runBulk($shared->selectRecords([12]));
+            }),
+        ])])->register();
+
+    foreach (['north' => [1, 1, 1], 'south' => [1, 3, 1]] as $tenant => $expected) {
+        $page = $this->get("/app/{$tenant}/projects", ['X-Inertia' => 'true'])->assertOk();
+        $this->postJson($page->json('props.page.methodsUrl'), ['component' => 'mark', 'method' => 'action'])->assertOk();
+
+        expect(DB::table('projects')->orderBy('id')->pluck('marked')->all())->toBe($expected);
+    }
+});
+
 it('scopes application queries by model and resource queries by their own relationship', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);

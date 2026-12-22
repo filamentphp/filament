@@ -390,7 +390,7 @@ impl<F, Target, Input, R, Owner: HasActions<Target>> RegisteredAction<Owner>
 }
 
 impl<F, Target, Input, R> ActionHandle<F, (Target, Input, R)> {
-    fn require(&self, owner: &impl HasActions<Target>) -> laravel::Result<()> {
+    pub(super) fn require(&self, owner: &impl HasActions<Target>) -> laravel::Result<()> {
         if !owner.actions().contains(&self.action) {
             let name = self.action.name();
             return Err(laravel::Error::msg(format!(

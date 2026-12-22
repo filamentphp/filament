@@ -120,6 +120,26 @@ trait ReadsModels
      */
     private function paginateQuery(Builder $query, ListSelection $selection, int $page, bool $validateInput): LengthAwarePaginator
     {
+        $this->applyListFilters($query, $selection, $validateInput);
+
+        if ($selection->sort !== null) {
+            $query->orderBy($query->qualifyColumn($selection->sort), $selection->direction);
+        }
+
+        if ($selection->sort !== $query->getModel()->getKeyName()) {
+            $query->orderBy($query->getModel()->getQualifiedKeyName(), $selection->direction);
+        }
+
+        $results = $query->paginate($selection->perPage, [$query->qualifyColumn('*')], page: $page);
+        $results->setCollection($results->getCollection()->toBase());
+        $results->through(fn (Model $record): Record => $this->toRecord($record, $selection->attributes));
+
+        return $results;
+    }
+
+    /** @param Builder<Model> $query */
+    private function applyListFilters(Builder $query, ListSelection $selection, bool $validateInput): void
+    {
         foreach ($selection->values as $name => $value) {
             $filter = $selection->filters[$name];
             $attribute = $filter->getAttribute();
@@ -136,20 +156,6 @@ trait ReadsModels
 
             $query->where($query->qualifyColumn($attribute), '=', $value);
         }
-
-        if ($selection->sort !== null) {
-            $query->orderBy($query->qualifyColumn($selection->sort), $selection->direction);
-        }
-
-        if ($selection->sort !== $query->getModel()->getKeyName()) {
-            $query->orderBy($query->getModel()->getQualifiedKeyName(), $selection->direction);
-        }
-
-        $results = $query->paginate($selection->perPage, [$query->qualifyColumn('*')], page: $page);
-        $results->setCollection($results->getCollection()->toBase());
-        $results->through(fn (Model $record): Record => $this->toRecord($record, $selection->attributes));
-
-        return $results;
     }
 
     private function acceptsFilterValue(?string $type, bool | float | int | string $value): bool

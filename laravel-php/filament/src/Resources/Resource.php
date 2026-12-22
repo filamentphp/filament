@@ -560,6 +560,55 @@ class Resource
         ?int $perPage,
         ?Api $api = null,
     ): array {
+        [$query, $selection] = $this->listQuery($list, $filters, $sort, $direction, $page, $perPage, $api);
+
+        return [$this->paginateQuery($query, $selection, $page, validateInput: $api !== null), $selection];
+    }
+
+    /**
+     * @param  list<int | string>  $keys
+     * @param  array<string, mixed>  $filters
+     */
+    public function selectRecords(array $keys, ?string $list = null, array $filters = []): RecordSelection
+    {
+        return RecordSelection::capture($this, $list, $filters, $keys, false);
+    }
+
+    /**
+     * @param  list<int | string>  $except
+     * @param  array<string, mixed>  $filters
+     */
+    public function selectAllRecords(?string $list = null, array $filters = [], array $except = []): RecordSelection
+    {
+        return RecordSelection::capture($this, $list, $filters, $except, true);
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array{Builder<Model>, array<string, scalar>, array<string, string>}
+     *
+     * @internal
+     */
+    public function selectionQuery(?string $list, array $filters, bool $validateInput = false): array
+    {
+        [$query, $selection] = $this->listQuery($list, $filters);
+        $this->applyListFilters($query, $selection, $validateInput);
+        ksort($selection->values);
+        $attributes = [];
+
+        foreach ($selection->values as $name => $value) {
+            $attributes[$name] = $selection->filters[$name]->getAttribute();
+        }
+
+        return [$query, $selection->values, $attributes];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     * @return array{Builder<Model>, ListSelection}
+     */
+    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, ?Api $api = null): array
+    {
         $this->authorizeViewAny();
 
         $previous = $this->readingTable;
@@ -574,8 +623,6 @@ class Resource
             $this->readingTable = $previous;
         }
 
-        $selection = $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly());
-
-        return [$this->paginateQuery($query, $selection, $page, validateInput: $api !== null), $selection];
+        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly())];
     }
 }

@@ -352,7 +352,7 @@ func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...Li
 }
 
 func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, resource *Resource[T]) (*pagination.Paginator[Record], *resolvedList, error) {
-	results, err := selection.definition.apply(ctx, query, selection, key.Column)
+	results, err := selection.paginate(ctx, query, key.Column)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -498,10 +498,17 @@ func (r *Resource[T]) findModel(ctx context.Context, key any, lock bool) (T, err
 	if err != nil {
 		return zero, err
 	}
+
+	return r.findInQuery(ctx, query, key, lock)
+}
+
+func (r *Resource[T]) findInQuery(ctx context.Context, query *model.Builder[T], key any, lock bool) (T, error) {
 	if lock {
 		// SQLite ignores FOR UPDATE. Reserve the writer before reading in a deferred transaction.
 		if db.From(ctx).Dialect() == db.SQLite {
 			if _, err := query.WhereRaw("0 = 1").Update(ctx, db.Values{r.key.Column: nil}); err != nil {
+				var zero T
+
 				return zero, err
 			}
 		}

@@ -571,6 +571,92 @@ For a handler that needs a record but no input, use `RecordHandler()` and call `
 
 From a form's `SubmitUsing()` callback, map the submitted data in the same way and [map validation errors](#associating-errors-with-inputs) back to the form fields. For ordinary model edits, use [model persistence](../forms/persistence) instead.
 
+### Running an action on selected records
+
+Use `SelectRecords()` to choose records by key across pages, or `SelectAllRecords(ctx)` to select every matching record. Both methods accept the same list name and filters as [resource pagination](../resources/overview). Pass `filament.Except()` to leave specific keys out of `SelectAllRecords()`.
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+type Project struct {
+	ID      int64
+	OwnerID int64
+	Status  string
+}
+
+var archive = actions.NewAction("archive").
+	RecordHandler(func(ctx context.Context, project *Project) (*Project, error) {
+		if err := auth.Allow(auth.User[models.User](ctx).ID == project.OwnerID); err != nil {
+			return nil, err
+		}
+		project.Status = "archived"
+
+		return project, model.Save(ctx, project)
+	})
+
+var projects = filament.NewResource[Project]().
+	Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
+	List(filament.NewRecordList().
+		Filters([]filament.ListFilter{filters.NewFilter("status")})).
+	Actions(archive)
+
+func ArchiveProjects(ctx context.Context, all bool) ([]filament.BulkActionResult, error) {
+	options := filament.ListOptions{Filters: map[string]any{"status": "open"}}
+	var selection *filament.RecordSelection[Project]
+	var err error
+	if all {
+		selection, err = projects.SelectAllRecords(ctx, options, filament.Except([]int{3, 5}))
+	} else {
+		selection, err = projects.SelectRecords(ctx, []int{1, 8}, options)
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return archive.RunBulk(ctx, projects, selection)
+}
+```
+
+Keep the selection on the server. It stores the permitted keys for the current caller, panel, tenant and resource. Filament identifies the caller by `auth.ID(ctx)`. If different user types share a resource, namespace their `AuthIdentifier()` values, for example `staff:7` and `customer:7`.
+
+New matches never join the selection. If your interface applies new filters, clear the selection. Pass the current `ListOptions` to `RunBulk()` to reject a mismatch before writing.
+
+Filament rechecks the list, record access and any required read identifier before calling your handler for each key. Enforce the permission to archive in the handler. For an action defined with `Handler()`, pass shared input after the selection: `archive.RunBulk(ctx, projects, selection, input)`.
+
+#### Continuing after a failure
+
+Each record runs in its own transaction in string key order. Call `RunBulk()` outside a transaction. By default, processing continues after a rejection and stops on a failure or uncertain outcome. To continue after a known failure too, pass this option after the selection and any shared input:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.ContinueUsing(func(result filament.BulkActionResult) bool {
+	return result.Status != "unknown"
+})
+```
+
+Each result contains a string `Key` and a `Status`:
+
+| Status | Meaning |
+| --- | --- |
+| `completed` | The handler returned normally and the transaction committed. |
+| `rejected` | The record left the scope or failed an access, validation or freshness check. |
+| `failed` | The handler returned `filament.ErrActionFailed` to signal a known failure and the transaction rolled back. |
+| `unknown` | Filament couldn't confirm the outcome, for example after losing a response from another service. |
+| `unattempted` | Processing stopped before reaching this record. |
+
+Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
+
 ### Registering an action without a record
 
 Use `ContextHandler()` when the operation takes only the caller's context. You may register it on a panel or resource. For example, pass your application's `syncCatalogue` function, which authorizes the caller and returns the number of items it synced:

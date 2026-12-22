@@ -595,10 +595,10 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         Ok((list, attributes))
     }
 
-    pub(crate) async fn read(
-        self,
+    pub(super) async fn prepare(
+        &self,
         controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
-    ) -> laravel::Result<(Paginator<Record<M::Key>>, ResolvedList<A>)> {
+    ) -> laravel::Result<ListQuery<M, A>> {
         if let ListSource::Resource(resource) = &self.source {
             resource.authorize_view_any(self.access).await?;
         }
@@ -627,26 +627,38 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         let models = Builder::new(scope.on.clone(), M::META.table.into())
             .filter(M::META.key.expr().is_in(keys));
         let (query, required) = self.query(models, &mut list, &attributes)?;
-        let page = query.paginate(list.size).page(self.page).await?;
+        Ok(ListQuery {
+            query,
+            scope,
+            required,
+            attributes,
+            list,
+        })
+    }
+
+    pub(crate) async fn read(
+        self,
+        controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
+    ) -> laravel::Result<(Paginator<Record<M::Key>>, ResolvedList<A>)> {
+        let prepared = self.prepare(controls).await?;
+        let page = prepared
+            .query
+            .paginate(prepared.list.size)
+            .page(self.page)
+            .await?;
 
         let checked = |model: &M| {
-            let mut record = project(model, &attributes)?;
+            let mut record = prepared.checked(model)?;
             if let ListSource::Resource(resource) = &self.source {
                 record.read_identifier = resource.read_identifier(self.access, model)?;
-            }
-            if required
-                .iter()
-                .any(|name| !record.attributes.contains_key(*name))
-            {
-                return Err(laravel::Error::msg("unavailable resource attribute"));
             }
             Ok(record)
         };
         // Laravel's metadata doesn't expose Serde exclusions. Even an empty filtered page
         // could reveal a hidden field through its total. Check one scoped model in that case.
         if page.items().is_empty()
-            && !required.is_empty()
-            && let Some(model) = scope.first().await?
+            && !prepared.required.is_empty()
+            && let Some(model) = prepared.scope.first().await?
         {
             checked(&model)?;
         }
@@ -657,9 +669,33 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             .map(checked)
             .collect::<laravel::Result<_>>()?;
         Ok((
-            Paginator::new(records, page.total(), list.size, self.page),
-            list,
+            Paginator::new(records, page.total(), prepared.list.size, self.page),
+            prepared.list,
         ))
+    }
+}
+
+#[cfg(feature = "database")]
+pub(super) struct ListQuery<M: Model, A> {
+    pub query: Builder<M>,
+    scope: Builder<M>,
+    required: Vec<&'static str>,
+    attributes: Vec<SelectedField<M>>,
+    pub list: ResolvedList<A>,
+}
+
+#[cfg(feature = "database")]
+impl<M: Model + Serialize, A> ListQuery<M, A> {
+    pub(super) fn checked(&self, model: &M) -> laravel::Result<Record<M::Key>> {
+        let record = project(model, &self.attributes)?;
+        if self
+            .required
+            .iter()
+            .any(|name| !record.attributes.contains_key(*name))
+        {
+            return Err(laravel::Error::msg("unavailable resource attribute"));
+        }
+        Ok(record)
     }
 }
 

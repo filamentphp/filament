@@ -4,6 +4,8 @@ mod action;
 mod action_group;
 #[cfg(feature = "database")]
 mod api;
+#[cfg(feature = "database")]
+mod bulk;
 mod handle;
 
 pub use action::{Action, FormFill, ParentActions, ParentForm};
@@ -12,6 +14,8 @@ pub use action_group::{ActionGroup, ActionGroupItem};
 pub use api::{ActionApi, StaleRecord};
 #[cfg(feature = "database")]
 pub(crate) use api::{ActionResponse, Endpoint};
+#[cfg(feature = "database")]
+pub use bulk::{ActionFailed, BulkResult, BulkStatus, RunBulk};
 pub(crate) use handle::Actions;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
 

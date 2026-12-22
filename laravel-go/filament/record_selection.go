@@ -1,0 +1,212 @@
+package filament
+
+import (
+	"context"
+	"database/sql"
+	"maps"
+	"reflect"
+	"slices"
+
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+)
+
+// RecordSelection freezes the permitted keys and read identifiers on the server.
+type RecordSelection[T any] struct {
+	resource *Resource[T]
+	owner    selectionOwner
+	request  ListOptions
+	filters  map[string]listCondition
+	targets  map[string]string
+}
+
+type selectionOwner struct {
+	actor, panel, tenant string
+	connection           *sql.DB
+}
+
+// SelectRecords selects the listed keys across all pages of a resource list.
+func (r *Resource[T]) SelectRecords[K any](ctx context.Context, include []K, options ...ListOptions) (*RecordSelection[T], error) {
+	return r.selectRecords(ctx, include, false, options...)
+}
+
+// SelectAllOption accepts ListOptions or keys to exclude with Except.
+type SelectAllOption interface {
+	applySelection(*selectionOptions)
+}
+
+type selectionOptions struct {
+	lists  []ListOptions
+	except []any
+}
+
+type exceptKeys []any
+
+// Except leaves the given keys out of SelectAllRecords.
+func Except[K any](values []K) SelectAllOption {
+	except := make(exceptKeys, len(values))
+	for index, value := range values {
+		except[index] = value
+	}
+
+	return except
+}
+
+func (e exceptKeys) applySelection(options *selectionOptions) {
+	options.except = append(options.except, e...)
+}
+
+func (o ListOptions) applySelection(options *selectionOptions) {
+	options.lists = append(options.lists, o)
+}
+
+// SelectAllRecords selects all current matches across pages.
+func (r *Resource[T]) SelectAllRecords(ctx context.Context, options ...SelectAllOption) (*RecordSelection[T], error) {
+	var settings selectionOptions
+	for _, option := range options {
+		option.applySelection(&settings)
+	}
+
+	return r.selectRecords(ctx, settings.except, true, settings.lists...)
+}
+
+func (r *Resource[T]) selectRecords[K any](ctx context.Context, requested []K, all bool, options ...ListOptions) (*RecordSelection[T], error) {
+	owner, err := currentSelectionOwner(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(options) > 1 {
+		return nil, InvalidSelection("list")
+	}
+	s := &RecordSelection[T]{resource: r, owner: owner, targets: map[string]string{}}
+	if len(options) == 1 {
+		s.request = ListOptions{List: options[0].List, Filters: maps.Clone(options[0].Filters)}
+	}
+	s.filters = map[string]listCondition{}
+	list, err := r.selectionList(ctx, s.request, s.filters)
+	if err != nil {
+		return nil, err
+	}
+	query, err := r.selectionQuery(ctx, list)
+	if err != nil {
+		return nil, err
+	}
+	selected := make(map[string]bool, len(requested))
+	var included []K
+	for _, value := range requested {
+		key, err := keys.Model(value)
+		if err != nil {
+			return nil, err
+		}
+		if !all && !selected[key] {
+			included = append(included, value)
+		}
+		selected[key] = true
+	}
+	if all {
+		if err := s.capture(ctx, query, selected, true); err != nil {
+			return nil, err
+		}
+	}
+	for batch := range slices.Chunk(included, 250) {
+		if err := s.capture(ctx, query.WhereIn(r.key.Column, batch), selected, false); err != nil {
+			return nil, err
+		}
+	}
+
+	return s, nil
+}
+
+func (s *RecordSelection[T]) capture(ctx context.Context, query *model.Builder[T], selected map[string]bool, all bool) error {
+	r := s.resource
+	for record, err := range query.LazyByID(ctx, 250) {
+		if err != nil {
+			return err
+		}
+		key, err := r.recordKey(&record)
+		if err != nil {
+			return err
+		}
+		if selected[key] == all {
+			continue
+		}
+		allowed, err := r.CanView(ctx, &record)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			continue
+		}
+		s.targets[key], err = r.readIdentifier(ctx, &record)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func currentSelectionOwner(ctx context.Context) (selectionOwner, error) {
+	actor := auth.ID(ctx)
+	if actor == "" {
+		return selectionOwner{}, auth.ErrUnauthenticated
+	}
+	panel, tenant, err := recordScope(ctx)
+	if err != nil {
+		return selectionOwner{}, err
+	}
+
+	return selectionOwner{actor, panel, tenant, db.From(ctx).Pool()}, nil
+}
+
+func (s *RecordSelection[T]) validate(ctx context.Context, resource *Resource[T], request ListOptions) (*resolvedList, error) {
+	owner, err := currentSelectionOwner(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if resource != s.resource || owner != s.owner || request.List != s.request.List {
+		return nil, InvalidSelection("scope")
+	}
+	filters := map[string]listCondition{}
+	list, err := resource.selectionList(ctx, request, filters)
+	if err != nil {
+		return nil, err
+	}
+	if !maps.Equal(s.filters, filters) {
+		return nil, InvalidSelection("filters")
+	}
+
+	return list, nil
+}
+
+func (r *Resource[T]) selectionList(ctx context.Context, request ListOptions, filters map[string]listCondition) (*resolvedList, error) {
+	if err := r.AuthorizeViewAny(ctx); err != nil {
+		return nil, err
+	}
+	list, err := r.resolveList(ctx, listRead{activeFilters: filters}, ListOptions{List: request.List, Filters: request.Filters})
+	if err != nil {
+		return nil, err
+	}
+	// Both the original filter inputs and their validated values must be immutable.
+	for _, values := range []map[string]any{request.Filters, list.options.Filters} {
+		for name, value := range values {
+			kind := reflect.ValueOf(value).Kind()
+			if !keys.IsScalar(kind) && kind != reflect.Bool && kind != reflect.Float32 && kind != reflect.Float64 {
+				return nil, InvalidSelection("filters." + name)
+			}
+		}
+	}
+
+	return list, nil
+}
+
+func (r *Resource[T]) selectionQuery(ctx context.Context, list *resolvedList) (*model.Builder[T], error) {
+	query, err := r.query(ctx, nil, list.definition.modifiers)
+	if err != nil {
+		return nil, err
+	}
+
+	return list.filteredQuery(ctx, query)
+}

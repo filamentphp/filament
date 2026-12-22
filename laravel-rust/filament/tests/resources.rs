@@ -2,6 +2,8 @@
 
 #[path = "resources/api.rs"]
 mod api;
+#[path = "resources/bulk.rs"]
+mod bulk;
 mod common;
 
 use std::collections::BTreeMap;
