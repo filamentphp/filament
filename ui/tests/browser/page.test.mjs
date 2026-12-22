@@ -20,6 +20,7 @@ async function renderPage(context, schema, notifications) {
 
                 Object.assign(window, { sendNotification, closeNotification })
                 window.visit = url => router.visit(url, { preserveState: true })
+                window.reloadPage = () => router.reload({ only: ['page'] })
                 if (window.initialMessage) sendNotification(window.initialMessage)
                 const App = () => [1, 2].map(key => createElement(Schema, { key, methodsUrl: '/methods', schema: [] }))
                 void createInertiaApp({ resolve: createPageResolver(async () => App), progress: false })
@@ -187,6 +188,50 @@ test('success feedback survives an action redirect to a new document', async (co
     await expect(
         page.getByRole('listitem', { name: 'Post published' }),
     ).toBeVisible()
+})
+
+test('method messages and page flash stay dismissed on a partial reload', async (context) => {
+    const { page } = await renderPage(
+        context,
+        [
+            {
+                type: 'button',
+                key: 'send',
+                props: {
+                    label: 'Send',
+                    action: { method: 'action', writing: true },
+                },
+            },
+        ],
+        [{ id: 'first', title: 'First', persistent: true }],
+    )
+    await page.route('**/methods?id=1', (route) =>
+        route.fulfill({
+            json: {
+                result: true,
+                notifications: [
+                    {
+                        id: 'second',
+                        title: 'Second',
+                        persistent: true,
+                        status: 'danger',
+                    },
+                ],
+            },
+        }),
+    )
+    await page.getByRole('button', { name: 'Send' }).click()
+    const region = page.getByRole('region', { name: 'Notifications' })
+    await expect(region.getByRole('listitem')).toHaveCount(2)
+    await expect(page.locator('[aria-live="assertive"]')).toContainText(
+        'Second',
+    )
+    const dismiss = region.getByRole('button', { name: 'Dismiss notification' })
+    await dismiss.first().click()
+    await dismiss.click()
+    await page.evaluate(() => window.reloadPage())
+    await expect(page.getByRole('heading')).toHaveText('Ada 2')
+    await expect(region).toBeHidden()
 })
 
 test('only open messages survive visits, and flash does not replay on Back', async (context) => {

@@ -45,35 +45,6 @@ class Panel
     /** @var array<string, int | string> */
     protected array $notifications = [];
 
-    public function notificationDuration(int $milliseconds): static
-    {
-        if ($milliseconds < 1 || $milliseconds > 2147483647) {
-            throw new LogicException('Invalid notification duration.');
-        }
-
-        $this->notifications['duration'] = $milliseconds;
-
-        return $this;
-    }
-
-    public function notificationsAlignment(Alignment $alignment): static
-    {
-        if (in_array($alignment, [Alignment::Between, Alignment::Justify], true)) {
-            throw new LogicException('Invalid notification alignment.');
-        }
-
-        $this->notifications['alignment'] = $alignment->value;
-
-        return $this;
-    }
-
-    public function notificationsVerticalAlignment(VerticalAlignment $alignment): static
-    {
-        $this->notifications['verticalAlignment'] = $alignment->value;
-
-        return $this;
-    }
-
     protected string $viteTheme = 'node_modules/@filament-hq/ui/core/theme.css';
 
     protected string $middlewareGroup = 'web';
@@ -131,6 +102,35 @@ class Panel
     public function brandName(?string $brandName): static
     {
         $this->brandName = $brandName;
+
+        return $this;
+    }
+
+    public function notificationDuration(int $milliseconds): static
+    {
+        if ($milliseconds < 1 || $milliseconds > 2147483647) {
+            throw new LogicException('Invalid notification duration.');
+        }
+
+        $this->notifications['duration'] = $milliseconds;
+
+        return $this;
+    }
+
+    public function notificationsAlignment(Alignment $alignment): static
+    {
+        if (in_array($alignment, [Alignment::Between, Alignment::Justify], true)) {
+            throw new LogicException('Invalid notification alignment.');
+        }
+
+        $this->notifications['alignment'] = $alignment->value;
+
+        return $this;
+    }
+
+    public function notificationsVerticalAlignment(VerticalAlignment $alignment): static
+    {
+        $this->notifications['verticalAlignment'] = $alignment->value;
 
         return $this;
     }
