@@ -1,4 +1,4 @@
-import type { FormProps } from '@filament-hq/ui/react'
+import type { FormProps, SchemaComponent } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import {
@@ -13,26 +13,47 @@ import {
 import type { Server } from './support/server'
 
 const schema = [
-    slot('header', [text('New project', { size: 'lg', weight: 'semibold' })]),
-    textInput('name', 'Project name', { required: true }),
+    {
+        ...slot('header', [
+            text('New project', { size: 'lg', weight: 'semibold' }),
+        ]),
+        key: 'project.header',
+    },
+    textInput(
+        'name',
+        'Project name',
+        { required: true },
+        { key: 'project.name' },
+    ),
     component(
         'slot',
         { slot: 'footer' },
         {
+            key: 'project.footer',
             schemaLayout: { alignment: 'between' },
-            schema: [checkbox('footer.notify', 'Notify the team')],
+            schema: [
+                checkbox(
+                    'footer.notify',
+                    'Notify the team',
+                    {},
+                    { key: 'project.footer.notify' },
+                ),
+            ],
         },
     ),
-    slot('submitAction', [
-        button(
-            'Create project',
-            { icon: 'heroicon-plus', submit: true },
-            {
-                key: 'project.submitAction.submit',
-                grow: false,
-            },
-        ),
-    ]),
+    {
+        ...slot('submitAction', [
+            button(
+                'Create project',
+                { icon: 'heroicon-plus', submit: true },
+                {
+                    key: 'project.submitAction.submit',
+                    grow: false,
+                },
+            ),
+        ]),
+        key: 'project.submitAction',
+    },
 ]
 
 const server: Server = ({ method, state }) => {
@@ -73,3 +94,68 @@ type Story = StoryObj<typeof meta>
 
 /** Submit with and without a project name to try both messages. */
 export const Playground: Story = {}
+
+/** Omitted feedback keeps field errors without adding success text. */
+export const WithoutMessages: Story = {
+    args: { successMessage: undefined, failureMessage: undefined },
+}
+
+const headerActionForms = ['Profile', 'Workspace'].map((title) => {
+    const key = title.toLowerCase()
+
+    return {
+        type: 'form',
+        key,
+        props: {
+            state: { name: '' },
+            submitActionLabel: null,
+            successMessage: `${title} saved.`,
+            failureMessage: `Could not save ${key}.`,
+        },
+        schema: [
+            component(
+                'slot',
+                { slot: 'header' },
+                {
+                    key: `${key}.header`,
+                    schemaLayout: { alignment: 'between' },
+                    schema: [
+                        text(title, { size: 'lg', weight: 'semibold' }),
+                        button(
+                            `Save ${key}`,
+                            { submit: key },
+                            { key: `${key}.header.save` },
+                        ),
+                    ],
+                },
+            ),
+            textInput(
+                'name',
+                `${title} name`,
+                { required: true },
+                { key: `${key}.name` },
+            ),
+        ],
+    } satisfies SchemaComponent
+})
+
+/** Each header action and Enter submission target only their named form. */
+export const HeaderActions: Story = {
+    parameters: {
+        server: (({ component, method, state }) => {
+            const form = headerActionForms.find(
+                (form) => form.key === component,
+            )
+            if (method !== 'submit' || !form) return { result: null }
+            if (!state.name) {
+                return { result: null, errors: { name: 'Enter a name.' } }
+            }
+
+            return {
+                result: null,
+                submitted: { state, schema: form.schema },
+            }
+        }) satisfies Server,
+    },
+    render: () => <SchemaStory schema={headerActionForms} />,
+}

@@ -585,7 +585,7 @@ Form::new("profile")
     .footer(Schema::end(Action::new("cancel").url("/account")))
 ```
 
-Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Use `without_header()` or `without_footer()` to remove it. A field named `note` in the header has the state path `header.note` and the key `profile.header.note`.
+Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Use `without_header()` or `without_footer()` to remove it. A field named `note` in the header has the state path `header.note`.
 
 ### Changing the submit button's label
 
@@ -648,7 +648,7 @@ To move Publish to the header, use `.header(Action::new("publish").submit_form("
 
 ### Customizing submission messages
 
-Use `success_message()` and `failure_message()` to show feedback on the submitted form. A failed validation still shows the field errors:
+Use `success_message()` to customize the default "Saved." feedback and `failure_message()` to add feedback when validation fails or a failure has no reason. Field errors stay visible:
 
 ```rust
 use filament::forms::Form;
@@ -660,7 +660,9 @@ Form::new("profile")
 
 <DynamicSetting language="rust" methods="success_message() failure_message()" expressions="server" />
 
-Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. An explicit failure reason takes precedence over `failure_message()`.
+Pass blank text to omit a message. Forms that submit directly have no success message by default.
+
+Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. An explicit reason passed to [`context.failure()`](../actions/overview#reporting-the-outcome-of-an-action) takes precedence over `failure_message()`.
 
 ## Changing a field's submitted value
 

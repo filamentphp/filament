@@ -552,7 +552,7 @@ Form::make('profile')
     ]));
 ```
 
-Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Pass `null` to remove it. A field named `note` in the header has the state path `header.note` and the key `profile.header.note`.
+Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Pass `null` to remove it. A field named `note` in the header has the state path `header.note`.
 
 ### Changing the submit button's label
 
@@ -616,7 +616,7 @@ To move Publish to the header, use `->header(Action::make('publish')->submit('pr
 
 ### Customizing submission messages
 
-Use `successMessage()` and `failureMessage()` to show feedback on the submitted form. A failed validation still shows the field errors:
+Use `successMessage()` to customize the default "Saved." feedback and `failureMessage()` to add feedback when validation fails or a failure has no reason. Field errors stay visible:
 
 ```php
 use Filament\Forms\Components\Form;
@@ -628,7 +628,9 @@ Form::make('profile')
 
 <DynamicSetting language="php" methods="successMessage() failureMessage()" expressions="server" />
 
-Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. An explicit failure reason takes precedence over `failureMessage()`.
+Pass blank text to omit a message, or `null` to restore its default. Forms that submit directly have no success message by default.
+
+Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. A reason passed to [`$action->failure()`](../actions/overview#reporting-the-outcome-of-an-action) takes precedence over `failureMessage()`.
 
 ## Changing a field's submitted value
 

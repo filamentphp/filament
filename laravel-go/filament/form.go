@@ -1,7 +1,6 @@
 package filament
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -69,6 +68,7 @@ type formSettings struct {
 	submitActionRemoved     bool
 	submitActionSlot        func() *slot
 	successMessage          Prop[string]
+	successMessageSet       bool
 	failureMessage          Prop[string]
 	submitDirectly          bool
 	fillUsing               func(ctx *Context) (any, error)
@@ -388,15 +388,20 @@ func (f *FormBase[Self]) SubmitAction[V func(*Action) *Action | bool](action V) 
 }
 
 // SuccessMessage sets the text shown after a successful submission. Callbacks
-// and expressions read the initial form state. Blank text defaults to "Saved."
-// for ordinary forms and no message for direct submissions.
+// and expressions read the initial form state. Unset messages default to "Saved."
+// for ordinary forms and no message for direct submissions. Blank text leaves
+// the message out in either case.
 func (f *FormBase[Self]) SuccessMessage[V textSetting](message V) Self {
 	f.successMessage = OrIfBlank(NewProp[string](message), "")
+	f.successMessageSet = true
 
 	return f.self
 }
 
-// FailureMessage sets the text shown after a failed submission, as [FormBase.SuccessMessage] takes it.
+// FailureMessage sets validation feedback or the message for a submission that
+// reports failure without a reason. An explicit reason from [Context.Failure]
+// takes precedence. It accepts the same settings as [FormBase.SuccessMessage],
+// and blank text leaves the message out.
 func (f *FormBase[Self]) FailureMessage[V textSetting](message V) Self {
 	f.failureMessage = OrIfBlank(NewProp[string](message), "")
 
@@ -586,8 +591,8 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	if err != nil {
 		return wireNode{}, err
 	}
-	if !f.submitDirectly {
-		successMessage = cmp.Or(successMessage, "Saved.")
+	if !f.submitDirectly && !f.successMessageSet {
+		successMessage = "Saved."
 	}
 	failureMessage, err := f.failureMessage.Resolve(settings)
 	if err != nil {

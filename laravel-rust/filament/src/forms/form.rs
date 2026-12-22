@@ -79,8 +79,8 @@ pub struct Form {
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
     submit_action: DefaultAction,
-    success_message: Option<Arc<Prop<String>>>,
-    failure_message: Option<Arc<Prop<String>>>,
+    success_message: Option<Prop<String>>,
+    failure_message: Option<Prop<String>>,
     pub(crate) submits_directly: bool,
     pub(crate) max_items_for_processing: Limit,
     fill_using: Option<FillUsingFn>,
@@ -555,19 +555,20 @@ impl Form {
     }
 
     /// Sets the message shown after a successful submission. A closure or expression reads
-    /// the form's initial state. Blank text defaults to "Saved." for ordinary forms and
-    /// no message for direct submissions.
+    /// the form's initial state. Unset messages default to "Saved." for ordinary forms and
+    /// no message for direct submissions. Blank text leaves the message out in either case.
     #[must_use]
     pub fn success_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.success_message = Some(Arc::new(message.into()));
+        self.success_message = Some(message.into());
         self
     }
 
-    /// Sets the message shown after a failed submission. A closure or expression reads
-    /// the form's initial state. Blank text leaves the message out.
+    /// Sets validation feedback or the message for a submission that reports failure without
+    /// a reason. An explicit reason from [`Context::failure`] takes precedence. A closure or
+    /// expression reads the form's initial state. Blank text leaves the message out.
     #[must_use]
     pub fn failure_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.failure_message = Some(Arc::new(message.into()));
+        self.failure_message = Some(message.into());
         self
     }
 
@@ -780,10 +781,8 @@ impl Form {
         }
         if self.submits_directly {
             props.insert("submitDirectly".to_owned(), Value::Bool(true));
-        } else {
-            props
-                .entry("successMessage")
-                .or_insert_with(|| "Saved.".into());
+        } else if self.success_message.is_none() {
+            props.insert("successMessage".to_owned(), "Saved.".into());
         }
         let attributes =
             attributes(&self.extra_attributes, self.id.as_deref(), &root, &state).await?;

@@ -107,6 +107,27 @@ var persistenceMigrations = []db.Migration{{Name: "2026_12_08_000000_create_pers
 	})
 }}}
 
+func TestPersistenceLoadsAndSavesSeparateAttributesWithTheSameNameInFormSlots(t *testing.T) {
+	article := persistedArticle{Title: "Original", Subtitle: new("Summary"), Owner: "Trusted"}
+	client := newPage(t, forms.NewForm("form").Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+		record, err := model.Find[persistedArticle](ctx, article.ID)
+		return &record, err
+	})).Persistence(filament.NewModelPersistence[persistedArticle]().
+		AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
+		Header([]filament.Component{forms.NewTextInput("text").Attribute("title").Required(true)}).
+		Footer([]filament.Component{forms.NewTextInput("text").Attribute("subtitle").Required(true)}))
+	if err := model.Create(client.Context(), &article); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.state", map[string]any{
+		"header.text": "Original", "footer.text": "Summary",
+	})
+	assertSubmitted(t, submitEdit(client, map[string]any{"header.text": "Changed", "footer.text": "New summary"}))
+	client.AssertDatabaseHas("persisted_articles", db.Values{
+		"id": article.ID, "title": "Changed", "subtitle": "New summary", "owner": "Trusted",
+	})
+}
+
 func TestPersistenceLoadsAndWritesFieldsInRootAndRelatedSectionSlots(t *testing.T) {
 	var selected int64
 	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }

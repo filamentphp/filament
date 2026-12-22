@@ -77,12 +77,10 @@ class Form extends Component
 
     public function __clone(): void
     {
+        parent::__clone();
+
         // The cached action evaluates its label against the original form.
         $this->configuredSubmitAction = null;
-
-        foreach ($this->slots as $name => $slot) {
-            $this->slots[$name] = $slot->withOwner($this);
-        }
     }
 
     public static function make(string $key): static
@@ -420,8 +418,8 @@ class Form extends Component
 
         if ($this->shouldSubmitDirectly()) {
             $props['submitDirectly'] = true;
-        } else {
-            $props['successMessage'] ??= 'Saved.';
+        } elseif ($this->successMessage === null) {
+            $props['successMessage'] = 'Saved.';
         }
 
         if (($attributes = $this->getExtraAttributes($context->at(clone $state))) !== []) {

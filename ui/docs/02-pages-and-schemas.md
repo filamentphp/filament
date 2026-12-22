@@ -31,7 +31,9 @@ A form renders a customized submit button from its `submitAction` slot through t
 
 Pressing Enter uses the primary action, including any confirmation. Hiding or disabling it prevents Enter from triggering an alternate action. Removing it lets Enter use the first action in schema order that submits the form.
 
-`successMessage` and `failureMessage` set the form's inline feedback. Validation errors keep their field messages. A conflict, partial success or unknown outcome keeps its own feedback and recovery controls.
+`successMessage` sets the form's inline success feedback. The backend supplies its default; omitting the prop shows no success text. `failureMessage` adds validation feedback and supplies the fallback for a failure without a reason. Omitting it keeps the field errors and the default failure reason.
+
+A conflict, partial success or unknown outcome keeps its own feedback and recovery controls.
 
 ### Submitting a form directly
 

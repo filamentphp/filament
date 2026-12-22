@@ -97,6 +97,29 @@ it('isolates the submit action label and feedback callbacks from each other and 
         ->assertJsonPath('props.page.schema.0.props.state.name', 'Ada');
 });
 
+it('defaults unset success feedback and omits explicitly blank messages', function (): void {
+    $forms = [
+        Form::make('default'),
+        Form::make('restored')->successMessage('Custom')->successMessage(null),
+        Form::make('direct')->submitDirectly(),
+        Form::make('blank')->successMessage('')->failureMessage(''),
+        Form::make('whitespace')->successMessage(" \t\n")->failureMessage(" \t\n"),
+        Form::make('callback')->successMessage(static fn (): string => ' '),
+        Form::make('expression')->successMessage(Expression::when(Expression::value(true)->is(true), then: '', otherwise: 'Saved.')),
+        Form::make('custom')->successMessage('Profile saved.'),
+    ];
+    $rendered = Schema::render($forms, new Context(Request::create('/')));
+
+    expect($rendered[0]['props']['successMessage'])->toBe('Saved.')
+        ->and($rendered[1]['props']['successMessage'])->toBe('Saved.')
+        ->and($rendered[7]['props']['successMessage'])->toBe('Profile saved.');
+
+    foreach (array_slice($rendered, 2, 5) as $form) {
+        expect($form['props'])->not->toHaveKey('successMessage')
+            ->not->toHaveKey('failureMessage');
+    }
+});
+
 it('fills nested state, converts text values, and submits only declared fields as an array', function (): void {
     $saved = [];
     Panel::make('admin')->pages([Page::make('settings')->content([

@@ -132,6 +132,14 @@ abstract class Component
     /** @var array<string, Surface> */
     protected array $surfaces = [];
 
+    public function __clone(): void
+    {
+        foreach ($this->slots as $name => $slot) {
+            $this->slots[$name] = clone $slot;
+            $this->slots[$name]->owner = $this;
+        }
+    }
+
     /** @internal */
     public function copyForConfiguration(): static
     {
@@ -145,9 +153,8 @@ abstract class Component
             $copy->upload = clone $this->upload;
         }
 
-        foreach ($this->slots as $name => $slot) {
+        foreach ($copy->slots as $name => $slot) {
             $copy->slots[$name] = $slot->copyForConfiguration();
-            $copy->slots[$name]->owner = $copy;
         }
 
         foreach ($this->surfaces as $name => $surface) {

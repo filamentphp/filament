@@ -41,7 +41,7 @@ import {
     advanceBaseline,
     blocksResubmission,
     type EditReview,
-    failureMessage,
+    failureMessage as requestFailureMessage,
     FormUpdates,
     hasValidationErrors,
     mergeReloadedState,
@@ -299,7 +299,7 @@ interface FormContentProps
     submitAction?: SchemaComponent[]
     direct?: string
     status?: string
-    validationMessage?: string
+    failureMessage?: string
     formErrors?: string[]
     failure?: string | null
 }
@@ -316,7 +316,7 @@ function FormContent({
     submitAction,
     direct,
     status,
-    validationMessage,
+    failureMessage,
     formErrors = [],
     failure,
     onSubmit,
@@ -330,7 +330,7 @@ function FormContent({
 
     const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
     const [inlineErrors, setInlineErrors] = useState<Set<string>>()
-    const omitInlineErrors = !!direct || !!validationMessage
+    const omitInlineErrors = !!direct || !!failureMessage
     // Match rendered fields by name: an HTML message's text can differ from the server's error.
     useLayoutEffect(() => {
         if (!omitInlineErrors || !Object.keys(errors).length) return
@@ -346,8 +346,8 @@ function FormContent({
     }, [omitInlineErrors, element, errors, schema, values])
 
     const messages = new Map<string, readonly [string, boolean]>()
-    if (validationMessage && (formErrors.length || Object.keys(errors).length))
-        messages.set(`false:${validationMessage}`, [validationMessage, false])
+    if (failureMessage && (formErrors.length || Object.keys(errors).length))
+        messages.set(`false:${failureMessage}`, [failureMessage, false])
     for (const message of formErrors)
         messages.set(`false:${message}`, [message, false])
     for (const [name, error] of Object.entries(errors)) {
@@ -469,7 +469,7 @@ export function Form({
     localItems,
     submitActionLabel,
     successMessage,
-    failureMessage: submissionFailure,
+    failureMessage,
     schema: initialSchema,
     layout,
     surfaces: initialSurfaces,
@@ -770,7 +770,7 @@ export function Form({
                             }
                         },
                     ),
-                failed: (error) => setFailure(failureMessage(error)),
+                failed: (error) => setFailure(requestFailureMessage(error)),
                 clearFailure: () => setFailure(null),
                 beginWrite: activity?.beginWrite,
                 hasSurfaces: () => latestSurfaces.current !== undefined,
@@ -974,8 +974,8 @@ export function Form({
                             successMessage &&
                             (status === 'saved' ? successMessage : '')
                         }
-                        validationMessage={
-                            status === 'invalid' ? submissionFailure : undefined
+                        failureMessage={
+                            status === 'invalid' ? failureMessage : undefined
                         }
                         failure={submissionBlock?.message ?? failure}
                         onInvalidCapture={revealInvalidControl}
@@ -1131,8 +1131,8 @@ export function Form({
                     }
                     failure={submissionBlock?.message ?? failure}
                     formErrors={formErrors}
-                    validationMessage={
-                        status === 'invalid' ? submissionFailure : undefined
+                    failureMessage={
+                        status === 'invalid' ? failureMessage : undefined
                     }
                     onInputCapture={() => {
                         pendingFocus.current = null
@@ -1194,7 +1194,7 @@ export function Form({
                                     } else if (response.outcome) {
                                         const message = outcomeMessage(
                                             response,
-                                            submissionFailure,
+                                            failureMessage,
                                         )
                                         if (stop) block(componentKey, message!)
                                         else setFailure(message)

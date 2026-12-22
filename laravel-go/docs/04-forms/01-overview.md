@@ -622,7 +622,7 @@ forms.NewForm("profile").
 	}))
 ```
 
-Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Use `WithoutHeader()` or `WithoutFooter()` to remove it. A field named `note` in the header has the state path `header.note` and the key `profile.header.note`.
+Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Use `WithoutHeader()` or `WithoutFooter()` to remove it. A field named `note` in the header has the state path `header.note`.
 
 ### Changing the submit button's label
 
@@ -692,7 +692,7 @@ To move Publish to the header, use `Header([]filament.Component{actions.NewActio
 
 ### Customizing submission messages
 
-Use `SuccessMessage()` and `FailureMessage()` to show feedback on the submitted form. A failed validation still shows the field errors:
+Use `SuccessMessage()` to customize the default "Saved." feedback and `FailureMessage()` to add feedback when validation fails or a failure has no reason. Field errors stay visible:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -704,7 +704,9 @@ forms.NewForm("profile").
 
 <DynamicSetting language="go" methods="SuccessMessage() FailureMessage()" expressions="server" />
 
-Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. An explicit failure reason takes precedence over `FailureMessage()`.
+Pass blank text to omit a message. Forms that submit directly have no success message by default.
+
+Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. An explicit reason passed to [`ctx.Failure()`](../actions/overview#reporting-the-outcome-of-an-action) takes precedence over `FailureMessage()`.
 
 ## Changing a field's submitted value
 

@@ -114,7 +114,12 @@ export function form(
 
     return component(
         'form',
-        { state, submitActionLabel, ...(localItems && { localItems }) },
+        {
+            state,
+            submitActionLabel,
+            successMessage: 'Saved.',
+            ...(localItems && { localItems }),
+        },
         { key, schema, schemaLayout },
     )
 }
