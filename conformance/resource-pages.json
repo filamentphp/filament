@@ -1,14 +1,42 @@
 {
     "visits": [
-        { "path": "/staff/projects", "title": "Work Items", "active": "Work", "navigation": ["Work", "Catalogue"] },
-        { "path": "/staff/projects/11/history", "title": "History", "active": "Work", "navigation": ["Work", "Catalogue"] },
-        { "path": "/staff/catalogue", "blocked": true, "title": "Catalogue", "active": "Catalogue", "navigation": ["Catalogue"] }
+        {
+            "path": "/staff/projects",
+            "title": "Work Items",
+            "active": "Work",
+            "navigation": ["Work", "Catalogue"]
+        },
+        {
+            "path": "/staff/projects/11/history",
+            "title": "History",
+            "active": "Work",
+            "navigation": ["Work", "Catalogue"]
+        },
+        {
+            "path": "/staff/catalogue",
+            "blocked": true,
+            "title": "Catalogue",
+            "active": "Catalogue",
+            "navigation": ["Catalogue"]
+        }
     ],
     "denied": ["/staff/projects", "/staff/projects/11/history"],
     "tables": [
-        { "path": "/app/north/projects", "key": "projects", "records": ["11", "13"] },
+        {
+            "path": "/app/north/projects",
+            "key": "projects",
+            "records": ["11", "13"]
+        },
         { "path": "/app/south/projects", "key": "projects", "records": ["12"] },
-        { "path": "/app/north/catalogue", "key": "catalogue", "records": ["11", "12", "13"] },
-        { "path": "/app/south/catalogue", "key": "catalogue", "records": ["11", "12", "13"] }
+        {
+            "path": "/app/north/catalogue",
+            "key": "catalogue",
+            "records": ["11", "12", "13"]
+        },
+        {
+            "path": "/app/south/catalogue",
+            "key": "catalogue",
+            "records": ["11", "12", "13"]
+        }
     ]
 }

@@ -40,9 +40,12 @@ namespace App\Models {
 }
 
 namespace App\Actions {
+    use App\Models\Order;
+    use App\Models\User;
+
     interface RefundOrder
     {
-        public function __invoke(\App\Models\Order $record, array $data, \App\Models\User $user): array;
+        public function __invoke(Order $record, array $data, User $user): array;
     }
 }
 

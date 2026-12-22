@@ -72,13 +72,7 @@ class Page extends BasePage
             return false;
         }
 
-        foreach ($segments as $index => $segment) {
-            if (($segment !== '{record}') && ($otherSegments[$index] !== '{record}') && ($segment !== $otherSegments[$index])) {
-                return false;
-            }
-        }
-
-        return true;
+        return array_all($segments, fn ($segment, $index) => ! ($segment !== '{record}' && $otherSegments[$index] !== '{record}' && $segment !== $otherSegments[$index]));
     }
 
     public function getTitle(): string

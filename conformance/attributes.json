@@ -1,5 +1,35 @@
 [
-    { "name": "total", "label": "Order total", "ruleCount": 2, "sortable": true, "searchable": false, "dependencies": [], "description": "Amount in cents", "nullable": false, "options": [] },
-    { "name": "status", "label": null, "ruleCount": 0, "sortable": false, "searchable": true, "dependencies": ["country"], "description": null, "nullable": true, "options": ["pending", "paid"] },
-    { "name": "country", "label": null, "ruleCount": 0, "sortable": false, "searchable": false, "dependencies": [], "description": null, "nullable": false, "options": [] }
+    {
+        "name": "total",
+        "label": "Order total",
+        "ruleCount": 2,
+        "sortable": true,
+        "searchable": false,
+        "dependencies": [],
+        "description": "Amount in cents",
+        "nullable": false,
+        "options": []
+    },
+    {
+        "name": "status",
+        "label": null,
+        "ruleCount": 0,
+        "sortable": false,
+        "searchable": true,
+        "dependencies": ["country"],
+        "description": null,
+        "nullable": true,
+        "options": ["pending", "paid"]
+    },
+    {
+        "name": "country",
+        "label": null,
+        "ruleCount": 0,
+        "sortable": false,
+        "searchable": false,
+        "dependencies": [],
+        "description": null,
+        "nullable": false,
+        "options": []
+    }
 ]
