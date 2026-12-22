@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"go.laravel.com/auth"
@@ -69,6 +70,7 @@ type Resource[T any] struct {
 	authorizeRecord     func(context.Context, *T) error
 	version             func(context.Context, *T) (string, error)
 	attributes          func(context.Context) ([]ResourceAttribute, error)
+	relationships       func(context.Context) ([]Relationship, error)
 	table               *Table
 	list                *RecordList
 	lists               map[string]*RecordList
@@ -250,30 +252,49 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 	table.defaults.conditions = nil
 	slug := r.slug
 
-	return table.Query[T](func(ctx *Context) (*model.Builder[T], error) {
-		registered, err := memoOf(ctx).panel.Resource(slug)
+	table.query = func(ctx *Context, read listRead, request ListOptions) (*pagination.Paginator[Record], *resolvedList, error) {
+		resource, err := registeredResource[T](ctx, slug)
 		if err != nil {
-			return nil, err
-		}
-		resource, ok := registered.(*Resource[T])
-		if !ok {
-			return nil, fmt.Errorf("filament: the panel's %q resource isn't for the %s model this table belongs to", slug, reflect.TypeFor[T]())
+			return nil, nil, err
 		}
 		if err := resource.AuthorizeViewAny(ctx); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		list := resource.listDefinition(name)
 		if list == nil {
-			return nil, errors.New("filament: unknown resource list")
+			return nil, nil, errors.New("filament: unknown resource list")
 		}
 
 		query, err := resource.query(ctx, nil, list.modifiers)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		query, err = applyListConditions(ctx, query, list.conditions)
+		if err != nil {
+			return nil, nil, err
+		}
+		var only []string
+		if resource.list != nil && resource.list.only != nil || resource.lists[name] != nil && resource.lists[name].only != nil {
+			only = list.only
 		}
 
-		return applyListConditions(ctx, query, list.conditions)
-	})
+		return tablePage(ctx, query, resource, only, read, request)
+	}
+
+	return table
+}
+
+func registeredResource[T any](ctx *Context, slug string) (*Resource[T], error) {
+	registered, err := memoOf(ctx).panel.Resource(slug)
+	if err != nil {
+		return nil, err
+	}
+	resource, ok := registered.(*Resource[T])
+	if !ok {
+		return nil, fmt.Errorf("filament: the panel's %q resource isn't for the %s model this table belongs to", slug, reflect.TypeFor[T]())
+	}
+
+	return resource, nil
 }
 
 // List replaces the default list that named lists inherit from.
@@ -309,6 +330,24 @@ func (r *Resource[T]) Lists(lists map[string]*RecordList) *Resource[T] {
 // names to narrow the readable attributes. An absent, out-of-scope or denied
 // record returns nil without an error.
 func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Record, error) {
+	record, err := r.findViewableRecord(ctx, key)
+	if err != nil || record == nil {
+		return nil, err
+	}
+	fields, err := r.fields(ctx, only)
+	if err != nil {
+		return nil, err
+	}
+	result := projectModel(*record, r.key, fields)
+	result.ReadIdentifier, err = r.readIdentifier(ctx, record)
+	if err != nil {
+		return nil, err
+	}
+
+	return &result, nil
+}
+
+func (r *Resource[T]) findViewableRecord(ctx context.Context, key any) (*T, error) {
 	if allowed, err := r.CanViewAny(ctx); err != nil || !allowed {
 		return nil, err
 	}
@@ -324,17 +363,7 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 		return nil, err
 	}
 
-	fields, err := r.fields(ctx, only)
-	if err != nil {
-		return nil, err
-	}
-	result := projectModel(record, r.key, fields)
-	result.ReadIdentifier, err = r.readIdentifier(ctx, &record)
-	if err != nil {
-		return nil, err
-	}
-
-	return &result, nil
+	return &record, nil
 }
 
 // Paginate counts the scoped list and loads only the requested page.
@@ -363,7 +392,19 @@ func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...Li
 }
 
 func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.Field, selection *resolvedList, resource *Resource[T]) (*pagination.Paginator[Record], *resolvedList, error) {
-	results, err := selection.paginate(ctx, query, key.Column)
+	query, err := selection.pageQuery(ctx, query, key.Column)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	pageNumber := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
+	var results *pagination.Paginator[T]
+	if resource != nil && resource.version == nil {
+		results, err = query.Select(readColumns(key.Column, selection.fields)...).Paginate[T](ctx, pageNumber)
+	} else {
+		// Preserve application eager loads, connections and complete version inputs.
+		results, err = query.Paginate(ctx, pageNumber)
+	}
 	if err != nil {
 		return nil, nil, err
 	}
@@ -583,6 +624,7 @@ type resourceField struct {
 	attribute  *Attribute
 	order      int
 	columnType reflect.Type
+	related    *relatedRead
 }
 
 func nilResourceDefinition(definition any) bool {
@@ -592,6 +634,18 @@ func nilResourceDefinition(definition any) bool {
 }
 
 func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]resourceField, error) {
+	attributes, err := r.readableAttributes(ctx, only)
+	if err != nil {
+		return nil, err
+	}
+
+	// Dotted names authorize display, never record or API reads.
+	return r.modelFields(ctx, slices.DeleteFunc(attributes, func(attribute *Attribute) bool {
+		return strings.Contains(attribute.name, ".")
+	}))
+}
+
+func (r *Resource[T]) readableAttributes(ctx context.Context, only []string) ([]*Attribute, error) {
 	var attributes []ResourceAttribute
 	if r.attributes != nil {
 		var err error
@@ -603,11 +657,7 @@ func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]res
 		attributes = r.table.boundAttributes()
 	}
 
-	return modelFields[T](ctx, attributes, only)
-}
-
-func modelFields[T any](ctx context.Context, attributes []ResourceAttribute, only []string) (map[string]resourceField, error) {
-	fields := map[string]resourceField{}
+	var readableAttributes []*Attribute
 	seen := map[string]bool{}
 	for _, definition := range attributes {
 		if nilResourceDefinition(definition) {
@@ -635,13 +685,48 @@ func modelFields[T any](ctx context.Context, attributes []ResourceAttribute, onl
 					continue
 				}
 			}
-			field, err := persistenceColumn[T](column)
-			if err != nil {
-				return nil, err
+			readableAttributes = append(readableAttributes, attribute)
+		}
+	}
+
+	return readableAttributes, nil
+}
+
+func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) (map[string]resourceField, error) {
+	fields := map[string]resourceField{}
+	var reads map[string]*relatedRead
+	for _, attribute := range attributes {
+		column := attribute.name
+		// A display summary never authorizes a stored column with the same name.
+		if r != nil && r.table != nil && slices.ContainsFunc(r.table.columns, func(candidate Column) bool {
+			settings := candidate.columnBase()
+
+			return settings.name == column && settings.aggregate != nil
+		}) {
+			continue
+		}
+		if name, leaf, related := strings.Cut(column, "."); related {
+			if reads == nil {
+				var err error
+				reads, err = r.relatedReads(ctx)
+				if err != nil {
+					return nil, err
+				}
 			}
-			if columnType := visibleColumnType(reflect.TypeFor[T](), field); columnType != nil {
-				fields[column] = resourceField{field, attribute, len(fields), columnType}
+			if read := reads[name]; read != nil && !read.many {
+				if field, visible := read.visible(leaf); visible {
+					fields[column] = resourceField{field, attribute, len(fields), visibleColumnType(read.model, field), read}
+				}
 			}
+
+			continue
+		}
+		field, err := persistenceColumn[T](column)
+		if err != nil {
+			return nil, err
+		}
+		if columnType := visibleColumnType(reflect.TypeFor[T](), field); columnType != nil {
+			fields[column] = resourceField{field, attribute, len(fields), columnType, nil}
 		}
 	}
 
@@ -667,7 +752,9 @@ func projectModel[T any](record T, key db.Field, fields map[string]resourceField
 	value := reflect.ValueOf(&record).Elem()
 	attributes := make(map[string]any, len(fields))
 	for column, field := range fields {
-		attributes[column] = field.Value(value).Interface()
+		if field.related == nil {
+			attributes[column] = field.Value(value).Interface()
+		}
 	}
 
 	return Record{Key: key.Value(value).Interface(), Attributes: attributes}

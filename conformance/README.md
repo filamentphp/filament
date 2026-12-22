@@ -10,6 +10,8 @@ The [tenancy cases](tenancy.json) use a member of North and South visiting a ten
 
 The database tests in all three packages share [resource read cases](reads.json) separately from HTTP. Staff see their tenant's projects, with budgets and closed project details reserved for managers. Blocked staff cannot access the resource. `only` narrows a lookup. The default list filters by budget and status (open or closed) and sorts by name or budget. The `active` list limits the selection to name and status, defaults to name order and offers page sizes 2 and 5. The `summary` list offers sizes 10 and 2 and defaults to 2. The `open` list adds a `cost` filter mapped to budget. Customers see only names of open projects in their tenant. Invalid list requests use non-manager staff access in tenant 7.
 
+The [schema read cases](schema-reads.json) vary the organization name and task count on pages of 2 and 100 projects. Each host checks the first row, query count, records loaded and columns fetched with each combination.
+
 The [resource page cases](resource-pages.json) use the [tenancy fixtures](tenancy.json). On the staff panel, blocked callers can still see the catalogue but cannot open project pages or call their components. On the app panel, the same list page shows each tenant's own projects and a shared catalogue. Send `getRecords` to the methods URL returned by the page.
 
 The [standalone query table cases](query-table.json) use the same projects with no registered resource. The query selects organization 7. The table displays name and status, sorts by name by default, filters by status and offers page sizes 2 and 5. Each case calls `getRecords` and checks the page of keys and filtered total or the error status.

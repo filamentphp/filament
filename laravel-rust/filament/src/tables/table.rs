@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::marker::PhantomData;
 use std::ops::Deref;
@@ -22,10 +22,10 @@ use crate::forms::{BoxFuture, CallbackFuture};
 use crate::props::Prop;
 use crate::resources::filters::Filters;
 #[cfg(feature = "database")]
-use crate::resources::{Attribute, Attributes, ListSource, Paginate};
+use crate::resources::{Attribute, Attributes, DisplayPlan, DisplaySource, ListSource, Paginate};
 use crate::resources::{
-    IntoDefaultSort, IntoItems, InvalidSelection, ListLayers, Record, RecordList, ResolvedList,
-    Rule, invalid_selection,
+    AttributeName, IntoDefaultSort, IntoItems, InvalidSelection, ListLayers, Record, RecordList,
+    ResolvedList, Rule, invalid_selection,
 };
 use crate::schemas::{Component, CustomComponent, EmptyState};
 use crate::{Color, Context, Schema, tree};
@@ -287,6 +287,13 @@ impl<A> Table<A> {
         self
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn has_aggregate(&self, name: &str) -> bool {
+        self.columns
+            .iter()
+            .any(|column| column.cell.name.name == name && column.cell.aggregate.is_some())
+    }
+
     /// Sets the list filters and their controls.
     #[must_use]
     pub fn filters(mut self, filters: impl Into<Filters<A>>) -> Self {
@@ -394,6 +401,7 @@ impl<A> Table<A> {
 }
 
 crate::component_builders!(@leaf [A] Table<A>);
+crate::component_builders!(@lazy [A] Table<A>);
 
 impl<A> Table<A> {
     /// Sets the eligible models for a standalone table. The table applies filters,
@@ -410,7 +418,7 @@ impl<A> Table<A> {
             let query = Arc::clone(&query);
             Box::pin(async move {
                 let source = query.resolve(context).await?;
-                table.load(context, source, arguments, access).await
+                table.load(context, source, arguments, access, None).await
             })
         }));
         self
@@ -431,8 +439,10 @@ impl<A> Table<A> {
             let (slug, list) = (slug.clone(), list.clone());
             Box::pin(async move {
                 let resource = context.panel.resource::<M, A>(&slug)?;
-                let query = resource.list_query(access, list.as_deref()).await?;
-                table.load(context, query, arguments, access).await
+                let (query, source) = resource.list_query(access, list.as_deref()).await?;
+                table
+                    .load(context, query, arguments, access, Some(source))
+                    .await
             })
         }));
         self
@@ -596,14 +606,21 @@ impl<A> Table<A> {
         source: Builder<M>,
         arguments: Arguments,
         access: &A,
+        resource: Option<DisplaySource<'_, M, A>>,
     ) -> laravel::Result<Value>
     where
         A: Sync + 'static,
     {
-        let display = Display::new(self);
-        for cell in &display.cells {
-            cell.name.resolve::<M>()?;
-        }
+        let mut display = Display::new(self);
+        let plan = DisplayPlan::new(
+            context,
+            resource,
+            access,
+            self.layers(),
+            &display.cells,
+            arguments.key.is_some(),
+        )
+        .await?;
         let mut query = Paginate::new(ListSource::Query(self, Box::new(source)), access)
             .page(arguments.page)
             .direction(arguments.direction()?);
@@ -617,7 +634,8 @@ impl<A> Table<A> {
             query = query.filter(name, value.clone());
         }
 
-        let (page, list) = query.read(Some(&|_| true)).await?;
+        let (page, list) = query.read(Some(&plan)).await?;
+        display.inputs = plan.inputs;
         let index = arguments.selected(page.items())?;
         let total = page.total();
         let mut rows: Vec<_> = page
@@ -787,6 +805,7 @@ impl Default for Arguments {
 
 struct Display<'a> {
     cells: Vec<&'a Cell>,
+    inputs: BTreeMap<&'static str, Vec<AttributeName>>,
     url: &'a RecordUrl,
 }
 
@@ -794,6 +813,7 @@ impl<'a> Display<'a> {
     fn new<A>(table: &'a Table<A>) -> Self {
         Self {
             cells: table.columns.iter().map(|column| &column.cell).collect(),
+            inputs: BTreeMap::new(),
             url: table.url.as_ref().unwrap_or(&RecordUrl::Disabled),
         }
     }
@@ -841,7 +861,15 @@ impl<'a> Display<'a> {
         for record in records.rows {
             let mut cells = Vec::with_capacity(visible.len());
             for cell in &visible {
-                cells.push(cell.render(context, &record).await?);
+                cells.push(
+                    cell.render(
+                        context,
+                        &record,
+                        self.inputs.get(cell.name.name).map(Vec::as_slice),
+                        list.fields.as_ref(),
+                    )
+                    .await?,
+                );
             }
             rows.push(json!({"key": record.key, "cells": cells}));
         }

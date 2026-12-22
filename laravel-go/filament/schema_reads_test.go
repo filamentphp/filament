@@ -1,0 +1,408 @@
+package filament_test
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+)
+
+type displayProject struct {
+	ID             int64
+	OrganizationID int64 `json:"-"`
+	Name           displayName
+	Budget         int64
+	TasksCount     int64
+	Organization   *displayOrganization `model:"belongs_to"`
+	Tasks          []displayTask        `model:"has_many,foreign_key=project_id"`
+}
+
+func (displayProject) TableName() string { return "schema_projects" }
+
+type displayOrganization struct {
+	ID    int64
+	Name  displayName
+	Email string
+}
+
+type displayTask struct {
+	ID        displayTaskID
+	ProjectID int64
+	Amount    *int64
+}
+
+type displayTaskID int64
+
+func (id *displayTaskID) Scan(value any) error {
+	var key sql.NullInt64
+	if err := key.Scan(value); err != nil {
+		return err
+	}
+	displayScans["tasks"]++
+	*id = displayTaskID(key.Int64)
+
+	return nil
+}
+
+type displayName string
+
+var displayScans map[string]int
+
+func (n *displayName) Scan(value any) error {
+	var name sql.NullString
+	if err := name.Scan(value); err != nil {
+		return err
+	}
+	displayScans[name.String]++
+	*n = displayName(name.String)
+
+	return nil
+}
+
+type schemaReads struct {
+	Organizations, Tasks []db.Values
+	Pages                []struct {
+		Size                int
+		Organization, Tasks bool
+		First               []any
+	}
+}
+
+func schemaReadCases(t *testing.T) schemaReads {
+	t.Helper()
+	data, err := os.ReadFile("../../conformance/schema-reads.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases schemaReads
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+
+	return cases
+}
+
+func displayProjects() *filament.Resource[displayProject] {
+	return filament.NewResource[displayProject]().Slug("projects").Relationships(
+		filament.NewRelationship[displayOrganization]("organization"),
+		filament.NewRelationship[displayTask]("tasks"),
+	)
+}
+
+func (s schemaReads) client(t *testing.T, queries *[]string, projects *filament.Resource[displayProject], components ...filament.Component) *laraveltest.Client {
+	t.Helper()
+	panel := filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(components))
+	client := newAppWithQueryListener(t, false, func(_ context.Context, query db.ExecutedQuery) {
+		if strings.Contains(query.SQL, "projects") || strings.Contains(query.SQL, "display_") {
+			*queries = append(*queries, query.SQL)
+		}
+	}, panel)
+	ctx := client.Context()
+	for _, statement := range []string{
+		"create temporary table schema_projects (id integer primary key, organization_id integer, name text, budget integer, tasks_count integer default 98765)",
+		"create temporary table display_organizations (id integer primary key, name text, email text)",
+		"create temporary table display_tasks (id integer primary key, project_id integer, amount bigint)",
+	} {
+		if _, err := db.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Table("display_organizations").Insert(ctx, s.Organizations...); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("display_tasks").Insert(ctx, s.Tasks...); err != nil {
+		t.Fatal(err)
+	}
+	var rows []db.Values
+	for id := 1; id <= 100; id++ {
+		name, organization := "Oak", 7
+		if id == 2 {
+			name, organization = "Ash", 9
+		}
+		rows = append(rows, db.Values{"id": id, "organization_id": organization, "name": name, "budget": 60})
+	}
+	if err := db.Table("schema_projects").Insert(ctx, rows...); err != nil {
+		t.Fatal(err)
+	}
+	*queries, displayScans = nil, map[string]int{}
+
+	return client
+}
+
+func TestResourceTablesLoadOnlyRequestedColumnsAndRelationshipsForThePage(t *testing.T) {
+	cases := schemaReadCases(t)
+	for _, test := range cases.Pages {
+		t.Run(fmt.Sprintf("size=%d/organization=%t/tasks=%t", test.Size, test.Organization, test.Tasks), func(t *testing.T) {
+			columns := []filament.Column{tables.NewTextColumn("name")}
+			if test.Organization {
+				columns = append(columns, tables.NewTextColumn("organization.name"))
+			}
+			if test.Tasks {
+				columns = append(columns, tables.NewTextColumn("tasks_count").Counts("tasks"))
+			}
+			projects := displayProjects().Table(tables.NewTable().Columns(columns...).Paginated(test.Size))
+			var queries []string
+			client := cases.client(t, &queries, projects, projects.GetTable())
+			response := client.Get(editPage).AssertOK().AssertDontSee("@example.com").AssertPropCount("page.schema.0.props.records", test.Size)
+			for index, state := range test.First {
+				response.AssertProp(fmt.Sprintf("page.schema.0.props.records.0.cells.%d.props.state", index), state)
+			}
+			wantQueries, wantOwners := 2, 0
+			if test.Organization {
+				wantQueries, wantOwners = 3, 2
+			}
+			if len(queries) != wantQueries || displayScans["Oak"]+displayScans["Ash"] != test.Size || displayScans["North"]+displayScans["South"] != wantOwners || displayScans["tasks"] != 0 {
+				t.Fatalf("got scans %v and queries %v, want %d projects, %d owners and %d queries", displayScans, queries, test.Size, wantOwners, wantQueries)
+			}
+			if strings.Contains(queries[1], "organization_id") != test.Organization || strings.Contains(queries[1], "display_tasks") != test.Tasks || strings.Contains(queries[1], "budget") || test.Organization && strings.Contains(queries[2], "email") {
+				t.Fatalf("unexpected selected columns: %v", queries)
+			}
+			page, err := projects.Paginate(client.Context())
+			if err != nil || len(page.Items()[0].Attributes) != 1 {
+				t.Fatalf("expected only the name in direct reads, got %v, %v", page, err)
+			}
+		})
+	}
+}
+
+func TestTableProjectsPlainQueriesAndPreservesApplicationEagerLoads(t *testing.T) {
+	for _, eager := range []bool{false, true} {
+		query := model.Query[displayProject]()
+		wantQueries, wantOwners := 2, 0
+		if eager {
+			query = query.With("organization")
+			wantQueries, wantOwners = 3, 2
+		}
+		table := tables.NewTable().Query[displayProject](query).Columns(tables.NewTextColumn("name")).Paginated(2)
+		var queries []string
+		client := schemaReadCases(t).client(t, &queries, displayProjects(), table)
+		client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.records.0.cells.0.props.state", "Oak").AssertDontSee("@example.com")
+		if len(queries) != wantQueries || displayScans["Oak"]+displayScans["Ash"] != 2 || displayScans["North"]+displayScans["South"] != wantOwners {
+			t.Fatalf("got scans %v and queries %v, want 2 projects, %d owners and %d queries", displayScans, queries, wantOwners, wantQueries)
+		}
+		if !eager && (!strings.Contains(queries[1], "name") || strings.Contains(queries[1], "*") || strings.Contains(queries[1], "budget") || strings.Contains(queries[1], "organization_id")) {
+			t.Fatalf("unexpected standalone projection: %v", queries)
+		}
+	}
+}
+
+func TestResourceExplicitDisplayAttributesStayOutOfRecordListAndAPIReads(t *testing.T) {
+	projects := displayProjects().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("name"), filament.NewAttribute("organization.name"), filament.NewAttribute("tasks_count"),
+	}).Table(tables.NewTable().Columns(
+		tables.NewTextColumn("name"), tables.NewTextColumn("organization.name"), tables.NewTextColumn("tasks_count").Counts("tasks"),
+	)).List(filament.NewRecordList().Only("name", "organization.name", "tasks_count")).API(true)
+	var queries []string
+	client := schemaReadCases(t).client(t, &queries, projects, projects.GetTable())
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.props.records.0.cells.1.props.state", "North").AssertProp("page.schema.0.props.records.0.cells.2.props.state", 2)
+	queries = nil
+	record, err := projects.Find(client.Context(), 1)
+	if err != nil || record == nil || len(record.Attributes) != 1 || record.Attributes["name"] != displayName("Oak") {
+		t.Fatalf("expected only the project name from Find, got %v, %v", record, err)
+	}
+	page, err := projects.Paginate(client.Context())
+	if err != nil || len(page.Items()[0].Attributes) != 1 || page.Items()[0].Attributes["name"] != displayName("Oak") {
+		t.Fatalf("expected only the project name from Paginate, got %v, %v", page, err)
+	}
+	reader := client.ActingAs(&panelUser{ID: 1})
+	reader.Get("/api/admin/projects").AssertOK().AssertJSONPath("data.0.attributes", map[string]any{"name": "Oak"})
+	reader.Get("/api/admin/projects/1").AssertOK().AssertJSONPath("data.attributes", map[string]any{"name": "Oak"})
+	if len(queries) != 6 || strings.Contains(strings.Join(queries, " "), "display_") {
+		t.Fatalf("unexpected relationship reads: %v", queries)
+	}
+}
+
+func TestResourceDisplaySettingsCanBeRemoved(t *testing.T) {
+	inputs := func(*filament.Context) ([]string, error) { panic("removed inputs") }
+	projects := displayProjects().WithoutRelationships().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("name"), filament.NewAttribute("budget"), filament.NewAttribute("organization.name"),
+	}).Table(tables.NewTable().Columns(
+		tables.NewTextColumn("name").Counts("tasks").WithoutAggregate().Requires(inputs).WithoutRequires(),
+		tables.NewTextColumn("organization.name"),
+	))
+	var queries []string
+	client := schemaReadCases(t).client(t, &queries, projects, projects.GetTable(),
+		infolists.NewTextEntry("funded").Subject(projects.GetRecordSubject(1)).Requires(inputs).WithoutRequires().State(func(ctx *filament.Context) (any, error) {
+			values, err := ctx.Subject[map[string]any]()
+
+			return len(*values) == 2 && (*values)["budget"] == int64(60), err
+		}))
+	client.Get(editPage).AssertOK().AssertDontSee("North").AssertProp("page.schema.0.props.records.0.cells.0.props.state", "Oak").AssertProp("page.schema.1.props.state", true)
+	if len(queries) != 3 || strings.Contains(queries[1], "budget") || strings.Contains(strings.Join(queries, " "), "display_") {
+		t.Fatalf("unexpected reads after resets: %v", queries)
+	}
+}
+
+func TestResourceSubjectBatchesRelatedAttributesAcrossVisibleSections(t *testing.T) {
+	projects := displayProjects().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("organization.name"), filament.NewAttribute("organization.email"), filament.NewAttribute("budget"),
+	})
+	unused := func(*filament.Context) ([]string, error) { panic("planned an unrendered entry") }
+	var queries []string
+	client := schemaReadCases(t).client(t, &queries, projects, schemas.NewSection("Details").Schema(filament.NewSchema(
+		schemas.NewSection("Name").Schema(filament.NewSchema(infolists.NewTextEntry("organization.name"))),
+		schemas.NewSection("Private").Hidden(true).Schema(filament.NewSchema(infolists.NewTextEntry("hidden").Requires(unused))),
+		schemas.NewSection("Later").Key("later").Schema(filament.NewSchema(infolists.NewTextEntry("later").Requires(unused)).LazyLoaded(true)),
+		schemas.NewSection("Deferred").Key("deferred").LazyLoaded(true).Schema(filament.NewSchema(infolists.NewTextEntry("deferred").Requires(unused))),
+		schemas.NewSection("Contact").Schema(filament.NewSchema(infolists.NewTextEntry("organization.email"))),
+	).Subject(projects.GetRecordSubject(1))))
+	client.Get(editPage).AssertOK().AssertSee("North").AssertSee("north@example.com")
+	if len(queries) != 2 || displayScans["North"] != 1 || !strings.Contains(queries[1], "email") || !strings.Contains(queries[1], "name") {
+		t.Fatalf("got scans %v and queries %v, want one project and one shared organization read", displayScans, queries)
+	}
+}
+
+func TestResourceSummariesPreserveLargeIntegers(t *testing.T) {
+	projects := displayProjects().Table(tables.NewTable().Columns(
+		tables.NewTextColumn("total").Sum("tasks", "amount"),
+		tables.NewTextColumn("low").Min("tasks", "amount"),
+		tables.NewTextColumn("high").Max("tasks", "amount"),
+	))
+	cases := schemaReadCases(t)
+	cases.Tasks = []db.Values{
+		{"id": 1, "project_id": 1, "amount": int64(9007199254740993)},
+		{"id": 2, "project_id": 1, "amount": int64(9007199254740997)},
+	}
+	var queries []string
+	client := cases.client(t, &queries, projects, projects.GetTable())
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "18014398509481990").
+		AssertProp("page.schema.0.props.records.0.cells.1.props.state", "9007199254740993").
+		AssertProp("page.schema.0.props.records.0.cells.2.props.state", "9007199254740997")
+}
+
+func TestResourceSubjectDefersAndSharesAuthorizedReadsOnTheRequestedBranch(t *testing.T) {
+	projects := displayProjects().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("organization.name"), filament.NewAttribute("organization.email"), filament.NewAttribute("budget"),
+	}).AuthorizeRecordUsing(func(_ context.Context, record *displayProject) error {
+		if record.Budget != 60 {
+			return auth.DenyAsNotFound()
+		}
+
+		return nil
+	})
+	var queries []string
+	client := schemaReadCases(t).client(t, &queries, projects, schemas.NewSection("Details").Key("details").Schema(filament.NewSchema(
+		infolists.NewTextEntry("organization.name"), infolists.NewTextEntry("organization.email"),
+		infolists.NewTextEntry("funded").Requires("budget").State(func(ctx *filament.Context) (any, error) {
+			values, err := ctx.Subject[map[string]any]()
+			return len(*values) == 1 && (*values)["budget"] == int64(60), err
+		}),
+		infolists.NewTextEntry("nested").Key("nested").LazyLoaded(true).Subject(projects.GetRecordSubject(2)).Requires(func(*filament.Context) ([]string, error) {
+			panic("nested lazy entry read before requested")
+		}),
+	).Subject(projects.GetRecordSubject(1)).LazyLoaded(true)))
+	client.Get(editPage).AssertOK()
+	if len(queries) != 0 {
+		t.Fatalf("read before load: %v", queries)
+	}
+	request := call("details", "filament:load", nil, nil)
+	client.PostJSON(editPage, request).AssertOK().AssertSee("North").AssertSee("north@example.com").AssertDontSee("budget").AssertJSONPath("result.schema.2.props.state", true)
+	if len(queries) != 2 || displayScans["North"] != 1 {
+		t.Fatalf("expected one authorized lookup and one related read: %v", queries)
+	}
+	if _, err := db.Table("schema_projects").WhereEq("id", 1).Update(client.Context(), db.Values{"budget": 0}); err != nil {
+		t.Fatal(err)
+	}
+	queries = nil
+	client.PostJSON(editPage, request).AssertNotFound()
+	if len(queries) != 1 {
+		t.Fatalf("read a relationship after denial: %v", queries)
+	}
+}
+
+func TestResourceTableInputsStayPrivateAndRespectTheRegisteredList(t *testing.T) {
+	for _, test := range []struct {
+		allowed, capped bool
+	}{{true, false}, {false, false}, {true, true}} {
+		projects := filament.NewResource[displayProject]().Slug("projects").Attributes([]filament.ResourceAttribute{
+			filament.NewAttribute("name"), filament.NewAttribute("budget").Readable(test.allowed),
+			filament.NewAttribute("organization_id"), filament.NewAttribute("organization.name"),
+		}).Table(tables.NewTable().Columns(
+			tables.NewTextColumn("name"),
+			tables.NewTextColumn("funded").Requires("status").Requires(func(*filament.Context) ([]string, error) {
+				return []string{"budget", "organization_id", "organization.name"}, nil
+			}).State(func(_ *filament.Context, record filament.Record) (any, error) {
+				if record.Attributes["organization_id"] != nil || record.Attributes["organization.name"] != nil {
+					return nil, fmt.Errorf("exposed hidden key or undeclared relationship: %v", record.Attributes)
+				}
+
+				return record.Attributes["budget"] == int64(60), nil
+			}),
+			tables.NewTextColumn("summary").State(func(_ *filament.Context, record filament.Record) (any, error) {
+				return len(record.Attributes), nil
+			}),
+		))
+		if test.capped {
+			projects.List(filament.NewRecordList().Only("name"))
+		}
+		var queries []string
+		client := schemaReadCases(t).client(t, &queries, projects, projects.GetTable().LazyLoaded(true),
+			projects.GetTable().Key("other").LazyLoaded(true).Columns(tables.NewTextColumn("name").Requires(func(*filament.Context) ([]string, error) {
+				panic("planned another table")
+			})))
+		client.Get(editPage).AssertOK().AssertPropMissing("page.schema.0.props.records")
+		if len(queries) != 0 {
+			t.Fatalf("read before load: %v", queries)
+		}
+		want := test.allowed && !test.capped
+		client.PostJSON(editPage, call("projects", "filament:load", nil, nil)).AssertOK().AssertDontSee("budget").
+			AssertJSONPath("result.props.records.0.cells.1.props.state", want).
+			AssertJSONPath("result.props.records.0.cells.2.props.state", 1)
+		if len(queries) != 2 || strings.Contains(queries[1], "budget") != want || strings.Contains(queries[1], "organization_id") {
+			t.Fatalf("unexpected reads: %v", queries)
+		}
+	}
+}
+
+func TestResourceSummariesRespectRelatedTenantOwnership(t *testing.T) {
+	organizations := filament.NewResource[organization]().ScopeToTenant(false).
+		Relationships(filament.NewRelationship[tenantProject]("projects")).
+		Table(tables.NewTable().Columns(
+			tables.NewTextColumn("total").Counts("projects"),
+			tables.NewTextColumn("any").Exists("projects"),
+			tables.NewTextColumn("first").Min("projects", "id"),
+			tables.NewTextColumn("last").Max("projects", "id"),
+			tables.NewTextColumn("mean").Avg("projects", "id"),
+			tables.NewTextColumn("sum").Sum("projects", "id"),
+		))
+	page := filament.NewPage("projects").Content([]filament.Component{organizations.GetTable()})
+	panel := func(id string) *filament.Panel {
+		return filament.NewPanel(id).CanAccessPanel[tenantMember](true).Tenant[organization]().Resources(organizations).Pages(page)
+	}
+	client := newClient(t,
+		panel("app").TenantSlugAttribute("slug").ScopeModelToTenantOwnershipRelationship[tenantProject]("sponsor"),
+		panel("shared"),
+	).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	for _, visit := range cases.EagerLoads {
+		response := client.Get(visit.Path).AssertOK()
+		for index, ids := range visit.ProjectsByOrganization {
+			prefix := fmt.Sprintf("page.schema.0.props.records.%d.cells.", index)
+			response.AssertProp(prefix+"0.props.state", len(ids)).AssertProp(prefix+"1.props.state", len(ids) > 0)
+			if len(ids) > 0 {
+				var sum int64
+				for _, id := range ids {
+					sum += id
+				}
+				response.AssertProp(prefix+"2.props.state", ids[0]).AssertProp(prefix+"3.props.state", ids[len(ids)-1]).
+					AssertProp(prefix+"4.props.state", float64(sum)/float64(len(ids))).AssertProp(prefix+"5.props.state", sum)
+			}
+		}
+	}
+}

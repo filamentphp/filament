@@ -13,7 +13,6 @@ import (
 
 	"go.laravel.com/db"
 	"go.laravel.com/model"
-	"go.laravel.com/pagination"
 )
 
 // ListOptions requests a page of a list. Zero values use the default list,
@@ -363,6 +362,7 @@ type listRead struct {
 type resolvedList struct {
 	definition *RecordList
 	fields     map[string]resourceField
+	inputs     map[string][]string
 	filters    []ListFilter
 	options    ListOptions
 	sizes      []int
@@ -432,7 +432,7 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 	}
 	available := map[string]ListFilter{}
 	for _, filter := range filters {
-		if _, ok := selection.fields[filter.Column()]; !ok {
+		if field, ok := selection.fields[filter.Column()]; !ok || field.related != nil {
 			continue
 		}
 		if read.describe {
@@ -555,7 +555,7 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 		if err != nil {
 			return err
 		}
-		if _, readable := fields[column]; column != "" && !readable {
+		if field, readable := fields[column]; column != "" && (!readable || field.related != nil) {
 			return errors.New("filament: the default sort must be readable on the list")
 		}
 		if requestedSort == "" {
@@ -624,7 +624,7 @@ func (r *RecordList) defaultOrder(ctx context.Context) (string, db.Direction, er
 }
 
 func (r *RecordList) canSort(ctx context.Context, attribute *Attribute) (bool, error) {
-	if attribute == nil || attribute.sortable == nil || r.sorts != nil && !slices.Contains(r.sorts, attribute.name) {
+	if attribute == nil || attribute.sortable == nil || strings.Contains(attribute.name, ".") || r.sorts != nil && !slices.Contains(r.sorts, attribute.name) {
 		return false, nil
 	}
 
@@ -651,7 +651,7 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 	return query, nil
 }
 
-func (s *resolvedList) paginate[T any](ctx context.Context, query *model.Builder[T], key string) (*pagination.Paginator[T], error) {
+func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builder[T], key string) (*model.Builder[T], error) {
 	query, err := s.filteredQuery(ctx, query)
 	if err != nil {
 		return nil, err
@@ -668,7 +668,7 @@ func (s *resolvedList) paginate[T any](ctx context.Context, query *model.Builder
 		query = query.OrderByDirection(key, direction)
 	}
 
-	return query.Paginate(ctx, pagination.Page{Number: options.Page, Size: options.PerPage})
+	return query, nil
 }
 
 func applyListConditions[T any](ctx context.Context, query *model.Builder[T], conditions []listCondition) (*model.Builder[T], error) {

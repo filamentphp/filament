@@ -6,6 +6,7 @@ use std::sync::Arc;
 use laravel::model::{Field, Model};
 
 use super::{AttributeName, Rule};
+use crate::tables::Table;
 
 /// A model field offered by a resource.
 #[derive(Debug)]
@@ -100,6 +101,7 @@ pub(super) struct Selected<M: Model> {
     pub sortable: BTreeSet<&'static str>,
 }
 
+#[derive(Clone)]
 pub(super) struct SelectedField<M: Model> {
     pub column: &'static Field<M>,
     pub value_type: Option<TypeId>,
@@ -107,11 +109,38 @@ pub(super) struct SelectedField<M: Model> {
 
 impl<A> Attributes<A> {
     pub(super) fn selected<M: Model>(
-        attributes: Option<&Self>,
+        (attributes, table): (Option<&Self>, Option<&Table<A>>),
         access: &A,
         only: Option<&[AttributeName<&str>]>,
         check_sort: impl Fn(&str) -> bool,
     ) -> laravel::Result<Selected<M>> {
+        let mut sortable = BTreeSet::new();
+        let mut fields = Vec::new();
+        Self::readable::<M>(attributes, access, only, |attribute| {
+            let name = attribute.field.name;
+            if name.contains('.') || table.is_some_and(|table| table.has_aggregate(name)) {
+                return Ok(());
+            }
+            if check_sort(name)
+                && attribute
+                    .sortable
+                    .as_ref()
+                    .is_some_and(|rule| (rule.0)(access))
+            {
+                sortable.insert(name);
+            }
+            fields.push(SelectedField::new(attribute.field)?);
+            Ok(())
+        })?;
+        Ok(Selected { fields, sortable })
+    }
+
+    pub(super) fn readable<M: Model>(
+        attributes: Option<&Self>,
+        access: &A,
+        only: Option<&[AttributeName<&str>]>,
+        mut visit: impl FnMut(&Attribute<A>) -> laravel::Result<()>,
+    ) -> laravel::Result<()> {
         if let Some(names) = only {
             for name in names {
                 name.resolve::<M>()?;
@@ -125,8 +154,6 @@ impl<A> Attributes<A> {
             .or_else(|| attributes.map(|attributes| attributes.fixed.as_slice()))
             .unwrap_or_default();
         let mut seen = BTreeSet::new();
-        let mut sortable = BTreeSet::new();
-        let mut fields = Vec::new();
         for group in groups {
             let allowed = (group.readable.0)(access);
             for attribute in &group.attributes {
@@ -142,30 +169,42 @@ impl<A> Attributes<A> {
                 {
                     continue;
                 }
-                if check_sort(name)
-                    && attribute
-                        .sortable
-                        .as_ref()
-                        .is_some_and(|rule| (rule.0)(access))
-                {
-                    sortable.insert(attribute.field.name);
-                }
-                let mut columns = M::META.columns.iter().filter(|column| column.field == name);
-                let field = columns.next().ok_or_else(|| {
-                    laravel::Error::msg(format!("unknown resource attribute [{name}]"))
-                })?;
-                if columns.next().is_some() {
-                    return Err(laravel::Error::msg(format!(
-                        "resource attribute [{name}] maps to multiple columns"
-                    )));
-                }
-                fields.push(SelectedField {
-                    column: field,
-                    value_type: attribute.field.value_type,
-                });
+                visit(attribute)?;
             }
         }
-        Ok(Selected { fields, sortable })
+        Ok(())
+    }
+
+    pub(super) fn names<M: Model>(
+        &self,
+        access: &A,
+        only: Option<&[AttributeName<&str>]>,
+    ) -> laravel::Result<Vec<AttributeName>> {
+        let mut names = Vec::new();
+        Self::readable::<M>(Some(self), access, only, |attribute| {
+            names.push(attribute.field);
+            Ok(())
+        })?;
+        Ok(names)
+    }
+}
+
+impl<M: Model> SelectedField<M> {
+    pub(super) fn new(attribute: AttributeName) -> laravel::Result<Self> {
+        let name = attribute.resolve::<M>()?;
+        let mut columns = M::META.columns.iter().filter(|column| column.field == name);
+        let column = columns
+            .next()
+            .ok_or_else(|| laravel::Error::msg(format!("unknown resource attribute [{name}]")))?;
+        if columns.next().is_some() {
+            return Err(laravel::Error::msg(format!(
+                "resource attribute [{name}] maps to multiple columns"
+            )));
+        }
+        Ok(Self {
+            column,
+            value_type: attribute.value_type,
+        })
     }
 }
 

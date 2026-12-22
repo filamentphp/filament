@@ -12,10 +12,12 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\Items;
+use Filament\Infolists\Components\Entry;
 use Filament\Realtime;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
+use Filament\Subject\DisplaySubject;
 use Filament\Subject\SubjectScope;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\Support\Htmlable;
@@ -551,6 +553,30 @@ class Tree
         return $values;
     }
 
+    private function planDisplayReads(ResolvedComponent $entry, Context $context, FormState $state, DisplaySubject $source): void
+    {
+        if ($entry->subject?->instance !== $source || $entry->component->hasLazyLoadingConfiguration() || $entry->displayHidden !== null) {
+            return;
+        }
+
+        $entry->displayHidden = $entry->isServerHidden($context, $state);
+
+        if ($entry->displayHidden) {
+            return;
+        }
+
+        if ($entry->component instanceof Entry) {
+            $entry->displayPaths = $entry->component->displayAttributes($entry->context($context, $state));
+            $source->request($entry->displayPaths);
+        }
+
+        if ($entry->lazySchema === null) {
+            foreach ($this->children[$entry->location] ?? [] as $child) {
+                $this->planDisplayReads($child, $context, $state, $source);
+            }
+        }
+    }
+
     /**
      * @param  array<string, list<string>>  $formFill
      * @param  array<string, mixed>  $parentProps
@@ -559,8 +585,15 @@ class Tree
     public function render(Context $context, FormState $state, ?ResolvedComponent $parent = null, array $formFill = [], array $parentProps = []): array
     {
         $nodes = [];
+        $children = $this->children[$parent->location ?? ''] ?? [];
 
-        foreach ($this->children[$parent->location ?? ''] ?? [] as $entry) {
+        foreach ($children as $entry) {
+            if (($source = $entry->subject?->instance) instanceof DisplaySubject) {
+                $this->planDisplayReads($entry, $context, $state, $source);
+            }
+        }
+
+        foreach ($children as $entry) {
             if ($entry->component instanceof Item) {
                 $components = array_filter($this->children[$entry->location] ?? [], static fn (ResolvedComponent $child): bool => ! $child->component instanceof Slot);
                 $parent?->component->validateItemSchema(count($components), $parentProps);
@@ -666,7 +699,10 @@ class Tree
             $node['key'] = $entry->key;
         }
 
-        if ($entry->isServerHidden($context, $state)) {
+        $hidden = $entry->displayHidden ?? $entry->isServerHidden($context, $state);
+        $entry->displayHidden = null;
+
+        if ($hidden) {
             return [...$node, 'hidden' => true, 'props' => (object) []];
         }
 
@@ -728,6 +764,12 @@ class Tree
 
         if ($component instanceof Item) {
             $here = $here->inside((string) $component->getKey())->withItem((string) $component->getKey(), $component->getIndex());
+        }
+
+        if ($component instanceof Entry && ($source = $entry->subject?->instance) instanceof DisplaySubject) {
+            $paths = $entry->displayPaths === false ? $component->displayAttributes($here) : $entry->displayPaths;
+            $entry->displayPaths = false;
+            $here = $here->withSubjectScope(new SubjectScope(null, $paths === [] ? [] : $source->read($paths), $entry->subject->parent));
         }
 
         if ($component instanceof HasDisplayItems) {

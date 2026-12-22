@@ -271,7 +271,8 @@ class RecordList
         return (static::class !== self::class) && (new ReflectionMethod($this, $method)->getDeclaringClass()->getName() !== self::class);
     }
 
-    private function hasExplicitOnly(): bool
+    /** @internal */
+    public function hasExplicitOnly(): bool
     {
         return ($this->only !== null) || $this->overrides('getOnly') || ((! $this->inferredDefaults) && $this->defaults?->hasExplicitOnly());
     }

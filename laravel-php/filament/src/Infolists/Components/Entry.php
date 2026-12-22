@@ -11,6 +11,7 @@ use Filament\Infolists\Concerns\HasEntryName;
 use Filament\Infolists\Concerns\HasEntrySlots;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Slot;
+use Filament\Subject\HasRequiredAttributes;
 use LogicException;
 use ReflectionMethod;
 use stdClass;
@@ -21,6 +22,7 @@ abstract class Entry extends Component
         getSlots as getEntrySlots;
     }
     use HasEntrySlots;
+    use HasRequiredAttributes;
 
     protected bool $hasState = false;
 
@@ -47,6 +49,22 @@ abstract class Entry extends Component
 
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $shouldOpenUrlInNewTab = false;
+
+    /**
+     * @return list<string> | null
+     *
+     * @internal
+     */
+    public function displayAttributes(Context $context): ?array
+    {
+        $required = $this->getRequiredAttributes($context);
+
+        if ($this->hasState) {
+            return $required ?? ($this->state instanceof Closure ? null : []);
+        }
+
+        return ($context->getEntryScope()['fromState'] ?? false) ? ($required ?? []) : [$this->getEntryPath($context), ...($required ?? [])];
+    }
 
     /** @param string | int | float | bool | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null $state */
     public function state(mixed $state): static

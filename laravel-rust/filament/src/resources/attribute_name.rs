@@ -4,6 +4,35 @@ use std::any::TypeId;
 #[cfg(feature = "database")]
 use laravel::model::{Column, Model};
 
+use crate::Context;
+use crate::props::Prop;
+
+/// Fixed calculation inputs or a callback returning field names or typed columns.
+pub trait IntoRequirements<Kind> {
+    #[doc(hidden)]
+    fn requirements(self) -> Prop<Vec<AttributeName>>;
+}
+
+impl<I: IntoAttributeNames<'static, Kind>, Kind> IntoRequirements<(Kind,)> for I {
+    fn requirements(self) -> Prop<Vec<AttributeName>> {
+        Prop::fixed(self.into_attribute_names())
+    }
+}
+
+impl<F, Fut, I, Kind> IntoRequirements<(Fut, I, Kind)> for F
+where
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<I>> + Send + 'static,
+    I: IntoAttributeNames<'static, Kind>,
+{
+    fn requirements(self) -> Prop<Vec<AttributeName>> {
+        Prop::from(move |context| {
+            let future = self(context);
+            async move { Ok(future.await?.into_attribute_names()) }
+        })
+    }
+}
+
 /// A Rust field name or a column from the resource's model.
 /// If several fields map to the same column, converting the column panics.
 /// Pass the field name as a string instead.

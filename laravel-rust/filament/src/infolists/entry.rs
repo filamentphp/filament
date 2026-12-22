@@ -7,9 +7,24 @@ use super::text_entry::{DateFormat, TextSettings};
 use super::{Presentation, subject_value};
 use crate::actions::Action;
 use crate::expression::Node;
+#[cfg(feature = "database")]
+use crate::forms::BoxFuture;
 use crate::props::{Prop, Props, browser_number, non_empty};
+use crate::resources::{AttributeName, IntoRequirements};
 use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent, NodeProps};
 use crate::{Alignment, Context};
+
+#[cfg(feature = "database")]
+pub(crate) trait ReadDisplay: Send + Sync {
+    fn read<'a>(
+        &'a self,
+        context: &'a Context,
+        names: Option<&'a [AttributeName<&'a str>]>,
+    ) -> BoxFuture<'a, Value>;
+}
+
+#[cfg(feature = "database")]
+pub(crate) struct DisplaySubject(pub(crate) Box<dyn ReadDisplay>);
 
 /// Adds a labelled, read-only value to a custom component. For plain text, use
 /// [`TextEntry`](super::TextEntry).
@@ -37,6 +52,7 @@ impl Entry {
             settings: Settings {
                 presentation: Presentation::new(path.into()),
                 state: State::Inherited,
+                requirements: None,
                 default: Prop::fixed(Value::Null),
                 alignment: Alignment::Start.into(),
                 tooltip: Prop::fixed(String::new()),
@@ -71,6 +87,20 @@ impl Entry {
         self.with_state(State::Setting(state.into()))
     }
 
+    /// Selects the readable attributes for this calculation's display subject.
+    #[must_use]
+    pub fn requires<Kind>(mut self, names: impl IntoRequirements<Kind>) -> Self {
+        self.settings.requirements = Some(names.requirements());
+        self
+    }
+
+    /// Restores the default subject selection.
+    #[must_use]
+    pub fn without_requires(mut self) -> Self {
+        self.settings.requirements = None;
+        self
+    }
+
     pub(super) fn with_state(mut self, state: State) -> Self {
         self.settings.state = state;
         self
@@ -94,7 +124,7 @@ impl Entry {
     pub async fn resolve_state(&self, context: &Context) -> laravel::Result<Value> {
         let mut context = context.clone();
         context.entry_state = None;
-        Ok(self.settings.resolve_state(&context).await?.state)
+        Ok(self.settings.resolve_state(&mut context).await?.state)
     }
 
     /// Sets the label. Blank text falls back to the last path segment as a field label.
@@ -384,6 +414,20 @@ macro_rules! entry_builders {
             open_url_in_new_tab: bool,
         );
         impl $type {
+            /// Selects the readable attributes for this calculation's display subject.
+            #[must_use]
+            pub fn requires<Kind>(mut self, names: impl $crate::resources::IntoRequirements<Kind>) -> Self {
+                self.component = self.component.requires(names);
+                self
+            }
+
+            /// Restores the default subject selection.
+            #[must_use]
+            pub fn without_requires(mut self) -> Self {
+                self.component = self.component.without_requires();
+                self
+            }
+
             /// Adds an action beside the hint, or a closure that works it out. Each call adds
             /// another.
             #[must_use]
@@ -559,6 +603,7 @@ pub(super) enum State {
 pub(super) struct Settings {
     presentation: Presentation,
     state: State,
+    requirements: Option<Prop<Vec<AttributeName>>>,
     default: Prop<Value>,
     alignment: Prop<Alignment>,
     pub(super) tooltip: Prop<String>,
@@ -574,7 +619,41 @@ pub(super) struct Settings {
 }
 
 impl Settings {
-    async fn resolve_state(&self, context: &Context) -> laravel::Result<ResolvedState> {
+    #[cfg(feature = "database")]
+    async fn display_context(&self, context: &Context) -> laravel::Result<Option<Context>> {
+        let Some(subject) = context
+            .subject_instance()
+            .and_then(|subject| subject.downcast::<DisplaySubject>().ok())
+        else {
+            return Ok(None);
+        };
+        let mut names = match &self.requirements {
+            Some(requirements) => Some(requirements.resolve(context).await?),
+            None if matches!(&self.state, State::Setting(state) if !state.is_local()) => None,
+            None => Some(Vec::new()),
+        };
+        let path;
+        if matches!(self.state, State::Inherited) && !context.entry_scope.from_state {
+            let field = &self.presentation.path;
+            path = context
+                .entry_scope
+                .subject_path
+                .as_ref()
+                .map_or_else(|| field.clone(), |prefix| format!("{prefix}.{field}"));
+            names.get_or_insert_default().push(path.as_str().into());
+        }
+        let value = match names.as_deref() {
+            Some([]) => json!({}),
+            selection => subject.0.read(context, selection).await?,
+        };
+        Ok(Some(context.clone().with_fresh_record(value)))
+    }
+
+    async fn resolve_state(&self, context: &mut Context) -> laravel::Result<ResolvedState> {
+        #[cfg(feature = "database")]
+        if let Some(display) = self.display_context(context).await? {
+            *context = display;
+        }
         let path = &self.presentation.path;
         let (mut state, state_path) = if let State::Setting(state) = &self.state {
             (state.resolve(context).await?, None)

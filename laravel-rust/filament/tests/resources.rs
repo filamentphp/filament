@@ -5,6 +5,8 @@ mod api;
 #[path = "resources/bulk.rs"]
 mod bulk;
 mod common;
+#[path = "resources/display.rs"]
+mod display;
 #[path = "resources/receipts.rs"]
 mod receipts;
 
@@ -1855,12 +1857,18 @@ async fn a_resource_table_reads_its_bound_columns_and_text_filters_keep_the_colu
             .await
             .assert_inertia()
             .equals("page.schema.0.props.columns.0.sortable", false)
-            .equals("page.schema.0.props.columns.3.sortable", true)
+            .equals(
+                "page.schema.0.props.columns",
+                json!([
+                    {"name":"name", "label":"Name", "sortable":false},
+                    {"name":"budget", "label":"Budget", "sortable":false},
+                    {"name":"active", "label":"Active", "sortable":false},
+                ]),
+            )
             .equals(
                 "page.schema.1.props.columns",
                 json!([
                     {"name":"name", "label":"Name", "sortable":false},
-                    {"name":"status", "label":"Status", "sortable":false},
                 ]),
             );
         let call =
@@ -1879,6 +1887,12 @@ async fn a_resource_table_reads_its_bound_columns_and_text_filters_keep_the_colu
         for (component, arguments, field) in [
             ("custom", json!({"sort":"name"}), "sort"),
             ("projects", json!({"sort":"name"}), "sort"),
+            ("projects", json!({"sort":"status"}), "sort"),
+            (
+                "projects",
+                json!({"filters":{"stage":"open"}}),
+                "filters.stage",
+            ),
             (
                 "projects",
                 json!({"filters":{"active":"wrong"}}),

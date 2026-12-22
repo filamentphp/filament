@@ -69,9 +69,80 @@ The returned table is an ordinary table, so a page may change any of its setting
 
 ### Inferring resource attributes and lists
 
-By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty. A resource table instead reads the attributes bound to its own columns, limited to the list's `Only()` selection.
+By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty, and limits what the resource table may read.
 
 The default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
+
+### Displaying data from relationships
+
+Use dot notation to display a `belongs_to` or `has_one` attribute. On the registered resource, list the relationships the caller may read using `Relationships()`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+type Owner struct {
+	ID int64
+	Name string
+}
+
+type Task struct {
+	ID, ProjectID, Hours int64
+}
+
+type Project struct {
+	ID, OwnerID int64
+	Name string
+	Owner *Owner `model:"belongs_to"`
+	Tasks []Task `model:"has_many"`
+}
+
+func Projects() *filament.Resource[Project] {
+	return filament.NewResource[Project]().
+		Relationships(
+			filament.NewRelationship[Owner]("owner"),
+			filament.NewRelationship[Task]("tasks"),
+		).
+		Table(tables.NewTable().
+			Columns(
+				tables.NewTextColumn("name"),
+				tables.NewTextColumn("owner.name"),
+				tables.NewTextColumn("tasks_count").
+					Counts("tasks"),
+			))
+}
+```
+
+Scope each direct relationship to the records the caller may see, including [tenant ownership](../panels/tenancy) for tenant-specific models. Standalone queries and relationships the resource doesn't allow leave related columns blank.
+
+If you set `Attributes()` explicitly, include `owner.name` and `tasks_count` in the allowed attributes. These names authorize display only: `Find()`, `Paginate()` and the API omit them and don't load the relationships.
+
+`Relationships()` also accepts a `func(context.Context) ([]filament.Relationship, error)`. Use `WithoutRelationships()` to remove all declarations.
+
+#### Counting relationships
+
+`Counts("tasks")` counts tasks without loading them. To count only open tasks, declare `OpenTasks []Task` with the tag `model:"has_many,scope=Open"`, define the `Open` scope on `Task` and allow `open_tasks` on the resource.
+
+#### Determining relationship existence
+
+Use `Exists("tasks")` to check whether the project has any tasks.
+
+#### Aggregating relationships
+
+Use `Avg()`, `Max()`, `Min()` or `Sum()` to summarize a numeric column:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("tasks_sum_hours").
+	Sum("tasks", "hours")
+```
+
+<DynamicSetting language="go" methods="Counts() Exists() Avg() Max() Min() Sum()" expressions="none" />
+
+Each column displays one aggregate. The last aggregate replaces the previous one. Apply constraints on the relationship itself, and use `WithoutAggregate()` to restore the column's attribute binding.
 
 ### Filtering and sorting records
 
@@ -181,6 +252,33 @@ tables.NewTextColumn("reference").
 		return fmt.Sprintf("P-%v", record.Key), nil
 	})
 ```
+
+### Loading attributes for a calculation
+
+Use `Requires()` to read additional attributes in a column without adding them to other columns or the resource's response:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTextColumn("over_budget").
+	Requires("budget", "spent").
+	State(func(ctx *filament.Context, record filament.Record) (any, error) {
+		budget, hasBudget := record.Attributes["budget"].(int64)
+		spent, hasSpent := record.Attributes["spent"].(int64)
+		if !hasBudget || !hasSpent {
+			return nil, nil
+		}
+
+		return spent > budget, nil
+	})
+```
+
+<DynamicSetting language="go" methods="Requires()" expressions="none" />
+
+Filament omits attributes excluded by the model, the resource's read rules or an explicit `Only()` on the list. Use `WithoutRequires()` to remove the column's additional inputs.
 
 ## Opening records
 

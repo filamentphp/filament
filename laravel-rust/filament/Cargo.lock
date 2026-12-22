@@ -1599,6 +1599,7 @@ dependencies = [
  "jsonschema",
  "laravel-rust",
  "laravel-rust-core",
+ "laravel-rust-database",
  "laravel-rust-http",
  "percent-encoding",
  "proc-macro2",

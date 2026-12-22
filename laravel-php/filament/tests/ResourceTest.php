@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Filament\Contracts\HasLabel;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Api;
@@ -14,7 +15,9 @@ use Filament\Resources\InvalidSelection;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Schema;
 use Filament\Schemas\Components\EmptyState;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -26,6 +29,7 @@ use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Support\Arr;
@@ -40,6 +44,8 @@ class Project extends Model
 {
     protected $hidden = ['organization_id'];
 
+    protected $casts = ['name' => 'string'];
+
     public function getLabelAttribute(): string
     {
         return "{$this->name} ({$this->status})";
@@ -50,13 +56,23 @@ class Project extends Model
         return $this->belongsTo(Organization::class);
     }
 
+    public function tasks(): HasMany
+    {
+        return $this->hasMany(Task::class);
+    }
+
     public function getOrganizationNameAttribute(): string
     {
         return $this->organization->name;
     }
 }
 
-class Organization extends Model {}
+class Organization extends Model
+{
+    protected $casts = ['name' => 'string'];
+}
+
+class Task extends Model {}
 
 enum ProjectStatus: string implements HasLabel
 {
@@ -1211,14 +1227,158 @@ it('checks both the group and attribute and rejects duplicate declarations', fun
     expect(static fn () => $projects->find(1))->toThrow(LogicException::class);
 });
 
+it('keeps `requires()` inputs private to the calculation and respects attribute access', function (bool $allowed): void {
+    $projects = Resource::make(Project::class)
+        ->attributes([Attribute::make('name'), Attribute::make('budget')->readable($allowed), Attribute::make('status')->readable(false)])
+        ->table(Table::make()->columns([
+            TextColumn::make('name'),
+            TextColumn::make('funded')
+                ->requires(['status'])
+                ->requires(static fn (TextColumn $column): array => $column->getName() === 'funded' ? ['budget'] : [])
+                ->state(static fn (Record $record): bool => ($record->attributes['budget'] ?? 0) > 50),
+            TextColumn::make('summary')->state(static fn (Record $record): string => implode(':', $record->attributes)),
+            TextColumn::make('status'),
+        ]));
+
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.1.props.state', $allowed)
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.2.props.state', 'Oak')
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.3.props.state', null)
+        ->assertDontSee('budget');
+    expect($projects->paginate()->first()->attributes)->toBe(['name' => 'Oak']);
+})->with([true, false]);
+
+it('plans only the table requested by `filament:load`', function (): void {
+    $projects = Resource::make(Project::class)->table(Table::make()->columns([
+        TextColumn::make('name'),
+        TextColumn::make('funded')->requires(['budget'])->state(static fn (Record $record): bool => $record->attributes['budget'] > 50),
+    ]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
+        $projects->getTable()->lazyLoaded(),
+        $projects->getTable()->key('other')->lazyLoaded()->columns([
+            TextColumn::make('status')->requires(static fn (): never => throw new LogicException('Unrequested table.')),
+        ]),
+    ])])->register();
+
+    DB::enableQueryLog();
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()->assertJsonMissingPath('props.page.schema.0.props.records');
+    expect(DB::getQueryLog())->toBeEmpty();
+
+    $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'filament:load'])->assertOk()
+        ->assertJsonPath('result.props.records.0.cells.1.props.state', true);
+    expect(DB::getQueryLog())->toHaveCount(2);
+});
+
+it('keeps display relationships and counts out of ordinary resource reads', function (): void {
+    DB::statement('alter table projects add column tasks_count integer default 987654');
+    $projects = Resource::make(Project::class)
+        ->relationships(['organization', 'tasks'])
+        ->attributes([Attribute::make('name'), Attribute::make('organization.name'), Attribute::make('tasks_count')])
+        ->table(Table::make()->columns([
+            TextColumn::make('name'),
+            TextColumn::make('organization.name'),
+            TextColumn::make('tasks_count')->counts('tasks'),
+        ]));
+
+    expect($projects->find(1)->attributes)->toBe(['name' => 'Oak'])
+        ->and($projects->paginate()->first()->attributes)->toBe(['name' => 'Oak']);
+
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
+        TextEntry::make('tasks_count')->subject($projects->getRecordSubject(1)),
+        $projects->getTable()->columns([
+            TextColumn::make('copy')->requires(['tasks_count'])->state(static fn (Record $record): int => $record->attributes['tasks_count'] ?? 0),
+        ]),
+    ])])->register();
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('987654')
+        ->assertJsonPath('props.page.schema.1.props.records.0.cells.0.props.state', 0);
+});
+
+it('loads only requested relationships and aggregates for the whole page', function (int $size, bool $owners, bool $tasks, array $first): void {
+    $fixture = json_decode(file_get_contents(__DIR__ . '/../../../conformance/schema-reads.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table organizations (id integer primary key, name text, email text)');
+    DB::table('organizations')->insert($fixture['organizations']);
+    DB::statement('create table tasks (id integer primary key, project_id integer)');
+    DB::table('tasks')->insert($fixture['tasks']);
+    DB::statement("with recursive numbers(n) as (values(10) union all select n + 1 from numbers where n < 110)
+        insert into projects select n, 7, 1, 'Same', 'open', 123 from numbers");
+    $loaded = [];
+
+    foreach ([Project::class, Organization::class, Task::class] as $model) {
+        $model::retrieved(static function (Model $record) use (&$loaded): void {
+            $loaded[$record->getTable()][] = array_keys($record->getAttributes());
+        });
+    }
+    $columns = [TextColumn::make('name')];
+
+    if ($owners) {
+        $columns[] = TextColumn::make('organization.name');
+    }
+
+    if ($tasks) {
+        $columns[] = TextColumn::make('tasks_count')->counts('tasks');
+    }
+    $projects = Resource::make(Project::class)->relationships(['organization', 'tasks'])
+        ->table(Table::make()->columns($columns)->paginated([$size]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+    DB::enableQueryLog();
+    $response = $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()->assertDontSee('@example.com');
+    expect($response->json('props.page.schema.0.props.records.0.cells.*.props.state'))->toBe($first)
+        ->and(DB::getQueryLog())->toHaveCount($owners ? 3 : 2)
+        ->and($loaded['projects'])->toHaveCount($size)
+        ->and($loaded['projects'][0])->toHaveCount(2 + (int) $owners + (int) $tasks)
+        ->and($loaded['organizations'] ?? [])->toBe($owners ? array_fill(0, 2, ['id', 'name']) : [])
+        ->and($loaded['tasks'] ?? [])->toBeEmpty();
+})->with(array_map('array_values', json_decode(file_get_contents(__DIR__ . '/../../../conformance/schema-reads.json'), true, flags: JSON_THROW_ON_ERROR)['pages']));
+
+it('shares one authorized record and one organization only when the detail is requested', function (bool $embedded): void {
+    DB::statement('create table organizations (id integer primary key, name text, email text)');
+    DB::statement("insert into organizations values (7, 'North', 'north@example.com')");
+    $projects = Resource::make(Project::class)->relationships(['organization'])
+        ->attributes([Attribute::make('organization.name'), Attribute::make('organization.email'), Attribute::make('budget')])
+        ->authorizeRecordUsing(static fn (Project $record): bool => $record->budget === 60);
+    $components = [
+        Section::make('Details')->key('details')->schema(Schema::make()->lazyLoaded()->subject($projects->getRecordSubject(1))->components([
+            Section::make('Owner')->schema([TextEntry::make('organization.name')]),
+            Section::make('Contact')->schema([TextEntry::make('organization.email')]),
+            TextEntry::make('later')->key('later')->lazyLoaded()->requires(static fn (): never => throw new LogicException('Lazy entry.')),
+            Section::make('More')->key('more')->lazyLoaded()->schema([
+                TextEntry::make('status')->requires(static fn (): never => throw new LogicException('Deferred entry.')),
+            ]),
+            TextEntry::make('funded')
+                ->requires(['budget'])
+                ->state(static fn (array $subject): string => $subject === ['budget' => 60] ? 'Funded' : 'Unknown'),
+        ])),
+    ];
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content($components)])
+        ->embeddableSchemas([Schema::make('overview')->components($components)])->register();
+    DB::enableQueryLog();
+    $url = '/admin/overview';
+
+    if ($embedded) {
+        $url = $this->getJson('/admin/_schemas/overview')->assertOk()->json('methodsUrl');
+    } else {
+        $this->get($url, ['X-Inertia' => 'true'])->assertOk();
+    }
+    expect(DB::getQueryLog())->toBeEmpty();
+    $load = ['component' => 'details', 'method' => 'filament:load'];
+    $this->postJson($url, $load)->assertOk()->assertSee('North')->assertSee('north@example.com')->assertSee('Funded')->assertDontSee('budget');
+    expect(DB::getQueryLog())->toHaveCount(2);
+    DB::table('projects')->where('id', 1)->update(['budget' => 0]);
+    DB::flushQueryLog();
+    $this->postJson($url, $load)->assertNotFound();
+    expect(DB::getQueryLog())->toHaveCount(1);
+})->with([false, true]);
+
 it('counts matching rows and loads only the requested page', function (): void {
     $this->actingAs(new GenericUser(['id' => 1, 'tenant' => 1]));
     DB::table('projects')->delete();
     DB::statement("with recursive numbers(n) as (values(1) union all select n + 1 from numbers where n < 10000)
         insert into projects select n, n % 2, n % 3 != 0, 'Same', 'open', 123 from numbers");
-    $loaded = 0;
-    Project::retrieved(static function () use (&$loaded): void {
-        $loaded++;
+    $loaded = [];
+    Project::retrieved(static function (Project $project) use (&$loaded): void {
+        $loaded[] = array_keys($project->getAttributes());
     });
     $projects = Resource::make(Project::class)
         ->modifyQueryUsing(static fn (Builder $query, GenericUser $user) => $query->where('organization_id', $user->tenant))
@@ -1230,7 +1390,7 @@ it('counts matching rows and loads only the requested page', function (): void {
     $page = $projects->paginate(list: 'active', filters: ['status' => 'open'], sort: 'name', direction: 'desc', page: 40, perPage: 25);
 
     expect(DB::getQueryLog())->toHaveCount(2)
-        ->and($loaded)->toBe(25)
+        ->and($loaded)->toBe(array_fill(0, 25, ['id', 'name', 'status']))
         ->and($page->total())->toBe(3333)
         ->and($page->items()[0]->key)->toBe(7073);
 });

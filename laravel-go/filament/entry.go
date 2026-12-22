@@ -23,6 +23,7 @@ type EntryBase[Self any] struct {
 	emptyTooltip    Prop[string]
 	action          actionComponent
 	state           *entrySetting
+	requires        Prop[[]string]
 	fallback        entrySetting
 	alignment       Prop[Alignment]
 	tooltip         Prop[string]
@@ -99,6 +100,47 @@ func (e *EntryBase[Self]) State(state any) Self {
 	e.state = &setting
 
 	return e.self
+}
+
+type requiredInput interface {
+	string | func(*Context) ([]string, error)
+}
+
+func requiredAttributes[V requiredInput](attributes []V) Prop[[]string] {
+	if names, ok := any(attributes).([]string); ok {
+		return fixed(slices.Clone(names))
+	}
+	if len(attributes) != 1 {
+		panic("filament: Requires takes attribute names or one callback")
+	}
+
+	return NewProp[[]string](attributes[0])
+}
+
+// Requires limits the resource subject supplied to this entry's calculation.
+func (e *EntryBase[Self]) Requires[V requiredInput](attributes ...V) Self {
+	e.requires = requiredAttributes(attributes)
+
+	return e.self
+}
+
+// WithoutRequires restores the default inputs for this entry.
+func (e *EntryBase[Self]) WithoutRequires() Self {
+	e.requires = Prop[[]string]{}
+
+	return e.self
+}
+
+func (e *EntryBase[Self]) displayAttributes(ctx *Context) ([]string, error) {
+	names, err := e.requires.Resolve(ctx)
+	if e.state == nil && !ctx.where.entryScope.fromState {
+		return append([]string{join(ctx.where.entryScope.subjectPath, e.name)}, names...), err
+	}
+	if names == nil && (e.state == nil || !e.state.hasCallback()) {
+		names = []string{}
+	}
+
+	return names, err
 }
 
 // Default replaces missing, nil or blank state and takes the same inputs as [EntryBase.State].

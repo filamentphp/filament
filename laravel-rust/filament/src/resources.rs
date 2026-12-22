@@ -5,6 +5,8 @@ mod api;
 #[cfg(feature = "database")]
 mod attribute;
 mod attribute_name;
+#[cfg(feature = "database")]
+mod display;
 pub mod filters;
 #[cfg(feature = "database")]
 pub mod pages;
@@ -66,7 +68,11 @@ pub(crate) use api::{MEDIA_TYPE, open_api, valid_segment};
 use attribute::SelectedField;
 #[cfg(feature = "database")]
 pub use attribute::{Attribute, AttributeGroup, Attributes};
-pub use attribute_name::{AttributeName, IntoAttributeNames};
+pub use attribute_name::{AttributeName, IntoAttributeNames, IntoRequirements};
+#[cfg(feature = "database")]
+pub use display::IntoRelationships;
+#[cfg(feature = "database")]
+pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource};
 #[cfg(feature = "database")]
 pub(crate) use record_list::ListSource;
 #[cfg(feature = "database")]
@@ -213,6 +219,7 @@ pub struct Resource<M: Model, A> {
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
     attributes: Option<Attributes<A>>,
+    relationships: Option<Rule<A, display::Relationships<M>>>,
     table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
     embedded_table: Option<EmbeddedTable<M, A>>,
     table_access: Option<ResolveAccess<A>>,
@@ -243,6 +250,7 @@ impl<M: Model, A> Resource<M, A> {
             view_any: None,
             view: None,
             attributes: None,
+            relationships: None,
             table: None,
             embedded_table: None,
             table_access: None,
@@ -518,10 +526,14 @@ impl<M: Model, A> Resource<M, A> {
         table.read_resource::<M>(self.slug.clone(), list.map(str::to_owned))
     }
 
-    fn readable_attributes(&self) -> Option<&Attributes<A>> {
-        self.attributes
-            .as_ref()
-            .or_else(|| self.table.as_ref().map(|(table, _)| &table.attributes))
+    fn readable_attributes(&self) -> (Option<&Attributes<A>>, Option<&Table<A>>) {
+        let table = self.table.as_ref().map(|(table, _)| table.as_ref());
+        (
+            self.attributes
+                .as_ref()
+                .or_else(|| table.map(|table| &table.attributes)),
+            table,
+        )
     }
 
     /// Configures the default list, whose settings named lists inherit.
@@ -874,22 +886,13 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            if !self.resource.can_view_any(self.access).await? {
-                return Ok(None);
-            }
-
-            let query = self.resource.scoped(self.access, Some(&self.key))?;
-            let query = if self.use_write_connection {
-                query.use_write_connection()
-            } else {
-                query
-            };
-            let Some(model) = query.find(self.key).await? else {
+            let Some(model) = self
+                .resource
+                .find_viewable(self.access, self.key, self.use_write_connection)
+                .await?
+            else {
                 return Ok(None);
             };
-            if !self.resource.can_view(self.access, &model).await? {
-                return Ok(None);
-            }
 
             let attributes = Attributes::selected(
                 self.resource.readable_attributes(),

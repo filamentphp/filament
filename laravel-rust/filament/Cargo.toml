@@ -15,7 +15,7 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
 name = "filament"
 
 [features]
-database = ["laravel/database", "dep:laravel-core", "tokio/rt"]
+database = ["laravel/database", "dep:laravel-core", "dep:laravel-database", "tokio/rt"]
 s3 = ["laravel/s3", "dep:aws-config", "dep:aws-sdk-s3", "dep:aws-smithy-http-client", "dep:tokio"]
 
 [[test]]
@@ -54,6 +54,8 @@ jiff = "1.1"
 laravel = { version = "0.4", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
 # Laravel's typed request-local storage and HMAC helpers.
 laravel-core = { version = "=0.4.0", package = "laravel-rust-core", default-features = false, optional = true }
+# Laravel's query metadata exposes the owner key of a belongs-to relationship.
+laravel-database = { version = "=0.4.0", package = "laravel-rust-database", default-features = false, optional = true }
 # Type-erased identities, signed URL helpers and configured error status mappings aren't re-exported by `laravel`.
 laravel-http = { version = "=0.4.0", package = "laravel-rust-http", default-features = false }
 percent-encoding = "2"

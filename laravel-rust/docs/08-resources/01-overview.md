@@ -35,6 +35,8 @@ This example allows every caller to read every project in the model's query. Wit
 
 When you omit `attributes()`, `table()` makes the attributes bound to its columns available to `find()` and `paginate()`. Calling `attributes()` replaces that selection, even when the list is empty or a callback returns no attributes.
 
+[Related values and aggregates](../tables/overview#displaying-data-from-relationships) and extra inputs declared with `requires()` don't become resource attributes. Filament decodes complete models for Serde and access checks before passing only the selected values to the display.
+
 The table also supplies the default list's `only()` selection, filters, sort order and page sizes. Settings on `list()` override those defaults individually, and named lists inherit the result. `without_list()` removes those defaults from named lists without changing the resource's attributes.
 
 ## Choosing attributes

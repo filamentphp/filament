@@ -20,6 +20,8 @@ use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::Hint;
 
 pub use entry::Entry;
+#[cfg(feature = "database")]
+pub(crate) use entry::{DisplaySubject, ReadDisplay};
 pub use key_value_entry::KeyValueEntry;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
 pub use text_entry::{FormattedState, TextEntry};

@@ -16,6 +16,7 @@ use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
+use Filament\Resources\Resource;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Method;
@@ -42,6 +43,8 @@ class Table extends Component
     protected ?array $tableColumns = null;
 
     protected ?RecordList $defaults = null;
+
+    private ?string $listName = null;
 
     protected bool $isPaginated = false;
 
@@ -98,9 +101,10 @@ class Table extends Component
     }
 
     /** @internal */
-    public function listDefaults(RecordList $list): static
+    public function listDefaults(RecordList $list, ?string $name = null): static
     {
         $this->defaults = $list;
+        $this->listName = $name;
 
         return $this;
     }
@@ -318,7 +322,7 @@ class Table extends Component
         }
 
         try {
-            [$rows, $total, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage);
+            [$rows, $total, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening);
         } catch (InvalidSelection $exception) {
             throw ValidationException::withMessages(['arguments.' . $exception->field => $exception->getMessage()]);
         }
@@ -339,7 +343,7 @@ class Table extends Component
                 abort(404);
             }
 
-            $destination = $context->evaluate($url, $this, ['record' => $records[$key]]);
+            $destination = $context->evaluate($url, $this, ['record' => $selection->recordFor($records[$key])]);
 
             if (! is_string($destination) || ($destination === '')) {
                 abort(404);
@@ -362,7 +366,7 @@ class Table extends Component
             ], $columns),
             'records' => array_map(static fn (Record $record): array => [
                 'key' => (string) $record->key,
-                'cells' => array_map(static fn (Column $column): array => $column->render($context, $record), $columns),
+                'cells' => array_map(static fn (Column $column): array => $column->render($context, $selection->recordFor($record, $column->getName())), $columns),
             ], array_values($records)),
             'filters' => $this->renderFilters($context, $selection),
             'sort' => $sort, 'direction' => $direction, 'page' => $page, 'perPage' => $selection->perPage,
@@ -376,25 +380,87 @@ class Table extends Component
      * @param  array<string, mixed>  $filters
      * @return array{list<Record>, int, ListSelection}
      */
-    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage): array
+    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening): array
     {
         $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
 
         if ($this->query !== null) {
             $source = $context->evaluate($this->query, $this);
+            $resource = null;
+            $registeredTable = null;
+            $registeredList = null;
+
+            if ($source instanceof Resource) {
+                $resource = $source;
+                $resource->authorizeViewAny();
+                [$registeredTable, $registeredList] = $resource->resolveTableList($this->listName);
+                $source = $resource->scopedQuery($registeredList);
+            }
 
             if (! $source instanceof Builder) {
                 throw new LogicException('A table query must return an Eloquent builder.');
             }
 
             $query = $this->modelQuery(clone $source);
-            $attributes = $this->visibleAttributes($query->getModel(), $this->getBoundAttributes());
+            $bound = $this->getBoundAttributes();
+            $requested = $bound;
+            $requirements = [];
+            $aggregates = [];
 
-            if ($list->getOnly() !== null) {
-                $attributes = array_intersect_key($attributes, array_flip($list->getOnly()));
+            foreach ($opening ? [] : ($this->getColumns() ?? []) as $column) {
+                $paths = $column->getRequiredAttributes($context) ?? [];
+
+                if ($column->readsRelationship()) {
+                    $paths[] = $column->getName();
+                }
+
+                if (($aggregate = $column->getAggregate($context)) !== null) {
+                    $aggregates[$column->getName()] = $aggregate;
+                    $paths[] = $column->getName();
+                }
+
+                foreach ($paths as $name) {
+                    $requirements[$column->getName()][$name] = true;
+                    $requested[$name] ??= Attribute::make($name);
+                }
             }
+
+            $readable = $registeredTable !== null
+                ? $resource->readableTableAttributes($query->getModel(), $registeredTable, $requested, $aggregates)
+                : $this->visibleAttributes($query->getModel(), $requested);
+
+            if ($registeredList?->hasExplicitOnly() && ($only = $registeredList->getOnly()) !== null) {
+                $readable = array_intersect_key($readable, array_flip($only));
+            }
+
+            $attributes = array_intersect_key($readable, $bound);
+
+            if (($only = $list->getOnly()) !== null) {
+                $attributes = array_intersect_key($attributes, array_flip($only));
+            }
+
             $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns());
-            $results = $this->paginateQuery($query, $selection, $page, validateInput: true);
+            $selection->columnInputs = $requirements;
+            $inputs = clone $selection;
+            $inputs->attributes += array_diff_key($readable, $bound);
+            $inputs->aggregates = array_intersect_key($aggregates, $inputs->attributes);
+            $relationships = null;
+
+            foreach ($inputs->attributes as $name => $attribute) {
+                $relationship = $inputs->aggregates[$name][1] ?? (str_contains($name, '.') ? strrchr($name, '.', true) : null);
+
+                if ($relationship === null) {
+                    continue;
+                }
+
+                $relationships ??= $resource?->getRelationships() ?? [];
+
+                if (! in_array($relationship, $relationships, true)) {
+                    unset($inputs->attributes[$name], $inputs->aggregates[$name]);
+                }
+            }
+
+            $results = $this->paginateQuery($query, $inputs, $page, validateInput: true);
 
             return [array_values($results->items()), $results->total(), $selection];
         }

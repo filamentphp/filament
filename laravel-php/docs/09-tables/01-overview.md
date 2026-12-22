@@ -76,6 +76,54 @@ The bound column names also supply the list's default `only()` selection. If you
 
 On a resource instance, `table()` supplies the table that `configureTable()` receives. `configureList()` receives a fresh list with the table defaults and any explicit `list()` settings applied. Named lists inherit the result.
 
+### Displaying data from relationships
+
+Use dot notation for an attribute on a direct `BelongsTo` or `HasOne` relationship. On the registered resource, list the relationships the caller may read using `relationships()`:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Resource::make(Project::class)
+    ->relationships(['owner', 'tasks'])
+    ->table(Table::make()
+        ->columns([
+            TextColumn::make('name'),
+            TextColumn::make('owner.name'),
+            TextColumn::make('tasks_count')
+                ->counts('tasks'),
+        ]));
+```
+
+Declare each relationship's return type (`BelongsTo`, `HasOne` or `HasMany`) and scope it to the records the caller may see. Standalone queries and relationships the resource doesn't allow leave related columns blank.
+
+If you set `attributes()` explicitly, include `owner.name` and `tasks_count` in the allowed attributes. These display values don't appear in `find()` or `paginate()`.
+
+<DynamicSetting language="php" methods="relationships()" expressions="none" />
+
+#### Counting relationships
+
+`counts('tasks')` counts tasks without loading them. To count only open tasks, define and allow an `openTasks` relationship and call `counts('openTasks')`.
+
+#### Determining relationship existence
+
+Use `exists('tasks')` to check whether the project has any tasks.
+
+#### Aggregating relationships
+
+Use `avg()`, `max()`, `min()` or `sum()` to summarize a column. Each column displays one aggregate, and the last call replaces the previous one:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('tasks_sum_hours')
+    ->sum('tasks', 'hours');
+```
+
+<DynamicSetting language="php" methods="counts() exists() avg() max() min() sum()" expressions="none" />
+
 ### Filtering and sorting records
 
 `filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
@@ -156,6 +204,25 @@ use Filament\Tables\Columns\TextColumn;
 TextColumn::make('reference')
     ->state(static fn (Record $record): string => 'Project #' . $record->key);
 ```
+
+### Loading attributes for a calculation
+
+Use `requires()` to read additional attributes in a column without adding them to the table or the resource's response. For example, show whether a project is over budget without displaying either amount:
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('over_budget')
+    ->requires(['budget', 'spent'])
+    ->state(static fn (Record $record): ?string => isset($record->attributes['budget'], $record->attributes['spent'])
+        ? ($record->attributes['spent'] > $record->attributes['budget'] ? 'Yes' : 'No')
+        : null);
+```
+
+<DynamicSetting language="php" methods="requires()" expressions="none" />
+
+Filament omits attributes excluded by the model, the resource's read rules or an explicit `only()` on the list. Pass `null` to clear the requirements.
 
 ## Opening records
 

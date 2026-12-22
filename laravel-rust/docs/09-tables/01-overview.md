@@ -67,6 +67,8 @@ If middleware provides a [verified membership](../resources/overview#reading-rec
 
 Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `key("active-projects")` to distinguish tables for the same resource on one page.
 
+Use `projects.get_table().lazy_loaded(true)` to [defer loading records](../schemas/overview#lazy-loading-a-read-only-component) until the table enters the viewport.
+
 The returned table is an ordinary table, so a page may change any of its settings. Replacing its `query()` replaces the resource's records.
 
 Use the schema's [visibility settings](../schemas/overview#hiding-components) and [column spans](../schemas/layouts#grid-column-spans) on the mounted table. Set `id()` and `extra_attributes()` to customize its outer element.
@@ -76,6 +78,62 @@ Use the schema's [visibility settings](../schemas/overview#hiding-components) an
 `TextColumn::new("name")` and `TextColumn::new(Project::name)` display the same attribute. Unless you declare [attributes](../resources/overview#restricting-attributes), the resource's bound columns supply the readable attributes for both `find()` and `paginate()`. An explicit declaration, even an empty list or a callback, replaces that inference.
 
 The bound column names also supply the list's default `only()` selection. If you declare `budget` for individual lookups but leave it out of the table, add it to `only()` to include it in a list.
+
+### Displaying data from relationships
+
+Declare the direct relationships the resource may read with `relationships()`. Use a dot-separated path for a field on a single related record, or `counts()` for the number of related records:
+
+```rust
+use filament::resources::Resource;
+use filament::tables::TextColumn;
+
+use crate::models::{Project, User};
+
+fn projects() -> Resource<Project, User> {
+    Resource::new(Project::query)
+        .relationships((Project::organization, Project::tasks))
+        .table(|table| table
+            .columns([
+                TextColumn::new(Project::name),
+                TextColumn::new("organization.slug"),
+                TextColumn::new("tasks_count")
+                    .counts(Project::tasks),
+            ]))
+}
+```
+
+Restrict each relationship to records the caller may read. Filament applies the panel's tenant scope for each related model, not the policies of another resource.
+
+Only direct relationships are supported. You may pass a callback receiving the caller to `relationships()` or clear the selection with `without_relationships()`.
+
+Standalone queries and relationships the resource doesn't allow leave related columns blank. If you set `attributes()` explicitly, include `organization.slug` and `tasks_count` in the allowed attributes.
+
+The relationship and its fields must serialize under their original names. Related columns and aggregates don't add attributes to `find()`, `paginate()` or the API.
+
+#### Counting relationships
+
+`counts(Project::tasks)` counts tasks without loading them. To count only open tasks, define and allow a filtered `Project::open_tasks` relationship and call `counts(Project::open_tasks)`.
+
+#### Determining relationship existence
+
+Use `exists(Project::tasks)` to check whether the project has any tasks.
+
+#### Aggregating relationships
+
+`sum()`, `avg()`, `min()` and `max()` take a typed column on the related model. For example, to display the highest task ID:
+
+```rust
+use filament::tables::TextColumn;
+
+use crate::models::{Project, Task};
+
+fn highest_task_id<A>() -> TextColumn<A> {
+    TextColumn::new("tasks_max_id")
+        .max(Project::tasks, Task::id)
+}
+```
+
+Each column displays one aggregate. The last aggregate replaces the previous one. Use `without_aggregate()` to restore the column's ordinary binding. Put constraints on the relationship itself.
 
 ### Filtering and sorting records
 
@@ -178,9 +236,34 @@ fn reference<A>() -> TextColumn<A> {
 }
 ```
 
-A calculated column doesn't declare an attribute. To read an additional attribute in a callback, include it in both the resource's `attributes()` and the list's `only()`.
-
 Callbacks receive the original integers. Filament sends integers outside JavaScript's safe range to the renderer as decimal strings.
+
+### Loading attributes for a calculation
+
+Use `requires()` to read extra attributes in one column without adding them to the table or the resource's response:
+
+```rust
+use filament::resources::Record;
+use filament::tables::TextColumn;
+use serde_json::json;
+
+use crate::models::Project;
+
+fn over_budget<A>() -> TextColumn<A> {
+    TextColumn::new("over_budget")
+        .requires([Project::budget, Project::spent])
+        .state(|_, record: Record<String>| async move {
+            let budget = record.attributes.get("budget").and_then(|value| value.as_i64());
+            let spent = record.attributes.get("spent").and_then(|value| value.as_i64());
+
+            Ok(json!(budget.zip(spent).map(|(budget, spent)| spent > budget)))
+        })
+}
+```
+
+<DynamicSetting language="rust" methods="requires()" expressions="none" />
+
+Filament omits attributes excluded by Serde, the resource's read rules or an explicit `only()` on the list. Use `without_requires()` to clear the selection.
 
 ## Opening records
 

@@ -449,10 +449,8 @@ where
 /// ```
 #[macro_export]
 macro_rules! component_builders {
-    ($type:ty) => {
-        $crate::__persistence_component_builders!($type);
-        $crate::component_builders!(@display $type);
-        impl $type {
+    (@lazy [$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
             /// Defers this keyed, read-only component until it enters the viewport.
             #[must_use]
             pub fn lazy_loaded(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
@@ -473,7 +471,13 @@ macro_rules! component_builders {
                 self.component = self.component.without_lazy_loading_placeholder();
                 self
             }
-
+        }
+    };
+    ($type:ty) => {
+        $crate::__persistence_component_builders!($type);
+        $crate::component_builders!(@display $type);
+        $crate::component_builders!(@lazy [] $type);
+        impl $type {
             /// Refreshes this keyed, read-only page component when its subject changes.
             #[must_use]
             pub fn realtime(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {

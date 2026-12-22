@@ -20,7 +20,9 @@ use serde_json::Value;
 
 use super::filters::{Filter, Filters};
 #[cfg(feature = "database")]
-use super::{Api, Attributes, Record, Resource, SelectedField, project};
+use super::{
+    Api, Attributes, DisplayPlan, DisplaySource, Record, Resource, SelectedField, project,
+};
 use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selection};
 use crate::tables::Direction;
 #[cfg(feature = "database")]
@@ -235,6 +237,20 @@ pub(crate) struct ListLayers<'a, A> {
 }
 
 impl<A> ListLayers<'_, A> {
+    #[cfg(feature = "database")]
+    pub(super) fn allows(&self, name: &str, private: bool) -> bool {
+        self.explicit()
+            .find_map(|list| list.only.as_deref())
+            .or_else(|| {
+                if private {
+                    None
+                } else {
+                    self.table?.only.as_deref()
+                }
+            })
+            .is_none_or(|fields| fields.iter().any(|field| field.name == name))
+    }
+
     fn explicit(&self) -> impl DoubleEndedIterator<Item = &RecordList<A>> {
         self.named.into_iter().chain(self.default)
     }
@@ -556,7 +572,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         let selected = Attributes::selected::<M>(
             match self.source {
                 ListSource::Resource(resource) => resource.readable_attributes(),
-                ListSource::Query(table, _) => Some(&table.attributes),
+                ListSource::Query(table, _) => (Some(&table.attributes), None),
             },
             self.access,
             only.as_deref(),
@@ -597,13 +613,21 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
 
     pub(super) async fn prepare(
         &self,
-        controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
+        display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<ListQuery<M, A>> {
         if let ListSource::Resource(resource) = &self.source {
             resource.authorize_view_any(self.access).await?;
         }
         let layers = self.layers()?;
-        let (mut list, attributes) = self.selection(&layers, controls)?;
+        let (mut list, mut attributes) =
+            self.selection(&layers, display.map(|_| &(|_: &str| true) as _))?;
+        if let Some(plan) = display {
+            attributes.retain(|field| plan.visible.contains(field.column.field));
+            list.sortable.retain(|name| plan.visible.contains(name));
+            list.filters
+                .retain(|filter| plan.visible.contains(filter.attribute_name()));
+            list.fields = Some(plan.visible.clone());
+        }
 
         // A table's query already contains its records' restrictions.
         let scope = match &self.source {
@@ -627,6 +651,13 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         let models = Builder::new(scope.on.clone(), M::META.table.into())
             .filter(M::META.key.expr().is_in(keys));
         let (query, required) = self.query(models, &mut list, &attributes)?;
+        let query = match display {
+            Some(plan) => {
+                attributes.extend(plan.private.iter().cloned());
+                plan.apply(query)?
+            }
+            None => query,
+        };
         Ok(ListQuery {
             query,
             scope,
@@ -638,9 +669,9 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
 
     pub(crate) async fn read(
         self,
-        controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
+        display: Option<&DisplayPlan<'_, M>>,
     ) -> laravel::Result<(Paginator<Record<M::Key>>, ResolvedList<A>)> {
-        let prepared = self.prepare(controls).await?;
+        let prepared = self.prepare(display).await?;
         let page = prepared
             .query
             .paginate(prepared.list.size)
@@ -649,6 +680,9 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
 
         let checked = |model: &M| {
             let mut record = prepared.checked(model)?;
+            if let Some(plan) = display {
+                plan.project(model, &mut record.attributes)?;
+            }
             if let ListSource::Resource(resource) = &self.source {
                 record.read_identifier = resource.read_identifier(self.access, model)?;
             }
@@ -663,11 +697,14 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             checked(&model)?;
         }
 
-        let records = page
+        let mut records: Vec<_> = page
             .items()
             .iter()
             .map(checked)
             .collect::<laravel::Result<_>>()?;
+        if let Some(plan) = display {
+            plan.project_related(page.items(), &mut records).await?;
+        }
         Ok((
             Paginator::new(records, page.total(), prepared.list.size, self.page),
             prepared.list,
@@ -725,9 +762,13 @@ impl<M: Model, A> Resource<M, A> {
         &self,
         access: &A,
         name: Option<&str>,
-    ) -> laravel::Result<Builder<M>> {
+    ) -> laravel::Result<(Builder<M>, DisplaySource<'_, M, A>)> {
         self.authorize_view_any(access).await?;
         let (named, default) = self.list_layers(name)?;
+        let only = named
+            .into_iter()
+            .chain(default)
+            .find_map(|list| list.only.as_deref());
         let mut query = self.scoped(access, None)?;
         for condition in default
             .into_iter()
@@ -736,7 +777,13 @@ impl<M: Model, A> Resource<M, A> {
         {
             query = query.filter((condition.0)(access));
         }
-        Ok(query)
+        Ok((
+            query,
+            DisplaySource {
+                resource: self,
+                only,
+            },
+        ))
     }
 }
 

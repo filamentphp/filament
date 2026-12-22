@@ -1128,6 +1128,10 @@ func TestResourcePaginationCountsMatchesAndLoadsOnlyTheRequestedPage(t *testing.
 	if len(queries) != 2 || loadedNames != 25 || page.Total() != 3333 {
 		t.Fatal("want two queries, 25 models loaded and 3333 matching records")
 	}
+	columns, _, _ := strings.Cut(queries[1], " from ")
+	if strings.Contains(columns, "organization_id") || strings.Contains(columns, "active") || !strings.Contains(columns, "status") {
+		t.Fatalf("got %s, want only project_id, name and status", columns)
+	}
 	var want, got []int64
 	for key := int64(10000); key > 0; key-- {
 		if key%2 == 1 && key%3 != 0 {
