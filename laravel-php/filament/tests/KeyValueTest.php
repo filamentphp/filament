@@ -17,6 +17,7 @@ it('fills rows from PHP maps, objects and collections', function (mixed $state, 
     'integer keys' => [[7 => 'A', 9 => 'B'], [['key' => '7', 'value' => 'A'], ['key' => '9', 'value' => 'B']]],
     'decoded JSON object resembling rows' => [json_decode('{"0":{"key":"sku","value":"ABC"}}'), [['key' => '0', 'value' => json_decode('{"key":"sku","value":"ABC"}')]]],
     'collection of fluent rows' => [collect([new Fluent(['key' => 'a', 'value' => 1])]), [['key' => 'a', 'value' => 1]]],
+    'list of lists' => [[['a', 'b']], [['key' => '0', 'value' => ['a', 'b']]]],
     'nothing' => [null, [[]]],
 ]);
 

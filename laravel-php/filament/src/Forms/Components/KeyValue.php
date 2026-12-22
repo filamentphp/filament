@@ -8,7 +8,6 @@ use Filament\Expression;
 use Filament\Forms\Components\Concerns\HasItemActions;
 use Filament\Forms\Items;
 use Filament\Schema;
-use Illuminate\Support\Str;
 use Illuminate\Translation\PotentiallyTranslatedString;
 use LogicException;
 use stdClass;
@@ -221,7 +220,7 @@ class KeyValue extends Field
         }
 
         $value = is_array($value) ? $value : iterator_to_array($value);
-        $isListOfRows = ! $isMap && array_is_list($value) && array_all($value, static fn (mixed $row): bool => is_array($row) || is_object($row));
+        $isListOfRows = ! $isMap && array_is_list($value) && array_all($value, static fn (mixed $row): bool => is_object($row) || $row === [] || (is_array($row) && ! array_is_list($row)));
         $rows = [];
 
         foreach ($value as $key => $item) {
@@ -362,7 +361,7 @@ class KeyValue extends Field
 
     protected static function isBlankKey(mixed $key): bool
     {
-        return $key === null || (is_string($key) && Str::trim($key) === '');
+        return $key === null || (is_string($key) && preg_match('/\A[\p{Z}\x{0009}-\x{000D}\x{0085}]*\z/u', $key) === 1);
     }
 
     /** `0` and `false` are values. */
