@@ -641,7 +641,7 @@ describe('array records', function (): void {
 
     it('can get grouped selectable record keys for array tables', function (bool $usesCustomKey): void {
         Group::configureUsing(
-            static fn (Group $group) => $group->getKeyFromRecordUsing(
+            static fn (Group $group): Group => $group->getKeyFromRecordUsing(
                 $usesCustomKey ? static fn (array $record): string => strtoupper($record['status']) : null,
             ),
             during: static fn () => livewire(GroupedCustomDataTable::class)

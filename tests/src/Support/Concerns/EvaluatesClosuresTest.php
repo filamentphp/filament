@@ -72,7 +72,7 @@ it('will instantiate empty Models from container if bound', function (): void {
 
     $boundRecordModel = new RecordModel;
 
-    app()->bind(RecordModel::class, fn () => $boundRecordModel);
+    app()->bind(RecordModel::class, fn (): RecordModel => $boundRecordModel);
 
     $isEvaluatingClosures->evaluate(function (RecordModel $recordModel) use ($boundRecordModel): void {
         expect($recordModel)->toBe($boundRecordModel);
@@ -84,7 +84,7 @@ it('will instantiate empty Models from container if bound as singleton', functio
 
     $boundRecordModel = new RecordModel;
 
-    app()->singleton(RecordModel::class, fn () => $boundRecordModel);
+    app()->singleton(RecordModel::class, fn (): RecordModel => $boundRecordModel);
 
     $isEvaluatingClosures->evaluate(function (RecordModel $recordModel) use ($boundRecordModel): void {
         expect($recordModel)->toBe($boundRecordModel);
@@ -96,7 +96,7 @@ it('will instantiate empty Models from container if bound as scoped', function (
 
     $boundRecordModel = new RecordModel;
 
-    app()->scoped(RecordModel::class, fn () => $boundRecordModel);
+    app()->scoped(RecordModel::class, fn (): RecordModel => $boundRecordModel);
 
     $isEvaluatingClosures->evaluate(function (RecordModel $recordModel) use ($boundRecordModel): void {
         expect($recordModel)->toBe($boundRecordModel);

@@ -3504,7 +3504,7 @@ describe('absolute and relative date filtering', function () use ($applyQueryBui
     it('preserves date-only filter boundaries with a globally configured `timezone()`', function (string $operator, array $expectedDates) use ($applyQueryBuilderFilter): void {
         config(['app.timezone' => 'Europe/London']);
 
-        DateTimePicker::configureUsing(static fn (DateTimePicker $picker) => $picker->timezone('Asia/Tokyo'), during: function () use ($applyQueryBuilderFilter, $operator, $expectedDates): void {
+        DateTimePicker::configureUsing(static fn (DateTimePicker $picker): DateTimePicker => $picker->timezone('Asia/Tokyo'), during: function () use ($applyQueryBuilderFilter, $operator, $expectedDates): void {
             $posts = collect(['2025-03-29', '2025-03-30', '2025-03-31'])
                 ->mapWithKeys(static fn (string $date): array => [$date => Post::factory()->create(['created_at' => "{$date} 12:00:00"])]);
 
@@ -5987,7 +5987,7 @@ describe('rule limits', function () use ($applyQueryBuilderFilter): void {
         ]);
 
         QueryBuilder::configureUsing(
-            fn (QueryBuilder $queryBuilder) => $queryBuilder->maxRules(3),
+            fn (QueryBuilder $queryBuilder): QueryBuilder => $queryBuilder->maxRules(3),
             during: fn () => livewire(PostsQueryBuilderTable::class)
                 ->assertCanSeeTableRecords($posts->merge($otherPosts))
                 ->tap($applyQueryBuilderFilter($rules))
@@ -6041,7 +6041,7 @@ describe('rule limits', function () use ($applyQueryBuilderFilter): void {
         }
 
         QueryBuilder::configureUsing(
-            fn (QueryBuilder $queryBuilder) => $queryBuilder->maxNestingDepth(2),
+            fn (QueryBuilder $queryBuilder): QueryBuilder => $queryBuilder->maxNestingDepth(2),
             during: fn () => livewire(PostsQueryBuilderTable::class)
                 ->assertCanSeeTableRecords($posts->merge($otherPosts))
                 ->tap($applyQueryBuilderFilter([$rule]))
@@ -6113,7 +6113,7 @@ describe('rule limits', function () use ($applyQueryBuilderFilter): void {
         ]);
 
         QueryBuilder::configureUsing(
-            fn (QueryBuilder $queryBuilder) => $queryBuilder->maxRules(3),
+            fn (QueryBuilder $queryBuilder): QueryBuilder => $queryBuilder->maxRules(3),
             during: function () use ($rules): void {
                 $livewire = livewire(PostsQueryBuilderTable::class)
                     ->set('tableDeferredFilters.query_builder.rules', $rules);
@@ -6139,7 +6139,7 @@ describe('rule limits', function () use ($applyQueryBuilderFilter): void {
         ]);
 
         QueryBuilder::configureUsing(
-            fn (QueryBuilder $queryBuilder) => $queryBuilder->maxRules(3)->maxNestingDepth(2),
+            fn (QueryBuilder $queryBuilder): QueryBuilder => $queryBuilder->maxRules(3)->maxNestingDepth(2),
             during: fn () => livewire(PostsQueryBuilderTable::class)
                 ->assertCanSeeTableRecords($posts->merge($otherPosts))
                 ->tap($applyQueryBuilderFilter([

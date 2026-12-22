@@ -392,7 +392,7 @@ class TestComponentWithCallableAction extends Livewire
                     ->actions([
                         Action::make('set_value')
                             ->label('Set Value')
-                            ->action(fn (TestComponentWithCallableAction $livewire) => $livewire->actionCalled = true),
+                            ->action(fn (TestComponentWithCallableAction $livewire): bool => $livewire->actionCalled = true),
                     ]),
             ])
             ->statePath('data');
@@ -429,7 +429,7 @@ class TestComponentWithCallableControlsAction extends Livewire
                 Callout::make('Notice')
                     ->controlActions([
                         Action::make('set_value')
-                            ->action(fn (TestComponentWithCallableControlsAction $livewire) => $livewire->actionCalled = true),
+                            ->action(fn (TestComponentWithCallableControlsAction $livewire): bool => $livewire->actionCalled = true),
                     ]),
             ])
             ->statePath('data');

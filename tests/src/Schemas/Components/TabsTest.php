@@ -1134,7 +1134,7 @@ class TabsWithLivewirePropertyAction extends Component implements HasActions, Ha
                         'first' => Tab::make('First')
                             ->schema([
                                 Action::make('set_value')
-                                    ->action(fn (TabsWithLivewirePropertyAction $livewire) => $livewire->actionCalled = true),
+                                    ->action(fn (TabsWithLivewirePropertyAction $livewire): bool => $livewire->actionCalled = true),
                             ]),
                         'second' => Tab::make('Second')
                             ->schema([]),

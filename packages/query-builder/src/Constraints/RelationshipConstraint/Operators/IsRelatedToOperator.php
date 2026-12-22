@@ -299,7 +299,7 @@ class IsRelatedToOperator extends Operator
 
     public function getRelationshipQuery(): ?Builder
     {
-        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $this->getRelationship());
+        $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn (): Relation | Builder => $this->getRelationship());
 
         $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
 
