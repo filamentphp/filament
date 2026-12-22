@@ -7,9 +7,11 @@ use Filament\Pages\Dashboard;
 use Filament\Pages\Page;
 use Filament\Pages\Tenancy\EditTenantProfile;
 use Filament\Pages\Tenancy\RegisterTenant;
+use Filament\Panel;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
+use Filament\Schemas\Schema;
 use Filament\Tables\Contracts\HasTable;
 use PhpParser\Modifiers;
 use PhpParser\Node;
@@ -36,7 +38,7 @@ class SimpleMethodChangesRector extends AbstractRector
     public function getChanges(): array
     {
         $prependPanelParamModifier = static function (ClassMethod $node): void {
-            $panelParam = new Param(new Variable('panel'), type: new FullyQualified('Filament\\Panel'));
+            $panelParam = new Param(new Variable('panel'), type: new FullyQualified(Panel::class));
 
             foreach ($node->getParams() as $param) {
                 if ($param->var->name === 'panel') {
@@ -51,7 +53,7 @@ class SimpleMethodChangesRector extends AbstractRector
             $panelParam = new Param(
                 var: new Variable('panel'),
                 default: new Node\Expr\ConstFetch(new Node\Name('null')),
-                type: new Node\NullableType(new FullyQualified('Filament\\Panel')),
+                type: new Node\NullableType(new FullyQualified(Panel::class)),
             );
 
             foreach ($node->getParams() as $param) {
@@ -114,7 +116,7 @@ class SimpleMethodChangesRector extends AbstractRector
                 'changes' => [
                     'infolist' => function (ClassMethod $node): void {
                         $param = $node->getParams()[0];
-                        $param->type = new FullyQualified('Filament\\Schemas\\Schema');
+                        $param->type = new FullyQualified(Schema::class);
                     },
                 ],
             ],
