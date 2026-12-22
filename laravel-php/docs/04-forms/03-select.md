@@ -108,7 +108,7 @@ To show a list before the user types, such as the newest records, also pass `opt
 
 ### Paginating search results
 
-Use `getPaginatedSearchResultsUsing()` instead of `getSearchResultsUsing()` to let users load more matches with the Load more button or the Page Down key. The callback receives the search text, the page number starting at `1`, and the [number of options per page](#limiting-the-number-of-options) (50 by default):
+Use `getPaginatedSearchResultsUsing()` instead of `getSearchResultsUsing()` to load more matches as users scroll or move through the options with the arrow keys. The callback receives the search text, the page number starting at `1`, and the [number of options per page](#limiting-the-number-of-options) (50 by default):
 
 ```php
 use App\Models\User;

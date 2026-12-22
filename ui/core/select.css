@@ -329,7 +329,30 @@ select.fi-input.fi-select-input {
 }
 
 .fi-dropdown-panel:has(> .fi-select-input-page) {
-    scroll-padding-bottom: var(--fi-control-min-height);
+    @apply flex flex-col;
+
+    & > :not(.fi-select-input-options-ctn) {
+        @apply shrink-0;
+    }
+
+    & > .fi-select-input-options-ctn {
+        @apply min-h-0 overflow-y-auto overscroll-none;
+
+        overflow-anchor: none;
+    }
+}
+
+.fi-select-input-window {
+    @apply relative;
+
+    /* Keep the group's accessible name when its first row scrolls out of view. */
+    & .fi-select-input-option-group > .fi-dropdown-header {
+        @apply sr-only;
+    }
+}
+
+.fi-select-input-row {
+    @apply absolute inset-x-0;
 }
 
 .fi-select-input-page-action {

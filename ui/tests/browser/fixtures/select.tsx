@@ -421,7 +421,7 @@ function RemoteExample() {
                       signal: AbortSignal,
                   ) => search(team + query, signal, page),
                   searchDebounce: 0,
-                  optionsLimit: 1,
+                  optionsLimit: 50,
                   options: [{ value: 'initial', label: 'Initial' }],
               }
             : { search }
@@ -452,6 +452,7 @@ function RemoteExample() {
                 multiple
                 searchable
                 {...source}
+                maxItems={location.pathname === '/pages' ? 1 : undefined}
                 onValueChange={setReviewers}
                 {...(location.pathname === '/translated' && translated)}
             />

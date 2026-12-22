@@ -1,3 +1,4 @@
+import { createVirtualizer, type Virtualizer } from '@ui-sdk/core'
 import { matchRanges } from '@ui-sdk/core/text-match'
 import { useAsyncOptions } from '@ui-sdk/react/async-options'
 import {
@@ -33,8 +34,16 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@ui-sdk/react/select'
-import { useEffect, useState } from 'react'
-import type { KeyboardEvent, ReactNode } from 'react'
+import {
+    useEffect,
+    useImperativeHandle,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from 'react'
+import type { KeyboardEvent, ReactNode, Ref, RefObject } from 'react'
 
 import type { FormValue, SelectOption, TextContent } from '../core/contract'
 import { ownValue } from '../core/object'
@@ -54,10 +63,6 @@ import {
     toList,
     toSingle,
 } from './select'
-
-function listOption(option: SelectOption) {
-    return { ...option, label: plainLabel(option.label), content: option.label }
-}
 
 const emptyLabels = {}
 
@@ -103,7 +108,7 @@ export function EnhancedSelect({
     const { prefixActions, suffixActions } = wrapper?.slots ?? {}
     const inputWrapper = { ...affixes, prefixActions, suffixActions }
     const search = searchPage ?? searchList
-    const results = useAsyncOptions<SelectEntry>(
+    const results = useAsyncOptions<SelectEntry[]>(
         async (query, { signal, page }) => {
             if (searchPage) {
                 const { options, hasMore } = await searchPage(
@@ -120,10 +125,10 @@ export function EnhancedSelect({
                     throw new Error('A search page cannot exceed optionsLimit.')
                 }
 
-                return { items: options, hasMore }
+                return { items: [options], hasMore }
             }
 
-            return searchList ? searchList(query, signal) : []
+            return searchList ? [await searchList(query, signal)] : []
         },
         {
             debounce:
@@ -169,11 +174,12 @@ export function EnhancedSelect({
     const [badges, setBadges] = useState<HTMLElement | null>(null)
     const options = distinctOptions(initialOptions)
     const paging = searchPage && !!query.trim()
+    const pages = results.items
     const matches = paging
-        ? joinGroups(distinctOptions(results.items))
+        ? joinGroups(distinctOptions(pages.flat()))
         : search
           ? query.trim()
-              ? distinctOptions(results.items)
+              ? distinctOptions(pages[0] ?? [])
               : options
           : filterable
             ? matchOptions(options, query, searchLabels, searchValues)
@@ -201,7 +207,31 @@ export function EnhancedSelect({
         (search ? ownValue(optionLabels, chosen) : undefined) ??
         ownValue(labels, chosen) ??
         chosen
+    const virtualizer = useRef<Virtualizer>(null)
+    const active = useRef(-1)
+    const isOptionDisabled = (option: SelectOption) =>
+        option.disabled ||
+        (multiple &&
+            maxSelected !== undefined &&
+            choices.length >= maxSelected &&
+            !choices.includes(option.value))
+    const toItem = (option: SelectOption) => ({
+        ...option,
+        label: plainLabel(option.label),
+        content: option.label,
+        disabled: isOptionDisabled(option),
+    })
     const root = {
+        onHighlight: paging
+            ? (
+                  _value: unknown,
+                  { index, event }: { index: number; event?: Event },
+              ) => {
+                  active.current = index
+                  if (!event || event instanceof KeyboardEvent)
+                      virtualizer.current?.scrollToIndex(index)
+              }
+            : undefined,
         // The submitted value lives on the SDK's hidden input, not the trigger.
         form:
             typeof extraInputAttributes?.form === 'string'
@@ -212,15 +242,18 @@ export function EnhancedSelect({
                 ? {
                       type: 'group' as const,
                       label: entry.label,
-                      items: entry.options.map(listOption),
+                      items: entry.options.map(toItem),
                   }
-                : listOption(entry),
+                : toItem(entry),
         ),
         required,
         itemToLabel: (chosen: string) => plainLabel(selectedLabel(chosen)),
         onValueChange: (next: string | string[] | null) => {
             const chosen = [next ?? []].flat()
 
+            // The SDK clears a single select's query after the exit transition.
+            // Don't restart page one when committing the choice changes the form.
+            if (paging && !multiple) setQuery('')
             if (multiple && value === undefined) {
                 setOwnChoices(chosen)
             }
@@ -284,23 +317,55 @@ export function EnhancedSelect({
                   () => String(maxSelected),
               )
             : null
+    const failed = results.status === 'error'
+    const canPage =
+        paging && results.query === query && results.status !== 'loading'
+    // A sparse source can return a page with no new keys. Let the user continue
+    // without fetching indefinitely if the source keeps repeating a page.
+    const stalled =
+        canPage &&
+        !failed &&
+        results.hasMore &&
+        new Set(
+            flattenOptions(pages.slice(0, -1).flat()).map(
+                (option) => option.value,
+            ),
+        ).size === flatEntries.length
+    const needsAction = canPage && (failed || stalled)
+    const renderOptions = (
+        entries: ListEntries,
+        item: RenderItem,
+        group: RenderGroup,
+    ) =>
+        paging && entries.length ? (
+            <VirtualOptions
+                key={query}
+                entries={entries}
+                item={item}
+                group={group}
+                active={active}
+                ref={virtualizer}
+                loadMore={
+                    canPage && !needsAction && results.hasMore
+                        ? results.loadMore
+                        : undefined
+                }
+            />
+        ) : (
+            renderEntries(entries, item, group)
+        )
     const selectList = (
         <SelectList className="fi-select-input-options-ctn">
             {(state) =>
-                renderEntries(
+                renderOptions(
                     state.items as ListEntries,
-                    (item) => (
+                    (item, index) => (
                         <SelectItem
                             key={item.value}
+                            index={index}
                             value={item.value}
                             label={item.label}
-                            disabled={
-                                item.disabled ||
-                                (multiple &&
-                                    maxSelected !== undefined &&
-                                    choices.length >= maxSelected &&
-                                    !choices.includes(item.value))
-                            }
+                            disabled={item.disabled}
                             className="fi-select-input-option"
                         >
                             <SelectItemText>
@@ -330,22 +395,21 @@ export function EnhancedSelect({
             }
         </SelectList>
     )
-    const failed = results.status === 'error'
-    const canPage =
-        paging &&
-        results.status !== 'loading' &&
-        results.query === query &&
-        (failed || results.hasMore)
     const pageAction = results.hasMore ? results.loadMore : results.reload
     const handlePageKey = (event: KeyboardEvent) => {
-        if (
-            canPage &&
-            event.key === 'PageDown' &&
-            !event.nativeEvent.isComposing
-        ) {
+        if (!paging || event.nativeEvent.isComposing) return
+        // The SDK skips disabled choices, so a disabled tail can put the end
+        // of the page beyond the keyboard's reach.
+        const exhausted =
+            event.key === 'ArrowDown' &&
+            results.hasMore &&
+            !failed &&
+            active.current >=
+                flatEntries.findLastIndex((option) => !isOptionDisabled(option))
+        if (exhausted || (needsAction && event.key === 'PageDown')) {
             event.preventDefault()
             event.stopPropagation()
-            pageAction()
+            if (canPage) pageAction()
         }
     }
     const messages = (
@@ -361,7 +425,7 @@ export function EnhancedSelect({
                     {(state) =>
                         !state.empty ||
                         state.loading ||
-                        (search && results.status === 'error')
+                        (search && (failed || stalled))
                             ? null
                             : search && !state.query
                               ? searchPrompt || 'Start typing to search'
@@ -381,27 +445,27 @@ export function EnhancedSelect({
                                     return searchingMessage || 'Searching...'
                                 if (failed && !paging)
                                     return 'The search failed. Try again.'
-                                if (canPage)
+                                if (needsAction)
                                     return (
                                         <>
                                             {failed
                                                 ? 'The search failed.'
-                                                : countMessage(count)}
+                                                : 'No new matches.'}
                                             <span className="fi-sr-only">
                                                 {failed
                                                     ? ' Press Page Down to retry.'
-                                                    : ' Press Page Down to load more.'}
+                                                    : ' Press Page Down to continue.'}
                                             </span>
                                         </>
                                     )
                                 if (!count) return null
 
-                                return paging
+                                return paging && !results.hasMore
                                     ? `${countMessage(count)}. End of results.`
                                     : countMessage(count)
                             }}
                         </Status>
-                        {canPage && (
+                        {needsAction && (
                             <button
                                 type="button"
                                 className="fi-select-input-page-action"
@@ -410,7 +474,7 @@ export function EnhancedSelect({
                                 onMouseDown={(event) => event.preventDefault()}
                                 onClick={pageAction}
                             >
-                                {failed ? 'Retry' : 'Load more'}
+                                {failed ? 'Retry' : 'Continue'}
                                 <kbd aria-hidden="true">Page Down</kbd>
                             </button>
                         )}
@@ -501,11 +565,12 @@ export function EnhancedSelect({
                     <ComboboxContent className={panelClass}>
                         <ComboboxList className="fi-select-input-options-ctn">
                             {(state) =>
-                                renderEntries(
+                                renderOptions(
                                     state.items as ListEntries,
-                                    (item) => (
+                                    (item, index) => (
                                         <ComboboxItem
                                             key={item.value}
+                                            index={index}
                                             value={item.value}
                                             label={item.label}
                                             disabled={item.disabled}
@@ -730,24 +795,140 @@ export function EnhancedSelect({
     )
 }
 
-type ListOption = ReturnType<typeof listOption>
-type ListEntries = (
-    ListOption | { type: 'group'; label: string; items: ListOption[] }
-)[]
+type ListOption = SelectOption & { label: string; content: TextContent }
+type ListGroup = { type: 'group'; label: string; items: ListOption[] }
+type ListEntries = (ListOption | ListGroup)[]
+type RenderItem = (option: ListOption, index?: number) => ReactNode
+type RenderGroup = (
+    label: string,
+    children: ReactNode,
+    firstValue: string,
+) => ReactNode
 
 function renderEntries(
     entries: ListEntries,
-    item: (option: ListOption) => ReactNode,
-    group: (
-        label: string,
-        children: ReactNode,
-        firstValue: string,
-    ) => ReactNode,
+    item: RenderItem,
+    group: RenderGroup,
 ) {
     return entries.map((entry) =>
         'type' in entry && entry.type === 'group'
-            ? group(entry.label, entry.items.map(item), entry.items[0].value)
+            ? group(
+                  entry.label,
+                  entry.items.map((option) => item(option)),
+                  entry.items[0].value,
+              )
             : item(entry as ListOption),
+    )
+}
+
+function VirtualOptions({
+    entries,
+    item,
+    group,
+    active,
+    ref,
+    loadMore,
+}: {
+    entries: ListEntries
+    item: RenderItem
+    group: RenderGroup
+    active: RefObject<number>
+    ref: Ref<Virtualizer>
+    loadMore?: () => void
+}) {
+    // Measure a heading with its first option so SDK indexes always count choices.
+    const rows = useMemo(
+        () =>
+            entries.flatMap<{ option: ListOption; section?: ListGroup }>(
+                (entry) =>
+                    'items' in entry
+                        ? entry.items.map((option) => ({
+                              option,
+                              section: entry,
+                          }))
+                        : [{ option: entry }],
+            ),
+        [entries],
+    )
+    const [list] = useState(() => {
+        const state = {
+            count: rows.length,
+            loadMore: undefined as typeof loadMore,
+        }
+        const virtual = createVirtualizer({
+            count: () => state.count,
+            estimate: () => 36,
+            keep: () => [active.current],
+            endThreshold: 1,
+            onEnd: () => state.loadMore?.(),
+        })
+        return {
+            state,
+            virtual,
+            subscribe: (listener: () => void) => virtual.subscribe(listener),
+        }
+    })
+    const { state, virtual } = list
+    const visible = useSyncExternalStore(list.subscribe, () => virtual.items())
+    const container = useRef<HTMLDivElement>(null)
+    useLayoutEffect(() => {
+        state.loadMore = loadMore
+        state.count = rows.length
+        virtual.refresh()
+        return () => {
+            state.loadMore = undefined
+        }
+    }, [state, virtual, rows.length, loadMore])
+    useLayoutEffect(() => {
+        const scroller = container.current!.parentElement!
+        scroller.scrollTop = 0
+        return virtual.connect(scroller)
+    }, [virtual])
+    useImperativeHandle(ref, () => virtual, [virtual])
+
+    const children: ReactNode[] = []
+    let currentGroup: ListGroup | undefined
+    let sectionRows: ReactNode[] = []
+    for (const { index, start } of visible) {
+        const row = rows[index]
+        if (!row) continue
+        const { option, section } = row
+        const element = (
+            <div
+                key={option.value}
+                className="fi-select-input-row"
+                style={{ top: start }}
+                ref={(element) => virtual.measure(index, element)}
+            >
+                {section && section.items[0] === option && (
+                    <div aria-hidden="true" className="fi-dropdown-header">
+                        {section.label}
+                    </div>
+                )}
+                {item(option, index)}
+            </div>
+        )
+        if (!section) {
+            children.push(element)
+            continue
+        }
+        if (section !== currentGroup) {
+            currentGroup = section
+            sectionRows = []
+            children.push(
+                group(section.label, sectionRows, section.items[0].value),
+            )
+        }
+        sectionRows.push(element)
+    }
+    return (
+        <div
+            ref={container}
+            className="fi-select-input-window"
+            style={{ height: virtual.size() }}
+        >
+            {children}
+        </div>
     )
 }
 

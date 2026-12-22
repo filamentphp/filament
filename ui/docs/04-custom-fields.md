@@ -189,7 +189,7 @@ Pass the backend's option `label` and selected `optionLabels` through unchanged.
 
 For a custom schema field, set `searchesServer` and `searchesPages` to `true`. Its `searchPage` method receives `{ search, page }` and returns `{ options, hasMore }`.
 
-For a standalone `Select`, pass `searchPage(query, page, signal)` instead of `search`. Pages start at `1`. Return the matching options or groups and whether another page is available:
+For a standalone `Select`, pass `searchPage(query, page, signal)` instead of `search`. Pages start at `1`. The select loads more matches as users scroll or navigate with the arrow keys and renders only the options near the viewport and the highlighted option. Return the matching options or groups and whether another page is available:
 
 ```tsx
 import { Select } from '@filament-hq/ui/react'

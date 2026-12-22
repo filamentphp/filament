@@ -146,22 +146,7 @@ export const Variations: Story = {
     ),
 }
 
-const projects = options({
-    'atlas-brand': 'Atlas · Brand refresh',
-    'atlas-checkout': 'Atlas · Checkout redesign',
-    'atlas-design': 'Atlas · Design system',
-    'atlas-mobile': 'Atlas · Mobile storefront',
-    'atlas-orders': 'Atlas · Order tracking',
-    'atlas-rewards': 'Atlas · Rewards program',
-    'atlas-support': 'Atlas · Support center',
-    'harbor-bookings': 'Harbor · Booking calendar',
-    'harbor-guide': 'Harbor · Guest guide',
-    'harbor-map': 'Harbor · Marina map',
-    'harbor-portal': 'Harbor · Owner portal',
-    'harbor-rates': 'Harbor · Seasonal rates',
-})
-
-const pageSize = 3
+const pageSize = 20
 let failNextPage = false
 
 const projectServer: Server = (request) => {
@@ -175,9 +160,14 @@ const projectServer: Server = (request) => {
         throw new Error('Could not load more projects.')
     }
 
-    const matches = projects.filter(({ label }) =>
-        label.toLowerCase().includes(query),
-    )
+    const matches = ['Atlas', 'Harbor']
+        .flatMap((client) =>
+            Array.from({ length: 60 }, (_, index) => ({
+                value: `${client}-${index + 1}`,
+                label: `${client} · Project ${String(index + 1).padStart(2, '0')}`,
+            })),
+        )
+        .filter(({ label }) => label.toLowerCase().includes(query))
     const start = (Number(page) - 1) * pageSize
 
     return {
@@ -205,7 +195,7 @@ export const PaginatedSearch: Story = {
                             placeholder: 'Find a project',
                             searchPrompt: 'Search by client or project name',
                             helperText:
-                                'Try “Atlas” or “Harbor” to see more projects.',
+                                'Search “Atlas” and scroll, or try “Harbor” to retry a failed page.',
                             noSearchResultsMessage: 'No matching projects.',
                         }),
                     ],
