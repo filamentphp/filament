@@ -541,18 +541,20 @@ For this example, register an `archive` record action on the resource and config
 ```php
 use Filament\Resources\Resource;
 
-function archiveProjects(Resource $projects, bool $all): array
+function archiveProjects(Resource $projects): array
 {
     $filters = ['status' => 'open'];
-    $selection = $all
-        ? $projects->selectAllRecords(filters: $filters, except: [3, 5])
-        : $projects->selectRecords([1, 8], filters: $filters);
+    $selection = $projects->selectRecords([1, 8], filters: $filters);
 
     return $projects->getAction('archive')->runBulk($selection);
 }
 ```
 
-Keep the selection on the server. It stores the permitted keys for the current caller, panel, tenant and resource. New matches never join it. If your interface applies new filters, clear the selection. Pass the current filters as `filters:` to `runBulk()` to reject a mismatch before writing.
+To archive all open projects except 3 and 5, use `$projects->selectAllRecords(filters: $filters, except: [3, 5])` instead.
+
+The selection holds the permitted keys in memory for the current caller, panel, tenant and resource instance. It doesn't persist across requests. Never rebuild it on refresh, since that could include new matches.
+
+If your interface applies new filters, clear the selection. Pass the current filters as `filters:` to `runBulk()` to reject a mismatch before writing.
 
 Filament rechecks the list, record access and any required read identifier before calling your handler for each key. Enforce the permission to archive in the handler. Pass shared input as the second argument to `runBulk()`.
 
@@ -582,6 +584,8 @@ Each result contains a string `key` and a `status`:
 | `failed` | The handler threw `Filament\Actions\ActionFailed` to signal a known failure and the transaction rolled back. |
 | `unknown` | Filament couldn't confirm the outcome, for example after losing a response from another service. |
 | `unattempted` | Processing stopped before reaching this record. |
+
+Outside `runBulk()`, an uncaught `ActionFailed` causes a server error on a page or in the API. Use `$action->failure()` for page feedback without rolling back.
 
 Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
 

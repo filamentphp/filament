@@ -218,7 +218,7 @@ func runActionTransaction[R any](ctx context.Context, run func(context.Context) 
 	return result, nil
 }
 
-func resolveActionOutcome(result any, err error) (any, error) {
+func uncertainActionError(err error) bool {
 	// A rollback failure is joined to the callback error. A join of
 	// ordinary client errors alone still carries the application's status.
 	group, joined := errors.AsType[interface {
@@ -226,9 +226,14 @@ func resolveActionOutcome(result any, err error) (any, error) {
 		Unwrap() []error
 	}](err)
 	_, afterCommit := errors.AsType[*db.AfterCommitError](err)
-	if afterCommit || (joined && len(group.Unwrap()) > 1 && slices.ContainsFunc(group.Unwrap(), func(cause error) bool {
+
+	return afterCommit || (joined && len(group.Unwrap()) > 1 && slices.ContainsFunc(group.Unwrap(), func(cause error) bool {
 		return web.StatusOf(cause) >= http.StatusInternalServerError
-	})) {
+	}))
+}
+
+func resolveActionOutcome(result any, err error) (any, error) {
+	if uncertainActionError(err) {
 		return nil, &web.Error{Status: http.StatusInternalServerError, Err: err}
 	}
 

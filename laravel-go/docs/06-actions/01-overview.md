@@ -610,15 +610,9 @@ var projects = filament.NewResource[Project]().
 		Filters([]filament.ListFilter{filters.NewFilter("status")})).
 	Actions(archive)
 
-func ArchiveProjects(ctx context.Context, all bool) ([]filament.BulkActionResult, error) {
+func ArchiveProjects(ctx context.Context) ([]filament.BulkActionResult, error) {
 	options := filament.ListOptions{Filters: map[string]any{"status": "open"}}
-	var selection *filament.RecordSelection[Project]
-	var err error
-	if all {
-		selection, err = projects.SelectAllRecords(ctx, options, filament.Except([]int{3, 5}))
-	} else {
-		selection, err = projects.SelectRecords(ctx, []int{1, 8}, options)
-	}
+	selection, err := projects.SelectRecords(ctx, []int{1, 8}, options)
 	if err != nil {
 		return nil, err
 	}
@@ -627,9 +621,13 @@ func ArchiveProjects(ctx context.Context, all bool) ([]filament.BulkActionResult
 }
 ```
 
-Keep the selection on the server. It stores the permitted keys for the current caller, panel, tenant and resource. Filament identifies the caller by `auth.ID(ctx)`. If different user types share a resource, namespace their `AuthIdentifier()` values, for example `staff:7` and `customer:7`.
+To archive all open projects except 3 and 5, use `projects.SelectAllRecords(ctx, options, filament.Except([]int{3, 5}))` instead.
 
-New matches never join the selection. If your interface applies new filters, clear the selection. Pass the current `ListOptions` to `RunBulk()` to reject a mismatch before writing.
+The selection holds the permitted keys in memory for the current caller, panel, tenant and resource instance. Filament doesn't persist it across requests. Never rebuild it on refresh, since that could include new matches.
+
+Filament identifies the caller by `auth.ID(ctx)`. If different user types share a resource, namespace their `AuthIdentifier()` values, for example `staff:7` and `customer:7`.
+
+If your interface applies new filters, clear the selection. Pass the current `ListOptions` to `RunBulk()` to reject a mismatch before writing.
 
 Filament rechecks the list, record access and any required read identifier before calling your handler for each key. Enforce the permission to archive in the handler. For an action defined with `Handler()`, pass shared input after the selection: `archive.RunBulk(ctx, projects, selection, input)`.
 
@@ -654,6 +652,8 @@ Each result contains a string `Key` and a `Status`:
 | `failed` | The handler returned `filament.ErrActionFailed` to signal a known failure and the transaction rolled back. |
 | `unknown` | Filament couldn't confirm the outcome, for example after losing a response from another service. |
 | `unattempted` | Processing stopped before reaching this record. |
+
+Outside `RunBulk()`, an unhandled `filament.ErrActionFailed` causes a server error on a page or in the API. Use `ctx.Failure()` for page feedback without rolling back.
 
 Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
 

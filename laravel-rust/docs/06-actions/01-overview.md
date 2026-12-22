@@ -576,23 +576,20 @@ let projects = Resource::new(Project::query)
         .filters([Filter::new(Project::status)]))
     .actions([&archive]);
 
-let archive_projects = async |user: &User, all: bool| {
-    let selection = if all {
-        projects.select_all_records(user)
-            .filter(Project::status, "open")
-            .except([3, 5])
-            .await?
-    } else {
-        projects.select_records(user, [1, 8])
-            .filter(Project::status, "open")
-            .await?
-    };
+let archive_projects = async |user: &User| {
+    let selection = projects.select_records(user, [1, 8])
+        .filter(Project::status, "open")
+        .await?;
 
     archive.run_bulk(&projects, user, &selection).await
 };
 ```
 
-Keep the selection on the server. It stores the permitted keys for the current `Authenticatable` caller, panel, tenant and resource. New matches never join it. If your interface applies new filters, clear the selection. Pass the current filters using `filter()` on `run_bulk()`, or `without_filters()` if they're empty, to reject a mismatch before writing.
+To archive all open projects except 3 and 5, use `projects.select_all_records(user).filter(Project::status, "open").except([3, 5]).await?` instead.
+
+The selection holds the permitted keys in memory for the current `Authenticatable` caller, panel, tenant and resource instance. Filament doesn't persist it across requests. Never rebuild it on refresh, since that could include new matches.
+
+If your interface applies new filters, clear the selection. Pass the current filters using `filter()` on `run_bulk()`, or `without_filters()` if they're empty, to reject a mismatch before writing.
 
 Filament rechecks the list, record access and any required read identifier before calling your handler for each key. Enforce the permission to archive in the handler. For a handler with input, pass a `Clone` value as the fourth argument to `run_bulk()`.
 
@@ -605,10 +602,12 @@ Each result contains a string `key` and a `status` from `filament::actions::Bulk
 | Status | Meaning |
 | --- | --- |
 | `Completed` | The handler returned normally and the transaction committed. |
-| `Rejected` | The record was missing, out of scope, stale, denied or invalid. |
+| `Rejected` | The record left the scope or failed an access, validation or freshness check. |
 | `Failed` | The handler returned `Err(filament::actions::ActionFailed.into())` to signal a known failure and the transaction rolled back. |
 | `Unknown` | Filament couldn't confirm the outcome, for example after losing a response from another service. |
-| `Unattempted` | Processing stopped before this key. |
+| `Unattempted` | Processing stopped before reaching this record. |
+
+Outside `run_bulk()`, an unhandled `ActionFailed` causes a server error on a page or in the API. Use `context.failure()` for page feedback without rolling back.
 
 Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
 

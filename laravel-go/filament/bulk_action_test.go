@@ -45,6 +45,9 @@ func TestBulkActionsFreezePermittedKeysAndCommitOnlySuccessfulWrites(t *testing.
 		{"explicit", append(missing, cases.Include...), cases.Included, []int64{1, 8}},
 		{"empty", []int64{}, []filament.BulkActionResult{}, []int64{}},
 		{"all except", nil, cases.Mixed, cases.Committed},
+		{"joined errors", []int64{1, 4, 6, 8}, []filament.BulkActionResult{
+			{Key: "1", Status: "rejected"}, {Key: "4", Status: "rejected"}, {Key: "6", Status: "unknown"}, {Key: "8", Status: "unattempted"},
+		}, []int64{}},
 		{"stop on failure", []int64{4, 5, 6}, []filament.BulkActionResult{
 			{Key: "4", Status: "rejected"}, {Key: "5", Status: "failed"}, {Key: "6", Status: "unattempted"},
 		}, []int64{}},
@@ -75,6 +78,13 @@ func TestBulkActionsFreezePermittedKeysAndCommitOnlySuccessfulWrites(t *testing.
 				record.Status = input.Status
 				if err := model.Save(ctx, record); err != nil {
 					return 0, err
+				}
+				if test.name == "joined errors" {
+					if record.ID == 6 {
+						return 0, errors.Join(web.Errorf(403, "Denied"), errors.New("rollback failed"))
+					}
+
+					return 0, errors.Join(web.Errorf(403, "Denied"), web.Errorf(422, "Invalid"))
 				}
 				switch record.ID {
 				case 5:

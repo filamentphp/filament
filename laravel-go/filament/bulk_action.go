@@ -133,13 +133,8 @@ func bulkStatus(err error) string {
 		return "completed"
 	}
 	// A rollback or commit error can wrap an otherwise conclusive handler error.
-	_, joined := errors.AsType[interface {
-		error
-		Unwrap() []error
-	}](err)
-	_, afterCommit := errors.AsType[*db.AfterCommitError](err)
 	response, wrapped := errors.AsType[*web.Error](err)
-	if joined || afterCommit || (wrapped && response.Status >= http.StatusInternalServerError) {
+	if uncertainActionError(err) || (wrapped && response.Status >= http.StatusInternalServerError) {
 		return "unknown"
 	}
 	switch web.StatusOf(err) {
