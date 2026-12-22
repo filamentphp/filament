@@ -1,6 +1,6 @@
 import { createVirtualizer, type Virtualizer } from '@ui-sdk/core'
 import { matchRanges } from '@ui-sdk/core/text-match'
-import { useAsyncOptions } from '@ui-sdk/react/async-options'
+import { createAsyncOptions } from '@ui-sdk/react/async-options'
 import {
     Combobox,
     ComboboxChip,
@@ -45,7 +45,7 @@ import {
 } from 'react'
 import type { KeyboardEvent, ReactNode, Ref, RefObject } from 'react'
 
-import type { FormValue, SelectOption, TextContent } from '../core/contract'
+import type { SelectOption, TextContent } from '../core/contract'
 import { ownValue } from '../core/object'
 import { lcfirstPreservingAcronyms } from '../core/string'
 import { FieldWrapper } from './field-wrapper'
@@ -54,7 +54,7 @@ import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
 import { OptionLabel } from './option-label'
 import {
-    type SelectProps,
+    type SelectControlProps,
     type SelectEntry,
     distinctOptions,
     flattenOptions,
@@ -104,56 +104,93 @@ export function EnhancedSelect({
     extraAttributes,
     wrapper,
     ...affixes
-}: SelectProps & { formValues?: Record<string, FormValue> }) {
+}: SelectControlProps) {
     const { prefixActions, suffixActions } = wrapper?.slots ?? {}
     const inputWrapper = { ...affixes, prefixActions, suffixActions }
     const search = searchPage ?? searchList
-    const results = useAsyncOptions<SelectEntry[]>(
-        async (query, { signal, page }) => {
-            if (searchPage) {
-                const { options, hasMore } = await searchPage(
-                    query,
-                    page + 1,
-                    signal,
-                )
-
-                // Schema methods enforce the current limit, which may depend on unsynced edits.
-                if (
-                    !formValues &&
-                    flattenOptions(options).length > optionsLimit
-                ) {
-                    throw new Error('A search page cannot exceed optionsLimit.')
-                }
-
-                return { items: [options], hasMore }
-            }
-
-            return searchList ? [await searchList(query, signal)] : []
-        },
-        {
-            debounce:
-                Number.isFinite(searchDebounce) && searchDebounce >= 0
-                    ? searchDebounce
-                    : 1000,
-            minLength: 1,
-        },
-    )
+    const [open, setOpen] = useState(false)
     const [query, setQuery] = useState('')
-    const filterable = searchable || search !== undefined
     // Switching between a select and a combobox mounts a fresh search input.
     useEffect(() => {
         setQuery('')
-    }, [multiple, filterable])
-    const remoteQuery = search && (!searchPage || query.trim()) ? query : ''
-    const pageSource = searchPage && (formValues ?? searchPage)
+    }, [multiple, searchable])
+    const remoteQuery = search && searchable && query.trim() ? query : ''
+    // Choosing another record in the open list must not discard its neighbors.
+    // Other fields can change which records this source returns.
+    const source = useMemo(() => {
+        if (!open || !search) return
+        if (!searchPage) return formValues
+        if (!formValues) return searchPage
+        return JSON.stringify({ ...formValues, [name]: undefined })
+    }, [open, search, searchPage, formValues, name])
     const selectedLabels = managesOptions && search ? optionLabels : undefined
-    const pageSize = searchPage ? optionsLimit : undefined
+    const paging = !!searchPage
+    // A new source or query must discard all pages, even if its first request fails.
+    const loader = useMemo(
+        () =>
+            createAsyncOptions<SelectEntry[]>(
+                async (text, { signal, page }) => {
+                    if (!searchPage)
+                        return searchList
+                            ? [await searchList(text, signal)]
+                            : []
+
+                    const result = await searchPage(
+                        text || null,
+                        page + 1,
+                        signal,
+                    )
+                    if (Array.isArray(result)) {
+                        return searchable
+                            ? [
+                                  limitOptions(
+                                      distinctOptions(result),
+                                      optionsLimit,
+                                  ),
+                              ]
+                            : [result]
+                    }
+
+                    // Schema methods enforce the current limit, which may depend on unsynced edits.
+                    if (
+                        !formValues &&
+                        flattenOptions(result.options).length > optionsLimit
+                    ) {
+                        throw new Error(
+                            'An option page cannot exceed optionsLimit.',
+                        )
+                    }
+                    return { items: [result.options], hasMore: result.hasMore }
+                },
+                {
+                    query: remoteQuery,
+                    debounce:
+                        Number.isFinite(searchDebounce) && searchDebounce >= 0
+                            ? searchDebounce
+                            : 1000,
+                },
+            ),
+        [
+            remoteQuery,
+            source,
+            selectedLabels,
+            optionsLimit,
+            searchDebounce,
+            open,
+            searchable,
+        ],
+    )
+    const results = useSyncExternalStore(
+        (notify) => loader.subscribe(notify),
+        () => loader.getState(),
+        () => loader.getState(),
+    )
     useEffect(() => {
-        // A changed form can affect both eligibility and page offsets. Clear retained
-        // matches before restarting so a failed first page can't revive them.
-        results.setQuery('')
-        if (remoteQuery) results.setQuery(remoteQuery)
-    }, [remoteQuery, selectedLabels, pageSize, pageSource])
+        if (!open) return
+        if (remoteQuery) loader.setQuery(remoteQuery)
+        else if (paging) loader.reload()
+        return () => loader.cancel()
+    }, [loader, open, remoteQuery, paging])
     // Remembers the labels of options the user chose, which a new search may not include.
     const [chosenLabels, setChosenLabels] = useState<
         Record<string, TextContent>
@@ -173,7 +210,6 @@ export function EnhancedSelect({
     // Its list opens under the whole row of badges, not only its button.
     const [badges, setBadges] = useState<HTMLElement | null>(null)
     const options = distinctOptions(initialOptions)
-    const paging = searchPage && !!query.trim()
     const pages = results.items
     const matches = paging
         ? joinGroups(distinctOptions(pages.flat()))
@@ -181,12 +217,12 @@ export function EnhancedSelect({
           ? query.trim()
               ? distinctOptions(pages[0] ?? [])
               : options
-          : filterable
+          : searchable
             ? matchOptions(options, query, searchLabels, searchValues)
             : options
     const entries =
         !paging &&
-        filterable &&
+        searchable &&
         Number.isInteger(optionsLimit) &&
         optionsLimit > 0
             ? limitOptions(matches, optionsLimit)
@@ -222,6 +258,7 @@ export function EnhancedSelect({
         disabled: isOptionDisabled(option),
     })
     const root = {
+        onOpenChange: setOpen,
         onHighlight: paging
             ? (
                   _value: unknown,
@@ -318,8 +355,7 @@ export function EnhancedSelect({
               )
             : null
     const failed = results.status === 'error'
-    const canPage =
-        paging && results.query === query && results.status !== 'loading'
+    const canPage = paging && open && results.status !== 'loading'
     // A sparse source can return a page with no new keys. Let the user continue
     // without fetching indefinitely if the source keeps repeating a page.
     const stalled =
@@ -347,7 +383,7 @@ export function EnhancedSelect({
                 ref={virtualizer}
                 loadMore={
                     canPage && !needsAction && results.hasMore
-                        ? results.loadMore
+                        ? () => loader.loadMore()
                         : undefined
                 }
             />
@@ -395,7 +431,8 @@ export function EnhancedSelect({
             }
         </SelectList>
     )
-    const pageAction = results.hasMore ? results.loadMore : results.reload
+    const pageAction = () =>
+        results.hasMore ? loader.loadMore() : loader.reload()
     const handlePageKey = (event: KeyboardEvent) => {
         if (!paging || event.nativeEvent.isComposing) return
         // The SDK skips disabled choices, so a disabled tail can put the end
@@ -427,7 +464,7 @@ export function EnhancedSelect({
                         state.loading ||
                         (search && (failed || stalled))
                             ? null
-                            : search && !state.query
+                            : search && searchable && !remoteQuery
                               ? searchPrompt || 'Start typing to search'
                               : state.query
                                 ? noSearchResultsMessage ||
@@ -450,6 +487,8 @@ export function EnhancedSelect({
                             dir="auto"
                         >
                             {({ loading, count }) => {
+                                if (loading && !remoteQuery)
+                                    return 'Loading options…'
                                 if (loading)
                                     return searchingMessage || 'Searching...'
                                 if (failed && !paging)
@@ -458,7 +497,9 @@ export function EnhancedSelect({
                                     return (
                                         <>
                                             {failed
-                                                ? 'The search failed.'
+                                                ? remoteQuery
+                                                    ? 'The search failed.'
+                                                    : 'Could not load options.'
                                                 : 'No new matches.'}
                                             <span className="fi-sr-only">
                                                 {failed
@@ -469,7 +510,7 @@ export function EnhancedSelect({
                                     )
                                 if (!count) return null
 
-                                return paging && !results.hasMore
+                                return pages.length > 1 && !results.hasMore
                                     ? `${countMessage(count)}. End of results.`
                                     : countMessage(count)
                             }}
@@ -508,7 +549,7 @@ export function EnhancedSelect({
                     multiple && !disabled && !choices.length ? name : undefined,
             }}
         >
-            {multiple && filterable ? (
+            {multiple && searchable ? (
                 <Combobox<string, true>
                     {...root}
                     multiple
@@ -712,6 +753,7 @@ export function EnhancedSelect({
                         className={panelClass}
                         anchor={badges}
                         alignItemWithTrigger={false}
+                        onKeyDownCapture={handlePageKey}
                     >
                         {selectList}
                         {messages(SelectEmpty, SelectStatus)}
@@ -788,7 +830,7 @@ export function EnhancedSelect({
                         className={panelClass}
                         onKeyDownCapture={handlePageKey}
                     >
-                        {(searchable || search) && (
+                        {searchable && (
                             <SelectInput
                                 className="fi-select-input-search-ctn"
                                 aria-label={`Search ${lcfirstPreservingAcronyms(label)}`}

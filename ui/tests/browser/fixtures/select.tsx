@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import type { SchemaComponent } from '../../../core/contract'
@@ -257,7 +257,11 @@ function LocalExample() {
     )
 }
 
-async function search(query: string, signal: AbortSignal, page?: number) {
+async function search(
+    query: string | null,
+    signal: AbortSignal,
+    page?: number,
+) {
     const response = await fetch('/search', {
         method: 'POST',
         body: JSON.stringify({ query, page, startedAt: Date.now() }),
@@ -400,7 +404,7 @@ function PresentationExample() {
                 multiple
                 searchable
                 searchDebounce={0}
-                search={async () => [author]}
+                options={async (query) => (query ? [author] : [])}
                 onValueChange={setSelected}
             />
             <output aria-label="Selection">{JSON.stringify(selected)}</output>
@@ -412,19 +416,29 @@ function RemoteExample() {
     const [owner, setOwner] = useState<string | string[] | null>(null)
     const [reviewers, setReviewers] = useState<string | string[] | null>(null)
     const [team, setTeam] = useState('')
-    const source =
-        location.pathname === '/pages'
-            ? {
-                  searchPage: (
-                      query: string,
-                      page: number,
-                      signal: AbortSignal,
-                  ) => search(team + query, signal, page),
-                  searchDebounce: 0,
-                  optionsLimit: 50,
-                  options: [{ value: 'initial', label: 'Initial' }],
-              }
-            : { search }
+    const options = useCallback(
+        async (query: string | null, page: number, signal: AbortSignal) => {
+            if (location.pathname === '/pages') {
+                if (query === null && !location.search)
+                    return {
+                        options: [{ value: 'initial', label: 'Initial' }],
+                        hasMore: false,
+                    }
+                return search(
+                    query === null ? null : team + query,
+                    signal,
+                    page,
+                )
+            }
+            return query === null ? [] : search(query, signal)
+        },
+        [team],
+    )
+    const source = {
+        options,
+        searchable: location.search !== '?browse',
+        searchDebounce: location.pathname === '/pages' ? 0 : undefined,
+    }
 
     return (
         <main>
@@ -450,7 +464,6 @@ function RemoteExample() {
                 name="reviewers"
                 label="Reviewers"
                 multiple
-                searchable
                 {...source}
                 maxItems={location.pathname === '/pages' ? 1 : undefined}
                 onValueChange={setReviewers}
@@ -510,16 +523,22 @@ function TuningExample() {
                 name="owner"
                 label="Owner"
                 searchable
-                search={remote ? search : undefined}
                 searchDebounce={600}
                 multiple={multiple}
                 optionsLimit={1}
                 defaultValue={multiple ? ['grace'] : 'grace'}
                 optionLabels={{ ada: ownerLabel, grace: 'Grace Hopper' }}
-                options={[
-                    { value: 'ada', label: 'Ada' },
-                    { value: 'grace', label: 'Grace' },
-                ]}
+                options={
+                    remote
+                        ? async (query, page, signal) =>
+                              query === null
+                                  ? [{ value: 'ada', label: 'Ada' }]
+                                  : search(query, signal)
+                        : [
+                              { value: 'ada', label: 'Ada' },
+                              { value: 'grace', label: 'Grace' },
+                          ]
+                }
             />
             <button type="button" onClick={() => setOwnerLabel('ada')}>
                 Mark Ada unavailable

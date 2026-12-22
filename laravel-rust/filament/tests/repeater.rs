@@ -8,7 +8,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{
-    BoxFuture, Field, FieldBase, Form, Hidden, Repeater, ResolvedField, Select, TextInput,
+    BoxFuture, Field, FieldBase, Form, Hidden, Repeater, ResolvedField, Select, SelectOptions,
+    TextInput,
 };
 use filament::props::Props;
 use filament::schemas::{Component, CustomComponent, Section, TableColumn, Text, UnorderedList};
@@ -609,7 +610,11 @@ async fn server_controls_block_all_local_edits_only_in_their_own_branch() {
             Repeater::new("search")
                 .default_items(0_usize)
                 .schema([Select::new("name")
-                    .get_search_results_using(|_, _| async { panic!("not searching") })
+                    .searchable(true)
+                    .options(SelectOptions::remote(|_, search| async move {
+                        assert!(search.is_none());
+                        Ok(Vec::new())
+                    }))
                     .get_option_labels_using(|_, _| async { panic!("no selection") })]),
             Repeater::new("count")
                 .default_items(0_usize)

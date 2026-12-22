@@ -8,6 +8,37 @@
                 "json": {
                     "component": "tuning.projects",
                     "method": "searchPage",
+                    "arguments": { "search": null, "page": 2 }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "options": [
+                            {
+                                "label": "Projects",
+                                "options": [
+                                    {
+                                        "value": "3",
+                                        "label": "Browse South",
+                                        "disabled": true
+                                    }
+                                ]
+                            }
+                        ],
+                        "hasMore": false
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "tuning.projects",
+                    "method": "searchPage",
                     "arguments": { "search": "Oak", "page": 1, "perPage": 500 }
                 }
             },

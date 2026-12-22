@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::actions::Action;
-use filament::forms::{Form, Select, SelectOption, TextInput};
+use filament::forms::{Form, Select, SelectOption, SelectOptions, TextInput};
 use filament::schemas::{Component, CustomComponent, Method, Section, Text};
 use filament::{Context, Page, Panel, Realtime, Schema, Subject};
 use laravel::config::broadcasting::Reverb;
@@ -35,7 +35,11 @@ fn app() -> Application {
                 })
             }),
             Select::new("owner")
-                .get_search_results_using(|context: Context, search: String| async move {
+                .searchable(true)
+                .options(SelectOptions::remote(|context, search| async move {
+                    let Some(search) = search else {
+                        return Ok(Vec::new());
+                    };
                     Ok(vec![SelectOption::new(
                         "1",
                         format!(
@@ -47,7 +51,7 @@ fn app() -> Application {
                                 .unwrap_or("-")
                         ),
                     )])
-                })
+                }))
                 .get_option_labels_using(|_, values: Vec<String>| async move {
                     Ok(values
                         .into_iter()
@@ -649,12 +653,16 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
                 .hidden(true)
                 .after_state_updated(panics),
             Select::new("owner")
-                .get_search_results_using(|context: Context, _: String| async move {
+                .searchable(true)
+                .options(SelectOptions::remote(|context, search| async move {
+                    if search.is_none() {
+                        return Ok(Vec::new());
+                    }
                     let path = context.state().get_string("path").unwrap_or_default();
                     // Dropped: a method only reads.
                     context.state().set("title", "changed");
                     Ok(vec![SelectOption::new("1", path)])
-                })
+                }))
                 .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
         )),
     );

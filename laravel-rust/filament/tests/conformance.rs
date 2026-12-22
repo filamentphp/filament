@@ -36,8 +36,8 @@ use filament::actions::{Action, ActionGroup};
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
-    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, SelectOptionPage, TextInput,
-    Toggle,
+    InputType, Radio, Repeater, ResolvedField, Select, SelectOption, SelectOptionPage,
+    SelectOptions, TextInput, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
@@ -108,7 +108,11 @@ fn fixture() -> Panel {
                 .multiple(true)
                 .options([("a", "A"), ("b", "B")]),
             Select::new("owner")
-                .get_search_results_using(|context: Context, search: String| async move {
+                .searchable(true)
+                .options(SelectOptions::remote(|context, search| async move {
+                    let Some(search) = search else {
+                        return Ok(Vec::new());
+                    };
                     let country = context
                         .state()
                         .get_string("country")
@@ -118,7 +122,7 @@ fn fixture() -> Panel {
                         "1",
                         format!("{search} in {country}"),
                     )])
-                })
+                }))
                 .get_option_labels_using(|_, values: Vec<String>| async move {
                     Ok(values
                         .into_iter()
@@ -127,7 +131,8 @@ fn fixture() -> Panel {
                 }),
             Select::new("reviewers")
                 .multiple(true)
-                .get_search_results_using(|_, _: String| async { Ok(Vec::new()) })
+                .searchable(true)
+                .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
                 .get_option_labels_using(|_, values: Vec<String>| async move {
                     Ok(values
                         .into_iter()
@@ -136,9 +141,13 @@ fn fixture() -> Panel {
                 }),
             Select::new("secret")
                 .hidden(true)
-                .get_search_results_using(|_, _: String| async {
-                    Ok(vec![SelectOption::new("1", "One")])
-                })
+                .searchable(true)
+                .options(SelectOptions::remote(|_, search| async move {
+                    Ok(search
+                        .map(|_| SelectOption::new("1", "One"))
+                        .into_iter()
+                        .collect())
+                }))
                 .get_option_labels_using(|_, values: Vec<String>| async move {
                     Ok(values
                         .into_iter()
@@ -1127,7 +1136,8 @@ fn typed_choices() -> Page {
                 .submitted_when_disabled(true)
                 .into(),
             Select::new("owner")
-                .get_search_results_using(|_, _: String| async { Ok(Vec::new()) })
+                .searchable(true)
+                .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
                 .get_option_labels_using(|_, _: Vec<String>| async {
                     Ok(vec![SelectOption::new(7, "Ada")])
                 })
@@ -1210,7 +1220,8 @@ fn select_counts() -> Page {
                 .multiple(true)
                 .max_items(200)
                 .validation_messages([("max", "Remote allows :max.")])
-                .get_search_results_using(|_, _: String| async { Ok(Vec::new()) })
+                .searchable(true)
+                .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
                 .get_option_labels_using(|_, values: Vec<String>| async move {
                     Ok(values
                         .into_iter()
@@ -1433,12 +1444,16 @@ fn select_groups() -> Page {
                     ],
                 )]),
             Select::new("remote")
-                .get_search_results_using(|_, search: String| async move {
+                .searchable(true)
+                .options(SelectOptions::remote(|_, search| async move {
+                    let Some(search) = search else {
+                        return Ok(Vec::new());
+                    };
                     Ok(vec![SelectOption::group(
                         "People",
                         [("1", format!("Ada {search}"))],
                     )])
-                })
+                }))
                 .get_option_labels_using(|_, _| async {
                     Ok(vec![SelectOption::group("People", [("1", "Ada")])])
                 }),
@@ -1461,9 +1476,13 @@ fn select_labels() -> Page {
             Select::new("remote")
                 .multiple(true)
                 .default(["7", "9"])
-                .get_search_results_using(move |_, _| async move {
-                    Ok(vec![SelectOption::new("7", label())])
-                })
+                .searchable(true)
+                .options(SelectOptions::remote(move |_, search| async move {
+                    Ok(search
+                        .map(|_| SelectOption::new("7", label()))
+                        .into_iter()
+                        .collect())
+                }))
                 .get_option_labels_using(move |_, values| async move {
                     Ok(values
                         .into_iter()
@@ -1501,9 +1520,10 @@ fn select_actions() -> Page {
         Form::new("form").schema((
             Select::new("owner")
                 .disabled(state("title").is("locked"))
-                .get_search_results_using(move |_, _| async move {
-                    Ok(initial.map(SelectOption::from).to_vec())
-                })
+                .searchable(true)
+                .options(SelectOptions::remote(move |_, search| async move {
+                    Ok(search.map_or_default(|_| initial.map(SelectOption::from).to_vec()))
+                }))
                 .get_option_labels_using(move |_, values| {
                     let people = labels.lock().expect("people");
                     let options = values
@@ -1559,18 +1579,17 @@ fn selects() -> Page {
                     context.set("limited", "debounce");
                     Ok(Duration::from_millis(500))
                 })
-                .options(|context: Context| async move {
+                .searchable(true)
+                .options(SelectOptions::remote(|context, search| async move {
+                    if let Some(search) = search {
+                        return Ok(vec![SelectOption::new("3", format!("Match {search}"))]);
+                    }
                     context.set("limited", "options");
-                    Ok(vec![
-                        SelectOption::new("1", "Ada"),
-                        SelectOption::new("2", "Grace"),
-                    ])
-                })
+                    let initial = [("1", "Ada"), ("2", "Grace")];
+                    Ok(initial.map(SelectOption::from).into())
+                }))
                 .selectable_placeholder(|context: Context| async move {
                     Ok(context.get_string("limited").as_deref() == Some("b"))
-                })
-                .get_search_results_using(|_, search: String| async move {
-                    Ok(vec![SelectOption::new("3", format!("Match {search}"))])
                 })
                 .get_option_labels_using(|_, values: Vec<String>| async move {
                     Ok(values
@@ -1586,22 +1605,21 @@ fn selects() -> Page {
             Select::new("projects")
                 .multiple(true)
                 .options_limit(2)
-                .get_paginated_search_results_using(|_, search, page, per_page| async move {
-                    let projects = [
-                        ("1", search.clone()),
-                        ("2", search.clone()),
-                        ("3", format!("{search} South")),
-                    ];
-                    let has_more = page * per_page < projects.len() as u64;
-                    let options = projects
-                        .into_iter()
-                        .skip(usize::try_from((page - 1) * per_page)?)
-                        .take(usize::try_from(per_page)?);
-                    Ok(SelectOptionPage::new(
-                        [SelectOption::group("Projects", options)],
-                        has_more,
-                    ))
-                })
+                .searchable(true)
+                .options(SelectOptions::paginated(
+                    |_, search, page, per_page| async move {
+                        let search = search.as_deref().unwrap_or("Browse");
+                        let south = format!("{search} South");
+                        let projects = [("1", search), ("2", search), ("3", south.as_str())];
+                        let has_more = page * per_page < projects.len() as u64;
+                        let options = projects
+                            .into_iter()
+                            .skip(usize::try_from((page - 1) * per_page)?)
+                            .take(usize::try_from(per_page)?);
+                        let group = SelectOption::group("Projects", options);
+                        Ok(SelectOptionPage::new([group], has_more))
+                    },
+                ))
                 .disable_option_when(|_, value, _| async move { Ok(value == "3") })
                 .get_option_labels_using(|_, values| async move {
                     Ok(
@@ -1678,7 +1696,11 @@ fn option_predicates() -> Page {
     };
     let remote = move |name: &str| {
         Select::new(name)
-            .get_search_results_using(move |context: Context, _: String| source(context))
+            .searchable(true)
+            .options(SelectOptions::remote(move |context, search| async move {
+                context.set("mode", "mutated");
+                Ok(search.map_or_default(|_| options()))
+            }))
             .get_option_labels_using(move |context: Context, _: Vec<String>| async move {
                 let mode = context.get_string("mode");
                 context.set("mode", "mutated");
@@ -1761,6 +1783,10 @@ fn regressions_page() -> Page {
         ]
     };
     let resolve = move |_: Context, _: Vec<String>| async move { Ok(options()) };
+    let remote =
+        SelectOptions::remote(
+            move |_, search| async move { Ok(search.map_or_default(|_| options())) },
+        );
     let owners = |key: &str, order: [&'static str; 2]| {
         let mut schema = vec![
             Component::from(TextInput::new("mode").default("a").live(true)),
@@ -1839,8 +1865,8 @@ fn regressions_page() -> Page {
         recording("identities", vec![
             Select::new("single").options(options()).live(true).into(),
             Select::new("multiple").multiple(true).options(options()).into(),
-            Select::new("remote").get_search_results_using(move |_, _: String| async move { Ok(options()) }).get_option_labels_using(resolve).into(),
-            Select::new("remotes").multiple(true).get_search_results_using(move |_, _: String| async move { Ok(options()) }).get_option_labels_using(resolve).into(),
+            Select::new("remote").searchable(true).options(remote.clone()).get_option_labels_using(resolve).into(),
+            Select::new("remotes").multiple(true).searchable(true).options(remote).get_option_labels_using(resolve).into(),
         ]).fill_using(|_| async { Ok(json!({"single": "0", "multiple": ["0", "00", "01", "1"], "remote": "00", "remotes": ["0", "00", "01", "1"]})) }),
         submission_owners("excluded", ["omitted", "kept"]),
         submission_owners("excluded_reversed", ["kept", "omitted"]),
@@ -4710,14 +4736,18 @@ fn paths() -> Form {
                 .key("finder")
                 .live(true)
                 .partially_render_after_state_updated(true)
-                .get_search_results_using(|context: Context, search: String| async move {
+                .searchable(true)
+                .options(SelectOptions::remote(|context, search| async move {
+                    let Some(search) = search else {
+                        return Ok(Vec::new());
+                    };
                     let title = context.get_string("title").unwrap_or_default();
 
                     Ok(vec![SelectOption::new(
                         "1",
                         format!("{search} for {title}"),
                     )])
-                })
+                }))
                 .get_option_labels_using(|_, values: Vec<String>| async move {
                     Ok(values
                         .into_iter()
@@ -5091,7 +5121,11 @@ fn choices() -> Form {
                     })
                 }),
                 Select::new("owner")
-                    .get_search_results_using(|context: Context, search: String| async move {
+                    .searchable(true)
+                    .options(SelectOptions::remote(|context, search| async move {
+                        let Some(search) = search else {
+                            return Ok(Vec::new());
+                        };
                         let country = context
                             .get_string("country")
                             .unwrap_or_else(|| "-".to_owned());
@@ -5100,7 +5134,7 @@ fn choices() -> Form {
                             "1",
                             format!("{search} in {country}"),
                         )])
-                    })
+                    }))
                     .get_option_labels_using(|_, values: Vec<String>| async move {
                         Ok(values
                             .into_iter()
@@ -5110,7 +5144,8 @@ fn choices() -> Form {
             )),
             Select::new("people")
                 .multiple(true)
-                .get_search_results_using(|_, _: String| async { Ok(Vec::new()) })
+                .searchable(true)
+                .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
                 .get_option_labels_using(move |_, values: Vec<String>| {
                     let call = counted.fetch_add(1, Ordering::SeqCst) + 1;
                     async move {

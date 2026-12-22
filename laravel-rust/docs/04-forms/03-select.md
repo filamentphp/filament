@@ -23,7 +23,7 @@ The form submits the chosen option's value, or `null` when nothing is chosen. Nu
 
 ## Enabling the JavaScript select
 
-By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, multiple selection and HTML option labels enable it automatically.
+By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection and HTML option labels enable it automatically.
 
 ```rust
 use filament::forms::Select;
@@ -89,19 +89,25 @@ Select::new("currency")
 
 ### Returning custom search results
 
-If you have lots of options and want to populate them from a database search, use `get_search_results_using()` and `get_option_labels_using()` instead of `options()`. Both are required, and together they make the select searchable.
+To search a database instead of filtering options in the browser, use `searchable(true)` and pass `SelectOptions::remote()` to `options()`. Filament passes `None` when rendering the initial options and `Some(search)` with the user's text when searching.
 
-`get_search_results_using()` receives the user's search and returns matching options. `get_option_labels_using()` receives the chosen values as a `Vec<String>` and returns their options, for a single select as well as a multiple one:
+Remote options require `get_option_labels_using()`. It receives the chosen values as a `Vec<String>` and returns their options, for a single select as well as a multiple one:
 
 ```rust
-use filament::forms::{Select, SelectOption};
+use filament::forms::{Select, SelectOption, SelectOptions};
 
 use crate::models::User;
 
 Select::new("author_id")
-    .get_search_results_using(|_, search: String| async move {
-        let users = User::query()
-            .filter(User::email.contains(&search))
+    .searchable(true)
+    .options(SelectOptions::remote(|_, search| async move {
+        let mut query = User::query();
+        if let Some(search) = search {
+            query = query.filter(User::email.contains(&search));
+        }
+
+        let users = query
+            .order_by(User::id.desc())
             .limit(50)
             .get()
             .await?;
@@ -110,7 +116,7 @@ Select::new("author_id")
             .into_iter()
             .map(|user| SelectOption::new(user.id.to_string(), user.email))
             .collect())
-    })
+    }))
     .get_option_labels_using(|_, values: Vec<String>| async move {
         let ids: Vec<u64> = values.iter().filter_map(|value| value.parse().ok()).collect();
         let users = User::query()
@@ -125,27 +131,33 @@ Select::new("author_id")
     })
 ```
 
-<DynamicSetting language="rust" methods="get_search_results_using() get_option_labels_using()" expressions="none" />
+<DynamicSetting language="rust" methods="get_option_labels_using()" expressions="none" />
 
 Filament rejects a submitted value whose option `get_option_labels_using()` doesn't return, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
-To show a list before the user types, such as the newest records, also pass `options()`. Search results replace it while the search input has text.
+This example shows the newest users before the user types. To wait until the user searches before querying the database, return `Ok(Vec::new())` when `search` is `None`.
 
 ### Paginating search results
 
-Use `get_paginated_search_results_using()` instead of `get_search_results_using()` to load more matches as users scroll or move through the options with the arrow keys. The callback receives the context, the search text, the page number starting at `1`, and the [number of options per page](#limiting-the-number-of-options) (50 by default):
+Use `SelectOptions::paginated()` to load the first page when the list opens and more options as users scroll or move through the list with the arrow keys. The callback receives the context, the optional search text, the page number starting at `1`, and the [number of options per page](#limiting-the-number-of-options) (50 by default).
+
+Pagination works without `searchable(true)`. Add it to let users search as well. The callback receives `None` while users browse without searching:
 
 ```rust
-use filament::forms::{Select, SelectOption, SelectOptionPage};
+use filament::forms::{Select, SelectOption, SelectOptionPage, SelectOptions};
 
 use crate::models::User;
 
 Select::new("author_id")
+    .searchable(true)
     .options_limit(25)
-    .get_paginated_search_results_using(|_, search, page, per_page| async move {
-        let authors = User::query()
-            .filter(User::editor.eq(true))
-            .filter(User::email.contains(&search))
+    .options(SelectOptions::paginated(|_, search, page, per_page| async move {
+        let mut query = User::query().filter(User::editor.eq(true));
+        if let Some(search) = search {
+            query = query.filter(User::email.contains(&search));
+        }
+
+        let authors = query
             .order_by(User::email.asc())
             .order_by(User::id.asc())
             .simple_paginate(per_page)
@@ -156,7 +168,7 @@ Select::new("author_id")
         let options = authors.into_items().into_iter().map(|user| (user.id, user.email));
 
         Ok(SelectOptionPage::new(options, has_more))
-    })
+    }))
     .get_option_labels_using(|_, values| async move {
         let ids: Vec<u64> = values.iter().filter_map(|value| value.parse().ok()).collect();
         let authors = User::query()
@@ -172,15 +184,13 @@ Select::new("author_id")
     })
 ```
 
-<DynamicSetting language="rust" methods="get_paginated_search_results_using()" expressions="none" />
-
 Use a stable order, such as `email` followed by `id` when email addresses can repeat. Laravel's `simple_paginate()` fetches one extra row to determine `has_more` without counting all matches.
 
 Return at most `per_page` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
 
 `get_option_labels_using()` is still required. Look up all chosen values in one query with the same eligibility restrictions, regardless of the current search or page.
 
-The last search callback you set replaces the other. Use `without_server_search()` to remove the search callback and `get_option_labels_using()` together.
+The last call to `options()` replaces the previous one. When switching back to local options, clear the label callback with `without_option_labels_using()`.
 
 ### Setting a custom no search results message
 
@@ -237,10 +247,11 @@ By default, Filament waits 1000 milliseconds (1 second) after the user stops typ
 ```rust
 use std::time::Duration;
 
-use filament::forms::Select;
+use filament::forms::{Select, SelectOptions};
 
 Select::new("author_id")
-    .get_search_results_using(|_, _: String| async move { Ok(Vec::new()) })
+    .searchable(true)
+    .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
     .get_option_labels_using(|_, _: Vec<String>| async move { Ok(Vec::new()) })
     .search_debounce(Duration::from_millis(500))
 ```

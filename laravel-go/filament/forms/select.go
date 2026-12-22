@@ -77,8 +77,8 @@ type Select struct {
 	multiple           filament.Prop[bool]
 	searchable         filament.Prop[bool]
 	options            filament.Prop[[]SelectOption]
-	search             func(ctx *filament.Context, search string) ([]SelectOption, error)
-	searchPage         func(ctx *filament.Context, search string, page, perPage int) (SelectOptionPage, error)
+	search             func(ctx *filament.Context, search *string) ([]SelectOption, error)
+	searchPage         func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
 	optionLabels       func(ctx *filament.Context, values []string) ([]SelectOption, error)
 	disabling          optionDisabling
 	searchDebounce     filament.Prop[time.Duration]
@@ -153,10 +153,13 @@ func NewSelect(name string) *Select {
 //		Options([][2]string{{"draft", "Draft"}, {"published", "Published"}})
 //
 // Put options under a label with [NewSelectOptionGroup]. A submitted value
-// must be one of the options, in a group or not, unless you set
-// [Select.GetSearchResultsUsing]. Then these options appear when the search
-// is empty, and [Select.GetOptionLabelsUsing] labels and validates every
-// choice.
+// must be one of the enabled options, in a group or not.
+//
+// Remote callbacks take a *string search after ctx. It is nil for initial
+// options and holds the user's text when [Select.Searchable] is enabled.
+// To load pages on demand instead of at render, also accept page (starting
+// at 1) and perPage and return a [SelectOptionPage]. Both remote forms
+// require [Select.GetOptionLabelsUsing] to label and validate choices.
 //
 // Make each field a callback reads live with [filament.FieldBase.Live] to refresh its
 // options when that field changes. Read values
@@ -164,9 +167,25 @@ func NewSelect(name string) *Select {
 // authorize the user with ctx before querying with them.
 //
 // Options replaces [Select.Boolean].
-func (s *Select) Options[V filament.SelectOptionSetting](options V) *Select {
-	s.options = filament.NewSelectOptionsProp(options)
+func (s *Select) Options[V filament.SelectOptionSetting | func(ctx *filament.Context, search *string) ([]SelectOption, error) | func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)](options V) *Select {
 	s.boolean = false
+	s.search = nil
+	s.searchPage = nil
+	s.options = filament.Prop[[]SelectOption]{}
+	switch options := any(options).(type) {
+	case []SelectOption:
+		s.options = filament.NewSelectOptionsProp(options)
+	case [][2]string:
+		s.options = filament.NewSelectOptionsProp(options)
+	case filament.Expression[[]SelectOption]:
+		s.options = filament.NewSelectOptionsProp(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		s.options = filament.NewSelectOptionsProp(options)
+	case func(*filament.Context, *string) ([]SelectOption, error):
+		s.search = options
+	case func(*filament.Context, *string, int, int) (SelectOptionPage, error):
+		s.searchPage = options
+	}
 
 	return s
 }
@@ -174,8 +193,8 @@ func (s *Select) Options[V filament.SelectOptionSetting](options V) *Select {
 // Boolean replaces the options with Yes and No and submits a bool or nil.
 // The browser holds "1" and "0".
 func (s *Select) Boolean() *Select {
+	s.Options([]SelectOption{})
 	s.boolean, s.trueLabel, s.falseLabel = true, "Yes", "No"
-	s.options = filament.Prop[[]SelectOption]{}
 
 	return s
 }
@@ -213,43 +232,9 @@ func (s *Select) LoadingPlaceholder[V string | func(ctx *filament.Context) (stri
 func (s *Select) WithoutLoadingPlaceholder() *Select { return s.LoadingPlaceholder("") }
 
 // Searchable sets whether the user can filter the options by typing: a
-// bool, a callback, or an [filament.Expression] the browser follows. A select that searches
-// the server always can.
+// bool, a callback, or an [filament.Expression] the browser follows.
 func (s *Select) Searchable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](searchable V) *Select {
 	s.searchable = filament.NewProp[bool](searchable)
-
-	return s
-}
-
-// GetSearchResultsUsing searches the server for options as the user types.
-// The results may include groups. Also set [Select.GetOptionLabelsUsing],
-// which labels and validates chosen values.
-//
-// search and ctx.State come from the browser without validation, so
-// authorize the user with ctx before querying with them.
-func (s *Select) GetSearchResultsUsing(search func(ctx *filament.Context, search string) ([]SelectOption, error)) *Select {
-	s.search = search
-	s.searchPage = nil
-
-	return s
-}
-
-// GetPaginatedSearchResultsUsing replaces [Select.GetSearchResultsUsing] with
-// a search that returns at most perPage options, excluding group headings.
-// Pages start at 1. Also set [Select.GetOptionLabelsUsing] to label and validate
-// chosen values independently of the current page.
-func (s *Select) GetPaginatedSearchResultsUsing(search func(ctx *filament.Context, search string, page, perPage int) (SelectOptionPage, error)) *Select {
-	s.search = nil
-	s.searchPage = search
-
-	return s
-}
-
-// WithoutServerSearch removes the search and label callbacks, leaving [Select.Options] in place.
-func (s *Select) WithoutServerSearch() *Select {
-	s.search = nil
-	s.searchPage = nil
-	s.optionLabels = nil
 
 	return s
 }
@@ -308,6 +293,13 @@ func (s *Select) WrapOptionLabels[V bool | func(ctx *filament.Context) (bool, er
 // search.
 func (s *Select) GetOptionLabelsUsing(optionLabels func(ctx *filament.Context, values []string) ([]SelectOption, error)) *Select {
 	s.optionLabels = optionLabels
+
+	return s
+}
+
+// WithoutOptionLabelsUsing removes the label callback when switching to local options.
+func (s *Select) WithoutOptionLabelsUsing() *Select {
+	s.optionLabels = nil
 
 	return s
 }
@@ -480,7 +472,11 @@ func (s *Select) Methods() map[string]filament.Method {
 				return nil, wire.InvalidArguments("arguments.search", "The search field is required.")
 			}
 
-			options, err := s.search(ctx.Clone(), *arguments.Search)
+			if err := s.checkSearchable(ctx); err != nil {
+				return nil, err
+			}
+
+			options, err := s.search(ctx.Clone(), arguments.Search)
 			if err != nil {
 				return nil, err
 			}
@@ -490,10 +486,20 @@ func (s *Select) Methods() map[string]filament.Method {
 	}
 	if s.searchPage != nil {
 		methods["searchPage"] = filament.NewMethod(func(ctx *filament.Context, arguments struct {
-			Search string `json:"search"`
-			Page   int    `json:"page"`
+			Search json.RawMessage `json:"search"`
+			Page   int             `json:"page"`
 		},
 		) (SelectOptionPage, error) {
+			var search *string
+			if err := json.Unmarshal(arguments.Search, &search); err != nil {
+				return SelectOptionPage{}, wire.InvalidArguments("arguments.search", "The search field is required.")
+			}
+			if search != nil {
+				if err := s.checkSearchable(ctx); err != nil {
+					return SelectOptionPage{}, err
+				}
+			}
+
 			if arguments.Page < 1 || arguments.Page > math.MaxUint32 {
 				return SelectOptionPage{}, wire.InvalidArguments("arguments.page", "The page must be a positive integer.")
 			}
@@ -503,14 +509,14 @@ func (s *Select) Methods() map[string]filament.Method {
 				return SelectOptionPage{}, err
 			}
 
-			results, err := s.searchPage(ctx.Clone(), arguments.Search, arguments.Page, perPage)
+			results, err := s.searchPage(ctx.Clone(), search, arguments.Page, perPage)
 			if err != nil {
 				return SelectOptionPage{}, err
 			}
 
 			count := len(results.Options)
 			for _, option := range results.Options {
-				if option.isGroup() {
+				if isOptionGroup(option) {
 					count += len(option.Options) - 1
 				}
 			}
@@ -525,6 +531,18 @@ func (s *Select) Methods() map[string]filament.Method {
 	}
 
 	return methods
+}
+
+func (s *Select) checkSearchable(ctx *filament.Context) error {
+	searchable, err := s.searchable.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	if !searchable {
+		return wire.InvalidArguments("arguments.search", "This select is not searchable.")
+	}
+
+	return nil
 }
 
 // BrowserState converts filled numbers and bools to text, as option values
@@ -779,11 +797,7 @@ func (s *Select) Validate() error {
 	var problems []string
 
 	if s.searchesServer() != (s.optionLabels != nil) {
-		method := "GetSearchResultsUsing"
-		if s.searchPage != nil {
-			method = "GetPaginatedSearchResultsUsing"
-		}
-		problems = append(problems, "it must configure "+method+" and GetOptionLabelsUsing together; the label callback validates chosen values")
+		problems = append(problems, "it must configure remote Options and GetOptionLabelsUsing together; the label callback validates chosen values")
 	}
 
 	if options, ok := s.options.Value(); ok && hasNestedGroup(options) {
@@ -892,9 +906,6 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	if s.managesOptions() {
 		props["managesOptions"] = true
 	}
-	if s.searchesServer() {
-		props["searchable"] = true
-	}
 	if s.searchPage != nil {
 		props["searchesPages"] = true
 	}
@@ -935,7 +946,17 @@ func (s *Select) placeholderProp(field filament.ResolvedField) any {
 }
 
 func (s *Select) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {
-	options, err := s.options.Resolve(ctx)
+	if s.searchPage != nil {
+		return []SelectOption{}, nil
+	}
+
+	var options []SelectOption
+	var err error
+	if s.search != nil {
+		options, err = s.search(ctx.Clone(), nil)
+	} else {
+		options, err = s.options.Resolve(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}

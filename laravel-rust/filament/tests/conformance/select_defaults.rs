@@ -1,5 +1,5 @@
 use filament::expression::{state, when};
-use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
+use filament::forms::{Form, Repeater, Select, SelectOption, SelectOptions, TextInput};
 use filament::schemas::Section;
 use filament::{Context, Page};
 use serde_json::json;
@@ -41,7 +41,8 @@ fn defaults() -> Form {
                         context.get_string("single").unwrap_or_default(),
                     ])
                 })
-                .get_search_results_using(|_, _| async { Ok(Vec::new()) })
+                .searchable(true)
+                .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
                 .get_option_labels_using(|_, _| async {
                     Ok(OPTIONS.map(SelectOption::from).into())
                 })
@@ -136,7 +137,8 @@ fn invalid() -> Form {
         Select::new("remote")
             .multiple(true)
             .default(["missing"])
-            .get_search_results_using(|_, _| async { Ok(Vec::new()) })
+            .searchable(true)
+            .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
             .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
     ])
 }

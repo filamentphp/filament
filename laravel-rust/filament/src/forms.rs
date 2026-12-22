@@ -889,7 +889,7 @@ pub use rule_shortcut::RuleShortcut;
 pub use rule_shortcut::{DatabaseRuleSettings, ModifyQuery, ModifyRule};
 pub use select::{
     Select, SelectActionCustomizer, SelectDefault, SelectOption, SelectOptionLabel,
-    SelectOptionPage,
+    SelectOptionPage, SelectOptions,
 };
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};

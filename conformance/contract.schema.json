@@ -6205,11 +6205,11 @@
                 },
                 "searchesServer": {
                     "type": "boolean",
-                    "description": "Whether typing searches the server instead of filtering `options`."
+                    "description": "Whether a server method supplies options instead of local filtering."
                 },
                 "searchesPages": {
                     "type": "boolean",
-                    "description": "Whether the server returns one page at a time through `searchPage`."
+                    "description": "Whether `searchPage` loads options on open and on search, with null for browsing."
                 },
                 "options": {
                     "type": "array",

@@ -25,7 +25,7 @@ func startupError(panel *filament.Panel) error {
 	return err
 }
 
-func search(*filament.Context, string) ([]forms.SelectOption, error) {
+func search(*filament.Context, *string) ([]forms.SelectOption, error) {
 	return nil, nil
 }
 
@@ -42,7 +42,7 @@ func wantStartupError(problems ...string) string {
 func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	settings := filament.NewPage("settings").Content([]filament.Component{
 		forms.NewForm("settings").Schema([]filament.Component{
-			forms.NewSelect("owner").GetSearchResultsUsing(search),
+			forms.NewSelect("owner").Searchable(true).Options(search),
 			forms.NewSelect("city").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"country", "region"}),
 			forms.NewTextInput("country"),
 			newPreview().Key("owner"),
@@ -68,9 +68,9 @@ func TestAPanelThatCantWorkStopsTheAppWithEveryProblem(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(settings))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "owner": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "owner": it must configure remote Options and GetOptionLabelsUsing together; the label callback validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "city": PartiallyRenderComponentsAfterStateUpdated names "region", which isn't a component in the form`,
-		`panel "admin", page "settings", form "settings", field "status": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "status": it must configure remote Options and GetOptionLabelsUsing together; the label callback validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "narrow": its OptionsLimit must be a positive integer`,
 		`panel "admin", page "settings", form "settings", field "nested": its Options put a group inside a group; groups cannot contain groups`,
 		`panel "admin", page "settings", form "settings", field "fewest": its MinItems is negative; use 0 for no minimum`,
@@ -113,12 +113,12 @@ func TestAFieldCantHoldTheStateOfAnother(t *testing.T) {
 func TestASelectsProblemsAreListedInOrder(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("settings").Content([]filament.Component{
 		forms.NewForm("settings").Schema([]filament.Component{
-			forms.NewSelect("tags").Multiple(true).Default("news").PartiallyRenderComponentsAfterStateUpdated([]string{"country"}).GetSearchResultsUsing(search),
+			forms.NewSelect("tags").Multiple(true).Default("news").PartiallyRenderComponentsAfterStateUpdated([]string{"country"}).Searchable(true).Options(search),
 		}),
 	})))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "tags": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "tags": it must configure remote Options and GetOptionLabelsUsing together; the label callback validates chosen values`,
 		`panel "admin", page "settings", form "settings", field "tags": PartiallyRenderComponentsAfterStateUpdated names "country", which isn't a component in the form`,
 	)
 
@@ -155,7 +155,7 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 	// form's, so only the form's is reported.
 	settings := func() *filament.Page {
 		form := func() *forms.Form {
-			return forms.NewForm("settings").Schema([]filament.Component{forms.NewSelect("owner").GetSearchResultsUsing(search)})
+			return forms.NewForm("settings").Schema([]filament.Component{forms.NewSelect("owner").Searchable(true).Options(search)})
 		}
 
 		return filament.NewPage("settings").Content([]filament.Component{form(), form()})
@@ -164,7 +164,7 @@ func TestAProblemThatRepeatsIsListedOnce(t *testing.T) {
 	err := startupError(filament.NewPanel("admin").Pages(settings(), settings(), settings()))
 
 	want := wantStartupError(
-		`panel "admin", page "settings", form "settings", field "owner": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values`,
+		`panel "admin", page "settings", form "settings", field "owner": it must configure remote Options and GetOptionLabelsUsing together; the label callback validates chosen values`,
 		`panel "admin", page "settings": more than one component has the key "settings", so give one of them another Key`,
 		`panel "admin", page "settings": another page in the panel has the same slug`,
 	)
@@ -178,7 +178,7 @@ func TestAPanelThatCanWorkStartsTheApp(t *testing.T) {
 	panel := filament.NewPanel("admin").Pages(
 		filament.NewPage("settings").Content([]filament.Component{
 			forms.NewForm("settings").Schema([]filament.Component{
-				forms.NewSelect("owner").GetSearchResultsUsing(search).GetOptionLabelsUsing(resolveOptions),
+				forms.NewSelect("owner").Searchable(true).Options(search).GetOptionLabelsUsing(resolveOptions),
 				forms.NewSelect("country").Default("fr").Live(true).PartiallyRenderComponentsAfterStateUpdated([]string{"city", "greeter"}),
 				forms.NewSelect("city"),
 				newGreeter("greeter"),

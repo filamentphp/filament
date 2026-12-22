@@ -8,7 +8,9 @@ use std::time::Duration;
 
 use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Field, Form, Select, SelectOption, SelectOptionPage, TextInput};
+use filament::forms::{
+    Field, Form, Select, SelectOption, SelectOptionPage, SelectOptions, TextInput,
+};
 use filament::schemas::{CustomComponent, Modal, Section};
 use filament::{Color, Context, HasLabel, HtmlString, Page, Panel, Schema};
 use laravel::Enum as _;
@@ -486,7 +488,8 @@ async fn disabled_and_reset_forms_never_mount_and_remote_creations_respect_the_l
                 .manage_option_form(form.clone())
                 .without_manage_option_form(),
             Select::new("many")
-                .get_search_results_using(|_, _| async { Ok(Vec::new()) })
+                .searchable(true)
+                .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
                 .get_option_labels_using(|_, _| async { Ok(Vec::new()) })
                 .create_option_form(form.clone())
                 .multiple(true),
@@ -895,20 +898,26 @@ async fn a_dependent_select_is_checked_against_a_disabled_fields_filled_value() 
 }
 
 #[test]
-fn only_the_last_search_callback_is_registered_and_it_requires_a_label_resolver() {
+fn only_the_last_options_source_is_registered_and_remote_sources_require_a_label_resolver() {
     let select = Select::new("owner")
-        .get_search_results_using(|_, _| async { panic!("early search") })
-        .get_paginated_search_results_using(|_, _, _, _| async { panic!("early search") });
+        .options(SelectOptions::remote(|_, _| async {
+            panic!("early search")
+        }))
+        .options(SelectOptions::paginated(|_, _, _, _| async {
+            panic!("early search")
+        }));
     assert_eq!(
         select.methods().into_keys().collect::<Vec<_>>(),
         ["searchPage"]
     );
-    assert!(select.validate().unwrap_err()[0].contains("get_paginated_search_results_using()"));
+    assert!(select.validate().unwrap_err()[0].contains("remote options()"));
 
     let paginated = select.get_option_labels_using(|_, _| async { panic!("early lookup") });
     let ordinary = paginated
         .clone()
-        .get_search_results_using(|_, _| async { panic!("early search") });
+        .options(SelectOptions::remote(|_, _| async {
+            panic!("early search")
+        }));
     assert_eq!(
         ordinary.methods().into_keys().collect::<Vec<_>>(),
         ["search"]
@@ -916,9 +925,104 @@ fn only_the_last_search_callback_is_registered_and_it_requires_a_label_resolver(
 
     for select in [paginated, ordinary] {
         select.validate().expect("paired callbacks");
-        let local = select.without_server_search();
+        let local = select.options([(1, "Ada")]);
         assert!(local.methods().is_empty());
-        local.validate().expect("no label resolver left behind");
+        assert!(local.validate().is_err());
+        local
+            .without_option_labels_using()
+            .validate()
+            .expect("local options");
+    }
+}
+
+#[laravel::test]
+async fn a_paginated_select_browses_without_search_and_rejects_typed_text_by_default() {
+    let app = common::form_app(
+        Form::new("settings").schema([Select::new("owner")
+            .options(SelectOptions::paginated(|_, search, page, _| async move {
+                assert_eq!(search, None);
+                assert_eq!(page, 2);
+                Ok(SelectOptionPage::new([(2, "Grace")], false))
+            }))
+            .get_option_labels_using(|_, _| async { panic!("no selection") })]),
+    );
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.searchable", false)
+        .equals("page.schema.0.schema.0.props.searchesServer", true)
+        .equals("page.schema.0.schema.0.props.searchesPages", true)
+        .equals("page.schema.0.schema.0.props.options", json!([]));
+    let request = |search| {
+        common::call(
+            "settings.owner",
+            "searchPage",
+            json!({"search":search, "page":2}),
+            json!({}),
+        )
+    };
+    app.post(METHODS)
+        .json(request(json!(null)))
+        .await
+        .assert_ok()
+        .assert_json_path("result.options.0.label", "Grace");
+    for search in [json!("G"), json!(""), json!(false)] {
+        app.post(METHODS)
+            .json(request(search))
+            .await
+            .assert_status(422);
+    }
+}
+
+#[laravel::test]
+async fn remote_options_check_dynamic_searchability_before_running_a_query() {
+    let app = common::form_app(
+        Form::new("settings").schema((
+            TextInput::new("country"),
+            Select::new("owner")
+                .searchable(state("country").is("fr"))
+                .options(SelectOptions::remote(|_, search| async move {
+                    Ok(vec![SelectOption::new(
+                        1,
+                        search.unwrap_or_else(|| "Initial".to_owned()),
+                    )])
+                }))
+                .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
+            Select::new("project")
+                .searchable(|context: Context| async move {
+                    Ok(context.get_string("country").as_deref() == Some("fr"))
+                })
+                .options(SelectOptions::paginated(|_, search, _, _| async move {
+                    Ok(SelectOptionPage::new(
+                        [(1, search.unwrap_or_default())],
+                        false,
+                    ))
+                }))
+                .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
+        )),
+    );
+    for (field, method, path) in [
+        ("settings.owner", "search", "result.0.label"),
+        ("settings.project", "searchPage", "result.options.0.label"),
+    ] {
+        let request = |country| {
+            common::call(
+                field,
+                method,
+                json!({"search":"Ada", "page":1}),
+                json!({"country":country}),
+            )
+        };
+        app.post(METHODS)
+            .json(request("us"))
+            .await
+            .assert_status(422)
+            .assert_invalid(&["arguments.search"]);
+        app.post(METHODS)
+            .json(request("fr"))
+            .await
+            .assert_ok()
+            .assert_json_path(path, "Ada");
     }
 }
 
@@ -936,15 +1040,17 @@ async fn a_search_page_uses_the_scoped_limit_and_isolates_writes_from_option_dis
                             1
                         })
                     })
-                    .get_paginated_search_results_using(
+                    .searchable(true)
+                    .options(SelectOptions::paginated(
                         |context, search, page, per_page| async move {
+                            let search = search.expect("typed search");
                             context.set("country", "changed");
                             Ok(SelectOptionPage::new(
                                 [(1, format!("{search}:{page}:{per_page}"))],
                                 false,
                             ))
                         },
-                    )
+                    ))
                     .disable_option_when(|context, _, _| async move {
                         Ok(context.get_string("country").as_deref() == Some("fr"))
                     })
@@ -994,12 +1100,13 @@ async fn a_search_page_cannot_exceed_the_limit_inside_a_group() {
     let app = common::form_app(
         Form::new("settings").schema([Select::new("owner")
             .options_limit(1)
-            .get_paginated_search_results_using(|_, _, _, _| async {
+            .searchable(true)
+            .options(SelectOptions::paginated(|_, _, _, _| async {
                 Ok(SelectOptionPage::new(
                     [SelectOption::group("Authors", [(1, "Ada"), (2, "Adam")])],
                     false,
                 ))
-            })
+            }))
             .get_option_labels_using(|_, _| async { Ok(Vec::new()) })]),
     );
     app.post(METHODS)
@@ -1026,23 +1133,26 @@ async fn a_paginated_select_batches_chosen_labels_and_queries_once_per_page() {
     let select = Select::new("projects")
         .multiple(true)
         .default(["1", "10000"])
-        .get_paginated_search_results_using(|_, search, page, per_page| async move {
-            let projects = Project::query()
-                .filter(Project::name.contains(&search))
-                .order_by(Project::name.asc())
-                .order_by(Project::id.asc())
-                .simple_paginate(per_page)
-                .page(page)
-                .await?;
-            let has_more = projects.has_more_pages();
-            Ok(SelectOptionPage::new(
-                projects
-                    .into_items()
-                    .into_iter()
-                    .map(|project| (project.id, project.name)),
-                has_more,
-            ))
-        })
+        .searchable(true)
+        .options(SelectOptions::paginated(
+            |_, search, page, per_page| async move {
+                let projects = Project::query()
+                    .filter(Project::name.contains(search.unwrap_or_default()))
+                    .order_by(Project::name.asc())
+                    .order_by(Project::id.asc())
+                    .simple_paginate(per_page)
+                    .page(page)
+                    .await?;
+                let has_more = projects.has_more_pages();
+                Ok(SelectOptionPage::new(
+                    projects
+                        .into_items()
+                        .into_iter()
+                        .map(|project| (project.id, project.name)),
+                    has_more,
+                ))
+            },
+        ))
         .get_option_labels_using(|_, values| async move {
             let ids: Vec<u64> = values
                 .iter()
@@ -1115,9 +1225,23 @@ fn people(lookups: &Arc<AtomicUsize>) -> Select {
 
     Select::new("owners")
         .multiple(true)
-        .get_search_results_using(|_, search: String| async move {
-            Ok(vec![SelectOption::new("1", format!("Person {search}"))])
-        })
+        .searchable(true)
+        .options(SelectOptions::remote(|context, search| async move {
+            Ok(match search {
+                Some(search) => vec![SelectOption::new("1", format!("Person {search}"))],
+                None if context
+                    .get("owners")
+                    .as_array()
+                    .is_some_and(|owners| !owners.is_empty()) =>
+                {
+                    vec![
+                        SelectOption::new("3", "Suggested"),
+                        SelectOption::new("5000", "Unavailable"),
+                    ]
+                }
+                None => Vec::new(),
+            })
+        }))
         .get_option_labels_using(move |_, values: Vec<String>| {
             lookups.fetch_add(1, Ordering::SeqCst);
             async move {
@@ -1136,14 +1260,7 @@ async fn a_remote_select_uses_its_resolver_even_for_values_in_its_initial_option
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "owners": [3, "nope"] })) })
-            .schema([people(&lookups).options(when(
-                state("owners").is_filled(),
-                vec![
-                    SelectOption::new("3", "Suggested"),
-                    SelectOption::new("5000", "Unavailable"),
-                ],
-                Vec::new(),
-            ))]),
+            .schema([people(&lookups)]),
     );
 
     app.get(PAGE)
@@ -1157,10 +1274,6 @@ async fn a_remote_select_uses_its_resolver_even_for_values_in_its_initial_option
                 { "value": "3", "label": "Suggested" },
                 { "value": "5000", "label": "Unavailable" },
             ]),
-        )
-        .equals(
-            "page.schema.0.schema.0.expressions.options.if.0",
-            json!({ "filled": { "state": "owners" } }),
         )
         .equals(
             "page.schema.0.schema.0.props.optionLabels",
@@ -1400,7 +1513,8 @@ async fn a_remote_select_submits_typed_values_from_one_label_lookup() {
     let app = common::form_app(
         submitted.form().schema([Select::new("owners")
             .multiple(true)
-            .get_search_results_using(|_, _: String| async { Ok(Vec::new()) })
+            .searchable(true)
+            .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
             .get_option_labels_using(move |_, values: Vec<String>| {
                 counted.fetch_add(1, Ordering::SeqCst);
                 async move {

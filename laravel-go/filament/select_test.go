@@ -388,7 +388,7 @@ func TestASelectRejectsGroupsInsideGroups(t *testing.T) {
 		Get(editPage).AssertInternalServerError()
 
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
-		forms.NewSelect("owner").GetSearchResultsUsing(func(*filament.Context, string) ([]forms.SelectOption, error) { return nested, nil }).GetOptionLabelsUsing(label),
+		forms.NewSelect("owner").Searchable(true).Options(func(*filament.Context, *string) ([]forms.SelectOption, error) { return nested, nil }).GetOptionLabelsUsing(label),
 	}))
 	client.PostJSON(methodsURL, map[string]any{"component": "form.owner", "method": "search", "arguments": map[string]any{"search": "a"}}).
 		AssertInternalServerError()
@@ -579,11 +579,14 @@ var people = []forms.SelectOption{
 	forms.NewSelectOption("3", "Grace Hopper"),
 }
 
-func searchPeople(_ *filament.Context, search string) ([]forms.SelectOption, error) {
+func searchPeople(_ *filament.Context, search *string) ([]forms.SelectOption, error) {
+	if search == nil {
+		return nil, nil
+	}
 	var matches []forms.SelectOption
 
 	for _, person := range people {
-		if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
+		if strings.Contains(strings.ToLower(person.Label), strings.ToLower(*search)) {
 			matches = append(matches, person)
 		}
 	}
@@ -609,10 +612,15 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 			return map[string]any{"owner": "3", "reviewers": []any{"1", "9"}}, nil
 		}).
 		Schema([]filament.Component{
-			forms.NewSelect("owner").GetSearchResultsUsing(searchPeople).GetOptionLabelsUsing(resolvePeople),
-			forms.NewSelect("reviewers").Multiple(true).
-				GetSearchResultsUsing(searchPeople).
-				Options(filament.When(filament.State("owner").Is("3"), initial, []forms.SelectOption{})).
+			forms.NewSelect("owner").Searchable(true).Options(searchPeople).GetOptionLabelsUsing(resolvePeople),
+			forms.NewSelect("reviewers").Multiple(true).Searchable(true).
+				Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+					if search == nil && ctx.String("owner") == "3" {
+						return initial, nil
+					}
+
+					return searchPeople(ctx, search)
+				}).
 				GetOptionLabelsUsing(resolvePeople),
 		}))
 
@@ -623,7 +631,6 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 		AssertProp("page.schema.0.schema.0.props.options", []any{}).
 		AssertProp("page.schema.0.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"}).
 		AssertProp("page.schema.0.schema.1.props.options", initial).
-		AssertProp("page.schema.0.schema.1.expressions.options.if.0.eq.0.state", "owner").
 		// Only the resolver can label a selection, even when it appears in the initial options.
 		AssertProp("page.schema.0.schema.1.props.optionLabels", map[string]any{"1": "Ada Lovelace", "9": "9"})
 
@@ -637,10 +644,10 @@ func TestASelectThatSearchesTheServerLabelsAndValidatesWithItsCallback(t *testin
 }
 
 func TestASelectOnlyExposesItsLastSearchMethod(t *testing.T) {
-	searchPage := func(*filament.Context, string, int, int) (forms.SelectOptionPage, error) {
+	searchPage := func(*filament.Context, *string, int, int) (forms.SelectOptionPage, error) {
 		panic("search ran during configuration")
 	}
-	field := forms.NewSelect("owner").GetSearchResultsUsing(searchPeople).GetPaginatedSearchResultsUsing(searchPage)
+	field := forms.NewSelect("owner").Options(searchPeople).Options(searchPage)
 	if err := field.Validate(); err == nil || !strings.Contains(err.Error(), "GetOptionLabelsUsing") {
 		t.Fatalf("missing label resolver: got %v, want a GetOptionLabelsUsing error", err)
 	}
@@ -648,15 +655,79 @@ func TestASelectOnlyExposesItsLastSearchMethod(t *testing.T) {
 	if _, ok := methods["searchPage"]; !ok || len(methods) != 1 {
 		t.Fatalf("got %v, want only searchPage", methods)
 	}
-	methods = field.GetSearchResultsUsing(searchPeople).Methods()
+	methods = field.Options(searchPeople).Methods()
 	if _, ok := methods["search"]; !ok || len(methods) != 1 {
 		t.Fatalf("got %v, want only search", methods)
 	}
-	for _, remote := range []*forms.Select{field, forms.NewSelect("author").GetPaginatedSearchResultsUsing(searchPage)} {
-		remote.GetOptionLabelsUsing(resolvePeople).WithoutServerSearch()
+	for _, local := range []*forms.Select{forms.NewSelect("city").Options(searchPage).Options(people), forms.NewSelect("active").Options(searchPeople).Boolean()} {
+		if err := local.Validate(); err != nil || len(local.Methods()) != 0 {
+			t.Fatalf("got methods %v and error %v, want local options", local.Methods(), err)
+		}
+	}
+	for _, remote := range []*forms.Select{field, forms.NewSelect("author").Options(searchPage)} {
+		remote.GetOptionLabelsUsing(resolvePeople).WithoutOptionLabelsUsing()
+		if err := remote.Validate(); err == nil || len(remote.Methods()) != 1 {
+			t.Fatalf("got methods %v and error %v, want remote options without labels", remote.Methods(), err)
+		}
+		remote.GetOptionLabelsUsing(resolvePeople).Options(people)
+		if err := remote.Validate(); err == nil {
+			t.Fatal("local options retained a label callback without a validation error")
+		}
+		remote.WithoutOptionLabelsUsing()
 		if err := remote.Validate(); err != nil || len(remote.Methods()) != 0 {
 			t.Fatalf("got methods %v and error %v, want no methods or validation errors", remote.Methods(), err)
 		}
+	}
+}
+
+func TestASelectCanBrowsePagesWithoutAllowingTextSearch(t *testing.T) {
+	calls := 0
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewSelect("owner").Options(people).
+			Options(func(_ *filament.Context, search *string, page, perPage int) (forms.SelectOptionPage, error) {
+				calls++
+				if search != nil {
+					panic("unexpected text search")
+				}
+
+				return forms.SelectOptionPage{Options: people}, nil
+			}).GetOptionLabelsUsing(resolvePeople),
+	}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.searchable", false).
+		AssertProp("page.schema.0.schema.0.props.searchesServer", true).
+		AssertProp("page.schema.0.schema.0.props.searchesPages", true).
+		AssertProp("page.schema.0.schema.0.props.options", []any{})
+	request := map[string]any{"component": "form.owner", "method": "searchPage"}
+	for _, search := range []any{"Ada", "", false, 1} {
+		request["arguments"] = map[string]any{"search": search, "page": 1}
+		client.PostJSON(methodsURL, request).AssertUnprocessable()
+	}
+	request["arguments"] = map[string]any{"search": nil, "page": 1}
+	client.PostJSON(methodsURL, request).AssertOK().AssertJSONPath("result.options", people)
+	if calls != 1 {
+		t.Fatalf("got %d page loads, want only the browse request", calls)
+	}
+}
+
+func TestASelectChecksDynamicSearchabilityBeforeLoadingResults(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("mode"),
+		forms.NewSelect("owner").Options(searchPeople).GetOptionLabelsUsing(resolvePeople).
+			Searchable(filament.State("mode").Is("search")),
+		forms.NewSelect("author").Searchable(func(ctx *filament.Context) (bool, error) {
+			return ctx.String("mode") == "search", nil
+		}).Options(func(ctx *filament.Context, search *string, page, perPage int) (forms.SelectOptionPage, error) {
+			options, err := searchPeople(ctx, search)
+
+			return forms.SelectOptionPage{Options: options}, err
+		}).GetOptionLabelsUsing(resolvePeople),
+	}))
+	for component, method := range map[string]string{"form.owner": "search", "form.author": "searchPage"} {
+		request := map[string]any{"component": component, "method": method, "arguments": map[string]any{"search": "Ada", "page": 1}}
+		client.PostJSON(methodsURL, request).AssertUnprocessable()
+		request["state"] = map[string]any{"mode": "search"}
+		client.PostJSON(methodsURL, request).AssertOK()
 	}
 }
 
@@ -666,10 +737,11 @@ func TestASelectIsolatesPaginatedSearchAndResolvesThePageSizeInScope(t *testing.
 			forms.NewTextInput("country").Default("fr").Disabled(true),
 			forms.NewSelect("owner").
 				OptionsLimit(filament.When(filament.State("country").Is("fr"), 2, 1)).
-				GetPaginatedSearchResultsUsing(func(ctx *filament.Context, search string, page, perPage int) (forms.SelectOptionPage, error) {
+				Searchable(true).
+				Options(func(ctx *filament.Context, search *string, page, perPage int) (forms.SelectOptionPage, error) {
 					ctx.Set("country", "changed")
 
-					return forms.SelectOptionPage{Options: []forms.SelectOption{forms.NewSelectOption("1", fmt.Sprintf("%s:%d:%d", search, page, perPage))}}, nil
+					return forms.SelectOptionPage{Options: []forms.SelectOption{forms.NewSelectOption("1", fmt.Sprintf("%s:%d:%d", *search, page, perPage))}}, nil
 				}).
 				DisableOptionWhen(func(ctx *filament.Context, _, _ string) (bool, error) { return ctx.String("country") == "fr", nil }).
 				GetOptionLabelsUsing(func(*filament.Context, []string) ([]forms.SelectOption, error) { panic("search resolved labels") }),
@@ -694,7 +766,8 @@ func TestASelectIsolatesPaginatedSearchAndResolvesThePageSizeInScope(t *testing.
 func TestASelectRejectsOversizedSearchPagesIncludingGroupedOptions(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewSelect("owner").OptionsLimit(2).
-			GetPaginatedSearchResultsUsing(func(*filament.Context, string, int, int) (forms.SelectOptionPage, error) {
+			Searchable(true).
+			Options(func(*filament.Context, *string, int, int) (forms.SelectOptionPage, error) {
 				return forms.SelectOptionPage{Options: []forms.SelectOption{forms.NewSelectOptionGroup("People", people...)}}, nil
 			}).GetOptionLabelsUsing(resolvePeople),
 	}))
@@ -714,8 +787,13 @@ func TestASelectLoadsOnePageAndALookaheadRowAndBatchesLabelsSeparately(t *testin
 	}
 	form := forms.NewForm("form").Schema([]filament.Component{
 		forms.NewSelect("authors").Multiple(true).Default([]string{"1", "10000"}).
-			GetPaginatedSearchResultsUsing(func(ctx *filament.Context, search string, page, perPage int) (forms.SelectOptionPage, error) {
-				authors, err := model.Query[panelUser]().Where("name", "like", "%"+search+"%").OrderBy("name").OrderBy("id").
+			Searchable(true).
+			Options(func(ctx *filament.Context, search *string, page, perPage int) (forms.SelectOptionPage, error) {
+				query := model.Query[panelUser]()
+				if search != nil {
+					query = query.Where("name", "like", "%"+*search+"%")
+				}
+				authors, err := query.OrderBy("name").OrderBy("id").
 					SimplePaginate(ctx, pagination.Page{Number: page, Size: perPage})
 				if err != nil {
 					return forms.SelectOptionPage{}, err
@@ -767,7 +845,7 @@ func TestARemoteResolverCannotMutateTheExpectedIDsOrTheirOrder(t *testing.T) {
 	var resolved []string
 	var submitted map[string]any
 	client := newPage(t, recordingForm(&submitted).Schema([]filament.Component{
-		forms.NewSelect("owners").Multiple(true).GetSearchResultsUsing(searchPeople).
+		forms.NewSelect("owners").Multiple(true).Searchable(true).Options(searchPeople).
 			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				values[0] = "injected"
 				return []forms.SelectOption{forms.NewSelectOption("01", "Leading one"), forms.NewSelectOption("1", "One"), forms.NewSelectOption("injected", "Unrequested")}, nil
@@ -789,7 +867,8 @@ func TestAMultipleSelectBoundsResolutionBatches(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewSelect("owners").
 			Multiple(true).
-			GetSearchResultsUsing(searchPeople).
+			Searchable(true).
+			Options(searchPeople).
 			GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
 				lookups++
 				options := []forms.SelectOption{}

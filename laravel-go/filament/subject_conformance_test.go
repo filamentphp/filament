@@ -206,8 +206,13 @@ func subjectConformancePage() *filament.Page {
 			label, err := subjectDescription(ctx)
 			return label + "|" + ctx.String("headline"), err
 		}),
-		forms.NewSelect("lookup").GetSearchResultsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
+		forms.NewSelect("lookup").Searchable(true).Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+			if search == nil {
+				return nil, nil
+			}
+
 			label, err := subjectDescription(ctx)
+
 			return []forms.SelectOption{{Value: "0", Label: label}}, err
 		}).GetOptionLabelsUsing(func(ctx *filament.Context, _ []string) ([]forms.SelectOption, error) {
 			label, err := subjectDescription(ctx)

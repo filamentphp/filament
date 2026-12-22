@@ -13,11 +13,13 @@ use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
 use Filament\Schemas\Method;
+use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use ReflectionFunction;
 use stdClass;
 use UnitEnum;
 use WeakMap;
@@ -87,7 +89,7 @@ class Select extends Field
     /** @var int | Expression<int> | Closure */
     protected int | Expression | Closure $optionsLimit = 50;
 
-    protected ?Closure $getSearchResultsUsing = null;
+    protected bool $searchesServer = false;
 
     protected bool $searchesPages = false;
 
@@ -154,15 +156,19 @@ class Select extends Field
     public function options(array | Arrayable | string | Expression | Closure | null $options): static
     {
         $this->isBoolean = false;
+        $parameters = $options instanceof Closure ? array_column(new ReflectionFunction($options)->getParameters(), 'name') : [];
+        $this->searchesPages = in_array('page', $parameters, true) || in_array('perPage', $parameters, true);
+        $this->searchesServer = $this->searchesPages || in_array('search', $parameters, true);
 
         return $this->setOptions($options);
     }
 
     public function boolean(?string $trueLabel = null, ?string $falseLabel = null): static
     {
+        $this->options([1 => $trueLabel ?? 'Yes', 0 => $falseLabel ?? 'No']);
         $this->isBoolean = true;
 
-        return $this->setOptions([1 => $trueLabel ?? 'Yes', 0 => $falseLabel ?? 'No']);
+        return $this;
     }
 
     /** @param bool | Expression<bool> | Closure $condition */
@@ -306,22 +312,6 @@ class Select extends Field
         return $this;
     }
 
-    public function getSearchResultsUsing(?Closure $callback): static
-    {
-        $this->getSearchResultsUsing = $callback;
-        $this->searchesPages = false;
-
-        return $this;
-    }
-
-    public function getPaginatedSearchResultsUsing(?Closure $callback): static
-    {
-        $this->getSearchResultsUsing = $callback;
-        $this->searchesPages = $callback !== null;
-
-        return $this;
-    }
-
     public function getOptionLabelsUsing(?Closure $callback): static
     {
         $this->getOptionLabelsUsing = $callback;
@@ -338,15 +328,13 @@ class Select extends Field
 
     public function searchesServer(): bool
     {
-        return $this->getSearchResultsUsing !== null;
+        return $this->searchesServer;
     }
 
     public function validate(): void
     {
-        if (($this->getSearchResultsUsing === null) !== ($this->getOptionLabelsUsing === null)) {
-            $search = $this->searchesPages ? 'getPaginatedSearchResultsUsing' : 'getSearchResultsUsing';
-
-            throw new LogicException("A select must configure {$search}() and getOptionLabelsUsing() together; the label callback validates chosen values.");
+        if ($this->searchesServer() !== ($this->getOptionLabelsUsing !== null)) {
+            throw new LogicException('A select must configure remote options() and getOptionLabelsUsing() together; the label callback validates chosen values.');
         }
 
         if (is_int($this->searchDebounce) && $this->searchDebounce < 0) {
@@ -365,7 +353,13 @@ class Select extends Field
     /** @return list<SelectOptionData | SelectOptionGroupData> */
     public function getOptions(Context $context): array
     {
-        return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluateOptions($context)));
+        if ($this->searchesPages) {
+            return [];
+        }
+
+        $options = $this->evaluateOptions($context, $this->searchesServer() ? ['search' => null] : []);
+
+        return $this->applyOptionDisabling($context, $this->normalizeOptions($options));
     }
 
     /**
@@ -557,15 +551,20 @@ class Select extends Field
         }
 
         return [...parent::getMethods(), ($this->searchesPages ? 'searchPage' : 'search') => Method::make(function (Context $context, array $arguments): array {
-            if (! isset($arguments['search']) || ! is_string($arguments['search'])) {
+            $search = $arguments['search'] ?? null;
+
+            if (! is_string($search) && ! ($this->searchesPages && $search === null && array_key_exists('search', $arguments))) {
                 throw ValidationException::withMessages(['arguments.search' => 'The search field is required.']);
             }
 
-            $isolated = clone $context;
-            $isolated->state = clone $context->state;
+            if ($search !== null && ! $this->evaluateBoolean($this->isSearchable, $context, 'searchable')) {
+                throw ValidationException::withMessages(['arguments.search' => 'This select is not searchable.']);
+            }
 
             if (! $this->searchesPages) {
-                return $this->applyOptionDisabling($context, $this->normalizeOptions($this->evaluate($this->getSearchResultsUsing, $isolated, ['search' => $arguments['search']])));
+                $options = $this->evaluateOptions($context, ['search' => $search]);
+
+                return $this->applyOptionDisabling($context, $this->normalizeOptions($options));
             }
 
             $page = $arguments['page'] ?? null;
@@ -575,10 +574,14 @@ class Select extends Field
             }
 
             $perPage = $this->getOptionsLimit($context);
-            $results = $this->evaluate($this->getSearchResultsUsing, $isolated, ['search' => $arguments['search'], 'page' => $page, 'perPage' => $perPage]);
+            $results = $this->evaluateOptions($context, ['search' => $search, 'page' => $page, 'perPage' => $perPage]);
+
+            if ($results instanceof Paginator) {
+                $results = SelectOptionPage::make($results->items(), $results->hasMorePages());
+            }
 
             if (! $results instanceof SelectOptionPage) {
-                throw new LogicException('getPaginatedSearchResultsUsing() must return a SelectOptionPage.');
+                throw new LogicException('Paginated options() must return a SelectOptionPage or a paginator.');
             }
 
             $options = $this->normalizeOptions($results->options);
@@ -642,7 +645,7 @@ class Select extends Field
             'loadingPlaceholder' => $this->getLoadingPlaceholder($context),
             ...($this->hasCreateOptionActionFormSchema() || $this->hasEditOptionActionFormSchema() ? ['managesOptions' => true] : []),
             'multiple' => $this->evaluateBoolean($this->isMultiple, $context, 'multiple'),
-            'searchable' => $this->searchesServer() || $this->evaluateBoolean($this->isSearchable, $context, 'searchable'),
+            'searchable' => $this->evaluateBoolean($this->isSearchable, $context, 'searchable'),
             'searchesServer' => $this->searchesServer(),
             ...($this->searchesPages ? ['searchesPages' => true] : []),
             'options' => $options,

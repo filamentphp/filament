@@ -107,7 +107,7 @@ For a direct submission, post the flat field values to `methodsUrl` with the CSR
 When your app starts, it fails on a duplicate panel ID, page slug or component key, and on any other mistake in a panel's setup, listing each with its location:
 
 ```
-panel "admin", page "settings", form "settings", field "owner": it must configure GetSearchResultsUsing and GetOptionLabelsUsing together; the label callback validates chosen values
+panel "admin", page "settings", form "settings", field "owner": it must configure remote Options and GetOptionLabelsUsing together; the label callback validates chosen values
 ```
 
 Filament evaluates request-dependent component callbacks when rendering the page, so a duplicate key returned by a `Schema()` callback fails its request instead.

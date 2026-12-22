@@ -153,7 +153,7 @@ const projectServer: Server = (request) => {
     if (request.method !== 'searchPage') return { result: null }
 
     const { search, page } = request.arguments
-    const query = String(search).trim().toLowerCase()
+    const query = typeof search === 'string' ? search.trim().toLowerCase() : ''
     if (page === 1) failNextPage = query === 'harbor'
     if (page === 2 && failNextPage && query === 'harbor') {
         failNextPage = false
@@ -198,8 +198,14 @@ export const PaginatedSearch: Story = {
                                 'Search “Atlas” and scroll, or try “Harbor” to retry a failed page.',
                             noSearchResultsMessage: 'No matching projects.',
                         }),
+                        select('related', 'Related project', {
+                            searchesServer: true,
+                            searchesPages: true,
+                            optionsLimit: pageSize,
+                            placeholder: 'Browse projects',
+                        }),
                     ],
-                    { project: null },
+                    { project: null, related: null },
                 ),
             ]}
         />
