@@ -1091,7 +1091,7 @@ func (t *tree) parentRepeater(index int) parentRepeater {
 			continue
 		}
 
-		return parentRepeater{field: t.entries[parent].field.Field, path: t.entries[parent].path, itemKey: t.entries[item].item, itemIndex: t.entries[item].position}
+		return parentRepeater{field: t.entries[parent].field.Field, index: parent, path: t.entries[parent].path, itemKey: t.entries[item].item, itemIndex: t.entries[item].position}
 	}
 
 	return parentRepeater{}

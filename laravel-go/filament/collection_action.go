@@ -53,9 +53,9 @@ func (a *ActionBase[Self]) hasActionSchema() bool { return a.actionSchema != nil
 
 // collectionActionUsing binds a custom button to a collection method, or
 // restores the default with a nil configure, which returns nil to keep the
-// supplied action. The developer's label for add or addBetween stays in the
-// collection's scope, falls back to the default label when blank, and
-// configure's label wins over it.
+// supplied action. The developer's label stays in the collection's scope,
+// falls back to the default label when blank, and configure's label wins over
+// it.
 func (r *ItemsBase[Self]) collectionActionUsing(operation string, label *Prop[string], newAction func() collectionButton, configure func(ctx *Context, action Component) (Component, error)) {
 	if configure == nil {
 		delete(r.buttons, operation)
@@ -70,7 +70,7 @@ func (r *ItemsBase[Self]) collectionActionUsing(operation string, label *Prop[st
 		item := ctx.ItemKey()
 		var custom anyProp
 		if label != nil {
-			custom = buttonLabel{label: *label, owner: owner, between: operation == "addBetween"}
+			custom = buttonLabel{label: *label, owner: owner, operation: operation}
 		}
 		browser := slices.Contains(browserOperations, operation)
 		disabled := !browser && (operation == "moveUp" && ctx.ItemIndex() == 0 || operation == "moveDown" && ctx.ItemIndex() == count-1)
@@ -167,15 +167,15 @@ func (b collectionButtons) slots(owner int, item string, position, count int) []
 }
 
 type buttonLabel struct {
-	label   Prop[string]
-	owner   int
-	between bool
+	label     Prop[string]
+	owner     int
+	operation string
 }
 
 func (b buttonLabel) resolveProp(ctx *Context) (any, *expressionNode, error) {
 	scope := ctx.where.tree.contextFor(ctx, b.owner, ctx.State)
-	if b.between {
-		return OrIfBlank(b.label, actionLabels["addBetween"]).resolveProp(scope)
+	if fallback, fixed := actionLabels[b.operation]; fixed {
+		return OrIfBlank(b.label, fallback).resolveProp(scope)
 	}
 	text, err := ctx.where.tree.entries[b.owner].field.label.Resolve(scope)
 	if err != nil {

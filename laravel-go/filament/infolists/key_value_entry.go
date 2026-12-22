@@ -164,12 +164,7 @@ func rowValue(value any) (any, error) {
 		}
 
 		return strings.TrimSuffix(text.String(), "\n"), nil
-	case json.Number:
-		// The browser holds integers exactly only up to 2^53 - 1.
-		if integer, err := value.Int64(); (err == nil && (integer > wire.MaxSafeInteger || integer < -wire.MaxSafeInteger)) || errors.Is(err, strconv.ErrRange) {
-			return value.String(), nil
-		}
 	}
 
-	return value, nil
+	return wire.BrowserNumber(value), nil
 }

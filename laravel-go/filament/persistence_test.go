@@ -616,6 +616,19 @@ func TestAnOrderColumnWithoutARelationshipStopsTheApp(t *testing.T) {
 	}
 }
 
+func TestAKeyValueFieldWithARelationshipStopsTheApp(t *testing.T) {
+	err := startupError(filament.NewPanel("admin").Pages(
+		filament.NewPage("settings").Content([]filament.Component{forms.NewForm("settings").Schema([]filament.Component{
+			forms.NewKeyValue("notes").Relationship[persistedArticle, persistedNote]("Notes"),
+		})}),
+	))
+
+	want := wantStartupError(`panel "admin", page "settings", form "settings", field "notes": it has Relationship, which it doesn't support; use a Repeater to edit related records`)
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %s", err, want)
+	}
+}
+
 func TestASingularRelationshipRejectsQueryAndRecordModifiers(t *testing.T) {
 	allow := func(*filament.Context, filament.PersistenceOperation) error { return nil }
 	for name, details := range map[string]*filament.ModelPersistence[persistedDetails]{

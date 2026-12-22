@@ -307,17 +307,22 @@ func (n *expressionNode) mapResults(convert func(any) (any, error)) (*expression
 // a component in the container with the state path levels container, so the
 // browser reads them without knowing where the component is.
 func (n *expressionNode) absolute(container []string) *expressionNode {
+	return n.mapPaths(func(path string) string { return relative(container, nil, path) })
+}
+
+// mapPaths returns a copy with each state path converted.
+func (n *expressionNode) mapPaths(convert func(path string) string) *expressionNode {
 	copied := *n
 
 	if n.op == "state" {
-		copied.path = relative(container, nil, n.path)
+		copied.path = convert(n.path)
 
 		return &copied
 	}
 
 	copied.args = make([]*expressionNode, len(n.args))
 	for index, arg := range n.args {
-		copied.args[index] = arg.absolute(container)
+		copied.args[index] = arg.mapPaths(convert)
 	}
 
 	return &copied

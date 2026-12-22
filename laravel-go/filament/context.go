@@ -62,6 +62,7 @@ type Context struct {
 // item of it that holds the component, or nothing outside one.
 type parentRepeater struct {
 	field     Field
+	index     int
 	path      string
 	itemKey   string
 	itemIndex int

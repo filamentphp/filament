@@ -1033,7 +1033,15 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	// items still have their keys.
 	for _, index := range slices.Backward(repeaters) {
 		entry := &resolved.entries[index]
-		items, _ := values.Get(entry.path).(Items)
+		held, _ := values.Get(entry.path).(Items)
+		items := make(Items, 0, len(held))
+		for _, item := range held {
+			if !slices.ContainsFunc(resolved.fieldsAt(entry.path), func(owner int) bool {
+				return persisted[owner] && !resolved.entries[owner].field.ShouldSubmitItem(item.Values)
+			}) {
+				items = append(items, item)
+			}
+		}
 
 		// A simple repeater's items each become the value of the one field
 		// they hold.

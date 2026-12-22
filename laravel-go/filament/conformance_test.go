@@ -703,6 +703,7 @@ func conformanceFixture() *filament.Panel {
 		textEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
 		keyValueEntriesConformancePage(),
+		keyValueConformancePage(),
 		tablesConformancePage(),
 		liveTasksConformancePage(),
 		formSettingsConformancePage(),
@@ -1753,6 +1754,52 @@ func repeaterSimpleConformancePage() *filament.Page {
 // recordingConformanceForm returns a form whose submit handler keeps the
 // values it receives, and whose last component, a text keyed received, lists
 // them: each by its path, sorted, with its JSON value.
+func keyValueConformancePage() *filament.Page {
+	return filament.NewPage("key-value").Content(filament.NewSchema(
+		recordingConformanceForm("defaults", forms.NewKeyValue("meta")),
+		recordingConformanceFormWithFill("filled", map[string]any{
+			// Go maps have no order, so rows keep the order the other implementations' maps have.
+			"map": []map[string]any{
+				{"key": "count", "value": 5},
+				{"key": "active", "value": true},
+				{"key": "stock", "value": 0},
+				{"key": "sold", "value": false},
+				{"key": "note", "value": nil},
+			},
+			"rows": []map[string]any{{"key": "b", "value": "B"}, {"key": "a", "value": "A"}},
+		}, forms.NewKeyValue("map"), forms.NewKeyValue("rows").Required(true)),
+		recordingConformanceFormWithFill("custom", map[string]any{"mode": "price", "meta": map[string]any{"cost": 5}},
+			forms.NewTextInput("mode"),
+			forms.NewKeyValue("meta").
+				KeyLabel("Property").
+				ValueLabel(filament.When(filament.State("mode").Is("price"), "Price", " ")).
+				KeyPlaceholder("Name").
+				ValuePlaceholder(func(ctx *filament.Context) (string, error) { return "Mode " + ctx.String("mode"), nil }).
+				AddActionLabel("Add property").
+				DeleteActionLabel("Remove property").
+				ReorderActionLabel("Move property").
+				Reorderable(true).
+				EditableKeys(false).
+				EditableValues(filament.State("mode").IsNot("locked")),
+		),
+		recordingConformanceFormWithFill("fixed", map[string]any{"meta": map[string]any{"b": "B", "a": "A"}},
+			forms.NewKeyValue("meta").Addable(false).Deletable(false),
+		),
+		recordingConformanceForm("products",
+			forms.NewRepeater("products").DefaultItems(0).Schema([]filament.Component{forms.NewKeyValue("meta").Reorderable(true)}),
+		),
+		forms.NewForm("rejected").Schema([]filament.Component{
+			forms.NewRepeater("products").DefaultItems(0).Schema([]filament.Component{forms.NewKeyValue("meta")}),
+		}).SubmitUsing(func(*filament.Context, map[string]any) error {
+			var invalid validation.Errors
+			invalid.Add("products.0.meta.1.key", "Reserved.")
+			invalid.Add("products.0.meta.2.key", "Unknown row.")
+
+			return &web.InputError{Fields: invalid}
+		}),
+	))
+}
+
 func recordingConformanceForm(key string, components ...filament.Component) *forms.Form {
 	return recordingConformanceFormWithFill(key, nil, components...)
 }
