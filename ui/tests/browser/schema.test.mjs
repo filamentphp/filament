@@ -148,15 +148,18 @@ test('a search uses only its embedded copy’s draft and cannot submit it', asyn
     await countries.last().press('Enter')
     await expect(page.getByRole('button', { name: 'Save' })).toHaveCount(0)
     const owners = page.getByRole('combobox', { name: 'Owner', exact: true })
+    await expect(owners).toHaveCount(2)
     for (const [owner, country] of [
         [owners.last(), 'France'],
         [owners.first(), 'UK'],
     ]) {
-        await owner.click()
+        await owner.press('Enter')
+        await expect(owner).toHaveAttribute('aria-expanded', 'true')
         const search = page.getByRole('combobox', {
             name: 'Search owner',
             expanded: true,
         })
+        await expect(search).toBeFocused()
         await search.fill('Ada')
         await expect(
             page.getByRole('option', { name: `Ada in ${country}` }),
@@ -164,6 +167,7 @@ test('a search uses only its embedded copy’s draft and cannot submit it', asyn
         await search.press('Escape')
         await expect(owner).toHaveAttribute('aria-expanded', 'false')
         await expect(page.getByRole('listbox')).toHaveCount(0)
+        await expect(owner).toBeFocused()
     }
     expect(requests.map((request) => request.method)).toEqual([
         'search',
