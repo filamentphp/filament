@@ -10,7 +10,7 @@ use Illuminate\Contracts\Support\Arrayable;
 use LogicException;
 use UnitEnum;
 
-class SelectFilter extends Filter
+class SelectFilter extends TextFilter
 {
     use EvaluatesResourceCallbacks;
 

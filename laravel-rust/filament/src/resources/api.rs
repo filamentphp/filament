@@ -284,10 +284,10 @@ enum Endpoint {
     List(Option<&'static str>),
 }
 
-type Read<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Request, Endpoint) -> BoxFuture<'a, Response>;
+type Read<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Context, Endpoint) -> BoxFuture<'a, Response>;
 type Describe<M, A> = for<'a> fn(
     &'a Resource<M, A>,
-    &'a Request,
+    &'a Context,
     &'a str,
     Vec<(String, Endpoint)>,
 ) -> BoxFuture<'a, Map<String, Value>>;
@@ -324,16 +324,16 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         self.with_api(
             api,
             super::request_user_access,
-            |resource, request, endpoint| {
+            |resource, context, endpoint| {
                 Box::pin(async move {
-                    let user = request_user(request).await?;
-                    resource.read(&user, request, endpoint).await
+                    let user = request_user(context.request()).await?;
+                    resource.read(&user, context, endpoint).await
                 })
             },
-            |resource, request, panel, routes| {
+            |resource, context, panel, routes| {
                 Box::pin(async move {
-                    let user = request_user(request).await?;
-                    open_api::paths(resource, &user, panel, routes).await
+                    let user = request_user(context.request()).await?;
+                    open_api::paths(resource, &user, context, panel, routes).await
                 })
             },
         )
@@ -346,16 +346,16 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         self.with_api(
             api,
             super::request_extension_access,
-            |resource, request, endpoint| {
+            |resource, context, endpoint| {
                 Box::pin(async move {
-                    let access = request_extension(request)?;
-                    resource.read(access, request, endpoint).await
+                    let access = request_extension(context.request())?;
+                    resource.read(access, context, endpoint).await
                 })
             },
-            |resource, request, panel, routes| {
+            |resource, context, panel, routes| {
                 Box::pin(async move {
-                    let access = request_extension(request)?;
-                    open_api::paths(resource, access, panel, routes).await
+                    let access = request_extension(context.request())?;
+                    open_api::paths(resource, access, context, panel, routes).await
                 })
             },
         )
@@ -381,9 +381,10 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     async fn read(
         &self,
         access: &A,
-        request: &Request,
+        context: &Context,
         endpoint: Endpoint,
     ) -> laravel::Result<Response> {
+        let request = context.request();
         let api = &self.api.as_ref().expect("registered API").settings;
         let query = request.uri().query().unwrap_or_default();
         let list = match endpoint {
@@ -409,6 +410,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         };
         if let Some(list) = list {
             let page = list
+                .with_context(context, false)
                 .for_api(api)
                 .await
                 .map_err(selection_error)?
@@ -466,7 +468,7 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
     fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>);
     fn open_api_paths<'a>(
         &'a self,
-        request: &'a Request,
+        context: &'a Context,
         panel: &'a str,
         prefix: &str,
     ) -> BoxFuture<'a, Map<String, Value>>;
@@ -545,15 +547,16 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
         }
         for (path, endpoint) in api.settings.routes(&base, self.list.is_some()) {
             let resource = Arc::clone(&self);
+            let panel = Arc::clone(panel);
             route.get(&path, move |request: Request| async move {
-                read(&resource, &request, endpoint).await
+                read(&resource, &Context::new(request, panel), endpoint).await
             });
         }
     }
 
     fn open_api_paths<'a>(
         &'a self,
-        request: &'a Request,
+        context: &'a Context,
         panel: &'a str,
         prefix: &str,
     ) -> BoxFuture<'a, Map<String, Value>> {
@@ -561,7 +564,7 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
             let base = format!("{prefix}/{}", self.slug);
             let routes = api.settings.routes(&base, self.list.is_some());
             if !routes.is_empty() {
-                return (api.describe)(self, request, panel, routes);
+                return (api.describe)(self, context, panel, routes);
             }
         }
         Box::pin(async { Ok(Map::new()) })
@@ -605,13 +608,14 @@ fn selection<'a, M: Model, A>(
 
     let fieldset = format!("fields[{slug}]");
     let mut fields = None;
+    let mut filters = Map::new();
     let mut seen = BTreeSet::new();
     for (name, value) in form_urlencoded::parse(query.as_bytes()) {
         if name.is_empty() {
             return Err(invalid_parameter("query"));
         }
         let invalid = || invalid_parameter(name.as_ref());
-        if !seen.insert(name.clone()) {
+        if !name.ends_with("[]") && !seen.insert(name.clone()) {
             return Err(invalid());
         }
         if name == fieldset {
@@ -629,12 +633,9 @@ fn selection<'a, M: Model, A>(
         }
 
         let current = list.take().ok_or_else(invalid)?;
-        if let Some(filter) = name
-            .strip_prefix("filter[")
-            .and_then(|name| name.strip_suffix(']'))
-            .filter(|name| is_json_api_member(name))
-        {
-            list = Some(current.filter(filter, value.into_owned()));
+        if name.starts_with("filter[") {
+            filter_parameter(&mut filters, &name, value.into_owned())?;
+            list = Some(current);
             continue;
         }
         list = Some(match name.as_ref() {
@@ -663,7 +664,52 @@ fn selection<'a, M: Model, A>(
             _ => return Err(invalid()),
         });
     }
+    let list = list.map(|list| {
+        filters
+            .into_iter()
+            .fold(list, |list, (name, value)| list.filter(name, value))
+    });
     Ok(Selection { list, fields })
+}
+
+fn filter_parameter(
+    filters: &mut Map<String, Value>,
+    name: &str,
+    value: String,
+) -> laravel::Result<()> {
+    let invalid = || invalid_parameter(name);
+    let array = name.strip_suffix("[]");
+    let filter = array
+        .unwrap_or(name)
+        .strip_prefix("filter[")
+        .and_then(|name| name.strip_suffix(']'))
+        .ok_or_else(invalid)?;
+    let Some((filter, field)) = filter.split_once("][") else {
+        if array.is_some() || !is_json_api_member(filter) || filters.contains_key(filter) {
+            return Err(invalid());
+        }
+        filters.insert(filter.to_owned(), value.into());
+        return Ok(());
+    };
+    if !is_json_api_member(filter) || !is_json_api_member(field) {
+        return Err(invalid());
+    }
+    let fields = filters
+        .entry(filter)
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(invalid)?;
+    if array.is_some() {
+        fields
+            .entry(field)
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+            .ok_or_else(invalid)?
+            .push(value.into());
+    } else if fields.insert(field.to_owned(), value.into()).is_some() {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn invalid_parameter(parameter: &str) -> laravel::Error {

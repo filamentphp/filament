@@ -9,13 +9,14 @@ use laravel::stream::TryStreamExt;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::filters::TextFilter;
 use super::record_list::ListQuery;
 use super::{AttributeName, RecordCheck, Resource, invalid_selection};
 use crate::forms::BoxFuture;
 use crate::panel::{CurrentPanel, tenancy::Verified};
 
 type Filters = Vec<(AttributeName<String>, Value)>;
-type Values = BTreeMap<String, (&'static str, Value)>;
+type Values = BTreeMap<String, (Option<&'static str>, Value)>;
 
 /// A server-side snapshot of the permitted keys and their original reads.
 #[derive(Debug)]
@@ -152,23 +153,16 @@ impl<M: Model + Serialize, A: Authenticatable> Resource<M, A> {
         for (name, value) in filters {
             read = read.filter(name.clone(), value.clone());
         }
-        let mut query = read.prepare(None).await?;
+        let query = read.prepare(None).await?;
         let mut values = Values::new();
-        for (name, value) in filters {
-            let filter = query
-                .list
-                .filters
-                .iter_mut()
-                .find(|filter| filter.name() == name.name)
-                .ok_or_else(|| invalid_selection("filters"))?;
+        for filter in &query.list.filters {
+            let name = filter.name();
+            let Some(value) = query.list.values.get(name) else {
+                continue;
+            };
             // Bind the resolved option and its destination, not just the caller's string key.
-            let binding = (
-                filter.attribute_name(),
-                filter.value(access, value)?.clone(),
-            );
-            if values.insert(name.name.clone(), binding).is_some() {
-                return Err(invalid_selection("filters"));
-            }
+            let attribute = filter.comparison().map(TextFilter::attribute_name);
+            values.insert(name.to_owned(), (attribute, value.clone()));
         }
         Ok((query, values))
     }

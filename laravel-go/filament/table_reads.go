@@ -105,6 +105,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	public := maps.Clone(fields)
 	maps.DeleteFunc(public, func(name string, _ resourceField) bool { return !bound[name] })
+	read.checkModel = checkFilterModels[T]
 	selection, err := table.defaults.resolve(ctx, request, public, read)
 	if err != nil {
 		return nil, nil, err

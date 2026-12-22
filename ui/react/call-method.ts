@@ -69,10 +69,15 @@ export async function callMethod<Result>(
     })
 
     if (!response.ok) {
+        const validation =
+            response.status === 422
+                ? await response.json().catch(() => null)
+                : null
         throw new MethodError(
             `Filament couldn't run the method \`${body.method}\`: ${response.status}`,
             response.status,
             {
+                errors: validation?.errors,
                 csrfTokenMismatch:
                     response.status === 403 &&
                     response.headers.get('X-CSRF-Error') === 'token-mismatch',

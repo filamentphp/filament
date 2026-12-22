@@ -649,7 +649,7 @@ Use `select_records()` to choose records by key across pages. To select every ma
 
 ```rust
 use filament::actions::Action;
-use filament::resources::filters::Filter;
+use filament::resources::filters::TextFilter;
 use filament::resources::{Attribute, RecordList, Resource};
 
 use crate::models::{Project, User};
@@ -670,7 +670,7 @@ let projects = Resource::new(Project::query)
     })
     .attributes([Attribute::new(Project::status)])
     .list(RecordList::new()
-        .filters([Filter::new(Project::status)]))
+        .filters([TextFilter::new(Project::status)]))
     .actions([&archive]);
 
 let archive_projects = async |user: &User| {

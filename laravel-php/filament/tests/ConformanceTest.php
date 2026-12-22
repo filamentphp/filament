@@ -1693,7 +1693,7 @@ class ConformanceFixture
                     }),
                 Checkbox::make('active')->fixIndistinctState()->fixIndistinctState(false),
             ]),
-        ], ['terms' => 'true', 'newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1'])]);
+        ], ['terms' => 'true', 'newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1', 'strict' => 'false'])]);
     }
 
     protected static function togglesPage(): Page

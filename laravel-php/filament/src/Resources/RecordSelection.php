@@ -13,7 +13,7 @@ class RecordSelection
     /**
      * @param  list<mixed>  $owner
      * @param  array<string, mixed>  $input
-     * @param  array<string, scalar>  $filters
+     * @param  array<string, scalar | array<array-key, mixed>>  $filters
      * @param  array<string, string>  $attributes
      * @param  array<int|string, string|null>  $targets
      */

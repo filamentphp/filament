@@ -15,7 +15,7 @@ import (
 
 // SelectFilter limits equality comparisons to enabled option keys.
 type SelectFilter struct {
-	Filter
+	TextFilter
 	choices []forms.SelectOption
 	options map[string]optionKey
 	load    *func(context.Context) ([]forms.SelectOption, error)
@@ -30,7 +30,7 @@ var _ filament.ListFilter = (*SelectFilter)(nil)
 
 // NewSelectFilter returns a filter with no permitted values yet.
 func NewSelectFilter(name string) *SelectFilter {
-	return &SelectFilter{Filter: *NewFilter(name)}
+	return &SelectFilter{TextFilter: *NewTextFilter(name)}
 }
 
 // Attribute changes which column this filter compares.
@@ -172,7 +172,7 @@ func (f *SelectFilter) resolve(ctx context.Context) (*SelectFilter, error) {
 		return nil, err
 	}
 
-	return &SelectFilter{Filter: f.Filter, choices: choices, options: allowed}, nil
+	return &SelectFilter{TextFilter: f.TextFilter, choices: choices, options: allowed}, nil
 }
 
 func optionKeys(options []forms.SelectOption) (map[string]optionKey, error) {

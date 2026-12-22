@@ -146,13 +146,13 @@ Each column displays one aggregate. The last aggregate replaces the previous one
 
 ### Filtering and sorting records
 
-`Filters()` displays a select for `NewSelectFilter()` and a text input for `NewFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()` and the API. Changing them on a page's table affects only that table.
+Use [filters](filters) to display a checkbox or custom form with `NewFilter()`, a select with `NewSelectFilter()` or a text input with `NewTextFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()` and the API. Changing them on a page's table affects only that table.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
 When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or page 1 if the list is empty. If the server rejects the table settings, Filament restores the initial settings.
 
-If you embed `filters.Filter` or `filters.SelectFilter`, override `ResolveValue()` to validate or convert the caller's value. Whenever a default or named list amends inherited filters, implement `Clone() filament.ListFilter` on your custom filter to return a copy of the same concrete type, not the embedded filter.
+If you embed `filters.TextFilter` or `filters.SelectFilter`, override `ResolveValue()` to validate or convert the caller's value. Whenever a default or named list amends inherited filters, implement `Clone() filament.ListFilter` on your custom filter to return a copy of the same concrete type, not the embedded filter.
 
 Pass `ctx` through to `SelectFilter.ResolveValue()` to reuse the choices displayed by the select. Opening a record loads choices only for selected filters.
 
@@ -382,7 +382,7 @@ tables.NewTable().
 			Sortable(true),
 		tables.NewTextColumn("status"),
 	).
-	Filters([]filament.ListFilter{filters.NewFilter("status")}).
+	Filters([]filament.ListFilter{filters.NewTextFilter("status")}).
 	DefaultSort("name").
 	Paginated(10, 25)
 ```

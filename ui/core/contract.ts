@@ -924,6 +924,16 @@ export interface TableProps {
     /** Each record keeps its exact key and one cell per column, in column order. */
     records: { key: string; cells: SchemaComponent[] }[]
     filters: SchemaComponent[]
+    filterForms?: Record<string, SchemaComponent[]>
+    filterDrafts?: Record<string, FormValue>
+    appliedFilters?: Record<string, FormValue>
+    filterIndicators?: {
+        filter: string
+        label: string
+        removable: boolean
+        removeField: string | null
+        color: string | null
+    }[]
     /** The requested column, or `null` to use the server's default order. */
     sort: string | null
     direction: 'asc' | 'desc'

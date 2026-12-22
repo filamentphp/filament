@@ -39,6 +39,7 @@ type ResourceReader interface {
 	resourceAPI() API
 	apiActions() actionRegistry
 	checkReadIdentifiers(location) []error
+	checkFilters(location) []error
 	embeddedTable() *Table
 	hasList(name string) bool
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
@@ -277,6 +278,7 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 	// The registered resource's conditions apply in the query instead.
 	table.defaults.conditions = nil
 	slug := r.slug
+	table.checkFilters = checkFilterModels[T]
 
 	table.resource = func(ctx *Context) (ResourceReader, error) {
 		resource, err := registeredResource[T](ctx, slug)
@@ -482,6 +484,7 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 	if err != nil {
 		return nil, err
 	}
+	read.checkModel = checkFilterModels[T]
 
 	return definition.resolve(ctx, request, fields, read)
 }
@@ -508,6 +511,28 @@ func (r *Resource[T]) listDefinition(name string) *RecordList {
 	}
 
 	return named
+}
+
+// Filters a callback returns are checked when the list resolves instead.
+func (r *Resource[T]) checkFilters(at location) []error {
+	lists := []*RecordList{r.list}
+	if r.table != nil {
+		lists = append(lists, &r.table.defaults)
+	}
+	for _, name := range slices.Sorted(maps.Keys(r.lists)) {
+		lists = append(lists, r.lists[name])
+	}
+	var problems []error
+	for _, list := range lists {
+		if list == nil {
+			continue
+		}
+		if err := checkFilterModels[T](list.filters); err != nil {
+			problems = append(problems, at.problem(strings.TrimPrefix(err.Error(), "filament: ")))
+		}
+	}
+
+	return problems
 }
 
 func (r *Resource[T]) resourceSlug() string { return r.slug }

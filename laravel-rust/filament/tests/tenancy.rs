@@ -12,8 +12,9 @@ use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::realtime;
+use filament::resources::filters::Filter;
 use filament::resources::pages::ListRecords;
-use filament::resources::{Record, Resource};
+use filament::resources::{Record, RecordList, Resource};
 use filament::schemas::{Method, Section, Text};
 use filament::tables::{Table, TextColumn};
 use filament::{Context, HasTenants, Page, Panel, Realtime, Schema, Subject, Upload};
@@ -1423,6 +1424,66 @@ async fn each_resource_scopes_its_own_counts_and_lookups_without_changing_applic
         }
         Ok::<_, laravel::Error>(())
     }).await.unwrap();
+}
+
+#[laravel::test]
+async fn tenant_and_resource_restrictions_stay_outside_base_query_and_query_callbacks() {
+    for base in [true, false] {
+        let widen = |_: &User, _: Builder<Project>, _: &Value| {
+            Project::query().filter(Project::id.eq(11) | Project::id.gt(11))
+        };
+        let filter = if base {
+            Filter::new("all").base_query(widen)
+        } else {
+            Filter::new("all").query(widen)
+        };
+        let published = || Project::query().filter(Project::id.ne(13));
+        let panel = panel().resources([
+            Resource::<_, User>::new(published).list(RecordList::new().filters([filter.clone()])),
+            Resource::new(published)
+                .slug("catalogue")
+                .scope_to_tenant(false)
+                .list(RecordList::new().filters([filter])),
+        ]);
+        let registered = panel.clone();
+        let summary = Text::new(move |context: Context| {
+            let panel = registered.clone();
+            async move {
+                let user = context.request().user::<User>().await?.or_abort(401)?;
+                let mut keys = Vec::new();
+                for slug in ["projects", "catalogue"] {
+                    let page = panel
+                        .resource::<Project, User>(slug)?
+                        .paginate(&user)
+                        .filter("all", true)
+                        .await?;
+                    keys.push(
+                        page.items()
+                            .iter()
+                            .map(|record| record.key)
+                            .collect::<Vec<_>>(),
+                    );
+                }
+                Ok(json!(keys).to_string())
+            }
+        });
+        let app = app([panel.pages([Page::new("projects").content([summary])])]);
+        app.scope(async || {
+            seed_projects().await?;
+            app.get("/app/north/projects")
+                .acting_as(&member())
+                .await
+                .assert_ok()
+                .assert_inertia()
+                .equals(
+                    "page.schema.0.props.content",
+                    json!([[11], [11, 12]]).to_string(),
+                );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+    }
 }
 
 #[laravel::test]

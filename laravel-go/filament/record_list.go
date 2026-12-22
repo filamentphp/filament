@@ -332,7 +332,13 @@ func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) 
 	for _, filter := range filters {
 		original := allowed[filter.Name()]
 		if original != nil && original.Column() == filter.Column() {
-			selected = append(selected, restrictedFilter{original, filter})
+			_, sourceCondition := original.(*Filter)
+			_, condition := filter.(*Filter)
+			if sourceCondition && condition {
+				selected = append(selected, original)
+			} else if !sourceCondition && !condition {
+				selected = append(selected, restrictedFilter{original, filter})
+			}
 		}
 	}
 
@@ -356,19 +362,26 @@ type listRead struct {
 	controls      bool
 	describe      bool
 	activeFilters map[string]listCondition
+	// checkModel rejects filters whose queries use another model.
+	checkModel func([]ListFilter) error
 }
 
 // No resolved settings live on the shared declarations.
 type resolvedList struct {
-	definition *RecordList
-	fields     map[string]resourceField
-	inputs     map[string][]string
-	filters    []ListFilter
-	options    ListOptions
-	sizes      []int
-	conditions []listCondition
-	controls   []Component
-	sortable   map[string]bool
+	definition     *RecordList
+	fields         map[string]resourceField
+	inputs         map[string][]string
+	filters        []ListFilter
+	options        ListOptions
+	sizes          []int
+	conditions     []listCondition
+	controls       []Component
+	active         []activeFilter
+	appliedFilters map[string]any
+	filterDrafts   map[string]any
+	filterForms    map[string][]wireNode
+	indicators     []map[string]any
+	sortable       map[string]bool
 }
 
 func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields map[string]resourceField, read listRead) (*resolvedList, error) {
@@ -430,9 +443,15 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 	if err != nil {
 		return err
 	}
+	if read.checkModel != nil {
+		if err := read.checkModel(filters); err != nil {
+			return err
+		}
+	}
 	available := map[string]ListFilter{}
 	for _, filter := range filters {
-		if field, ok := selection.fields[filter.Column()]; !ok || field.related != nil {
+		_, condition := filter.(*Filter)
+		if field, ok := selection.fields[filter.Column()]; !condition && (!ok || field.related != nil) {
 			continue
 		}
 		if read.describe {
@@ -445,10 +464,24 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 			return InvalidSelection("filters." + name)
 		}
 	}
+	defaults := read.table != nil && selection.options.Filters == nil
 	selection.options.Filters = maps.Clone(selection.options.Filters)
+	if defaults {
+		selection.options.Filters = map[string]any{}
+	}
+	if read.controls {
+		selection.appliedFilters = map[string]any{}
+	}
 	for _, filter := range filters {
 		name := filter.Name()
 		if available[name] == nil {
+			continue
+		}
+		if condition, ok := filter.(*Filter); ok {
+			if err := selection.resolveCondition(ctx, condition, read, defaults); err != nil {
+				return err
+			}
+
 			continue
 		}
 		filterContext := ctx
@@ -469,6 +502,9 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 		value, requested := selection.options.Filters[name]
 		if !requested {
 			continue
+		}
+		if read.controls {
+			selection.appliedFilters[name] = value
 		}
 		value, err := filter.ResolveValue(filterContext, value)
 		if err != nil {
@@ -632,10 +668,31 @@ func (r *RecordList) canSort(ctx context.Context, attribute *Attribute) (bool, e
 }
 
 // List modifiers are applied by the resource's tenant-aware query.
-func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Builder[T]) (*model.Builder[T], error) {
+func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Builder[T], key string) (*model.Builder[T], error) {
 	query, err := applyListConditions(ctx, query, s.definition.conditions)
 	if err != nil {
 		return nil, err
+	}
+	// Keep joins on the builder passed to the grouped conditions. Scope
+	// groups WHERE clauses but a union can still add rows, so intersect
+	// keys on the unmodified outer query as well.
+	source := query
+	for _, active := range s.active {
+		source, err = active.apply(ctx, source, active.filter.baseQuery)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, active := range s.active {
+		source, err = active.apply(ctx, source, active.filter.query)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if source != query {
+		query = query.Scope(func(outer *model.Builder[T]) *model.Builder[T] {
+			return restrictQuery(outer, source, key, nil)
+		})
 	}
 	if len(s.conditions) > 0 {
 		// Apply filters to every branch of a source query containing OR.
@@ -652,7 +709,7 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 }
 
 func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builder[T], key string) (*model.Builder[T], error) {
-	query, err := s.filteredQuery(ctx, query)
+	query, err := s.filteredQuery(ctx, query, key)
 	if err != nil {
 		return nil, err
 	}

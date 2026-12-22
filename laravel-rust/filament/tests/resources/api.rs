@@ -5,13 +5,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::Panel;
-use filament::resources::filters::{Filter, SelectFilter};
+use filament::forms::{Checkbox, Select, TextInput};
+use filament::resources::filters::{BaseFilter, Filter, SelectFilter, TextFilter};
 use filament::resources::{Api, Attribute, AttributeGroup, RecordList, Resource};
 use filament::tables::TextColumn;
 use laravel::auth::{
     Access, Authenticatable, Authenticate, MustVerifyEmail, RememberToken, RequestGuard,
 };
-use laravel::db::{self, Direction};
+use laravel::db::{self, Builder, Direction};
 use laravel::foundation::ApplicationBuilder;
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
@@ -107,14 +108,10 @@ fn projects() -> Resource<Project, Caller> {
                 .sortable(true)
                 .readable(|caller: &Caller| caller.role == "manager"),
         ])
-        .list(
-            RecordList::new().filters([
-                Filter::new("cost").attribute(Project::budget),
-                SelectFilter::new(Project::status)
-                    .options([("open", "Open"), ("closed", "Closed")])
-                    .into(),
-            ]),
-        )
+        .list(RecordList::new().filters((
+            TextFilter::new("cost").attribute(Project::budget),
+            SelectFilter::new(Project::status).options([("open", "Open"), ("closed", "Closed")]),
+        )))
         .lists([
             (
                 "active",
@@ -164,9 +161,7 @@ fn catalog() -> Resource<Project, Caller> {
                     RecordList::new()
                         .only([Project::name, Project::status])
                         .paginated([1, 3])
-                        .filters([SelectFilter::new(Project::status)
-                            .options([("open", "Open")])
-                            .into()]),
+                        .filters([SelectFilter::new(Project::status).options([("open", "Open")])]),
                 )
                 .lists(["active"])
                 .modify_list_using("active", |_, list| {
@@ -280,6 +275,148 @@ fn response_schema(operation: &Value) -> &Value {
 }
 
 #[laravel::test]
+async fn the_api_validates_named_conditions_and_uses_the_source_form_and_scope() {
+    let resource = projects()
+        .list(
+            RecordList::new().filters([
+                Filter::new("featured")
+                    .default(true)
+                    .query(|_, query: Builder<Project>, _| {
+                        query.filter(Project::budget.gt(85) | Project::name.eq("Ash"))
+                    }),
+                Filter::new("cost")
+                    .form((
+                        TextInput::new("from").integer().required(true),
+                        Select::new("status").options([("open", "Open")]),
+                    ))
+                    .query(|_, query: Builder<Project>, data| {
+                        query.filter(
+                            Project::budget.ge(data["from"].as_i64().expect("validated integer")),
+                        )
+                    }),
+                Filter::new("flags")
+                    .form([Checkbox::new("archived")])
+                    .query(|_, query: Builder<Project>, _| query.filter(Project::active.eq(false))),
+            ]),
+        )
+        .api(Api::new().default_list(RecordList::new().filters([
+            Filter::new("featured"),
+            Filter::new("cost"),
+            Filter::new("flags"),
+        ])));
+    let app = staff_api(resource);
+    app.scope(seed).await.expect("seed projects");
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    let query = parameters(&document["paths"]["/api/staff/projects"]["get"]);
+    assert_eq!(query["filter[featured]"]["schema"]["type"], "boolean");
+    assert_eq!(query["filter[cost][from]"]["schema"]["type"], "string");
+    assert!(query.contains_key("filter[cost][status]"));
+    assert!(!query.contains_key("filter[cost]"));
+    for (input, total) in [
+        ("", 6),
+        ("filter[featured]=true", 2),
+        ("filter[featured]=false", 6),
+        ("filter[flags][archived]=true", 1),
+        ("filter[flags][archived]=1", 1),
+        ("filter[flags][archived]=false", 6),
+        ("filter[flags][archived]=0", 6),
+        ("filter[cost][from]=60", 2),
+        (
+            "filter[cost][from]=60&filter[cost][status]=open&filter[featured]=1",
+            1,
+        ),
+    ] {
+        app.get(format!("/api/staff/projects?{input}"))
+            .token("manager")
+            .await
+            .assert_ok()
+            .assert_json_path("meta.total", total);
+    }
+    for input in [
+        "filter[featured]=maybe",
+        "filter[cost][from]=bad",
+        "filter[cost][status]=open",
+        "filter[cost][from]=1&filter[cost][status]=closed",
+        "filter[cost][from]=0&filter[cost][other]=0",
+        "filter[cost][from]=1&filter[cost][from]=2",
+        "filter[cost]=1&filter[cost][from]=50",
+        "filter[cost][from]=50&filter[cost]=1",
+        "filter[cost][from][field]=0",
+    ] {
+        app.get(format!("/api/staff/projects?{input}"))
+            .token("manager")
+            .await
+            .assert_status(400);
+    }
+}
+
+#[laravel::test]
+async fn the_api_accepts_repeated_array_parameters_only_for_multiple_filter_fields() {
+    let resource = projects()
+        .list(
+            RecordList::new().filters([Filter::new("cost")
+                .form([
+                    Select::new("status")
+                        .multiple(true)
+                        .options([("open", "Open"), ("closed", "Closed")]),
+                    Select::new("single").options([("open", "Open")]),
+                ])
+                .query(|_, query: Builder<Project>, data| {
+                    let statuses: Vec<String> =
+                        serde_json::from_value(data["status"].clone()).unwrap();
+                    query.filter(Project::status.is_in(statuses))
+                })]),
+        )
+        .api(true);
+    let app = staff_api(resource);
+    app.scope(seed).await.expect("seed projects");
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    let query = parameters(&document["paths"]["/api/staff/projects"]["get"]);
+    assert!(!query.contains_key("filter[cost][status]"));
+    assert_eq!(
+        query["filter[cost][status][]"]["schema"],
+        json!({"type":"array", "items":{"type":"string"}})
+    );
+    for (input, total) in [
+        ("filter[cost][status][]=closed", 1),
+        // Like the browser state, a single value for a multiple select becomes a list.
+        ("filter[cost][status]=open", 5),
+        (
+            "filter[cost][status][]=open&filter[cost][status][]=closed",
+            6,
+        ),
+    ] {
+        app.get(format!("/api/staff/projects?{input}"))
+            .token("manager")
+            .await
+            .assert_ok()
+            .assert_json_path("meta.total", total);
+    }
+    for input in [
+        "filter[cost][status][]=other",
+        "filter[cost][single][]=open",
+        "filter[cost][status]=open&filter[cost][status][]=closed",
+        "filter[cost][status][]=open&filter[cost][status]=closed",
+        "filter[cost][]=open",
+    ] {
+        app.get(format!("/api/staff/projects?{input}"))
+            .token("manager")
+            .await
+            .assert_status(400);
+    }
+}
+
+#[laravel::test]
 async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_when_needed() {
     let counters = [(); 5].map(|()| Arc::new(AtomicUsize::new(0)));
     let [modifiers, sizes, filters, options, conditions] = counters.clone();
@@ -290,11 +427,11 @@ async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_w
             sizes.fetch_add(1, Ordering::Relaxed);
             [2, 5]
         })
-        .filters(move |_: &Caller, _: Vec<Filter<Caller>>| {
+        .filters(move |_: &Caller, _: Vec<BaseFilter<Caller>>| {
             filters.fetch_add(1, Ordering::Relaxed);
             let calls = Arc::clone(&options);
             [
-                Filter::new("alias").attribute(Project::name),
+                TextFilter::new("alias").attribute(Project::name).into(),
                 SelectFilter::new(Project::status)
                     .options(move |_: &Caller| {
                         calls.fetch_add(1, Ordering::Relaxed);
@@ -315,13 +452,16 @@ async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_w
                     condition_calls.fetch_add(1, Ordering::Relaxed);
                     Project::active.eq(true)
                 })
-                .filters(|_: &Caller, mut inherited: Vec<Filter<Caller>>| {
+                .filters(|_: &Caller, mut inherited: Vec<BaseFilter<Caller>>| {
+                    let BaseFilter::Text(alias) = inherited.remove(0) else {
+                        panic!("expected a comparison")
+                    };
                     [
-                        inherited.remove(0).attribute(Project::status),
+                        alias.attribute(Project::status).into(),
                         SelectFilter::new("status")
                             .options([("open", "Open"), ("closed", "Closed")])
                             .into(),
-                        Filter::new(Project::name),
+                        TextFilter::new(Project::name).into(),
                     ]
                 })
         });
@@ -725,7 +865,7 @@ fn mapped_projects() -> Resource<MappedProject, Caller> {
                     TextColumn::new(MappedProject::active),
                     TextColumn::new(MappedProject::budget),
                 ])
-                .filters([
+                .filters((
                     SelectFilter::new("cost")
                         .attribute(MappedProject::budget)
                         .options(|caller: &Caller| {
@@ -734,10 +874,9 @@ fn mapped_projects() -> Resource<MappedProject, Caller> {
                             } else {
                                 vec![]
                             }
-                        })
-                        .into(),
-                    Filter::new("_invalid").attribute("title"),
-                ])
+                        }),
+                    TextFilter::new("_invalid").attribute("title"),
+                ))
         })
         .list(
             RecordList::new()
@@ -847,17 +986,16 @@ async fn the_document_uses_the_filter_binding_and_only_requestable_page_sizes() 
         ])
         .list(
             RecordList::new()
-                .filters([
-                    Filter::new("identifier").attribute("id"),
-                    Filter::new(Project::active),
-                    Filter::new("cost").attribute(Project::budget),
-                    Filter::new("budget"),
-                    Filter::new(Project::name).attribute("budget"),
+                .filters((
+                    TextFilter::new("identifier").attribute("id"),
+                    TextFilter::new(Project::active),
+                    TextFilter::new("cost").attribute(Project::budget),
+                    TextFilter::new("budget"),
+                    TextFilter::new(Project::name).attribute("budget"),
                     SelectFilter::new("tier")
                         .attribute(Project::budget)
-                        .options([(50, "Standard")])
-                        .into(),
-                ])
+                        .options([(50, "Standard")]),
+                ))
                 .paginated([oversized, maximum, 2]),
         )
         .lists([("large", RecordList::new().paginated([oversized]))])
@@ -917,27 +1055,24 @@ async fn the_document_omits_select_keys_rejected_by_a_typed_filter_on_either_lis
     let resource = Resource::<_, Caller>::new(Project::query)
         .attributes([Attribute::new(Project::budget)])
         .list(
-            RecordList::new().filters([
+            RecordList::new().filters((
                 SelectFilter::new("budget")
-                    .options([(json!("050"), "Padded"), (json!(50), "Standard")])
-                    .into(),
-                Filter::new("cost").attribute(Project::budget),
-                Filter::new("tier").attribute(Project::budget),
-            ]),
+                    .options([(json!("050"), "Padded"), (json!(50), "Standard")]),
+                TextFilter::new("cost").attribute(Project::budget),
+                TextFilter::new("tier").attribute(Project::budget),
+            )),
         )
         .api(
             Api::new().default_list(
-                RecordList::new().filters([
-                    Filter::new(Project::budget),
+                RecordList::new().filters((
+                    TextFilter::new(Project::budget),
                     SelectFilter::new("cost")
                         .attribute("budget")
-                        .options([("050", "Padded"), ("50", "Standard")])
-                        .into(),
+                        .options([("050", "Padded"), ("50", "Standard")]),
                     SelectFilter::new("tier")
                         .attribute("budget")
-                        .options([("050", "Padded")])
-                        .into(),
-                ]),
+                        .options([("050", "Padded")]),
+                )),
             ),
         );
     let app = staff_api(resource);
@@ -1026,7 +1161,7 @@ async fn reserved_fields_can_select_records_but_are_not_json_api_attributes() {
                             Attribute::new(TypedProject::r#type),
                             Attribute::new(TypedProject::name_),
                         ])
-                        .list(RecordList::new().filters([Filter::new(TypedProject::r#type)]))
+                        .list(RecordList::new().filters([TextFilter::new(TypedProject::r#type)]))
                         .api(true)]),
             );
         })

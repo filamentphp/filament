@@ -203,7 +203,7 @@ Both the group and the attribute must allow access. The group's members appear a
 
 ## Filtering and sorting a list
 
-Use `List(ProjectList())` to configure the default list. `Filter` compares an attribute with a scalar value. `SelectFilter` accepts only the values of enabled options:
+Use `List(ProjectList())` to configure the default list. `TextFilter` compares an attribute with a scalar value. `SelectFilter` accepts only the values of enabled options:
 
 ```go
 import (
@@ -216,14 +216,16 @@ func ProjectList() *filament.RecordList {
 		Filters([]filament.ListFilter{
 			filters.NewSelectFilter("status").
 				Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
-			filters.NewFilter("cost").
+			filters.NewTextFilter("cost").
 				Attribute("budget"),
 		}).
 		DefaultSort("name")
 }
 ```
 
-By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter.
+By default, text and select filters use the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter.
+
+Use [a named condition](../tables/filters) instead to apply a query when the caller enables a filter or supplies validated form fields. These filters don't require a matching readable attribute.
 
 Filament checks text and JSON numbers against the numeric model field after `ResolveValue()` runs. If `budget` is an integer, `abc` and `1.5` return `InvalidSelection("filters.cost")` unless your filter converts them to valid integers.
 

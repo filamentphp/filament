@@ -759,7 +759,7 @@ class Resource
 
     /**
      * @param  array<string, mixed>  $filters
-     * @return array{Builder<Model>, array<string, scalar>, array<string, string>}
+     * @return array{Builder<Model>, array<string, scalar | array<array-key, mixed>>, array<string, string>}
      *
      * @internal
      */

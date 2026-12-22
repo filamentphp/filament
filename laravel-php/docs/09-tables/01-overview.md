@@ -126,9 +126,11 @@ TextColumn::make('tasks_sum_hours')
 
 ### Filtering and sorting records
 
-`filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
+`filters()` displays a select for `SelectFilter` and a text input for `TextFilter`. Use [a custom filter](filters) for a checkbox, toggle or form. The controls keep their state separate from a surrounding form.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
+
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
 When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or page 1 if the list is empty. If the server rejects the table settings, Filament restores the initial settings.
 
@@ -297,7 +299,7 @@ Pass an Eloquent builder to `query()` to display records without registering a r
 
 ```php
 use App\Models\Task;
-use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
@@ -307,7 +309,7 @@ Table::make()
         TextColumn::make('name')->sortable(),
         TextColumn::make('status'),
     ])
-    ->filters([Filter::make('status')])
+    ->filters([TextFilter::make('status')])
     ->defaultSort('name')
     ->paginated([10, 25]);
 ```

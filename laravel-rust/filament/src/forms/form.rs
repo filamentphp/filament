@@ -847,8 +847,51 @@ impl Form {
             .await?
             .with_subject(context.subject.clone());
         let (bound, state, _) = self.resolve_bound(form, "input", input).await?;
+        self.validated_input(&bound, "input", &state, input).await
+    }
+
+    pub(crate) async fn filter_input(
+        &self,
+        context: &Context,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<Value> {
+        let key = &self.key;
+        let (bound, state, tree) = self.resolve_request(context, key, input).await?;
+        if input
+            .keys()
+            .any(|name| tree.fields_at(name).next().is_none())
+        {
+            return Err(crate::resources::invalid_selection(format!(
+                "filters.{key}"
+            )));
+        }
+        for (index, field, path) in tree.state_fields() {
+            // A removed bound must not reappear from its initial default.
+            if !input.contains_key(path) && !tree.path_from_server(path, &bound, &state).await? {
+                state.set(path, Value::Null);
+                continue;
+            }
+            // Query parameters arrive as text, so convert them as the field converts its state
+            // for the browser. Never coerce malformed arrays or objects into a valid scalar.
+            let value = state.get(path);
+            if value.is_string() {
+                let at = tree.at(&bound.sharing(&state), index);
+                let converted = field.browser_state(&at, value).await?;
+                state.set(path, converted);
+            }
+        }
+        self.validated_input(&bound, key, &state, input).await
+    }
+
+    async fn validated_input(
+        &self,
+        context: &Context,
+        key: &str,
+        state: &FormState,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<Value> {
         match self
-            .handle_submit(&bound, "input", &state, input, None, None)
+            .handle_submit(context, key, state, input, None, None)
             .await?
         {
             Submission::Accepted(data) => Ok(data.result),

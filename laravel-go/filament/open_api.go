@@ -202,6 +202,36 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 		if !isJSONAPIMember(filter.Name()) {
 			continue
 		}
+		if condition, ok := filter.(*Filter); ok {
+			name := "filter[" + condition.name + "]"
+			if condition.form == nil {
+				query(name, map[string]any{"type": "boolean"})
+				continue
+			}
+			form, err := condition.newForm(ctx)
+			if err != nil {
+				return nil, err
+			}
+			rendered, err := form.render(filterContext(ctx), "filters."+condition.name, nil)
+			if err != nil {
+				return nil, err
+			}
+			initial := rendered.Props.(formProps).State
+			for _, field := range slices.Sorted(maps.Keys(initial)) {
+				if !isJSONAPIMember(field) {
+					continue
+				}
+				parameter := name + "[" + field + "]"
+				schema := map[string]any{"type": "string"}
+				if _, multiple := initial[field].([]any); multiple {
+					parameter += "[]"
+					schema = map[string]any{"type": "array", "items": schema}
+				}
+				query(parameter, schema)
+			}
+
+			continue
+		}
 		filterContext := ctx
 		comparison := filter
 		var selected []string

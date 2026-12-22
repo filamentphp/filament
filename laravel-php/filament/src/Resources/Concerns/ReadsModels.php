@@ -3,6 +3,7 @@
 namespace Filament\Resources\Concerns;
 
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
@@ -149,11 +150,41 @@ trait ReadsModels
     /** @param Builder<Model> $query */
     private function applyListFilters(Builder $query, ListSelection $selection, bool $validateInput): void
     {
-        foreach ($selection->values as $name => $value) {
-            $filter = $selection->filters[$name];
+        foreach ($selection->filters as $name => $filter) {
+            if (! isset($selection->values[$name]) || ! ($filter instanceof Filter) || ! $filter->hasBaseQueryModificationCallback()) {
+                continue;
+            }
+
+            $value = $selection->values[$name];
+            // Eloquent groups the `orWhere()` clauses of each scope without discarding its joins.
+            $scope ??= clone $query;
+            $scope = $scope->withGlobalScope('filament.filter', static function (Builder $query) use ($filter, $value): void {
+                // @phpstan-ignore filament.directQuery (Only detach this one-shot filter before a callback reads the scoped builder. Tenant restrictions remain on the outer query.)
+                $query->withoutGlobalScope('filament.filter');
+                $filter->applyToBaseQuery($query, is_array($value) ? $value : ['isActive' => $value]);
+            })->applyScopes();
+        }
+
+        foreach ($selection->filters as $name => $filter) {
+            if (! isset($selection->values[$name])) {
+                continue;
+            }
+
+            $value = $selection->values[$name];
+
+            if ($filter instanceof Filter) {
+                ($scope ?? $query)->where(static fn (Builder $query) => $filter->apply($query, is_array($value) ? $value : ['isActive' => $value]));
+
+                continue;
+            }
+
             $attribute = $filter->getAttribute();
 
             // Eloquent casts describe output, not the type used for a database comparison.
+            if (is_array($value)) {
+                throw new InvalidSelection('filters.' . $name);
+            }
+
             if ($validateInput && ! ($filter instanceof SelectFilter) && ! (($selection->sourceFilters[$name] ?? null) instanceof SelectFilter)) {
                 $model = $query->getModel();
                 $types ??= array_column($model->getConnection()->getSchemaBuilder()->getColumns($model->getTable()), 'type_name', 'name');
@@ -163,7 +194,13 @@ trait ReadsModels
                 }
             }
 
-            $query->where($query->qualifyColumn($attribute), '=', $value);
+            ($scope ?? $query)->where($query->qualifyColumn($attribute), '=', $value);
+        }
+
+        if (isset($scope)) {
+            $filtered = $this->modelQuery($scope);
+            $this->restrictQuery($filtered, $query);
+            $query->setQuery($filtered->getQuery())->setEagerLoads($filtered->getEagerLoads());
         }
     }
 

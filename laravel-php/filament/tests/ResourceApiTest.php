@@ -3,12 +3,16 @@
 namespace Filament\Tests;
 
 use Closure;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
@@ -79,6 +83,52 @@ beforeEach(function (): void {
     DB::table('projects')->insert($projects);
 });
 
+it('applies an enabled condition on the table and API without widening the resource query', function (): void {
+    $projects = Resource::make(ApiProject::class)->slug('projects')
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->table(Table::make()->columns([TextColumn::make('name')])->filters([
+            Filter::make('featured')->label(static fn (Filter $filter): string => ucfirst($filter->getName()) . ' only')
+                ->query(static fn (Builder $query) => $query->where('budget', '>', 85)->orWhere('name', 'Ash')),
+            Filter::make('flags')->form([Checkbox::make('archived')])
+                ->query(static fn (Builder $query) => $query->where('active', false)),
+            Filter::make('matching')->form([Select::make('status')->multiple()->options(['open' => 'Open', 'closed' => 'Closed'])])
+                ->query(static fn (Builder $query, array $data) => $query->whereIn('status', $data['status'])),
+            Filter::make('cost')->form([TextInput::make('from')->integer()->required(), TextInput::make('until')->integer()->default(30)])
+                ->query(static fn (Builder $query, array $data) => $query->where('budget', '>=', $data['from'])
+                    ->when(filled($data['until']), static fn (Builder $query) => $query->where('budget', '<=', $data['until']))),
+        ]))->api(Api::make());
+    Panel::make('staff')->openApi()->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $this->get('/staff/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.filterDrafts.cost.until', 30)
+        ->assertJsonPath('props.page.schema.0.props.total', 6);
+    $this->get('/api/staff/projects?filter[matching][status][]=closed')->assertOk()->assertJsonPath('meta.total', 1);
+    $this->get('/api/staff/projects?filter[matching][status][]=open&filter[matching][status][]=closed')->assertOk()->assertJsonPath('meta.total', 6);
+    $this->get('/api/staff/projects?filter[matching][status][]=open&filter[matching][status]=closed')->assertBadRequest();
+    $this->get('/api/staff/projects?filter[matching][status][]=bogus')->assertBadRequest();
+    $this->get('/api/staff/projects?filter[flags][archived]=true')->assertOk()->assertJsonPath('meta.total', 1);
+    $this->get('/api/staff/projects?filter[flags][archived]=false')->assertOk()->assertJsonPath('meta.total', 6);
+    $this->postJson('/staff/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['filters' => ['flags' => ['archived' => false]]],
+    ])->assertOk()->assertJsonPath('result.total', 6)->assertJsonMissingPath('result.filterIndicators');
+    $this->get('/api/staff/projects?filter[featured]=true')->assertOk()->assertJsonPath('meta.total', 2);
+    $this->get('/api/staff/projects?filter[featured]=false')->assertOk()->assertJsonPath('meta.total', 6);
+    $this->get('/api/staff/projects?filter[featured]=maybe')->assertBadRequest();
+    $this->get('/api/staff/projects?filter[cost][from]=60')->assertOk()->assertJsonPath('meta.total', 2);
+    $this->postJson('/staff/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['filters' => ['cost' => ['from' => 60]]],
+    ])->assertOk()->assertJsonPath('result.total', 2);
+    $this->get('/api/staff/projects?filter[cost][from]=bad')->assertBadRequest();
+    $this->get('/api/staff/projects?filter[cost]=1&filter[cost][from]=50')->assertBadRequest();
+    $parameters = $this->get('/api/staff/openapi.json')->assertOk()->json('paths./api/staff/projects.get.parameters');
+    expect(Filter::make('activeOnly')->getLabel())->toBe('Active only')
+        ->and(array_column($parameters, 'name'))->toContain('filter[cost][from]', 'filter[matching][status][]');
+    $this->postJson('/staff/overview', [
+        'component' => 'projects', 'method' => 'getRecords', 'arguments' => ['filters' => ['featured' => true]],
+    ])->assertOk()->assertJsonPath('result.total', 2)->assertJsonPath('result.filters.0.props.label', 'Featured only');
+});
+
 function registerProjectApis(): void
 {
     config(['auth.guards.api' => ['driver' => 'projects']]);
@@ -97,7 +147,7 @@ function registerProjectApis(): void
             Attribute::make('budget')->sortable()->readable(static fn (GenericUser $user): bool => $user->role === 'manager'),
         ])
         ->list(RecordList::make()->filters([
-            Filter::make('cost')->attribute('budget'),
+            TextFilter::make('cost')->attribute('budget'),
             SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed']),
         ]))
         ->lists([
@@ -198,7 +248,7 @@ it('keeps explicit named list limits when customizing a headless API and resolve
             $calls['filters']++;
 
             return [
-                Filter::make('alias')->attribute('name'),
+                TextFilter::make('alias')->attribute('name'),
                 SelectFilter::make('status')->options(static function () use (&$calls): array {
                     $calls['options']++;
 
@@ -217,7 +267,7 @@ it('keeps explicit named list limits when customizing a headless API and resolve
             ->filters(static fn (array $filters): array => [
                 $filters[0]->attribute('status'),
                 SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed']),
-                Filter::make('name'),
+                TextFilter::make('name'),
             ]));
     $projects = Resource::make(ApiProject::class)->slug('projects')->list(null)->lists(['active' => $list])
         ->attributes([Attribute::make('name')->sortable(), Attribute::make('status')->sortable(), Attribute::make('budget')]);
@@ -249,7 +299,7 @@ it('keeps explicit named list limits when customizing a headless API and resolve
 });
 
 it('retains custom comparisons on both the source and the API filters', function (bool $customizeApi): void {
-    $name = new class('name') extends Filter
+    $name = new class('name') extends TextFilter
     {
         public function resolveValue(mixed $value): ?string
         {
@@ -264,7 +314,7 @@ it('retains custom comparisons on both the source and the API filters', function
         }
     };
     $custom = [$name, $status->options(['open' => 'Open', 'closed' => 'Closed'])];
-    $standard = [Filter::make('name'), SelectFilter::make('status')->options(['closed' => 'Closed'])];
+    $standard = [TextFilter::make('name'), SelectFilter::make('status')->options(['closed' => 'Closed'])];
     $projects = Resource::make(ApiProject::class)->slug('projects')
         ->attributes([Attribute::make('name'), Attribute::make('status')])
         ->list(RecordList::make()->filters($customizeApi ? $standard : $custom))
@@ -280,7 +330,7 @@ it('retains custom comparisons on both the source and the API filters', function
 })->with([true, false]);
 
 it('compares distinct filter codes exactly and documents only shared choices from custom getters', function (): void {
-    $source = new class('name') extends Filter
+    $source = new class('name') extends TextFilter
     {
         public string $code = '010';
 
@@ -317,7 +367,7 @@ it('validates free-form numeric comparisons and skips schema queries for a finit
     DB::statement('alter table projects add column rating float4');
     $projects = Resource::make(ApiProject::class)->slug('projects')
         ->table(Table::make()->columns([TextColumn::make('budget'), TextColumn::make('rating')]))
-        ->list(RecordList::make()->filters([Filter::make('cost')->attribute('budget'), Filter::make('rating')]))
+        ->list(RecordList::make()->filters([TextFilter::make('cost')->attribute('budget'), TextFilter::make('rating')]))
         ->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters([
             SelectFilter::make('cost')->attribute('budget')->options([50 => 'Fifty']),
         ])));
@@ -645,7 +695,7 @@ it('reserves `id` and `type` for resource identity without changing direct reads
     $resource = Resource::make(ApiProject::class)
         ->slug('projects')
         ->attributes([Attribute::make('id'), Attribute::make('type')->sortable(), Attribute::make('_private'), Attribute::make('name')])
-        ->list(RecordList::make()->filters([Filter::make('type')]))
+        ->list(RecordList::make()->filters([TextFilter::make('type')]))
         ->api();
     Panel::make('staff')->resources([$resource])->register();
     $this->actingAs(new GenericUser(['id' => 1]));

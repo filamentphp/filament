@@ -45,7 +45,8 @@ trait HasBooleanState
 
     public function toBrowser(Context $context, mixed $value): mixed
     {
-        return blank($value) ? false : boolval($value);
+        // Query strings spell `false` as text.
+        return blank($value) || (is_string($value) && (strtolower($value) === 'false')) ? false : boolval($value);
     }
 
     public function toSubmitted(Context $context, mixed $value): mixed

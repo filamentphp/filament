@@ -26,8 +26,7 @@ fn projects() -> Resource<Project, User> {
                 TextColumn::new(Project::status),
             ))
             .filters([SelectFilter::new(Project::status)
-                .options([("open", "Open"), ("closed", "Closed")])
-                .into()])
+                .options([("open", "Open"), ("closed", "Closed")])])
             .default_sort(Project::name)
             .paginated([10, 25]))
         .lists([("active", RecordList::new()
@@ -137,9 +136,11 @@ Each column displays one aggregate. The last aggregate replaces the previous one
 
 ### Filtering and sorting records
 
-`filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
+Use [`Filter`](filters) for a checkbox, toggle or custom filter form. `SelectFilter` displays a select and `TextFilter` displays a text input. The controls keep their state separate from a surrounding form.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
+
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
 `sortable(true)` makes the column sortable in the table. For `find()`, `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
 
@@ -353,7 +354,7 @@ Use `without_record_url()` on a page's table to disable a link inherited from th
 With the `database` feature and a Laravel database driver, pass a model builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
 
 ```rust
-use filament::resources::filters::Filter;
+use filament::resources::filters::TextFilter;
 use filament::tables::{Table, TextColumn};
 use laravel::model::model;
 
@@ -373,7 +374,7 @@ Table::new()
             .sortable(true),
         TextColumn::new(Task::status),
     ])
-    .filters([Filter::new(Task::status)])
+    .filters([TextFilter::new(Task::status)])
     .default_sort(Task::name)
     .paginated([10, 25])
 ```

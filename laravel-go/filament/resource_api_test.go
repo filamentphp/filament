@@ -68,7 +68,7 @@ func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
 			}),
 		}).
 		List(filament.NewRecordList().Filters([]filament.ListFilter{
-			filters.NewFilter("cost").Attribute("budget"),
+			filters.NewTextFilter("cost").Attribute("budget"),
 			filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
 		})).
 		Lists(map[string]*filament.RecordList{
@@ -396,13 +396,13 @@ func TestResourceAPIOverridesCannotWidenExplicitListSelections(t *testing.T) {
 	source := filament.NewRecordList().Only("name", "status").Sorts("name").Paginated(2, 5).Filters([]filament.ListFilter{
 		filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
 		filters.NewSelectFilter("stage").Attribute("status").Options([][2]string{{"open", "Open"}}),
-		filters.NewFilter("match").Attribute("name"),
+		filters.NewTextFilter("match").Attribute("name"),
 	})
 	override := filament.NewRecordList().Only("name", "status", "budget").Sorts("name", "status").Paginated(5, 10).Filters([]filament.ListFilter{
 		filters.NewSelectFilter("status").Options([][2]string{{"draft", "Draft"}, {"open", "Open"}}),
-		filters.NewFilter("stage").Attribute("status"),
-		filters.NewFilter("match").Attribute("status"),
-		filters.NewFilter("name"),
+		filters.NewTextFilter("stage").Attribute("status"),
+		filters.NewTextFilter("match").Attribute("status"),
+		filters.NewTextFilter("name"),
 	})
 	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{
 		filament.NewAttribute("name").Sortable(true), filament.NewAttribute("status").Sortable(true), filament.NewAttribute("budget"),
@@ -440,13 +440,13 @@ func TestResourceAPIKeepsCustomFilterComparisonsWhenNarrowingChoices(t *testing.
 	stage := filters.NewSelectFilter("stage").Attribute("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}, {"draft", "Draft"}})
 	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("status")}).
 		List(filament.NewRecordList().Filters([]filament.ListFilter{
-			&projectNameFilter{filters.NewFilter("name")}, &projectStageFilter{stage},
+			&projectNameFilter{filters.NewTextFilter("name")}, &projectStageFilter{stage},
 		})).Lists(map[string]*filament.RecordList{"active": filament.NewRecordList()}).
 		API(filament.NewAPI().DefaultList(filament.NewRecordList().Filters(func(_ context.Context, inherited []filament.ListFilter) ([]filament.ListFilter, error) {
 			return inherited, nil
 		})).Lists("active").ModifyListUsing("active", func(list *filament.RecordList) {
 			list.Filters([]filament.ListFilter{
-				filters.NewFilter("name"),
+				filters.NewTextFilter("name"),
 				filters.NewSelectFilter("stage").Attribute("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
 			})
 		}))
@@ -471,9 +471,9 @@ func TestResourceAPIEnforcesCustomOverrideComparisonsWithoutReplacingSourceValue
 		return []forms.SelectOption{forms.NewSelectOption("open", "Open"), forms.NewSelectOption("closed", "Closed")}, nil
 	})
 	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("status")}).
-		List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewFilter("name"), stage})).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTextFilter("name"), stage})).
 		API(filament.NewAPI().DefaultList(filament.NewRecordList().Filters([]filament.ListFilter{
-			&projectNameFilter{filters.NewFilter("name")}, &projectStageFilter{stage},
+			&projectNameFilter{filters.NewTextFilter("name")}, &projectStageFilter{stage},
 		})))
 	client := newClient(t, filament.NewPanel("staff").Resources(projects)).ActingAs(&panelUser{ID: 1})
 	if err := model.Create(client.Context(), &project{ID: 1, Name: "oak", Status: "open"}); err != nil {
@@ -574,7 +574,7 @@ func TestResourceAPIRoundTripsPointerKeysAndOmitsReservedAndInvalidAttributesOnl
 		Attributes([]filament.ResourceAttribute{
 			filament.NewAttribute("id").Sortable(true), filament.NewAttribute("type"),
 			filament.NewAttribute("_note"), filament.NewAttribute("title"),
-		}).List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewFilter("type")}))
+		}).List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTextFilter("type")}))
 	client := newClient(t, filament.NewPanel("staff").Resources(articles)).ActingAs(&panelUser{ID: 1})
 	ctx := client.Context()
 	if err := schema.Create(ctx, "articles", func(columns *schema.Blueprint) {

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Filament\Contracts\HasLabel;
+use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -10,7 +11,9 @@ use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\AttributeGroup;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\Indicator;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
@@ -107,7 +110,7 @@ class ActiveProjectResource extends Resource
 
     public function configureList(RecordList $list): RecordList
     {
-        return $list->filters([Filter::make('name')]);
+        return $list->filters([TextFilter::make('name')]);
     }
 
     public function getLists(): array
@@ -153,7 +156,7 @@ it('reads projects for each panel and caller without a page', function (): void 
                         ->attributes([Attribute::make('budget')->sortable()]),
                 ])
                 ->list(RecordList::make()->filters([
-                    Filter::make('budget'),
+                    TextFilter::make('budget'),
                     SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed']),
                 ]))
                 ->lists([
@@ -165,7 +168,7 @@ it('reads projects for each panel and caller without a page', function (): void 
                         ->paginated([2, 5]),
                     'open' => RecordList::make()
                         ->modifyQueryUsing(static fn (Builder $query) => $query->where('status', 'open'))
-                        ->filters(static fn (array $filters): array => [...$filters, Filter::make('cost')->attribute('budget')]),
+                        ->filters(static fn (array $filters): array => [...$filters, TextFilter::make('cost')->attribute('budget')]),
                 ]),
         ]),
         'customer' => Panel::make('customer')->pages([])->resources([
@@ -390,7 +393,19 @@ it('filters, sorts and pages a standalone `query()` without mutating the builder
         ->records(static fn (): array => [])->records(null)
         ->query($dynamic ? static fn (Table $table): Builder => $query : $query)
         ->columns([TextColumn::make('name')->sortable(), TextColumn::make('status'), TextColumn::make('organization_id')])
-        ->filters([Filter::make('status')])
+        ->filters([
+            TextFilter::make('status'),
+            Filter::make('activeOnly')->label('Active only')->toggle()
+                ->baseQuery(static fn (Builder $query) => $query->where('active', true)),
+            Filter::make('cost')->form([TextInput::make('from')->integer(), TextInput::make('until')->integer()])
+                ->query(static fn (Builder $query, array $data) => $query
+                    ->when(filled($data['from']), static fn (Builder $query) => $query->where('budget', '>=', $data['from']))
+                    ->when(filled($data['until']), static fn (Builder $query) => $query->where('budget', '<=', $data['until'])))
+                ->indicateUsing(static fn (array $data) => [
+                    'from' => filled($data['from']) ? 'From ' . $data['from'] : null,
+                    'until' => filled($data['until']) ? Indicator::make('Until ' . $data['until'])->removable(false) : null,
+                ]),
+        ])
         ->defaultSort('name')->paginated([2, 5])
         ->recordUrl(static fn (Record $record): string => '/projects/' . $record->key);
     Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
@@ -402,6 +417,12 @@ it('filters, sorts and pages a standalone `query()` without mutating the builder
         if (isset($case['keys'])) {
             $response->assertJsonPath('result.total', $case['total'])->assertJsonCount(2, 'result.columns');
             expect($response->json('result.records.*.key'))->toBe($case['keys']);
+        }
+
+        if (isset($case['indicators'])) {
+            expect($response->json('result.filterIndicators.*.label'))->toBe($case['indicators']);
+            $response->assertJsonPath('result.filterIndicators.1.removeField', 'from')
+                ->assertJsonPath('result.filterIndicators.2.removable', false);
         }
     }
 
@@ -420,7 +441,7 @@ it('embeds only the authenticated default table without requiring a page and rec
         })
         ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
         ->table(Table::make()->columns([TextColumn::make('name')->sortable(), TextColumn::make('status')])
-            ->filters([Filter::make('status')])->paginated([2, 5])->embeddable(false)->embeddable());
+            ->filters([TextFilter::make('status')])->paginated([2, 5])->embeddable(false)->embeddable());
     Panel::make('embed')->pages([])->resources([
         $projects,
         Resource::make(Project::class)->slug('private')->table(Table::make()->columns([TextColumn::make('name')])->embeddable(false)),
@@ -485,7 +506,7 @@ it('mounts a named list, shares its controls and rechecks the selected key on ev
 });
 
 it('configures a fresh default list for each read without changing the supplied list', function (): void {
-    $list = RecordList::make()->paginated([2])->filters([Filter::make('match')->attribute('status')]);
+    $list = RecordList::make()->paginated([2])->filters([TextFilter::make('match')->attribute('status')]);
     $projects = new class(Project::class) extends Resource
     {
         public int $calls = 0;
@@ -688,7 +709,7 @@ it('uses the model key for lookup and ordering and checks policy responses indep
         ->slug('briefs')
         ->attributes([Attribute::make('published'), Attribute::make('summary')])
         ->authorizeRecordUsing(static fn (ProjectBrief $brief): Response => $brief->published ? Response::allow() : Response::deny())
-        ->list(RecordList::make()->filters([Filter::make('published')]));
+        ->list(RecordList::make()->filters([TextFilter::make('published')]));
 
     $resource = Panel::make('staff')->resources([$briefs])->getResource('briefs');
     $page = $resource->paginate(filters: ['published' => false]);
@@ -935,7 +956,7 @@ it('restores inherited pagination when callbacks return `null`', function (): vo
 
 it('restricts selection before querying and replaces earlier list settings', function (): void {
     $list = RecordList::make()
-        ->filters([Filter::make('budget')])
+        ->filters([TextFilter::make('budget')])
         ->sorts(['budget', 'name'])
         ->paginated([2, 10])
         ->defaultSort('name', 'desc')
@@ -1036,6 +1057,22 @@ it('avoids a trailing `order by` inside SQL Server derived selections', function
     }
 });
 
+it('uses joins from `baseQuery()` in grouped filter conditions', function (): void {
+    DB::statement('create table tasks (id integer primary key, project_id integer)');
+    DB::statement('insert into tasks values (7, 1), (8, 1), (9, 2)');
+    $projects = ProjectResource::make()->list(RecordList::make()->filters([
+        Filter::make('recent')
+            ->baseQuery(static function (Builder $query): void {
+                expect((clone $query)->exists())->toBeTrue();
+                $query->join('tasks', 'tasks.project_id', '=', 'projects.id')
+                    ->where('tasks.id', 9)->orWhere('tasks.id', 7);
+            })
+            ->query(static fn (Builder $query) => $query->where('tasks.id', '<', 9)),
+    ]));
+
+    expect($projects->paginate(filters: ['recent' => true])->pluck('key')->all())->toBe([1]);
+});
+
 it('keeps selected aggregates with their join and grouping for lookups and lists', function (): void {
     DB::statement('create table tasks (id integer primary key, project_id integer)');
     DB::statement('insert into tasks values (7, 1), (8, 1), (9, 2)');
@@ -1045,6 +1082,9 @@ it('keeps selected aggregates with their join and grouping for lookups and lists
         ->groupBy('projects.id'));
     $projects = ProjectResource::make()
         ->attributes([Attribute::make('tasks_count')])
+        ->list(RecordList::make()->filters([
+            Filter::make('single')->baseQuery(static fn (Builder $query) => $query->whereKey(2)),
+        ]))
         ->authorizeRecordUsing(static fn (Project $project): bool => $project->organization_id === 7);
 
     expect($projects->find(1)?->attributes)->toBe(['tasks_count' => 2])
@@ -1054,6 +1094,8 @@ it('keeps selected aggregates with their join and grouping for lookups and lists
     expect($page->total())->toBe(2)
         ->and($page->pluck('attributes.tasks_count', 'key')->all())->toBe([1 => 2, 2 => 1])
         ->and(DB::getQueryLog())->toHaveCount(2);
+
+    expect($projects->paginate(filters: ['single' => true])->pluck('attributes.tasks_count', 'key')->all())->toBe([2 => 1]);
 });
 
 it('keeps bound `withCount()` selections when a scope matches a project twice', function (): void {
@@ -1163,7 +1205,7 @@ it('inherits the effective settings of a custom default list', function (): void
 
             public function getFilters(): array
             {
-                return [Filter::make('name')];
+                return [TextFilter::make('name')];
             }
 
             protected function getConfiguredDefaultPaginationPageOption(): ?int
@@ -1220,12 +1262,12 @@ it('inherits a list without sharing changed filters or resetting restrictions', 
             'plain' => RecordList::make()->defaultSort(null)->filters([])->sorts([]),
             'recent' => RecordList::make()
                 ->defaultSort(null, 'desc')
-                ->filters(static fn (array $filters): array => array_filter($filters, static fn (Filter $filter): bool => $filter->getName() === 'name')),
+                ->filters(static fn (array $filters): array => array_filter($filters, static fn (TextFilter $filter): bool => $filter->getName() === 'name')),
             'invalid' => RecordList::make()->modifyQueryUsing(static fn () => Project::query()),
         ])
         ->list(RecordList::make()
             ->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))
-            ->filters([Filter::make('match')->attribute('status'), Filter::make('name')])
+            ->filters([TextFilter::make('match')->attribute('status'), TextFilter::make('name')])
             ->defaultSort('name')
             ->paginated([2]));
 
@@ -1416,7 +1458,7 @@ it('counts matching rows and loads only the requested page', function (): void {
     $projects = Resource::make(Project::class)
         ->modifyQueryUsing(static fn (Builder $query, GenericUser $user) => $query->where('organization_id', $user->tenant))
         ->attributes([Attribute::make('name')->sortable(), Attribute::make('status')])
-        ->list(RecordList::make()->filters([Filter::make('status')]))
+        ->list(RecordList::make()->filters([TextFilter::make('status')]))
         ->lists(['active' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))]);
 
     DB::enableQueryLog();

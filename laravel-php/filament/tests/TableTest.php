@@ -6,6 +6,7 @@ use Filament\Forms\Get;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Record;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Section;
@@ -94,13 +95,36 @@ it('rejects fields that would participate in a surrounding form even when the ta
     $this->get('/admin/overview', ['X-Inertia' => 'true']);
 })->with([false, true])->throws(LogicException::class, 'This slot cannot contain fields bound to the surrounding form.');
 
+it('passes validated filter defaults to `records()` until the user resets the table', function (): void {
+    $selections = [];
+    $table = Table::make()->columns([TextColumn::make('name')])
+        ->filters([
+            Filter::make('featured')->default(static fn (): bool => true),
+            Filter::make('cost')->form(static fn (): array => [TextInput::make('from')->integer()->default(0)]),
+        ])
+        ->records(static function (array $filters) use (&$selections): array {
+            $selections[] = $filters;
+
+            return [];
+        });
+
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.appliedFilters.cost.from', 0);
+    $request = ['component' => 'table', 'method' => 'getRecords'];
+    $this->postJson('/admin/overview', $request + ['arguments' => ['filters' => ['cost' => ['from' => 'invalid']]]])
+        ->assertUnprocessable()->assertJsonValidationErrors('arguments.filters.cost.from');
+    $this->postJson('/admin/overview', $request + ['arguments' => ['filters' => (object) []]])->assertOk();
+
+    expect($selections)->toBe([['featured' => true, 'cost' => ['from' => 0]], []]);
+});
+
 it('keeps table reads separate from the surrounding form and preserves large integer keys and cells', function (): void {
     $table = Table::make()
         ->columns([
             TextColumn::make('name')->sortable(),
             TextColumn::make('id')->state(static fn (Record $project): int => $project->key)->formatStateUsing(static fn (int $state): int => $state),
         ])
-        ->filters([Filter::make('name')])
+        ->filters([TextFilter::make('name')])
         ->paginated([1, 5])
         ->records(static function (array $filters, array $sort, int $page, int $recordsPerPage): LengthAwarePaginator {
             expect($filters)->toBe(['name' => 'Oak'])->and($sort)->toBe(['name', 'desc'])->and($page)->toBe(2)->and($recordsPerPage)->toBe(1);

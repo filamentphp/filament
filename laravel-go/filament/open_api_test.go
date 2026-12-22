@@ -351,7 +351,7 @@ func TestOpenAPIUsesTheRegisteredPrefixAndDescribesOnlyKnownTypesWithoutRunningQ
 			filament.NewAttribute("_private").Sortable(true), filament.NewAttribute("-id"),
 		}).
 		List(filament.NewRecordList().DefaultSort("-id").Filters([]filament.ListFilter{
-			filters.NewFilter("type"), filters.NewFilter("_private"), filters.NewFilter("count"),
+			filters.NewTextFilter("type"), filters.NewTextFilter("_private"), filters.NewTextFilter("count"),
 		}))
 	keys := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).API(filament.NewAPI().Only())
 	client := laraveltest.New(t, laravel.Options{

@@ -1,4 +1,7 @@
-//! Equality filters for a resource's lists.
+//! Named conditions and equality filters for a resource's lists.
+
+mod filter;
+mod indicator;
 
 #[cfg(feature = "database")]
 use std::any::{Any, TypeId};
@@ -17,6 +20,8 @@ use serde_json::Value;
 use super::{AttributeName, IntoItems, Rule, invalid_selection};
 use crate::forms::{Select, TextInput};
 use crate::schemas::Component;
+pub use filter::Filter;
+pub use indicator::Indicator;
 
 type Options = Arc<[(String, Value, String)]>;
 type OptionRule<A> = Arc<Rule<A, laravel::Result<Options>>>;
@@ -106,7 +111,7 @@ impl<M: Model, T: DeserializeOwned + IntoExpr + 'static> From<Column<M, T>> for 
 
 /// Matches a readable attribute against a scalar value.
 #[derive(Debug)]
-pub struct Filter<A> {
+pub struct TextFilter<A> {
     name: FilterAttribute,
     attribute: Option<FilterAttribute>,
     #[cfg(feature = "database")]
@@ -116,7 +121,7 @@ pub struct Filter<A> {
     resolved: Option<Options>,
 }
 
-impl<A> Filter<A> {
+impl<A> TextFilter<A> {
     /// Matches the attribute of the same name. A column such as `Project::status`
     /// supplies both the Rust field name and the value type.
     #[must_use]
@@ -291,7 +296,7 @@ impl<A> Filter<A> {
     }
 }
 
-impl<A> Clone for Filter<A> {
+impl<A> Clone for TextFilter<A> {
     fn clone(&self) -> Self {
         Self {
             name: self.name,
@@ -307,16 +312,22 @@ impl<A> Clone for Filter<A> {
 
 /// An equality filter restricted to the string or integer keys of its options.
 #[derive(Debug)]
-pub struct SelectFilter<A>(Filter<A>);
+pub struct SelectFilter<A>(pub(crate) TextFilter<A>);
 
 impl<A> SelectFilter<A> {
-    /// Accepts a name or column as in [`Filter::new()`], with no permitted options yet.
+    /// Accepts a name or column as in [`TextFilter::new()`], with no permitted options yet.
     #[must_use]
     pub fn new(name: impl Into<FilterAttribute>) -> Self {
-        Self(Filter {
+        Self(TextFilter {
             options: Some(Arc::new(Rule(Box::new(|_| Ok(Options::default()))))),
-            ..Filter::new(name)
+            ..TextFilter::new(name)
         })
+    }
+
+    /// Identifies this filter when amending inherited filters.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        self.0.name()
     }
 
     /// Maps the filter to another field name or typed model column.
@@ -366,29 +377,87 @@ impl<A> Clone for SelectFilter<A> {
     }
 }
 
-impl<A> TryFrom<Filter<A>> for SelectFilter<A> {
-    type Error = Filter<A>;
+impl<A> TryFrom<BaseFilter<A>> for SelectFilter<A> {
+    type Error = BaseFilter<A>;
 
-    fn try_from(filter: Filter<A>) -> Result<Self, Self::Error> {
-        if filter.options.is_some() {
-            Ok(Self(filter))
-        } else {
-            Err(filter)
+    fn try_from(filter: BaseFilter<A>) -> Result<Self, Self::Error> {
+        match filter {
+            BaseFilter::Select(filter) => Ok(filter),
+            other => Err(other),
         }
     }
 }
 
-impl<A> From<SelectFilter<A>> for Filter<A> {
-    fn from(filter: SelectFilter<A>) -> Self {
-        filter.0
+/// A filter in a list, including inherited definitions.
+#[derive(Debug)]
+pub enum BaseFilter<A> {
+    /// A named condition, optionally with a form.
+    Filter(Filter<A>),
+    /// An exact match against an attribute.
+    Text(TextFilter<A>),
+    /// An exact match limited to select options.
+    Select(SelectFilter<A>),
+}
+
+impl<A> BaseFilter<A> {
+    /// Identifies this filter when amending inherited filters.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Filter(filter) => filter.name(),
+            Self::Text(filter) | Self::Select(SelectFilter(filter)) => filter.name(),
+        }
+    }
+
+    /// The attribute match of a text or select filter.
+    pub(crate) fn comparison(&self) -> Option<&TextFilter<A>> {
+        match self {
+            Self::Filter(_) => None,
+            Self::Text(filter) | Self::Select(SelectFilter(filter)) => Some(filter),
+        }
+    }
+
+    pub(crate) fn comparison_mut(&mut self) -> Option<&mut TextFilter<A>> {
+        match self {
+            Self::Filter(_) => None,
+            Self::Text(filter) | Self::Select(SelectFilter(filter)) => Some(filter),
+        }
     }
 }
 
-type Amend<A> = Box<dyn Fn(&A, Vec<Filter<A>>) -> Vec<Filter<A>> + Send + Sync>;
+impl<A> Clone for BaseFilter<A> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Filter(filter) => Self::Filter(filter.clone()),
+            Self::Text(filter) => Self::Text(filter.clone()),
+            Self::Select(filter) => Self::Select(filter.clone()),
+        }
+    }
+}
+
+impl<A> From<Filter<A>> for BaseFilter<A> {
+    fn from(filter: Filter<A>) -> Self {
+        Self::Filter(filter)
+    }
+}
+
+impl<A> From<TextFilter<A>> for BaseFilter<A> {
+    fn from(filter: TextFilter<A>) -> Self {
+        Self::Text(filter)
+    }
+}
+
+impl<A> From<SelectFilter<A>> for BaseFilter<A> {
+    fn from(filter: SelectFilter<A>) -> Self {
+        Self::Select(filter)
+    }
+}
+
+type Amend<A> = Box<dyn Fn(&A, Vec<BaseFilter<A>>) -> Vec<BaseFilter<A>> + Send + Sync>;
 
 /// A replacement set of filters or a callback amending inherited filters.
 pub struct Filters<A> {
-    fixed: Vec<Filter<A>>,
+    fixed: Vec<BaseFilter<A>>,
     using: Option<Amend<A>>,
 }
 
@@ -396,7 +465,7 @@ impl<A> Filters<A> {
     pub(super) fn resolve<'a>(
         mut layers: impl Iterator<Item = &'a Self>,
         access: &A,
-    ) -> laravel::Result<Vec<Filter<A>>>
+    ) -> laravel::Result<Vec<BaseFilter<A>>>
     where
         A: 'a,
     {
@@ -409,8 +478,8 @@ impl<A> Filters<A> {
     fn apply(
         &self,
         access: &A,
-        inherited: impl FnOnce() -> laravel::Result<Vec<Filter<A>>>,
-    ) -> laravel::Result<Vec<Filter<A>>> {
+        inherited: impl FnOnce() -> laravel::Result<Vec<BaseFilter<A>>>,
+    ) -> laravel::Result<Vec<BaseFilter<A>>> {
         let filters = if let Some(amend) = &self.using {
             amend(access, inherited()?)
         } else {
@@ -427,38 +496,53 @@ impl<A> Filters<A> {
 
     pub(super) fn restricted_to(
         &self,
-        allowed: &[Filter<A>],
+        allowed: &[BaseFilter<A>],
         access: &A,
-    ) -> laravel::Result<Vec<Filter<A>>> {
-        let mut filters = self.apply(access, || Ok(allowed.to_vec()))?;
+    ) -> laravel::Result<Vec<BaseFilter<A>>> {
+        let filters = self.apply(access, || Ok(allowed.to_vec()))?;
         let sources: BTreeMap<_, _> = allowed
             .iter()
             .map(|filter| (filter.name(), filter))
             .collect();
-        filters.retain_mut(|filter| {
-            let Some(&source) = sources.get(filter.name()) else {
-                return false;
-            };
-            if source.attribute_name() != filter.attribute_name() {
-                return false;
-            }
-            #[cfg(feature = "database")]
-            {
-                filter.api_attribute = Some(filter.attribute.unwrap_or(filter.name));
-                filter.attribute = Some(source.attribute.unwrap_or(source.name));
-            }
-            // An API select narrows the inputs, but only a source select supplies
-            // a native option value. Inherited options share the same loader.
-            filter.api_options = filter.options.take().filter(|options| {
-                source
-                    .options
-                    .as_ref()
-                    .is_none_or(|limit| !Arc::ptr_eq(options, limit))
-            });
-            filter.options.clone_from(&source.options);
-            true
-        });
-        Ok(filters)
+        Ok(filters
+            .into_iter()
+            .filter_map(|filter| {
+                let source = sources.get(filter.name())?;
+                if let BaseFilter::Filter(condition) = source {
+                    return matches!(filter, BaseFilter::Filter(_))
+                        .then(|| BaseFilter::Filter(condition.clone()));
+                }
+                let (
+                    Some(source),
+                    BaseFilter::Text(mut filter) | BaseFilter::Select(SelectFilter(mut filter)),
+                ) = (source.comparison(), filter)
+                else {
+                    return None;
+                };
+                if source.attribute_name() != filter.attribute_name() {
+                    return None;
+                }
+                #[cfg(feature = "database")]
+                {
+                    filter.api_attribute = Some(filter.attribute.unwrap_or(filter.name));
+                    filter.attribute = Some(source.attribute.unwrap_or(source.name));
+                }
+                // An API select narrows the inputs, but only a source select supplies
+                // a native option value. Inherited options share the same loader.
+                filter.api_options = filter.options.take().filter(|options| {
+                    source
+                        .options
+                        .as_ref()
+                        .is_none_or(|limit| !Arc::ptr_eq(options, limit))
+                });
+                filter.options.clone_from(&source.options);
+                Some(if filter.options.is_some() {
+                    BaseFilter::Select(SelectFilter(filter))
+                } else {
+                    BaseFilter::Text(filter)
+                })
+            })
+            .collect())
     }
 }
 
@@ -468,22 +552,50 @@ impl<A> fmt::Debug for Filters<A> {
     }
 }
 
-impl<A, const N: usize> From<[Filter<A>; N]> for Filters<A> {
-    fn from(filters: [Filter<A>; N]) -> Self {
-        Vec::from(filters).into()
+impl<A, F: Into<BaseFilter<A>>, const N: usize> From<[F; N]> for Filters<A> {
+    fn from(filters: [F; N]) -> Self {
+        filters
+            .into_iter()
+            .map(Into::into)
+            .collect::<Vec<_>>()
+            .into()
     }
 }
 
-impl<A> From<Vec<Filter<A>>> for Filters<A> {
-    fn from(fixed: Vec<Filter<A>>) -> Self {
+impl<A> From<Vec<BaseFilter<A>>> for Filters<A> {
+    fn from(fixed: Vec<BaseFilter<A>>) -> Self {
         Self { fixed, using: None }
     }
 }
 
+// Mixed filter types go in a tuple, since the items of an array share one type.
+macro_rules! filters {
+    ($($item:ident $index:tt),+) => {
+        impl<A, $($item: Into<BaseFilter<A>>),+> From<($($item,)+)> for Filters<A> {
+            fn from(filters: ($($item,)+)) -> Self {
+                vec![$(filters.$index.into()),+].into()
+            }
+        }
+    };
+}
+
+filters!(B 0);
+filters!(B 0, C 1);
+filters!(B 0, C 1, D 2);
+filters!(B 0, C 1, D 2, E 3);
+filters!(B 0, C 1, D 2, E 3, F 4);
+filters!(B 0, C 1, D 2, E 3, F 4, G 5);
+filters!(B 0, C 1, D 2, E 3, F 4, G 5, H 6);
+filters!(B 0, C 1, D 2, E 3, F 4, G 5, H 6, I 7);
+filters!(B 0, C 1, D 2, E 3, F 4, G 5, H 6, I 7, J 8);
+filters!(B 0, C 1, D 2, E 3, F 4, G 5, H 6, I 7, J 8, K 9);
+filters!(B 0, C 1, D 2, E 3, F 4, G 5, H 6, I 7, J 8, K 9, L 10);
+filters!(B 0, C 1, D 2, E 3, F 4, G 5, H 6, I 7, J 8, K 9, L 10, N 11);
+
 impl<A, F, I> From<F> for Filters<A>
 where
-    F: Fn(&A, Vec<Filter<A>>) -> I + Send + Sync + 'static,
-    I: IntoIterator<Item = Filter<A>>,
+    F: Fn(&A, Vec<BaseFilter<A>>) -> I + Send + Sync + 'static,
+    I: IntoIterator<Item = BaseFilter<A>>,
 {
     fn from(amend: F) -> Self {
         Self {

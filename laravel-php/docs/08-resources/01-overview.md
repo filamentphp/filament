@@ -156,10 +156,10 @@ Filament omits hidden model attributes. Hiding a form field doesn't restrict a r
 
 ## Filtering and sorting a list
 
-Filament passes the resource's default list to `configureList()`. Use `Filter` to match a scalar value or `SelectFilter` to accept only keys from a set of options:
+Filament passes the resource's default list to `configureList()`. Use `TextFilter` to match a scalar value or `SelectFilter` to accept only keys from a set of options:
 
 ```php
-use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\RecordList;
 
@@ -169,14 +169,14 @@ public function configureList(RecordList $list): RecordList
         ->filters([
             SelectFilter::make('status')
                 ->options(['open' => 'Open', 'closed' => 'Closed']),
-            Filter::make('cost')
+            TextFilter::make('cost')
                 ->attribute('budget'),
         ])
         ->defaultSort('name');
 }
 ```
 
-By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter.
+By default, `TextFilter` and `SelectFilter` use the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter. For a named condition or several fields, use [a custom filter](../tables/filters).
 
 For free-form filters on numeric columns, tables and the API check the value against the database column type. For example, if `budget` is an integer, `filter[cost]=abc` returns `400` from the API. Use a `SelectFilter` for a fixed set of choices to avoid a column lookup.
 

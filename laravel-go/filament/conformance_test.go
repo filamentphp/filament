@@ -2130,7 +2130,7 @@ func conformanceCheckboxes() *filament.Page {
 	strict := filament.State("strict").IsTrue()
 
 	return filament.NewPage("checkboxes").Content([]filament.Component{recordingConformanceFormWithFill("checkboxes",
-		map[string]any{"terms": "true", "newsletter": 1, "minor": "0", "confirmed": nil, "stacked": "1"},
+		map[string]any{"terms": "true", "newsletter": 1, "minor": "0", "confirmed": nil, "stacked": "1", "strict": "false"},
 		forms.NewCheckbox("terms").In([]string{"1"}).Same("locked").Accepted(true).ShowAllValidationMessages(true).
 			ValidationMessages(map[string]string{"accepted": "Accept the :attribute to continue."}),
 		forms.NewCheckbox("newsletter").Accepted(true).Accepted(false),

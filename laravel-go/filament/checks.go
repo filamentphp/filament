@@ -51,6 +51,7 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	}
 	for slug, resource := range p.resources {
 		list(resource.checkReadIdentifiers(location{"panel", p.id}.and("resource", slug))...)
+		list(resource.checkFilters(location{"panel", p.id}.and("resource", slug))...)
 	}
 	for _, api := range p.apis {
 		list(api.check(p.id)...)

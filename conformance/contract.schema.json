@@ -5076,6 +5076,64 @@
                         "$ref": "#/definitions/SchemaComponent"
                     }
                 },
+                "filterForms": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/SchemaComponent"
+                        }
+                    }
+                },
+                "filterDrafts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    }
+                },
+                "appliedFilters": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    }
+                },
+                "filterIndicators": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "filter": {
+                                "type": "string"
+                            },
+                            "label": {
+                                "type": "string"
+                            },
+                            "removable": {
+                                "type": "boolean"
+                            },
+                            "removeField": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "color": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            }
+                        },
+                        "required": [
+                            "filter",
+                            "label",
+                            "removable",
+                            "removeField",
+                            "color"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
                 "sort": {
                     "type": [
                         "string",

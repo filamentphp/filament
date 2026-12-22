@@ -18,9 +18,9 @@ use serde_json::{Map, Value, json};
 
 use super::column::Cell;
 use super::{Column, Direction, IntoColumns};
-use crate::forms::{BoxFuture, CallbackFuture};
+use crate::forms::{BoxFuture, CallbackFuture, Form};
 use crate::props::Prop;
-use crate::resources::filters::Filters;
+use crate::resources::filters::{BaseFilter, Filters, SelectFilter};
 #[cfg(feature = "database")]
 use crate::resources::{Attribute, Attributes, DisplayPlan, DisplaySource, ListSource, Paginate};
 use crate::resources::{
@@ -28,7 +28,7 @@ use crate::resources::{
     ResolvedList, Rule, invalid_selection,
 };
 use crate::schemas::{Component, CustomComponent, EmptyState};
-use crate::{Color, Context, Schema, tree};
+use crate::{Color, Context};
 
 /// The effective filters, ordering and page to load from a standalone source.
 #[derive(Debug)]
@@ -560,17 +560,21 @@ impl<A> Table<A> {
         {
             return Err(invalid_selection("sort"));
         }
-        list.filters
-            .retain(|filter| fields.contains(filter.attribute_name()));
-        let mut filters = Map::new();
-        for (name, value) in &arguments.filters {
-            let filter = list
-                .filters
-                .iter_mut()
-                .find(|filter| filter.name() == name)
-                .ok_or_else(|| invalid_selection(format!("filters.{name}")))?;
-            filters.insert(name.clone(), filter.value(access, value)?.clone());
-        }
+        list.filters.retain(|filter| {
+            filter
+                .comparison()
+                .is_none_or(|filter| fields.contains(filter.attribute_name()))
+        });
+        let defaults = arguments.filters.is_none();
+        list.resolve_filters(
+            access,
+            arguments.filters.take().unwrap_or_default(),
+            context,
+            true,
+            defaults,
+        )
+        .await?;
+        let filters = list.values.clone();
         let sort = arguments
             .sort
             .clone()
@@ -628,9 +632,11 @@ impl<A> Table<A> {
             arguments.key.is_some(),
         )
         .await?;
+        let defaults = arguments.filters.is_none();
         let paginate = |page| -> laravel::Result<_> {
             let mut query =
                 Paginate::new(ListSource::Query(self, Box::new(source.clone())), access)
+                    .with_context(context, defaults)
                     .page(page)
                     .direction(arguments.direction()?);
             if let Some(size) = arguments.per_page {
@@ -639,7 +645,7 @@ impl<A> Table<A> {
             if let Some(sort) = &arguments.sort {
                 query = query.sort(sort);
             }
-            for (name, value) in &arguments.filters {
+            for (name, value) in arguments.filters.iter().flatten() {
                 query = query.filter(name, value.clone());
             }
             Ok(query)
@@ -738,9 +744,9 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                         } else {
                             arguments.key = None;
                         }
-                        arguments
-                            .filters
-                            .retain(|_, value| !value.is_null() && value != "");
+                        if let Some(filters) = &mut arguments.filters {
+                            filters.retain(|_, value| !value.is_null() && value != "");
+                        }
                         let result = async {
                             arguments.direction()?;
                             table.read(&context, arguments).await
@@ -769,7 +775,7 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Arguments {
-    filters: Map<String, Value>,
+    filters: Option<Map<String, Value>>,
     sort: Option<String>,
     direction: String,
     page: u64,
@@ -816,7 +822,7 @@ impl Arguments {
 impl Default for Arguments {
     fn default() -> Self {
         Self {
-            filters: Map::new(),
+            filters: None,
             sort: None,
             direction: "asc".to_owned(),
             page: 1,
@@ -896,21 +902,48 @@ impl<'a> Display<'a> {
             }
             rows.push(json!({"key": record.key, "cells": cells}));
         }
-        let fields = list
-            .filters
-            .iter_mut()
-            .map(|filter| filter.field(access))
-            .collect::<laravel::Result<Vec<_>>>()?;
-        let filters = context.with_state(arguments.filters).at(&[]);
-        let tree = tree::root(&Schema::from(fields), &filters).await?;
+        let mut fields = Vec::new();
+        let mut indicators = Vec::new();
+        for filter in &mut list.filters {
+            match filter {
+                BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
+                    fields.push(filter.field(access)?);
+                }
+                BaseFilter::Filter(filter) => {
+                    filter
+                        .render(
+                            context,
+                            access,
+                            list.values.get(filter.name()),
+                            &mut fields,
+                            &mut indicators,
+                        )
+                        .await?;
+                }
+            }
+        }
+        let filters = context.for_filters().with_state(list.applied.clone());
+        let form = Form::new("filters").schema(fields).submit_directly(true);
+        let tree = form.tree(&filters, "filters", filters.state()).await?;
         let controls = tree
             .render_all(&tree.roots, &filters, filters.state())
             .await?;
-        Ok(json!({
+        let mut result = json!({
             "columns": columns, "records": rows, "filters": controls,
+            "appliedFilters": list.applied,
             "sort": arguments.sort, "direction": arguments.direction,
             "page": arguments.page, "perPage": list.size, "paginationPageOptions": list.sizes.as_ref(),
             "total": total, "hasRecordUrl": !matches!(self.url, RecordUrl::Disabled),
-        }))
+        });
+        if !list.forms.is_empty() {
+            result["filterForms"] = Value::Object(list.forms);
+        }
+        if !list.filter_drafts.is_empty() {
+            result["filterDrafts"] = Value::Object(list.filter_drafts);
+        }
+        if !indicators.is_empty() {
+            result["filterIndicators"] = Value::Array(indicators);
+        }
+        Ok(result)
     }
 }

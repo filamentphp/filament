@@ -897,15 +897,16 @@ fn register_resources<User>(
                         route.get(
                             &format!("{prefix}/openapi.json"),
                             move |request: Request| async move {
+                                let context = Context::new(request, Arc::clone(&panel));
                                 let mut document = open_api::document(
-                                    &request,
+                                    &context,
                                     &panel.id,
                                     &panel.resources,
                                     panel.tenant_routes.domain(),
                                 )
                                 .await?;
                                 if let Some(modify) = &panel.modify_open_api {
-                                    document = (modify.0)(&request, document);
+                                    document = (modify.0)(context.request(), document);
                                 }
                                 Ok::<_, laravel::Error>(Json(document))
                             },

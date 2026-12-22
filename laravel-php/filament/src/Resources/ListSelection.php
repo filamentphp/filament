@@ -2,7 +2,7 @@
 
 namespace Filament\Resources;
 
-use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\BaseFilter;
 
 /** @internal */
 class ListSelection
@@ -15,12 +15,15 @@ class ListSelection
 
     /**
      * @param  array<string, Attribute>  $attributes
-     * @param  array<string, Filter>  $filters
-     * @param  array<string, scalar>  $values
+     * @param  array<string, BaseFilter>  $filters
+     * @param  array<string, scalar | array<array-key, mixed>>  $values
+     * @param  array<string, mixed>  $appliedFilters
+     * @param  array<string, mixed>  $filterDrafts
+     * @param  array<string, list<array<string, mixed>>>  $filterForms
      * @param  list<string>  $sorts
      * @param  'asc' | 'desc'  $direction
      * @param  non-empty-list<positive-int>  $pageOptions
-     * @param  array<string, Filter>  $sourceFilters
+     * @param  array<string, BaseFilter>  $sourceFilters
      */
     public function __construct(
         public array $attributes,
@@ -32,6 +35,9 @@ class ListSelection
         public array $pageOptions,
         public int $perPage,
         public array $sourceFilters,
+        public array $appliedFilters,
+        public array $filterForms,
+        public array $filterDrafts,
     ) {}
 
     public function recordFor(Record $record, ?string $column = null): Record

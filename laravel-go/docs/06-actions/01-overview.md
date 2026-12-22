@@ -607,7 +607,7 @@ var archive = actions.NewAction("archive").
 var projects = filament.NewResource[Project]().
 	Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
 	List(filament.NewRecordList().
-		Filters([]filament.ListFilter{filters.NewFilter("status")})).
+		Filters([]filament.ListFilter{filters.NewTextFilter("status")})).
 	Actions(archive)
 
 func ArchiveProjects(ctx context.Context) ([]filament.BulkActionResult, error) {

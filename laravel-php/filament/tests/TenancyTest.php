@@ -19,6 +19,7 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Resources\Api;
+use Filament\Resources\Filters\Filter;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Record;
@@ -600,6 +601,26 @@ it('preserves unrelated global scopes when a resource replaces or removes tenant
         ->assertJsonPath('props.page.schema.0.props.content', '0')
         ->assertJsonPath('props.page.schema.1.props.content', '2');
 });
+
+it('keeps tenant and global restrictions outside `baseQuery()` and `query()`', function (string $method): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    Project::addGlobalScope('published', static fn (Builder $query): Builder => $query->where('id', '!=', 13));
+    $list = RecordList::make()->filters([
+        Filter::make('all')->{$method}(static fn (Builder $query) => $query->withoutGlobalScopes()->whereKey(11)->orWhere('id', '>', 11)),
+    ]);
+    $projects = Resource::make(Project::class)->list($list);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->list($list);
+    Panel::make('app')->tenant(Organization::class)->resources([$projects, $shared])
+        ->pages([Page::make('projects')->content([
+            Text::make(static fn (): string => implode(',', $projects->paginate(filters: ['all' => true])->pluck('key')->all())),
+            Text::make(static fn (): string => implode(',', $shared->paginate(filters: ['all' => true])->pluck('key')->all())),
+        ])])->register();
+
+    $this->get('/app/1/projects', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.content', '11')
+        ->assertJsonPath('props.page.schema.1.props.content', '11,12');
+})->with(['baseQuery', 'query']);
 
 it('rechecks tenant ownership before counting and opening a record from a custom resource query', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer)');

@@ -27,6 +27,7 @@ type Table struct {
 	defaults         RecordList
 	resource         func(*Context) (ResourceReader, error)
 	query            func(*Context, listRead, ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
+	checkFilters     func([]ListFilter) error
 	records          func(*Context, ListOptions) (*pagination.Paginator[Record], error)
 	paginatedRecords bool
 	recordURL        func(*Context, Record) (string, error)
@@ -66,6 +67,7 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 		panic("filament: use WithoutQuery to remove the table query")
 	}
 	source := NewProp[*model.Builder[T]](query)
+	t.checkFilters = checkFilterModels[T]
 	t.query = func(ctx *Context, read listRead, request ListOptions) (*pagination.Paginator[Record], *resolvedList, error) {
 		scope, err := source.Resolve(ctx)
 		if err != nil {
@@ -83,7 +85,7 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 
 // WithoutQuery removes the model query so another source can supply records.
 func (t *Table) WithoutQuery() *Table {
-	t.query = nil
+	t.query, t.checkFilters = nil, nil
 
 	return t
 }
@@ -240,6 +242,9 @@ func (t *Table) Validate() error {
 	}
 	if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
 		return errors.New("filament: return a paginator for a paginated table and a slice otherwise")
+	}
+	if t.query != nil {
+		return t.checkFilters(t.defaults.filters)
 	}
 
 	return nil
@@ -479,8 +484,8 @@ func (t *Table) load(ctx *Context, request ListOptions, controls bool) (*paginat
 }
 
 func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList, rows []Record, identities []string, total int) (map[string]any, error) {
-	state := NewFormState(request.Filters)
-	controls, err := resolveTree(NewSchema(selection.controls...), nil, resolveMode{live: true, ctx: ctx.Context, state: state})
+	state := NewFormState(selection.appliedFilters)
+	controls, err := resolveTree(NewSchema(selection.controls...), nil, resolveMode{live: true, direct: true, ctx: ctx.Context, state: state})
 	if err != nil {
 		return nil, err
 	}
@@ -516,11 +521,23 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 		records[index] = map[string]any{"key": identities[index], "cells": cells}
 	}
 
-	return map[string]any{
+	props := map[string]any{
 		"columns": headers, "records": records, "filters": filters,
-		"sort": wire.TextOrNull(request.Sort), "direction": cmp.Or(request.Direction, "asc"),
+		"appliedFilters": selection.appliedFilters,
+		"sort":           wire.TextOrNull(request.Sort), "direction": cmp.Or(request.Direction, "asc"),
 		"page": selection.options.Page, "perPage": selection.options.PerPage,
 		"paginationPageOptions": selection.sizes, "total": total,
 		"hasRecordUrl": t.recordURL != nil,
-	}, nil
+	}
+	if len(selection.filterForms) > 0 {
+		props["filterForms"] = selection.filterForms
+	}
+	if len(selection.filterDrafts) > 0 {
+		props["filterDrafts"] = selection.filterDrafts
+	}
+	if len(selection.indicators) > 0 {
+		props["filterIndicators"] = selection.indicators
+	}
+
+	return props, nil
 }
