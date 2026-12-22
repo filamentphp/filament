@@ -293,9 +293,13 @@ interface FormContentProps
         > {
     element: RefObject<HTMLFormElement | null>
     children?: ReactNode
+    body: SchemaComponent[]
+    header?: SchemaComponent
+    footer?: SchemaComponent
     submitAction?: SchemaComponent[]
     direct?: string
     status?: string
+    validationMessage?: string
     formErrors?: string[]
     failure?: string | null
 }
@@ -306,9 +310,13 @@ function FormContent({
     extraAttributes,
     schema,
     layout,
+    body,
+    header,
+    footer,
     submitAction,
     direct,
     status,
+    validationMessage,
     formErrors = [],
     failure,
     onSubmit,
@@ -322,9 +330,10 @@ function FormContent({
 
     const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
     const [inlineErrors, setInlineErrors] = useState<Set<string>>()
+    const omitInlineErrors = !!direct || !!validationMessage
     // Match rendered fields by name: an HTML message's text can differ from the server's error.
     useLayoutEffect(() => {
-        if (!direct || !Object.keys(errors).length) return
+        if (!omitInlineErrors || !Object.keys(errors).length) return
         const displayed = formElements<HTMLElement>(
             element.current!,
             '[data-fi-error-for]',
@@ -334,13 +343,15 @@ function FormContent({
                 Array.from(displayed, (field) => field.dataset.fiErrorFor!),
             ),
         )
-    }, [direct, element, errors, schema, values])
+    }, [omitInlineErrors, element, errors, schema, values])
 
     const messages = new Map<string, readonly [string, boolean]>()
+    if (validationMessage && (formErrors.length || Object.keys(errors).length))
+        messages.set(`false:${validationMessage}`, [validationMessage, false])
     for (const message of formErrors)
         messages.set(`false:${message}`, [message, false])
     for (const [name, error] of Object.entries(errors)) {
-        if (direct && inlineErrors?.has(name)) continue
+        if (omitInlineErrors && inlineErrors?.has(name)) continue
         const html = htmlMessageFields.has(name)
         for (const message of validationMessages(error)) {
             messages.set(`${html}:${message}`, [message, html])
@@ -348,7 +359,7 @@ function FormContent({
     }
     const feedback = (
         <>
-            {!direct && (
+            {status !== undefined && (
                 <p className="fi-fo-actions-message" role="status">
                     {status}
                 </p>
@@ -377,6 +388,14 @@ function FormContent({
             <Schema unwrapped schema={submitAction} />
         </ButtonScopeContext.Provider>
     )
+    const actions =
+        footer && !footer.hidden ? (
+            <Schema schema={footer.schema ?? []} layout={footer.schemaLayout}>
+                {submit}
+            </Schema>
+        ) : (
+            submit
+        )
 
     return (
         <form
@@ -416,15 +435,19 @@ function FormContent({
                 }}
             />
             {direct && feedback}
-            <Schema schema={schema} layout={layout} />
+            {header && <Schema unwrapped schema={[header]} />}
+            <Schema schema={body} layout={layout} />
             {children}
-            {direct ? (
-                submit
-            ) : (
+            {!direct && !footer && submit ? (
                 <div className="fi-sc-actions">
                     {submit}
                     {feedback}
                 </div>
+            ) : (
+                <>
+                    {actions}
+                    {!direct && feedback}
+                </>
             )}
         </form>
     )
@@ -445,6 +468,8 @@ export function Form({
     realtime,
     localItems,
     submitActionLabel,
+    successMessage,
+    failureMessage: submissionFailure,
     schema: initialSchema,
     layout,
     surfaces: initialSurfaces,
@@ -485,7 +510,9 @@ export function Form({
     >({})
     const [formErrors, setFormErrors] = useState<string[]>([])
     const invalidAction = useRef<string | null>(null)
-    const [status, setStatus] = useState<'idle' | 'saving' | 'saved'>('idle')
+    const [status, setStatus] = useState<
+        'idle' | 'saving' | 'saved' | 'invalid'
+    >('idle')
     const uploads = useRef(0)
     const submitting = useRef(false)
     const [uploading, setUploading] = useState(false)
@@ -500,8 +527,10 @@ export function Form({
     const reviewing = needsReview(review)
     const [updatedSchema, setSchema] = useState(initialSchema)
     const schema = submitDirectly ? initialSchema : updatedSchema
-    const { body, footer, submitAction } = useMemo(() => {
+    const { modalFooter, ...content } = useMemo(() => {
+        let header: SchemaComponent | undefined
         let footer: SchemaComponent | undefined
+        let modalFooter: SchemaComponent | undefined
         let submitAction: SchemaComponent[] | undefined
         if (submitActionLabel != null) {
             submitAction = [
@@ -512,21 +541,17 @@ export function Form({
                 },
             ]
         }
-        let end = schema.length
-        while (end) {
-            const node = schema[end - 1]
-            if (node.hidden || node.type !== 'slot') break
-            if (node.props.slot === 'modalFooter') footer = node
+        const body = schema.filter((node) => {
+            if (node.hidden || node.type !== 'slot') return true
+            if (node.props.slot === 'header') header = node
+            else if (node.props.slot === 'footer') footer = node
+            else if (node.props.slot === 'modalFooter') modalFooter = node
             else if (node.props.slot === 'submitAction')
                 submitAction = node.schema
-            else break
-            end--
-        }
-        return {
-            body: end === schema.length ? schema : schema.slice(0, end),
-            footer,
-            submitAction,
-        }
+            else return true
+            return false
+        })
+        return { body, header, footer, modalFooter, submitAction }
     }, [schema, componentKey, submitActionLabel])
     const revealsInvalidFields = useRef<FocusRequest | null>(null)
     const pendingFocus = useRef<FocusRequest | null>(null)
@@ -906,11 +931,13 @@ export function Form({
                     awaitingResult = false
                     revealsInvalidFields.current = focus
                     setErrors(fieldErrors(messages))
+                    setStatus('invalid')
                 },
                 onSuccess: () => {
                     if (httpException) return
                     awaitingResult = false
                     setErrors({})
+                    setStatus('saved')
                     if (!retain || !sameValue(baseline.current, state)) return
                     const reset = resetFormValues(
                         baseline.current,
@@ -925,10 +952,10 @@ export function Form({
                     if (awaitingResult) {
                         setErrors({})
                         block(componentKey, unknownOutcome.message)
+                        setStatus('idle')
                     }
                     submitting.current = awaitingResult
                     setDirectPending(false)
-                    setStatus('idle')
                 },
             })
         }
@@ -937,12 +964,19 @@ export function Form({
             <MethodsUrlContext.Provider value={null}>
                 <LocalFieldContext.Provider value={fields}>
                     <FormContent
+                        {...content}
                         extraAttributes={extraAttributes}
-                        schema={body}
+                        schema={schema}
                         layout={layout}
-                        submitAction={submitAction}
                         element={element}
                         direct={methodsUrl}
+                        status={
+                            successMessage &&
+                            (status === 'saved' ? successMessage : '')
+                        }
+                        validationMessage={
+                            status === 'invalid' ? submissionFailure : undefined
+                        }
                         failure={submissionBlock?.message ?? failure}
                         onInvalidCapture={revealInvalidControl}
                         onInputCapture={() => {
@@ -1041,6 +1075,9 @@ export function Form({
                                         : null
                                 setErrors(response.errors ?? {})
                                 setFormErrors(response.formErrors ?? [])
+                                setStatus((previous) =>
+                                    previous === 'invalid' ? 'idle' : previous,
+                                )
                                 revealsInvalidFields.current =
                                     hasValidationErrors(response) ? focus : null
                             }
@@ -1080,20 +1117,23 @@ export function Form({
                 lifetime={String(resetVersion)}
             >
                 <FormContent
+                    {...content}
                     extraAttributes={extraAttributes}
                     element={element}
-                    schema={body}
+                    schema={schema}
                     layout={layout}
-                    submitAction={submitAction}
                     status={
                         status === 'saving'
                             ? 'Submitting…'
                             : status === 'saved'
-                              ? 'Saved.'
+                              ? (successMessage ?? 'Saved.')
                               : ''
                     }
                     failure={submissionBlock?.message ?? failure}
                     formErrors={formErrors}
+                    validationMessage={
+                        status === 'invalid' ? submissionFailure : undefined
+                    }
                     onInputCapture={() => {
                         pendingFocus.current = null
                     }}
@@ -1122,6 +1162,7 @@ export function Form({
                         pendingFocus.current = focus
                         submitting.current = true
                         setStatus('saving')
+                        setFailure(null)
                         const releaseSubmit =
                             activity?.beginSubmit(componentKey)
                         const retained = submitter?.resetFormAfterSubmit
@@ -1151,7 +1192,10 @@ export function Form({
                                         setRetry(submitter?.retry)
                                         setReviewOpen(ownsFocus(focus))
                                     } else if (response.outcome) {
-                                        const message = outcomeMessage(response)
+                                        const message = outcomeMessage(
+                                            response,
+                                            submissionFailure,
+                                        )
                                         if (stop) block(componentKey, message!)
                                         else setFailure(message)
                                         activity?.completed(
@@ -1168,7 +1212,7 @@ export function Form({
                                         setStatus('idle')
                                     } else if (hasValidationErrors(response)) {
                                         revealsInvalidFields.current = focus
-                                        setStatus('idle')
+                                        setStatus('invalid')
                                     } else {
                                         if (response.submitted) {
                                             baseline.current =
@@ -1225,7 +1269,7 @@ export function Form({
                     {review && (
                         <FormReview
                             review={review}
-                            schema={body}
+                            schema={schema}
                             values={shown}
                             original={baseline.current}
                             disabled={blocked || uploading}
@@ -1251,9 +1295,15 @@ export function Form({
                         />
                     )}
                 </FormContent>
-                {!detached && footer && !footer.hidden && footer.schema && (
-                    <FormFooter form={componentKey} actions={footer.schema} />
-                )}
+                {!detached &&
+                    modalFooter &&
+                    !modalFooter.hidden &&
+                    modalFooter.schema && (
+                        <FormFooter
+                            form={componentKey}
+                            actions={modalFooter.schema}
+                        />
+                    )}
             </SurfaceOwner>
             {draft && (
                 <Modal

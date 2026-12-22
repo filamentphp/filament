@@ -1529,6 +1529,14 @@ impl CustomComponent {
         self.with_slot(name, components.into().0, true)
     }
 
+    pub(crate) fn content_slot(name: &str, components: Prop<Schema>) -> Self {
+        let mut slot = Self::new("slot", serde_json::json!({ "slot": name }))
+            .key(name)
+            .state_path(name);
+        slot.schema = components;
+        slot
+    }
+
     pub(crate) fn with_slot(mut self, name: &str, components: Prop<Schema>, small: bool) -> Self {
         assert!(
             name.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
@@ -1560,13 +1568,10 @@ impl CustomComponent {
                 self.kind
             );
         }
-        let mut slot = CustomComponent::new("slot", serde_json::json!({ "slot": name }))
-            .key(name)
-            .state_path(name);
+        let mut slot = Self::content_slot(name, components);
         if small {
             slot = slot.small_action_triggers(name);
         }
-        slot.schema = components;
         if let Some(existing) = self
             .slots
             .iter_mut()

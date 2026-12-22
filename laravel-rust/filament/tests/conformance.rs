@@ -5210,13 +5210,32 @@ fn navigation() -> Panel {
                         Ok(())
                     }),
                 Form::new("contact")
+                    .header(|_| async {
+                        Ok(Schema::center(
+                            TextInput::new("note").default("Header").required(true),
+                        ))
+                    })
+                    .footer(Schema::end((
+                        TextInput::new("note").default("Footer"),
+                        Action::new("cancel").url("/navigation"),
+                    )))
+                    .success_message(|context: Context| async move {
+                        Ok(format!(
+                            "Sent {}",
+                            context.get_string("header.note").unwrap_or_default()
+                        ))
+                    })
+                    .failure_message("Could not send.")
                     .submit_action(|action: Action| action.disabled(state("code").is_blank()))
                     .submit_action_label("Send")
                     .schema([TextInput::new("code").required(true)]),
                 Form::new("other")
                     .submit_directly(true)
                     .submit_action(false)
-                    .schema([TextInput::new("code").required(true)]),
+                    .schema([TextInput::new("code").required(true)])
+                    .header(Schema::end(Action::new("send").submit_form("other")))
+                    .footer("Removed")
+                    .without_footer(),
             ]),
             Page::simple("welcome").content([Center::new().max_width(Width::Large).schema([
                 Form::new("project").schema((

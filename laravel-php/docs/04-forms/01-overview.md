@@ -534,6 +534,26 @@ Form::make('settings')
 
 For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
 
+### Adding a header and footer
+
+Use `header()` and `footer()` to add text, fields, [actions](../actions/overview) or other schema components above and below the form's fields. The submit button follows the footer content. To place Cancel beside Save, [align](#aligning-extra-content) the footer:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Schema;
+
+Form::make('profile')
+    ->header('We send invoices to this address.')
+    ->schema([TextInput::make('email')->email()])
+    ->footer(Schema::end([
+        Action::make('cancel')->url('/account'),
+    ]));
+```
+
+Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Pass `null` to remove it. A field named `note` in the header has the state path `header.note` and the key `profile.header.note`.
+
 ### Changing the submit button's label
 
 You may set the label of the submit button using the `submitActionLabel()` method:
@@ -591,6 +611,24 @@ Form::make('project')
     ])
     ->submitAction(false);
 ```
+
+To move Publish to the header, use `->header(Action::make('publish')->submit('project'))` instead of putting the action in `schema()`. The form key keeps it targeting `project` even if you move the action outside the form.
+
+### Customizing submission messages
+
+Use `successMessage()` and `failureMessage()` to show feedback on the submitted form. A failed validation still shows the field errors:
+
+```php
+use Filament\Forms\Components\Form;
+
+Form::make('profile')
+    ->successMessage('Profile saved.')
+    ->failureMessage('Could not save your profile.');
+```
+
+<DynamicSetting language="php" methods="successMessage() failureMessage()" expressions="server" />
+
+Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. An explicit failure reason takes precedence over `failureMessage()`.
 
 ## Changing a field's submitted value
 

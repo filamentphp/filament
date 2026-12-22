@@ -1045,6 +1045,23 @@ it('rejects a changed generation even if the record key and all submitted fields
     expect($post->fresh()->title)->toBe('Original');
 });
 
+it('loads and saves separate attributes for fields with the same name in a form header and footer', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'subtitle' => 'Summary']);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())
+        ->persistence(postMapping())
+        ->header(TextInput::make('text')->attribute('title'))
+        ->footer(TextInput::make('text')->attribute('subtitle')));
+
+    $form = loadPersistenceForm();
+    expect($form['state'])->toMatchArray(['header.text' => 'Original', 'footer.text' => 'Summary']);
+
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [
+        'header.text' => 'Changed', 'footer.text' => 'New summary',
+    ]])->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->title)->toBe('Changed')
+        ->and($post->fresh()->subtitle)->toBe('New summary');
+});
+
 it('loads and persists fields in root and related section slots', function (): void {
     $post = PersistedPost::create(['title' => 'Original']);
     $metadata = $post->metadata()->create(['summary' => 'Original summary']);

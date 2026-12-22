@@ -3592,12 +3592,25 @@ func navigationConformancePanel() *filament.Panel {
 					return nil
 				}),
 			forms.NewForm("contact").
+				Header(func(*filament.Context) (*filament.Schema, error) {
+					return filament.Center([]filament.Component{forms.NewTextInput("note").Default("Header").Required(true)}), nil
+				}).
+				Footer(filament.End([]filament.Component{
+					forms.NewTextInput("note").Default("Footer"),
+					actions.NewAction("cancel").URL("/navigation"),
+				})).
+				SuccessMessage(func(ctx *filament.Context) (string, error) {
+					return "Sent " + ctx.String("header.note"), nil
+				}).
+				FailureMessage("Could not send.").
 				SubmitAction(func(action *actions.Action) *actions.Action {
 					return action.Disabled(filament.State("code").IsBlank())
 				}).
 				SubmitActionLabel("Send").
 				Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))),
-			forms.NewForm("other").SubmitDirectly(true).SubmitAction(false).Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))),
+			forms.NewForm("other").SubmitDirectly(true).SubmitAction(false).Schema(filament.NewSchema(forms.NewTextInput("code").Required(true))).
+				Header(filament.End([]filament.Component{actions.NewAction("send").SubmitForm("other")})).
+				Footer("Removed").WithoutFooter(),
 		)),
 		filament.NewSimplePage("welcome").Content(filament.NewSchema(
 			schemas.NewCenter().MaxWidth(filament.WidthLarge).Schema(filament.NewSchema(

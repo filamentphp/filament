@@ -55,6 +55,32 @@ it('customizes a fresh `submitAction()` with the form state and restores the def
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props.label', 'Submit Ben');
 });
 
+it('isolates the submit action label and feedback callbacks from each other and the form state', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')
+            ->schema([TextInput::make('name')->default('Ada')])
+            ->submitActionLabel(static function (Get $get, Set $set): string {
+                $name = $get('name');
+                $set('name', 'Grace');
+
+                return "Save {$name}";
+            })
+            ->successMessage(static function (Get $get, Set $set): string {
+                $name = $get('name');
+                $set('name', 'Ben');
+
+                return "Saved {$name}";
+            })
+            ->failureMessage(static fn (Get $get): string => "Could not save {$get('name')}"),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.submitActionLabel', 'Save Ada')
+        ->assertJsonPath('props.page.schema.0.props.successMessage', 'Saved Ada')
+        ->assertJsonPath('props.page.schema.0.props.failureMessage', 'Could not save Ada')
+        ->assertJsonPath('props.page.schema.0.props.state.name', 'Ada');
+});
+
 it('fills nested state, converts text values, and submits only declared fields as an array', function (): void {
     $saved = [];
     Panel::make('admin')->pages([Page::make('settings')->content([

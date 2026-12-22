@@ -864,6 +864,9 @@ export interface FormProps {
     /** The form owns its subscription so a refresh cannot replace the editor. */
     realtime?: RealtimeSubscription
     submitActionLabel: string | null
+    /** Inline feedback for this form, independent of which action submits it. */
+    successMessage?: string
+    failureMessage?: string
     /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
     submitDirectly?: true
     /** Absent when structural edits need a server render. */

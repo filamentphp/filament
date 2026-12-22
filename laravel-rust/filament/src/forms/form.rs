@@ -20,8 +20,8 @@ use serde_json::{Map, Value, json};
 use super::file_upload::RULES_CONTAINER_KEY;
 use super::rule_shortcut::SiblingValues;
 use super::{
-    AfterStateUpdated, CallbackFuture, Field, FormState, Limit, ResolvedField, get_path, item_keys,
-    join, relative, set_path,
+    AfterStateUpdated, CallbackFuture, ContentSlot, Field, FormState, Limit, ResolvedField,
+    get_path, item_keys, join, relative, set_path,
 };
 use crate::actions::Action;
 use crate::context::{FilledState, ItemStateResolver, PersistenceMode};
@@ -71,12 +71,16 @@ const SUBMIT: &str = "submit";
 pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Schema,
+    header: Option<Component>,
+    footer: Option<Component>,
     pub(crate) surfaces: Surfaces,
     columns: Option<Responsive<usize>>,
     spacing: crate::schemas::Spacing,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
     submit_action: DefaultAction,
+    success_message: Option<Arc<Prop<String>>>,
+    failure_message: Option<Arc<Prop<String>>>,
     pub(crate) submits_directly: bool,
     pub(crate) max_items_for_processing: Limit,
     fill_using: Option<FillUsingFn>,
@@ -102,12 +106,16 @@ impl Form {
         Self {
             key: key.into(),
             schema: Schema::default(),
+            header: None,
+            footer: None,
             surfaces: Surfaces::default(),
             columns: None,
             spacing: crate::schemas::Spacing::default(),
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
             submit_action: DefaultAction::Default,
+            success_message: None,
+            failure_message: None,
             submits_directly: false,
             max_items_for_processing: Limit::from(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING),
             fill_using: None,
@@ -442,6 +450,34 @@ impl Form {
         self
     }
 
+    /// Sets content above the form body. Fields inside it use the `header` state path.
+    #[must_use]
+    pub fn header<Kind>(mut self, components: impl Into<ContentSlot<Kind>>) -> Self {
+        self.header = Some(CustomComponent::content_slot("header", components.into().0).into());
+        self
+    }
+
+    /// Removes the content above the form body.
+    #[must_use]
+    pub fn without_header(mut self) -> Self {
+        self.header = None;
+        self
+    }
+
+    /// Sets content below the form body. Fields inside it use the `footer` state path.
+    #[must_use]
+    pub fn footer<Kind>(mut self, components: impl Into<ContentSlot<Kind>>) -> Self {
+        self.footer = Some(CustomComponent::content_slot("footer", components.into().0).into());
+        self
+    }
+
+    /// Removes the content below the form body.
+    #[must_use]
+    pub fn without_footer(mut self) -> Self {
+        self.footer = None;
+        self
+    }
+
     /// Overrides the form schema's column counts, even when [`Self::schema`] is called later.
     /// Accepts the same values as [`Schema::columns`].
     ///
@@ -515,6 +551,22 @@ impl Form {
     #[must_use]
     pub fn submit_action<Kind>(mut self, action: impl Into<FooterAction<Kind>>) -> Self {
         self.submit_action = action.into().0;
+        self
+    }
+
+    /// Sets the message shown after a successful submission. A closure or expression reads
+    /// the form's initial state. Blank text leaves the message out.
+    #[must_use]
+    pub fn success_message(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.success_message = Some(Arc::new(message.into()));
+        self
+    }
+
+    /// Sets the message shown after a failed submission. A closure or expression reads
+    /// the form's initial state. Blank text leaves the message out.
+    #[must_use]
+    pub fn failure_message(mut self, message: impl Into<Prop<String>>) -> Self {
+        self.failure_message = Some(Arc::new(message.into()));
         self
     }
 
@@ -709,6 +761,16 @@ impl Form {
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
             ),
         ]);
+        for (name, message) in [
+            ("successMessage", &self.success_message),
+            ("failureMessage", &self.failure_message),
+        ] {
+            let Some(message) = message else { continue };
+            let text = message.resolve(&root).await?;
+            if !text.trim().is_empty() {
+                props.insert(name.to_owned(), text.into());
+            }
+        }
         if let Some(proof) = proof {
             props.insert("editBaseline".to_owned(), proof.into());
             if let Some(subscription) = self.subscription(context, key).await? {
@@ -2539,11 +2601,15 @@ impl fmt::Debug for Form {
             .debug_struct("Form")
             .field("key", &self.key)
             .field("schema", &self.schema)
+            .field("header", &self.header)
+            .field("footer", &self.footer)
             .field("columns", &self.columns)
             .field("spacing", &self.spacing)
             .field("column_span", &self.column_span)
             .field("submit_action_label", &self.submit_action_label)
             .field("submit_action", &self.submit_action)
+            .field("success_message", &self.success_message)
+            .field("failure_message", &self.failure_message)
             .field("submits_directly", &self.submits_directly)
             .field(
                 "protects_against_conflicts",
@@ -2555,6 +2621,13 @@ impl fmt::Debug for Form {
 
 impl From<Form> for Component {
     fn from(mut form: Form) -> Self {
+        if let Some(header) = form.header.take() {
+            Arc::make_mut(&mut form.schema.components).insert(0, header);
+        }
+        if let Some(footer) = form.footer.take() {
+            Arc::make_mut(&mut form.schema.components).push(footer);
+        }
+
         // Only the default button uses the compact label. Build a customized action once,
         // after both the label and the schema have been set.
         if !matches!(form.submit_action, DefaultAction::Default) {

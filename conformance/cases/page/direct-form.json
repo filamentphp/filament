@@ -41,14 +41,48 @@
                                     "type": "form",
                                     "key": "contact",
                                     "props": {
-                                        "state": { "code": "" },
+                                        "state": { "header.note": "Header", "code": "", "footer.note": "Footer" },
+                                        "successMessage": "Sent Header",
+                                        "failureMessage": "Could not send.",
                                         "submitActionLabel": null
                                     },
                                     "schema": [
                                         {
+                                            "type": "slot",
+                                            "key": "contact.header",
+                                            "props": { "slot": "header" },
+                                            "schemaLayout": { "alignment": "center" },
+                                            "schema": [
+                                                {
+                                                    "type": "text-input",
+                                                    "key": "contact.header.note",
+                                                    "props": { "name": "header.note", "required": true, "$etc": true }
+                                                }
+                                            ]
+                                        },
+                                        {
                                             "type": "text-input",
                                             "key": "contact.code",
                                             "$etc": true
+                                        },
+                                        {
+                                            "type": "slot",
+                                            "key": "contact.footer",
+                                            "props": { "slot": "footer" },
+                                            "schemaLayout": { "alignment": "end" },
+                                            "schema": [
+                                                {
+                                                    "type": "text-input",
+                                                    "key": "contact.footer.note",
+                                                    "props": { "name": "footer.note", "$etc": true }
+                                                },
+                                                {
+                                                    "type": "button",
+                                                    "key": "contact.footer.cancel",
+                                                    "grow": false,
+                                                    "props": { "url": "/navigation", "$etc": true }
+                                                }
+                                            ]
                                         },
                                         {
                                             "type": "slot",
@@ -88,6 +122,20 @@
                                         "submitActionLabel": null
                                     },
                                     "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "other.header",
+                                            "props": { "slot": "header" },
+                                            "schemaLayout": { "alignment": "end" },
+                                            "schema": [
+                                                {
+                                                    "type": "button",
+                                                    "key": "other.header.send",
+                                                    "grow": false,
+                                                    "props": { "submit": "other", "$etc": true }
+                                                }
+                                            ]
+                                        },
                                         { "type": "text-input", "$etc": true }
                                     ]
                                 }
@@ -103,13 +151,17 @@
             "request": {
                 "method": "POST",
                 "path": "/navigation/join",
-                "json": { "component": "contact", "method": "submit" }
+                "json": {
+                    "component": "contact",
+                    "method": "submit",
+                    "state": { "header.note": "", "footer.note": "Changed" }
+                }
             },
             "response": {
                 "status": 200,
                 "json": {
                     "result": null,
-                    "errors": { "code": "$any" },
+                    "errors": { "code": "$any", "header.note": "$any" },
                     "state": { "code": "" }
                 }
             }
