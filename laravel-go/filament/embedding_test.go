@@ -77,7 +77,7 @@ func TestEmbeddedStandaloneSchemaUsesTheApplicationsRouteMiddleware(t *testing.T
 				Inputs(map[string][]validation.Rule{"team": {rule.In("north", "south")}}).
 				Register(route.Middleware(auth.Session[panelUser]{}, auth.Authenticate{}))
 		}},
-	})
+	}, laraveltest.Env(map[string]string{"DATABASE_URL": ""}))
 	const path = "/_schemas/directory"
 	client.GetJSON(path).AssertUnauthorized()
 	client.PostJSON(path, call("summary", "team", nil, nil)).AssertUnauthorized()
