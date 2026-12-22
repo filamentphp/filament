@@ -2,39 +2,91 @@
     "description": "A standalone schema rechecks its inputs and allows component reads with local form state, never writes.",
     "steps": [
         {
-            "request": { "method": "GET", "path": "/_schemas/directory?team=north" },
-            "response": { "status": 200, "json": { "$etc": true, "methodsUrl": "/_schemas/directory?team=north" } }
+            "request": {
+                "method": "GET",
+                "path": "/_schemas/directory?team=north"
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "methodsUrl": "/_schemas/directory?team=north"
+                }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/_schemas/directory?team=north", "json": { "component": "filters.owner", "method": "search", "arguments": { "search": "Ada" }, "state": { "country": "fr" } } },
-            "response": { "status": 200, "json": { "result": [{ "value": "1", "label": "Ada in fr" }] } }
+            "request": {
+                "method": "POST",
+                "path": "/_schemas/directory?team=north",
+                "json": {
+                    "component": "filters.owner",
+                    "method": "search",
+                    "arguments": { "search": "Ada" },
+                    "state": { "country": "fr" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": [{ "value": "1", "label": "Ada in fr" }] }
+            }
         },
         {
-            "request": { "method": "POST", "path": "/_schemas/directory?team=south", "json": { "component": "summary", "method": "team" } },
+            "request": {
+                "method": "POST",
+                "path": "/_schemas/directory?team=south",
+                "json": { "component": "summary", "method": "team" }
+            },
             "response": { "status": 200, "json": { "result": "south" } }
         },
         {
-            "request": { "method": "POST", "path": "/_schemas/directory?team=east", "json": { "component": "summary", "method": "team" } },
+            "request": {
+                "method": "POST",
+                "path": "/_schemas/directory?team=east",
+                "json": { "component": "summary", "method": "team" }
+            },
             "response": { "status": 422 }
         },
         {
-            "request": { "method": "GET", "path": "/_schemas/directory?team=north&extra=1" },
+            "request": {
+                "method": "GET",
+                "path": "/_schemas/directory?team=north&extra=1"
+            },
             "response": { "status": 422 }
         },
         {
-            "request": { "method": "POST", "path": "/_schemas/directory?team=north", "json": { "component": "summary", "method": "save" } },
+            "request": {
+                "method": "POST",
+                "path": "/_schemas/directory?team=north",
+                "json": { "component": "summary", "method": "save" }
+            },
             "response": { "status": 403 }
         },
         {
-            "request": { "method": "POST", "path": "/_schemas/directory?team=north", "json": { "component": "summary", "method": "prepareSurface", "arguments": { "surface": "preview" } } },
+            "request": {
+                "method": "POST",
+                "path": "/_schemas/directory?team=north",
+                "json": {
+                    "component": "summary",
+                    "method": "prepareSurface",
+                    "arguments": { "surface": "preview" }
+                }
+            },
             "response": { "status": 403 }
         },
         {
-            "request": { "method": "POST", "path": "/_schemas/directory?team=north", "json": { "component": "filters", "method": "submit" } },
+            "request": {
+                "method": "POST",
+                "path": "/_schemas/directory?team=north",
+                "json": { "component": "filters", "method": "submit" }
+            },
             "response": { "status": 403 }
         },
         {
-            "request": { "method": "POST", "path": "/_schemas/directory?team=north", "headers": { "X-Filament-Form": "filters" } },
+            "request": {
+                "method": "POST",
+                "path": "/_schemas/directory?team=north",
+                "headers": { "X-Filament-Form": "filters" }
+            },
             "response": { "status": 403 }
         }
     ]

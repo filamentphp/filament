@@ -20,7 +20,11 @@
             "navigation": ["Catalogue"]
         }
     ],
-    "denied": ["/staff/projects", "/staff/projects/11/history", "/staff/_schemas/resources/projects"],
+    "denied": [
+        "/staff/projects",
+        "/staff/projects/11/history",
+        "/staff/_schemas/resources/projects"
+    ],
     "tables": [
         {
             "path": "/app/north/projects",
