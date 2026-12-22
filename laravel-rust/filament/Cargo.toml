@@ -15,7 +15,7 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
 name = "filament"
 
 [features]
-database = ["laravel/database", "dep:laravel-core"]
+database = ["laravel/database", "dep:laravel-core", "tokio/rt"]
 s3 = ["laravel/s3", "dep:aws-config", "dep:aws-sdk-s3", "dep:aws-smithy-http-client", "dep:tokio"]
 
 [[test]]

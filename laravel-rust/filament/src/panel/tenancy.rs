@@ -414,15 +414,17 @@ pub(crate) struct Verified {
     pub(crate) panel: Arc<Settings>,
     pub(crate) model: Instance,
     pub(crate) key: String,
+    pub(crate) identity: String,
 }
 
 impl Verified {
-    fn new<T: Model>(panel: &Arc<Settings>, tenant: &T) -> Self {
-        Self {
+    fn new<T: Model>(panel: &Arc<Settings>, tenant: &T) -> laravel::Result<Self> {
+        Ok(Self {
             panel: Arc::clone(panel),
             model: Arc::new(tenant.clone()),
             key: T::META.key.get(tenant).to_string(),
-        }
+            identity: serde_json::to_string(&(T::META.table, T::META.key.get(tenant)))?,
+        })
     }
 
     pub(crate) fn current() -> Option<Self> {
@@ -577,7 +579,7 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
         return Err(laravel::abort(404));
     }
 
-    let verified = Verified::new(panel, &tenant);
+    let verified = Verified::new(panel, &tenant)?;
     if api {
         verified.remember(request)?;
         request.extensions_mut().insert(tenant);

@@ -32,6 +32,7 @@ type registeredAction struct {
 	method   Method
 	owner    ActionSource
 	binding  *recordBinding
+	receipts *receiptMethods
 }
 
 type recordBinding struct {
@@ -39,6 +40,7 @@ type recordBinding struct {
 	identifier func(*Context) (string, error)
 	checked    func(*Context, string) (Method, error)
 	runAPI     func(context.Context, string, map[string]any, *string) (any, error)
+	attemptAPI func(context.Context, string, map[string]any, *string, string) (ActionReceipt, error)
 }
 
 // Actions replaces the resource's named actions.
@@ -66,6 +68,10 @@ func registerActions(source ActionSource, actions []RegisteredAction) actionRegi
 		if registered.template.requiresReadIdentifier && registered.binding == nil {
 			panic("filament: RequiresReadIdentifier needs a shared record handler")
 		}
+		if registered.template.IsRetryable() && registered.receipts == nil {
+			panic(fmt.Sprintf("filament: retryable action %q requires a resource handler with AuthorizeResultUsing", name))
+		}
+		registered.template.registered = true
 		registry[name] = registered
 	}
 
@@ -85,6 +91,7 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		action.Action(registered.method)
 		action.isRegistered = registered.isRegistered
 		action.recordBinding = registered.binding
+		action.receipts = registered.receipts
 	}
 
 	return action, nil
@@ -149,6 +156,8 @@ func checkAction(ctx context.Context, source ActionSource, template *Action) err
 type recordHandler[T, Input, Result any] struct {
 	template *Action
 	call     func(context.Context, *T, Input) (Result, error)
+	guard    func(context.Context, *T, ActionRequest[Input]) error
+	project  func(Result) map[string]any
 }
 
 // Handler attaches a typed operation to a resource action. Run fetches a fresh
@@ -158,7 +167,7 @@ func (a *Action) Handler[T, Input, Result any](call func(context.Context, *T, In
 		panic("filament: Handler takes a callback, not nil")
 	}
 
-	return &recordHandler[T, Input, Result]{a.snapshot(), call}
+	return &recordHandler[T, Input, Result]{template: a.snapshot(), call: call}
 }
 
 func (h *recordHandler[T, Input, Result]) Run(ctx context.Context, resource *Resource[T], key any, input Input) (Result, error) {
@@ -268,9 +277,12 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 				return actionInput[T, Input](ctx, record, h.template, raw)
 			})
 		}
+		binding.attemptAPI = func(ctx context.Context, key string, raw map[string]any, identifier *string, id string) (ActionReceipt, error) {
+			return h.binding(resource).attempt(ctx, key, ActionRequest[Input]{ID: id, APIInput: raw}, identifier)
+		}
 	}
 
-	return registeredAction{template: h.template, method: method, owner: source, binding: binding}
+	return registeredAction{template: h.template, method: method, owner: source, binding: binding, receipts: h.binding(resource).methods(subjectKey)}
 }
 
 type recordOnlyHandler[T, Result any] struct {
@@ -299,6 +311,8 @@ func (h *recordOnlyHandler[T, Result]) RunWithReadIdentifier(ctx context.Context
 type inputHandler[Input, Result any] struct {
 	template *Action
 	call     func(context.Context, Input) (Result, error)
+	guard    func(context.Context, ActionRequest[Input]) error
+	project  func(Result) map[string]any
 }
 
 // InputHandler attaches an operation that takes input but no record.
@@ -307,7 +321,7 @@ func (a *Action) InputHandler[Input, Result any](call func(context.Context, Inpu
 		panic("filament: InputHandler takes a callback, not nil")
 	}
 
-	return &inputHandler[Input, Result]{a.snapshot(), call}
+	return &inputHandler[Input, Result]{template: a.snapshot(), call: call}
 }
 
 func (h *inputHandler[Input, Result]) Run(ctx context.Context, source ActionSource, input Input) (Result, error) {
@@ -327,7 +341,12 @@ func (h *inputHandler[Input, Result]) registration(source ActionSource) register
 		return nil, err
 	})
 
-	return registeredAction{template: h.template, method: method, owner: source}
+	registered := registeredAction{template: h.template, method: method, owner: source}
+	if resource, ok := source.(ResourceReader); ok {
+		registered.receipts = h.binding(resource).methods(nil)
+	}
+
+	return registered
 }
 
 type contextHandler[Result any] struct {

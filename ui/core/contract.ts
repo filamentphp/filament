@@ -623,6 +623,8 @@ export interface ActionGroupProps extends ActionTriggerProps {
 
 /** A schema button, styled independently of whether it navigates or runs a method. */
 export interface ActionProps extends ActionTriggerProps {
+    /** Check the saved outcome if a write loses its response. */
+    retryable?: true
     /** Register the dialog without rendering a control. */
     hiddenTrigger?: true
     arguments?: Record<string, unknown>

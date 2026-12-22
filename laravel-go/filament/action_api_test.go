@@ -15,6 +15,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	laravel "go.laravel.com"
+	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
 	"go.laravel.com/db/sqlite"
@@ -163,6 +164,144 @@ func TestSharedActionAPIUsesTheSameScopedHandlerAndRejectsStaleModalAndDirectCal
 	}
 	if _, err := rename.RunWithReadIdentifier(ctx, projects, 42, renameInput{Name: "Stale"}, record.ReadIdentifier); !errors.Is(err, filament.ErrStaleRecord) {
 		t.Fatalf("got %v, want stale record", err)
+	}
+}
+
+func TestActionReceiptsReplayOnlyTheVisibleResultWithoutRepeatingTheWrite(t *testing.T) {
+	var cases []struct {
+		Method, RequestID, Identifier, Outcome string
+		Status                                 int
+		Input, Result                          map[string]any
+	}
+	fixture, err := os.ReadFile("../../conformance/api-receipts.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(fixture, &cases); err != nil {
+		t.Fatal(err)
+	}
+	effects, projections := 0, 0
+	var sawRaw, sawRead bool
+	rename := actions.NewAction("rename").Retryable(true).RequiresReadIdentifier(true).
+		Schema([]filament.Component{forms.NewTextInput("name").Required(true).MaxLength(80)}).
+		API(func(api *filament.ActionAPI) *filament.ActionAPI {
+			return api.Input(map[string]string{"display_name": "name"}).ResultUsing(func(ctx *filament.Context, result *project) (*project, error) {
+				projections++
+				if result.Name == "Partial" {
+					ctx.PartialSuccess("Check.")
+				}
+
+				return result, nil
+			})
+		}).Handler(func(ctx context.Context, record *project, input renameInput) (*project, error) {
+		if !db.InTransaction(ctx) || filament.ActionReceiptID(ctx) == "" {
+			t.Error("expected a claimed write inside a transaction")
+		}
+		effects++
+
+		return renameProject(ctx, record, input)
+	}).AuthorizeResultUsing(func(ctx context.Context, record *project, request filament.ActionRequest[renameInput]) error {
+		if request.Input != nil {
+			t.Error("API guard received mapped input")
+		}
+		sawRaw = sawRaw || request.APIInput["display_name"] == " Spring "
+		sawRead = sawRead || request.APIInput == nil
+		if request.APIInput == nil && request.ID == "broken-read" {
+			return filament.ErrStaleRecord
+		}
+
+		return auth.Allow(record != nil && auth.User[projectUser](ctx).Editor)
+	}).ResultDataUsing(func(result *project) map[string]any {
+		return map[string]any{"name": result.Name, "budget": 100, "status": "private", "active": true, "id": 42}
+	})
+	ordinary := actions.NewAction("ordinary").API(true).RecordHandler(func(context.Context, *project) (int, error) {
+		t.Error("delayed request ran as an ordinary write")
+		return 0, nil
+	})
+	projects := scopedProjects().AuthorizeRecordUsing(func(context.Context, *project) error { return nil }).
+		API(filament.NewAPI().Only("name", "status", "active", "id").RecordOnly("name", "budget", "active", "id")).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("budget"), filament.NewAttribute("status"), filament.NewAttribute("id")}).
+		ReadIdentifierUsing(func(_ context.Context, record *project) (string, error) { return record.Name, nil }).
+		Actions(rename, ordinary)
+	client := newClient(t, filament.NewPanel("staff").Pages().Resources(projects))
+	editor := client.ActingAs(&projectUser{ID: 10, OrganizationID: 7, Editor: true})
+	ctx := editor.Context()
+	if err := filament.ActionReceiptsMigration().Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Create(ctx, &project{ID: 42, OrganizationID: 7, Name: "Original"}); err != nil {
+		t.Fatal(err)
+	}
+	const recordURL = "/api/staff/projects/42"
+	const post = recordURL + "/actions/rename"
+	const results = "/api/staff/projects/actions/rename/results/"
+	read := func() string {
+		return editor.Get(recordURL).AssertOK().JSON[struct {
+			Data struct {
+				Meta map[string]string `json:"meta"`
+			} `json:"data"`
+		}]().Data.Meta["readIdentifier"]
+	}
+	original := read()
+	for _, id := range []any{nil, 123, "", "not valid", " padded ", ".", ".."} {
+		editor.Do(actionPost(t, post, map[string]any{"input": map[string]any{}, "requestId": id})).AssertStatus(400)
+	}
+	editor.Do(actionPost(t, post, map[string]any{"input": map[string]any{}})).AssertStatus(400)
+	editor.Do(actionPost(t, recordURL+"/actions/ordinary", map[string]any{"input": map[string]any{}, "requestId": "late"})).AssertStatus(400)
+	editor.Do(actionPost(t, post, map[string]any{"input": map[string]any{}, "requestId": "invalid", "readIdentifier": original})).AssertStatus(422).AssertJSONPath("meta.outcome", "rejected")
+	for _, test := range cases {
+		request := httptest.NewRequest(test.Method, results+test.RequestID, nil)
+		if test.Method == http.MethodPost {
+			meta := map[string]any{"input": test.Input, "requestId": test.RequestID}
+			switch test.Identifier {
+			case "original":
+				meta["readIdentifier"] = original
+			case "current":
+				meta["readIdentifier"] = read()
+			}
+			request = actionPost(t, post, meta)
+		}
+		response := editor.Do(request).AssertStatus(test.Status)
+		if test.Outcome != "" {
+			response.AssertJSONPath("meta.outcome", test.Outcome)
+		}
+		if test.Result != nil {
+			response.AssertJSONPath("meta.result", test.Result)
+		} else {
+			response.AssertJSONMissingPath("meta.result")
+		}
+	}
+	if effects != 1 || projections != 1 {
+		t.Fatalf("got %d effects and %d projections, want one each", effects, projections)
+	}
+	if !sawRaw || !sawRead {
+		t.Error("expected raw API input on attempts and nil on reads")
+	}
+	client.AssertDatabaseHas("projects", db.Values{"id": 42, "name": "Spring"})
+	editor.Do(actionPost(t, post, map[string]any{"input": map[string]any{"display_name": "Spring"}, "requestId": "rename-1", "readIdentifier": original})).AssertStatus(409)
+	client.Get(results + "rename-1").AssertStatus(401)
+	client.ActingAs(&projectUser{ID: 10, OrganizationID: 7}).Get(results + "rename-1").AssertForbidden()
+	client.ActingAs(&projectUser{ID: 11, OrganizationID: 7, Editor: true}).Get(results + "rename-1").AssertNotFound()
+	editor.Get(results+"rename-2").AssertOK().AssertJSONPath("meta.outcome", "failure").AssertJSONMissingPath("meta.result")
+	editor.Get(results+"invalid").AssertOK().AssertJSONPath("meta.outcome", "failure").AssertJSONMissingPath("meta.result")
+	for _, test := range []struct {
+		name, outcome string
+		status        int
+	}{{"Partial", "partialSuccess", 200}, {"Admin", "unknown", 500}} {
+		meta := map[string]any{"input": map[string]any{"display_name": test.name}, "requestId": test.name, "readIdentifier": read()}
+		editor.Do(actionPost(t, post, meta)).AssertStatus(test.status).AssertJSONPath("meta.outcome", test.outcome)
+		editor.Do(actionPost(t, post, meta)).AssertOK().AssertJSONPath("meta.outcome", test.outcome)
+		editor.Get(results+test.name).AssertOK().AssertJSONPath("meta.outcome", test.outcome)
+	}
+	if effects != 3 || projections != 2 {
+		t.Fatalf("got %d effects and %d projections, want 3 and 2", effects, projections)
+	}
+	meta := map[string]any{"input": map[string]any{"display_name": "Winter"}, "requestId": "broken-read", "readIdentifier": read()}
+	for range 2 {
+		editor.Do(actionPost(t, post, meta)).AssertStatus(500).AssertJSONPath("meta.outcome", "unknown")
+	}
+	if effects != 4 {
+		t.Fatal("a failed receipt lookup must not repeat the write")
 	}
 }
 

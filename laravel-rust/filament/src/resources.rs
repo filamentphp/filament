@@ -199,7 +199,7 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
 #[cfg(feature = "database")]
 pub struct Resource<M: Model, A> {
     identity: Arc<()>,
-    slug: String,
+    pub(crate) slug: String,
     pages: pages::Pages<M, A>,
     query: fn() -> Builder<M>,
     is_scoped_to_tenant: bool,
@@ -603,6 +603,7 @@ impl<M: Model, A> Resource<M, A> {
             resource: self,
             access,
             key,
+            use_write_connection: false,
             only: None,
         }
     }
@@ -686,8 +687,8 @@ impl<M: Model, A> Resource<M, A> {
             .await
     }
 
-    fn scoped(&self, access: &A, key: Option<&M::Key>) -> laravel::Result<Builder<M>> {
-        let ownership = if self.requires_tenant.get() == Some(&true) {
+    pub(crate) fn tenant_ownership(&self) -> laravel::Result<Option<TenantOwnership<M>>> {
+        if self.requires_tenant.get() == Some(&true) {
             let verified = Verified::current().or_abort(403)?;
             if !verified
                 .panel
@@ -698,10 +699,17 @@ impl<M: Model, A> Resource<M, A> {
                 return Err(laravel::abort(403));
             }
             let scope = verified.scope::<M>().or_abort(403)?;
-            Some(scope.ownership(&verified, self.tenant_relationship.as_deref())?)
+            Ok(Some(scope.ownership(
+                &verified,
+                self.tenant_relationship.as_deref(),
+            )?))
         } else {
-            None
-        };
+            Ok(None)
+        }
+    }
+
+    pub(crate) fn scoped(&self, access: &A, key: Option<&M::Key>) -> laravel::Result<Builder<M>> {
+        let ownership = self.tenant_ownership()?;
         let base = TenantOwnership::scope((self.query)(), ownership);
         let mut query = base.clone();
         // Intersect keys so even a replacement builder or a join with duplicate matches
@@ -811,6 +819,7 @@ pub struct Find<'a, M: Model, A> {
     resource: &'a Resource<M, A>,
     access: &'a A,
     key: M::Key,
+    use_write_connection: bool,
     only: Option<Vec<AttributeName<&'a str>>>,
 }
 
@@ -819,6 +828,11 @@ impl<'a, M: Model, A> Find<'a, M, A> {
     /// Narrows the readable attributes by field name or model column.
     pub fn only<Kind>(mut self, names: impl IntoAttributeNames<'a, Kind>) -> Self {
         self.only = Some(names.into_attribute_names());
+        self
+    }
+
+    pub(crate) fn use_write_connection(mut self) -> Self {
+        self.use_write_connection = true;
         self
     }
 }
@@ -835,6 +849,11 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
             }
 
             let query = self.resource.scoped(self.access, Some(&self.key))?;
+            let query = if self.use_write_connection {
+                query.use_write_connection()
+            } else {
+                query
+            };
             let Some(model) = query.find(self.key).await? else {
                 return Ok(None);
             };

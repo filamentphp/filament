@@ -13,6 +13,10 @@ class FilamentServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        $this->publishesMigrations([
+            __DIR__ . '/../database/migrations' => database_path('migrations'),
+        ], 'filament-actions-migrations');
+
         RateLimiter::for('filament-auth', static function (Request $request): Limit | array {
             /** @var string $action */
             $action = $request->route('screen');

@@ -101,7 +101,12 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
 	reads := protected(jsonAPIResponse)
 	for _, api := range p.apis {
 		for name, action := range api.actions {
-			protected(action.template.api.response).Post("/"+api.resource.resourceSlug()+"/{key}/actions/"+name, api.run(action))
+			router := protected(action.template.api.response)
+			path := "/" + api.resource.resourceSlug()
+			router.Post(path+"/{key}/actions/"+name, api.run(action))
+			if action.receipts != nil {
+				router.Get(path+"/actions/"+name+"/results/{requestId}", api.result(action))
+			}
 		}
 		for _, endpoint := range api.routes() {
 			if endpoint.operation == "show" {

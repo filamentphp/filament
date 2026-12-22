@@ -252,9 +252,30 @@ For a [direct call](../actions/overview#running-an-action-without-a-page), pass 
 
 When an identifier is required or supplied, Filament locks the scoped record and checks the identifier inside the write transaction. A missing required identifier or a string that no longer matches returns `409`. A non-string returns `400`. Read the record again and review the change before submitting a new request.
 
+### Retrying an action safely
+
+For a [retryable action](../actions/overview#retrying-an-action-safely), generate a unique request ID before sending the `POST`. Include `meta.requestId` alongside `input` and any `readIdentifier`:
+
+```json
+{
+    "meta": {
+        "requestId": "refund-2026-84",
+        "input": { "amount": 2500, "reason": "Damaged item" }
+    }
+}
+```
+
+Use 1–255 letters (`A–Z`, `a–z`), digits, dots, underscores, colons or hyphens. The IDs `.` and `..` aren't allowed. A missing or invalid ID, or an ID sent to an ordinary action, returns `400`.
+
+Check the result with `GET /api/staff/orders/actions/refund/results/refund-2026-84` in the same panel and tenant as the original caller. To retry the `POST`, keep the same target, input and original read identifier. Changing any of them for a claimed ID returns `409`.
+
+The first response, retries and result reads use the same receipt. `ResultUsing()` may set the outcome, but only `ResultDataUsing()` supplies `meta.result`, filtered by current permissions and the resource API's `Only()` and `RecordOnly()` settings. Without visible values, the receipt contains only `meta.outcome`.
+
+If a stale read or validation error rejects a claimed request before the handler runs, the first response reports `rejected` (`409` or `422`). Checking the result or repeating that request returns `200` with `failure`. Use a new ID after correcting the input or reviewing a fresh record.
+
 ### Handling the outcome
 
-Read `meta.outcome` before acting on `meta.result`. A normal return reports `success`. Validation errors and stale reads report `rejected`.
+Read `meta.outcome` before acting on `meta.result`. A normal return reports `success`. Validation errors before the handler and stale reads report `rejected`. Once a retryable handler starts, even a validation error may follow an external effect and reports `unknown`.
 
 The API runs the handler in a database transaction, even without a read identifier. Return an error from the handler to roll back writes made on that connection using the supplied context. `ResultUsing()` runs after the transaction, so an error there reports `unknown`.
 

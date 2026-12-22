@@ -72,6 +72,10 @@ Skip success effects if `response.outcome` is set, including `halt` and `cancel`
 
 Show `message` as plain text for `failure`, `partialSuccess` and `unknown`, with a fallback if the message is missing or blank. Allow corrections after a failure. After partial success or an unknown outcome, including a lost response, disable the action until reload and don't repeat the write.
 
+For a `retryable` action, the built-in button sends a unique `requestId` and checks `actionResult` once if the outcome is unknown. In a custom renderer, generate the ID before the write and use `write('action', { requestId })`. For `applySurface`, put the ID in `mount.requestId` instead.
+
+To check the result, call `call('actionResult', { requestId }, signal)` from the same `useComponentMethod(key)` and check that the returned `id` matches. The receipt confirms the application outcome, but can't restore lost form updates or redirects.
+
 The form displays `errors` beside fields with matching state paths and below wrapped `layoutOnly` components with matching form-relative keys. It also lists the messages in the summary.
 
 ### Selecting an action in browser tests

@@ -6,15 +6,19 @@ use laravel::OrAbort;
 use laravel::auth::Authenticatable;
 #[cfg(feature = "database")]
 use laravel::model::Model;
+#[cfg(feature = "database")]
+use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 
 use super::Action;
+#[cfg(feature = "database")]
+use super::receipts::{BoundReceipts, Guard, Target};
 use crate::Panel;
 #[cfg(feature = "database")]
 use crate::resources::Resource;
 use crate::schemas::Method;
 #[cfg(feature = "database")]
-use crate::{Context, actions::StaleRecord, context::ActionStop, forms::BoxFuture};
+use crate::{Context, actions::StaleRecord, context::ActionStop, forms::BoxFuture, tree::lock};
 
 /// The handler's signature determines where its action can be registered.
 pub trait Handler<S> {}
@@ -29,15 +33,34 @@ impl<F, A, M: Model, I, R> Handler<((A, M), (I,), R)> for F where
 {
 }
 
+#[doc(hidden)]
+pub trait Signature {
+    type User;
+    type Record;
+    type Output;
+}
+
+impl<A, Input, R> Signature for ((A,), Input, R) {
+    type User = A;
+    type Record = ();
+    type Output = R;
+}
+
+impl<A, M, Input, R> Signature for ((A, M), Input, R) {
+    type User = A;
+    type Record = M;
+    type Output = R;
+}
+
 /// The typed entry point returned by [`Action::handler`].
 #[derive(Debug)]
-pub struct ActionHandle<F, S> {
+pub struct ActionHandle<F, S: Signature> {
     pub(super) action: Arc<Action>,
     pub(super) handler: Arc<F>,
     signature: PhantomData<fn() -> S>,
 }
 
-impl<F, S> ActionHandle<F, S> {
+impl<F, S: Signature> ActionHandle<F, S> {
     pub(super) fn new(action: Action, handler: F) -> Self {
         Self {
             action: Arc::new(action),
@@ -81,7 +104,7 @@ where
     }
 }
 
-impl<F, A: Authenticatable, Input, R> ActionHandle<F, ((A,), Input, R)> {
+impl<F, A: Authenticatable, Input: 'static, R: 'static> ActionHandle<F, ((A,), Input, R)> {
     /// Binds a copy to a panel or shared resource and the signed-in user.
     ///
     /// # Errors
@@ -94,17 +117,34 @@ impl<F, A: Authenticatable, Input, R> ActionHandle<F, ((A,), Input, R)> {
     {
         self.require(owner)?;
         let handler = Arc::clone(&self.handler);
+        #[cfg(feature = "database")]
+        let project = self.ui_projection();
         let method = Method::write(move |context, input: Data| {
             let handler = Arc::clone(&handler);
+            #[cfg(feature = "database")]
+            let project = project.clone();
             async move {
                 let user = context.request().user::<A>().await?.or_abort(401)?;
-                handler.invoke(&user, (), input).await?;
+                #[cfg(feature = "database")]
+                if let Some(receipt) = &context.receipt {
+                    lock(receipt).handler_started = true;
+                }
+                let result = handler.invoke(&user, (), input).await?;
+                #[cfg(feature = "database")]
+                project(&context, &result);
+                #[cfg(not(feature = "database"))]
+                drop(result);
                 Ok(())
             }
         });
-        Ok(self
+        let action = self
             .action
-            .bind(method, owner.registration(Arc::clone(&self.action))))
+            .bind(method, owner.registration(Arc::clone(&self.action)));
+        #[cfg(feature = "database")]
+        if self.action.result_guard.is_some() {
+            return owner.bind_receipts(action, self.guard()?);
+        }
+        Ok(action)
     }
 }
 
@@ -231,7 +271,12 @@ impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, 
         Arc::make_mut(&mut self.action).requires_read_identifier = required;
         self
     }
+}
 
+#[cfg(feature = "database")]
+impl<F, A: Authenticatable, M: Model + Serialize, Input: 'static, R: 'static>
+    ActionHandle<F, ((A, M), Input, R)>
+{
     /// Binds a copy to the signed-in user, current subject's key and validated form input.
     /// The handler's native result stays on the server.
     ///
@@ -244,23 +289,50 @@ impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, 
     {
         self.require(resource.as_ref())?;
         let is_registered = resource.registration(Arc::clone(&self.action));
+        let receipts = self.bind_receipts(resource);
+        let project = self.ui_projection();
         let handler = Arc::clone(&self.handler);
         let method = Method::write(move |mut context, input: Data| {
             let handler = Arc::clone(&handler);
+            let project = project.clone();
             async move {
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 // A hook's pending replacement must not retarget the checked handler.
+                if let Some(state) = &context.receipt
+                    && let Some(target) = &lock(state).target
+                    && let Some(subject) = context.subject::<M>()?
+                    && *target != serde_json::to_value(M::META.key.get(&subject))?
+                {
+                    return Err(laravel::abort(409));
+                }
                 context.replacement = None;
                 let subject = context.subject::<M>()?.or_abort(404)?;
-                handler.invoke(&user, ((*subject).clone(),), input).await?;
+                if let Some(receipt) = &context.receipt {
+                    lock(receipt).handler_started = true;
+                }
+                let result = handler.invoke(&user, ((*subject).clone(),), input).await?;
+                project(&context, &result);
                 Ok(())
             }
         });
         let mut action = self.action.bind(method, is_registered);
-        let required = action.requires_read_identifier;
+        action.record = Some(RecordBinding::new(
+            resource,
+            action.requires_read_identifier,
+        ));
+        Ok(match receipts {
+            Some(receipts) => action.with_receipts(receipts),
+            None => action,
+        })
+    }
+}
+
+#[cfg(feature = "database")]
+impl RecordBinding {
+    fn new<M: Model, A: Authenticatable>(resource: &Arc<Resource<M, A>>, required: bool) -> Self {
         let source = Arc::clone(resource);
         let resource = Arc::clone(resource);
-        action.record = Some(RecordBinding {
+        Self {
             identifier: Arc::new(move |context| {
                 let resource = Arc::clone(&source);
                 Box::pin(async move {
@@ -292,6 +364,7 @@ impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, 
                                 .get("readIdentifier")
                                 .map(|value| value.as_str().unwrap_or_default().to_owned());
                             let mut completed = false;
+                            let receipt = context.receipt.clone();
                             let result = resource
                                 .with_action_record(
                                     &user,
@@ -331,7 +404,12 @@ impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, 
                                     )
                                     .into())
                                 }
-                                Err(error) if error.is::<StaleRecord>() => {
+                                Err(error)
+                                    if error.is::<StaleRecord>()
+                                        && !receipt
+                                            .as_ref()
+                                            .is_some_and(|state| lock(state).handler_started) =>
+                                {
                                     Err(ActionStop::Failure(StaleRecord.to_string()).into())
                                 }
                                 result => result?,
@@ -340,8 +418,7 @@ impl<F, A: Authenticatable, M: Model, Input, R> ActionHandle<F, ((A, M), Input, 
                     }),
                 }
             }),
-        });
-        Ok(action)
+        }
     }
 }
 
@@ -383,13 +460,23 @@ pub trait RegisteredAction<Owner> {
 
 impl<F, Target, Input, R, Owner: HasActions<Target>> RegisteredAction<Owner>
     for ActionHandle<F, (Target, Input, R)>
+where
+    (Target, Input, R): Signature,
 {
     fn definition(&self) -> Arc<Action> {
+        #[cfg(feature = "database")]
+        assert!(
+            !self.is_retryable() || self.action.result_guard.is_some(),
+            "retryable actions require authorize_result_using()"
+        );
         Arc::clone(&self.action)
     }
 }
 
-impl<F, Target, Input, R> ActionHandle<F, (Target, Input, R)> {
+impl<F, Target, Input, R> ActionHandle<F, (Target, Input, R)>
+where
+    (Target, Input, R): Signature,
+{
     pub(super) fn require(&self, owner: &impl HasActions<Target>) -> laravel::Result<()> {
         if !owner.actions().contains(&self.action) {
             let name = self.action.name();
@@ -432,6 +519,13 @@ impl<A, M: Model> HasActions<(A, M)> for Resource<M, A> {
 }
 
 pub trait UserActionSource<A>: HasActions<(A,)> {
+    #[cfg(feature = "database")]
+    fn bind_receipts(&self, _: Action, _: Guard<A, ()>) -> laravel::Result<Action> {
+        Err(laravel::Error::msg(
+            "safe retries require a registered resource action",
+        ))
+    }
+
     fn registration(
         &self,
         action: Arc<Action>,
@@ -448,7 +542,16 @@ impl<A, User, Tenant> UserActionSource<A> for Panel<User, Tenant> {
 }
 
 #[cfg(feature = "database")]
-impl<A: 'static, M: Model> UserActionSource<A> for Arc<Resource<M, A>> {
+impl<A: Authenticatable, M: Model + Serialize> UserActionSource<A> for Arc<Resource<M, A>> {
+    fn bind_receipts(&self, action: Action, guard: Guard<A, ()>) -> laravel::Result<Action> {
+        let receipts = BoundReceipts::new(
+            Arc::clone(self),
+            Target::Resource(guard),
+            action.name().to_owned(),
+        );
+        Ok(action.with_receipts(receipts))
+    }
+
     fn registration(
         &self,
         action: Arc<Action>,

@@ -47,6 +47,7 @@ trait HasActions
                 throw new LogicException("Invalid or duplicate action name [{$name}].");
             }
 
+            $action->ensureReceiptConfiguration();
             $registered[$name] = $action->copyForConfiguration();
         }
 

@@ -44,6 +44,8 @@ type ResourceReader interface {
 	resourceSlug() string
 	resourcePages() ([]*Page, error)
 	registerPanel(*Panel)
+	verifiedTenant(context.Context) (*identifiedTenant, error)
+	resourcePanels() []*Panel
 	tenantScopedModel() reflect.Type
 }
 
@@ -425,6 +427,8 @@ func (r *Resource[T]) listDefinition(name string) *RecordList {
 }
 
 func (r *Resource[T]) resourceSlug() string { return r.slug }
+
+func (r *Resource[T]) resourcePanels() []*Panel { return r.panels }
 
 func (r *Resource[T]) registerPanel(panel *Panel) { r.panels = append(r.panels, panel) }
 

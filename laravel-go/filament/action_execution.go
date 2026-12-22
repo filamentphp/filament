@@ -97,6 +97,10 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	if a.isRegistered != nil && !a.isRegistered(ctx) {
 		return nil, web.Errorf(http.StatusNotFound, "Not found")
 	}
+	// A delayed submission from an older page must never fall back to Run.
+	if _, requested := ctx.mount["requestId"]; requested && a.isRegistered != nil && !a.retryable {
+		return nil, web.Errorf(http.StatusConflict, "This action no longer accepts retries.")
+	}
 	if len(a.limits) > 0 {
 		request := ctx.Request()
 		identity := "ip:" + request.IP()
@@ -111,13 +115,50 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 
 	identifier, supplied := ctx.mount["readIdentifier"]
 	check := a.recordBinding != nil && (a.recordBinding.required || supplied)
+	var attempt *actionAttempt
+	if a.retryable {
+		if a.receipts == nil {
+			return nil, auth.DenyAsNotFound()
+		}
+		prepared, err := a.receipts.prepare.call(ctx, arguments)
+		if err != nil {
+			return nil, err
+		}
+		attempt = prepared.(*actionAttempt)
+		switch attempt.previous.Outcome {
+		case "":
+			// From this point even a panic may follow an external effect.
+			markActionUncertain(ctx)
+		case "success":
+			return nil, nil
+		case "halt", "cancel":
+			return actionOutcome{outcome: attempt.previous.Outcome}, nil
+		case "failure":
+			return actionOutcome{outcome: "failure", message: "The action did not complete."}, nil
+		case "partialSuccess":
+			return actionOutcome{outcome: "partialSuccess", message: "The action completed in part."}, nil
+		default:
+			return actionOutcome{outcome: "unknown", message: "Check the result before continuing."}, nil
+		}
+	}
+
+	stoppedBeforeHandler := false
+	stale := false
 	run := func(transaction context.Context) (any, error) {
 		here := *ctx
 		here.Context = transaction
+		if attempt != nil {
+			here.Context = context.WithValue(transaction, receiptIDKey{}, attempt.id)
+		}
 		here.actionReplacement = nil
 		here.actionFeedback = &actionOutcome{}
 		handler := a.handler
-		if check {
+		if attempt != nil {
+			if err := attempt.load(here.Context); err != nil {
+				stale = rejectedStaleRecord(err)
+				return nil, err
+			}
+		} else if check {
 			value, _ := identifier.(string)
 			var err error
 			handler, err = a.recordBinding.checked(&here, value)
@@ -128,10 +169,17 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 
 		if a.before != nil {
 			if err := a.before(&here); err != nil {
+				stoppedBeforeHandler = true
 				return nil, err
 			}
 		}
-		result, err := handler.call(&here, arguments)
+		var result any
+		var err error
+		if attempt != nil {
+			err = attempt.invoke(here.Context)
+		} else {
+			result, err = handler.call(&here, arguments)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -162,14 +210,37 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	} else {
 		result, err = run(ctx.Context)
 	}
-	if rejectedStaleRecord(err) {
+	if rejectedStaleRecord(err) && (attempt == nil || stale) {
+		if attempt != nil {
+			if err := attempt.finish(ctx, "failure"); err != nil {
+				return markActionUncertain(ctx), nil
+			}
+		}
+
 		return actionOutcome{outcome: "failure", message: staleRecordMessage}, nil
 	}
-	if err != nil {
+	if err != nil && attempt == nil {
 		return resolveActionOutcome(nil, err)
+	}
+	// Even an explicit stop from the handler or After may follow an external effect.
+	if err != nil && stoppedBeforeHandler {
+		result, err = resolveActionOutcome(nil, err)
 	}
 
 	feedback, reported := result.(actionOutcome)
+	if attempt != nil && err == nil && feedback.outcome != "unknown" {
+		outcome := "success"
+		if reported {
+			outcome = feedback.outcome
+		}
+		err = attempt.finish(ctx, outcome)
+	}
+	if err != nil {
+		// A correctable form error would let the browser submit a new request ID.
+		ctx.Request().Report(web.Errorf(http.StatusInternalServerError, "filament: could not confirm the action outcome: %w", err))
+
+		return markActionUncertain(ctx), nil
+	}
 	if !reported || feedback.outcome == "failure" {
 		return result, nil
 	}
@@ -183,9 +254,11 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	return feedback, nil
 }
 
-func markActionUncertain(ctx *Context) {
+func markActionUncertain(ctx *Context) actionOutcome {
 	request, _ := memoOf(ctx).method.innermost()
 	request.terminal = &actionOutcome{outcome: "unknown", message: "Check the result before continuing."}
+
+	return *request.terminal
 }
 
 // TransactionValue reports after-commit failures but returns success. Commit

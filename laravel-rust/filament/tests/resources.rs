@@ -5,6 +5,8 @@ mod api;
 #[path = "resources/bulk.rs"]
 mod bulk;
 mod common;
+#[path = "resources/receipts.rs"]
+mod receipts;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;

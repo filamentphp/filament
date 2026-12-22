@@ -1,0 +1,26 @@
+{
+    "requestId": "refund-2026-84",
+    "target": 42,
+    "input": { "amount": 50, "currency": "GBP" },
+    "changedInput": { "amount": 500, "currency": "GBP" },
+    "result": { "refunded": 50 },
+    "mismatch": 409,
+    "pageChecks": [
+        { "method": "action", "arguments": {}, "status": 422 },
+        {
+            "method": "action",
+            "arguments": { "requestId": "bad/id" },
+            "status": 422
+        },
+        {
+            "method": "actionResult",
+            "arguments": { "requestId": "bad id" },
+            "status": 422
+        },
+        {
+            "method": "actionResult",
+            "arguments": { "requestId": "not-claimed" },
+            "status": 404
+        }
+    ]
+}

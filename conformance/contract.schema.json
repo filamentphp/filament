@@ -3563,6 +3563,11 @@
                         }
                     ]
                 },
+                "retryable": {
+                    "type": "boolean",
+                    "const": true,
+                    "description": "Check the saved outcome if a write loses its response."
+                },
                 "hiddenTrigger": {
                     "type": "boolean",
                     "const": true,

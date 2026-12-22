@@ -284,6 +284,64 @@ for (const { editor, response, warning, formOwned } of [
     })
 }
 
+for (const editor of [false, true]) {
+    test(`a dropped ${editor ? 'modal' : 'direct'} retryable action response checks its receipt without repeating the write`, async (context) => {
+        const action = editor
+            ? modalButton('settings.place', { label: 'Place order' })
+            : {
+                  type: 'button',
+                  key: 'settings.place',
+                  props: {
+                      label: 'Place order',
+                      action: { method: 'action', writing: true },
+                  },
+              }
+        if (editor)
+            action.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [
+                surfaceField(),
+            ])
+        action.props.retryable = true
+        const calls = []
+        const page = await renderRepeater(
+            context,
+            (route) => {
+                const request = route.request().postDataJSON()
+                calls.push(request)
+                if (request.method !== 'actionResult') return route.abort()
+                return route.fulfill({
+                    json: {
+                        result: {
+                            id: request.arguments.requestId,
+                            outcome: 'success',
+                        },
+                    },
+                })
+            },
+            { state: {}, component: action },
+        )
+        const trigger = page.getByRole('button', { name: 'Place order' })
+        await trigger.click()
+        const submit = editor
+            ? page.getByRole('button', { name: 'Apply' })
+            : trigger
+        if (editor) await submit.click()
+        await expect(
+            page
+                .getByRole('status')
+                .filter({ hasText: /The action completed\./ }),
+        ).toBeVisible()
+        await expect(submit).toBeDisabled()
+        assert.deepEqual(
+            calls.map(({ method }) => method),
+            [editor ? 'applySurface' : 'action', 'actionResult'],
+        )
+        const args = calls[0].arguments
+        const id = (editor ? args.mount : args).requestId
+        assert.ok(id)
+        assert.deepEqual(calls[1].arguments, { requestId: id })
+    })
+}
+
 test('a dropped editor response preserves the draft and blocks Enter and the footer without failing the owner', async (context) => {
     const action = modalButton('settings.place', { label: 'Place order' })
     action.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [

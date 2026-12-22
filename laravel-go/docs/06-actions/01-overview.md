@@ -657,6 +657,108 @@ Outside `RunBulk()`, an unhandled `filament.ErrActionFailed` causes a server err
 
 Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
 
+### Retrying an action safely
+
+If you lose the response to a refund, you can check its original result without issuing another refund. Add `filament.ActionReceiptsMigration()` to your application's `[]db.Migration` and run your migrations before enabling retries.
+
+Use `Retryable(true)` on a resource action. Registration fails without `AuthorizeResultUsing()`, which must check current permissions and any required approval without side effects:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+)
+
+type Order struct {
+	ID             int64
+	RefundAgentID  string
+	ApprovedAmount int64
+	Refunded       int64
+}
+
+type RefundInput struct {
+	Amount int64 `json:"amount"`
+}
+
+func canRefund(ctx context.Context, order *Order, input *RefundInput) error {
+	return auth.Allow(order != nil && order.RefundAgentID == auth.ID(ctx) &&
+		order.ApprovedAmount > 0 && (input == nil || input.Amount == order.ApprovedAmount))
+}
+
+func recordRefund(ctx context.Context, order *Order, input RefundInput) (*Order, error) {
+	if err := canRefund(ctx, order, &input); err != nil {
+		return nil, err
+	}
+	order.Refunded = input.Amount
+
+	return order, model.Save(ctx, order)
+}
+
+var refund = actions.NewAction("refund").
+	Retryable(true).
+	Handler(recordRefund).
+	AuthorizeResultUsing(func(ctx context.Context, order *Order, request filament.ActionRequest[RefundInput]) error {
+		return canRefund(ctx, order, request.Input)
+	}).
+	ResultDataUsing(func(result *Order) map[string]any {
+		return map[string]any{"refunded": result.Refunded}
+	})
+
+var orders = filament.NewResource[Order]().
+	Attributes([]filament.ResourceAttribute{filament.NewAttribute("refunded")}).
+	Actions(refund)
+```
+
+Keep authorization and application rules in the handler too. The guard receives the scoped record, original key (`request.Key`) and request ID (`request.ID`). If the record disappears, the guard must explicitly allow a `nil` record to return even the status.
+
+For page and direct attempts, check the typed `request.Input`. For [API attempts](../resources/api#retrying-an-action-safely), check the unvalidated `request.APIInput` using public field names. Both are `nil` on result reads.
+
+Put correctable checks in the form or guard, before Filament claims the request ID. Once the handler starts, even validation and authorization errors leave the outcome `unknown`.
+
+On page actions, Filament saves and replays `ErrHalt` and `ErrCancel` only from `Before()`. Returning either from the handler or `After()` leaves the outcome `unknown` because an external effect may already have occurred.
+
+`ResultDataUsing()` selects the original values to save. For record actions, Filament returns only declared resource attributes the caller can still read. For actions without a record, the guard authorizes the entire projection. Omit `ResultDataUsing()` to save just the outcome.
+
+### Checking the original result
+
+Generate a unique request ID **before** sending the request. Call `refund.Attempt(ctx, orders, id, input, requestID)` outside a transaction with the same ID, target and input to retry, or `refund.Result(ctx, orders, requestID)` to check without starting a write.
+
+To [reject stale records](../resources/api#rejecting-stale-records), call `refund.AttemptWithReadIdentifier(ctx, orders, id, input, requestID, record.ReadIdentifier)`. Keep the original identifier on every retry. Filament checks freshness only on the first attempt, so the write itself won't invalidate the retry.
+
+Use the same signed-in user, panel context and [verified tenant](../resources/overview#reading-records-outside-a-request). Calls without a panel context have a separate scope, even if only one panel registers the resource. Use a new ID for a different action, target or input. `Run()` doesn't deduplicate requests.
+
+Filament distinguishes users by the model table configured through `CanAccessPanel()` or `Login()` and tenants by their model table. Without a typed panel context, Laravel Go exposes only the user ID. Make `AuthIdentifier()` unique across user types in that scope and across types sharing a table.
+
+To stop accepting retries while keeping existing receipts readable, set `Retryable(false)` and keep `AuthorizeResultUsing()`.
+
+The browser checks the receipt after losing a response and never automatically repeats the write. Receipts don't expire. Deleting one allows the same request to run again.
+
+Keep user and tenant table names, their identifiers and the panel ID stable across deployments. Changing them can make an old request look new. If you must change them, migrate the receipt identities and request keys before allowing retries.
+
+### Preventing duplicate external effects
+
+Only opt in if your external service also prevents duplicates. Inside the handler, save `filament.ActionReceiptID(ctx)` in trusted, durable storage **before** delivery and send it as the provider's idempotency key. This server-issued reference is separate from `ActionReceipt.ID`, which returns the caller's request ID.
+
+An `unknown` outcome can mean the first request is still running or the provider didn't respond. After verifying the result, use the server-issued ID and confirmation reference from trusted server code:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+func confirmRefund(ctx context.Context, receiptID, reference string, amount int64) (bool, error) {
+	return filament.ResolveActionReceipt(ctx, receiptID, "success", reference, map[string]any{"refunded": amount})
+}
+```
+
+`ResolveActionReceipt()` accepts `success`, `failure` or `partialSuccess` and returns `false` if the receipt is no longer unknown.
+
 ### Registering an action without a record
 
 Use `ContextHandler()` when the operation takes only the caller's context. You may register it on a panel or resource. For example, pass your application's `syncCatalogue` function, which authorizes the caller and returns the number of items it synced:

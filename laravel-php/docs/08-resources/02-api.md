@@ -212,6 +212,25 @@ In `resultUsing()`, use `failure()` if nothing completed, `partialSuccess()` if 
 
 If the response is lost, unreadable or reports `unknown`, check the result before continuing. Never automatically repeat an uncertain write. A later `404` doesn't tell you whether the first attempt succeeded.
 
+### Checking a retryable action
+
+For a [retryable action](../actions/overview#retrying-an-action-safely), generate a unique `meta.requestId` before the first POST. Omit it for ordinary actions. For example, send this to `POST /api/staff/orders/42/actions/refund`:
+
+```json
+{
+    "meta": {
+        "requestId": "refund-2026-84",
+        "input": { "amount_cents": 5000 }
+    }
+}
+```
+
+If you lose the response, call `GET /api/staff/orders/actions/refund/results/refund-2026-84` as the same user in the same tenant. Filament checks the current permissions and approval through `authorizeResultUsing()`. A `200` with `meta.outcome` set to `unknown` means you should check again later.
+
+Repeating the same POST returns the receipt without running the handler again. Include the original `meta.readIdentifier` if you sent one. Filament checks freshness only for a new write. Changing the record, input or read identifier with the same request ID returns `409`.
+
+For retryable actions, both responses use `resultDataUsing()` for `meta.result`, restricted to attributes still readable through the API. `resultUsing()` can set the outcome, but its message and return value aren't saved. A stale read or invalid input rejected before the handler starts leaves a `failure` receipt. An exception once the handler starts leaves the outcome `unknown`, even if the database transaction rolls back.
+
 ## Generating an OpenAPI document
 
 The generated document describes reads only.

@@ -2,6 +2,8 @@
 
 namespace Filament\Http;
 
+use Filament\Actions\Action;
+use Filament\Actions\ActionReceipts;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
 use Filament\Panel;
@@ -19,26 +21,42 @@ class ActionController
     public function __invoke(Request $request): JsonResponse
     {
         $panel = Panel::fromRequest($request);
-        /** @var string $key */
-        $key = $request->route('key');
         /** @var string $slug */
         $slug = $request->route('filamentResource');
         /** @var string $name */
         $name = $request->route('filamentAction');
         $action = $panel->getApiAction($slug, $name);
         $api = $action->getApi() ?? abort(404);
+        abort_if($request->getQueryString() !== null, 400);
+        $requestId = $request->route('requestId');
+        if (is_string($requestId)) {
+            abort_unless(ActionReceipts::isValidRequestId($requestId), 400);
+
+            return $this->receiptResponse($action, $requestId, $panel->getResourceApi($slug)->getRecordOnly());
+        }
+
+        /** @var string $key */
+        $key = $request->route('key');
         $recordKey = ResourceController::recordKey($panel->getResource($slug), $key);
         abort_unless(strtolower(trim(explode(';', $request->headers->get('Content-Type') ?? '')[0])) === JsonApi::MEDIA_TYPE, 415);
         $document = json_decode($request->getContent());
 
-        if (! ($document instanceof stdClass) || ! (($document->meta ?? null) instanceof stdClass) || array_diff_key((array) $document, ['meta' => true]) !== [] || $request->getQueryString() !== null) {
+        if (! ($document instanceof stdClass) || ! (($document->meta ?? null) instanceof stdClass) || array_diff_key((array) $document, ['meta' => true]) !== []) {
             abort(400);
         }
 
         $meta = $document->meta;
 
-        if (! (($meta->input ?? null) instanceof stdClass) || array_diff_key((array) $meta, ['input' => true, 'readIdentifier' => true]) !== []) {
+        if (! (($meta->input ?? null) instanceof stdClass) || array_diff_key((array) $meta, ['input' => true, 'readIdentifier' => true, 'requestId' => true]) !== []) {
             abort(400);
+        }
+
+        $requestId = null;
+        if (property_exists($meta, 'requestId')) {
+            $requestId = $meta->requestId;
+            if (! is_string($requestId) || ! ActionReceipts::isValidRequestId($requestId)) {
+                abort(400);
+            }
         }
 
         $identifier = null;
@@ -64,7 +82,7 @@ class ActionController
         $context = app(Context::class, ['request' => $request]);
 
         try {
-            $result = $action->runForApi($context, $recordKey, $input, $identifier);
+            $result = $action->runForApi($context, $recordKey, $input, $identifier, $requestId);
         } catch (StaleRecord $exception) {
             return $this->response(['meta' => ['outcome' => 'rejected'], 'errors' => [['status' => '409', 'code' => 'stale', 'detail' => $exception->getMessage()]]], 409);
         } catch (ValidationException $exception) {
@@ -97,12 +115,30 @@ class ActionController
             return $this->unknown($exception);
         }
 
+        if ($requestId !== null) {
+            return $this->receiptResponse($action, $requestId, $panel->getResourceApi($slug)->getRecordOnly());
+        }
+
         // Even a validation exception from a result mapper may follow a committed write.
         try {
             return $this->response(['meta' => $action->apiResult($context, $result)]);
         } catch (Throwable $exception) {
             return $this->unknown($exception);
         }
+    }
+
+    /** @param list<string> | null $only */
+    private function receiptResponse(Action $action, string $requestId, ?array $only): JsonResponse
+    {
+        try {
+            $receipt = $action->result($requestId);
+        } catch (StaleRecord | ValidationException $exception) {
+            return $this->unknown($exception);
+        }
+
+        $data = array_filter($receipt->data, static fn (string $name): bool => JsonApi::isAttribute($name) && ($only === null || in_array($name, $only, true)), ARRAY_FILTER_USE_KEY);
+
+        return $this->response(['meta' => ['outcome' => $receipt->outcome, ...($data === [] ? [] : ['result' => $data])]]);
     }
 
     private function unknown(Throwable $exception): JsonResponse

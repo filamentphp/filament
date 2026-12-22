@@ -27,6 +27,7 @@ import type {
 import { sameValue } from '../core/expression'
 import { navigate, navigationUrl, NotificationsContext } from './action-effects'
 import { useActionGroup } from './action-group'
+import { recovered, writeAction } from './action-receipt'
 import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
@@ -123,6 +124,7 @@ export function ButtonScope({
 /** A schema control whose presentation is independent of navigation and server actions. */
 export function Action({
     componentKey,
+    retryable,
     hiddenTrigger: hideTrigger,
     arguments: defaults,
     size,
@@ -474,10 +476,12 @@ export function Action({
                 )
                 try {
                     if (action.writing)
-                        return await methods.write(
+                        return await writeAction(
+                            methods,
                             action.method,
                             methodArguments,
                             {
+                                retryable,
                                 signal: executionSignal,
                                 menuTrigger: group?.trigger(),
                                 edit: scope.edit?.(),
@@ -532,9 +536,12 @@ export function Action({
             const message = outcomeMessage(response)
             if (message) {
                 const blocked = blocksResubmission(response)
-                if (blocked) targets?.block(address, message)
-                if (signal && !detached) return { blocked, message }
-                if (group || detached) notify?.error(message)
+                const completed =
+                    recovered in response && response[recovered] === true
+                if (blocked) targets?.block(address, message, completed)
+                if (signal && !detached) return { blocked, message, completed }
+                if (group || detached)
+                    notify?.[completed ? 'success' : 'error'](message)
                 else setError(message)
                 return
             }
@@ -667,6 +674,7 @@ export function Action({
             const refresh = bindRefresh()
             return surfaces.open(surface, supplied, {
                 source: address,
+                retryable,
                 trigger: trigger ?? group?.trigger() ?? undefined,
                 color: buttonColor,
                 actionName,
@@ -881,10 +889,16 @@ export function Action({
                 ),
                 false,
             )}
-            {error && (
-                <p className="fi-modal-error" role="alert">
-                    {error}
+            {error && targets?.getBlock(address)?.completed ? (
+                <p className="fi-fo-actions-message" role="status">
+                    <bdi>{error}</bdi>
                 </p>
+            ) : (
+                error && (
+                    <p className="fi-modal-error" role="alert">
+                        {error}
+                    </p>
+                )
             )}
         </>
     )

@@ -34,6 +34,7 @@ import {
     revealInvalidControl,
     submittedValues,
 } from './direct-submit'
+import { recovered } from './action-receipt'
 import { DisabledFieldsetContext } from './disclosure'
 import { FormFooter } from './footer-action'
 import { FormReview } from './form-review'
@@ -365,7 +366,7 @@ function FormContent({
         <>
             {status !== undefined && (
                 <p className="fi-fo-actions-message" role="status">
-                    {status}
+                    {status && <bdi>{status}</bdi>}
                 </p>
             )}
             <div className="fi-fo-actions-error" role="alert">
@@ -1183,13 +1184,19 @@ export function Form({
                     schema={schema}
                     layout={layout}
                     status={
-                        status === 'saving'
-                            ? 'Submitting…'
-                            : status === 'saved'
-                              ? successMessage
-                              : ''
+                        submissionBlock?.completed
+                            ? submissionBlock.message
+                            : status === 'saving'
+                              ? 'Submitting…'
+                              : status === 'saved'
+                                ? successMessage
+                                : ''
                     }
-                    failure={submissionBlock?.message ?? failure}
+                    failure={
+                        submissionBlock?.completed
+                            ? null
+                            : (submissionBlock?.message ?? failure)
+                    }
                     formErrors={formErrors}
                     failureMessage={
                         status === 'invalid' ? failureMessage : undefined
@@ -1256,7 +1263,14 @@ export function Form({
                                             response,
                                             failureMessage,
                                         )
-                                        if (stop) block(componentKey, message!)
+                                        if (stop)
+                                            block(
+                                                componentKey,
+                                                message!,
+                                                recovered in response &&
+                                                    response[recovered] ===
+                                                        true,
+                                            )
                                         else setFailure(message)
                                         activity?.completed(
                                             componentKey,

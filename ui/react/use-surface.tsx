@@ -24,6 +24,7 @@ import type {
 import { evaluate } from '../core/expression'
 import { ButtonScopeContext } from './action'
 import { NotificationsContext } from './action-effects'
+import { recovered, writeAction } from './action-receipt'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { Confirmation } from './confirmation'
@@ -58,12 +59,16 @@ import {
 
 type OpeningAction = Pick<
     ActionProps,
-    'actionName' | 'cancelParentActions' | 'cancelParentActionsOnClose'
+    | 'actionName'
+    | 'cancelParentActions'
+    | 'cancelParentActionsOnClose'
+    | 'retryable'
 >
 
 interface Feedback {
     message: string
     blocked: boolean
+    completed?: boolean
 }
 
 interface Invocation extends OpeningAction {
@@ -743,10 +748,12 @@ function MountedSurface({
                             ...request.arguments,
                         }
                         const execute = () =>
-                            latest.current.methods.write(
+                            writeAction(
+                                latest.current.methods,
                                 'applySurface',
                                 methodArguments,
                                 {
+                                    retryable: invocation.retryable,
                                     signal: execution.signal,
                                     canStart: invocation.canStart,
                                     isCurrent: invocation.scope.isCurrent,
@@ -758,7 +765,12 @@ function MountedSurface({
                                         if (message) {
                                             if (blocksResubmission(applied))
                                                 blockOpening()
-                                            notify?.error(message)
+                                            if (
+                                                recovered in applied &&
+                                                applied[recovered] === true
+                                            )
+                                                notify?.success(message)
+                                            else notify?.error(message)
                                             return
                                         }
                                         if (
@@ -877,6 +889,7 @@ function MountedSurface({
                                             definition={definition}
                                             content={content}
                                             feedback={feedback?.message}
+                                            completed={feedback?.completed}
                                             submitBlocked={feedback?.blocked}
                                             pending={pending}
                                             onOpenChange={(next) => {

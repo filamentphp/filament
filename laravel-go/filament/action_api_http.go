@@ -1,8 +1,11 @@
 package filament
 
 import (
+	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"go.laravel.com/web"
@@ -17,12 +20,28 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 		if !strings.EqualFold(strings.TrimSpace(mediaType), jsonAPIMediaType) {
 			return web.Abort(http.StatusUnsupportedMediaType)
 		}
-		document, err := r.Bind[map[string]any]()
+		var document map[string]any
+		var err error
+		if action.template.retryable {
+			// Laravel already checked the body's limits. Fingerprint the original JSON
+			// before trimming strings, converting empty strings to null or rounding IDs.
+			decoder := json.NewDecoder(r.Body)
+			decoder.UseNumber()
+			err = decoder.Decode(&document)
+		} else {
+			document, err = r.Bind[map[string]any]()
+		}
 		meta, _ := document["meta"].(map[string]any)
 		input, ok := meta["input"].(map[string]any)
 		if err != nil || r.URL.RawQuery != "" || len(document) != 1 || !ok {
 			return web.Abort(http.StatusBadRequest)
 		}
+		id, requested := meta["requestId"]
+		requestID, _ := id.(string)
+		if requested != action.template.retryable || (requested && !validRequestID(requestID)) {
+			return web.Abort(http.StatusBadRequest)
+		}
+		delete(meta, "requestId")
 		var identifier *string
 		if value, present := meta["readIdentifier"]; present {
 			text, ok := value.(string)
@@ -35,6 +54,9 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 		}
 
 		ctx := a.panel.withMemo(r, nil)
+		if requested {
+			return a.receipt(action.binding.attemptAPI(ctx, r.PathValue("key"), input, identifier, requestID))
+		}
 		result, err := action.binding.runAPI(ctx, r.PathValue("key"), input, identifier)
 		if rejectedStaleRecord(err) {
 			return web.Fail(&web.Error{Status: http.StatusConflict, Err: err})
@@ -63,6 +85,39 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 
 		return web.JSON(map[string]any{"meta": output})
 	}
+}
+
+func (a resourceAPI) result(action registeredAction) web.Handler {
+	return func(r *web.Request) *web.Response {
+		if !action.isRegistered(nil) {
+			return web.Abort(http.StatusNotFound)
+		}
+		id := r.PathValue("requestId")
+		if r.URL.RawQuery != "" || !validRequestID(id) {
+			return web.Abort(http.StatusBadRequest)
+		}
+
+		return a.receipt(action.receipts.read(a.panel.withMemo(r, nil), id))
+	}
+}
+
+func (a resourceAPI) receipt(receipt ActionReceipt, err error) *web.Response {
+	if rejectedStaleRecord(err) {
+		return web.Fail(&web.Error{Status: http.StatusConflict, Err: err})
+	}
+	if err != nil {
+		return web.Fail(err)
+	}
+	meta := map[string]any{"outcome": receipt.Outcome}
+	allowed := intersectAllowed(a.only, a.recordOnly)
+	maps.DeleteFunc(receipt.Data, func(name string, _ any) bool {
+		return !isJSONAPIAttribute(name) || (allowed != nil && !slices.Contains(allowed, name))
+	})
+	if len(receipt.Data) > 0 {
+		meta["result"] = receipt.Data
+	}
+
+	return web.JSON(map[string]any{"meta": meta})
 }
 
 func (a *ActionAPI) response(r *web.Request, next web.Next) *web.Response {

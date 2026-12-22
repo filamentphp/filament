@@ -302,6 +302,18 @@ pub(super) struct Exposure<M: Model, A> {
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
+    pub(crate) fn filter_api_result(&self, data: &mut Map<String, Value>) -> laravel::Result<()> {
+        let settings = &self.api.as_ref().expect("registered API").settings;
+        if let Some(only) = settings.record_fields::<M>()? {
+            for field in &only {
+                field.resolve::<M>()?;
+            }
+            data.retain(|name, _| only.iter().any(|field| field.name == name));
+        }
+        data.retain(|name, _| is_json_api_attribute(name));
+        Ok(())
+    }
+
     /// Enables, disables or configures HTTP reads as the authenticated request user.
     /// A closure adjusts the current settings; an [`Api`] replaces them.
     #[must_use]
@@ -508,15 +520,20 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
                 .expect("registered resource handler");
             let resource = Arc::clone(&self);
             let panel = Arc::clone(panel);
-            let required = action.requires_read_identifier;
+            let action = Arc::clone(action);
+            let has_results = action.result_guard.is_some();
             let access = api.access;
-            route.post(
-                &format!("{base}/{{key}}/actions/{name}"),
-                move |request: Request| async move {
-                    let context = Context::new(request, panel);
-                    endpoint(&resource, &context, access, required).await
-                },
-            );
+            let handle = move |request: Request| async move {
+                let context = Context::new(request, panel);
+                endpoint(&resource, &context, access, &action).await
+            };
+            if has_results {
+                route.get(
+                    &format!("{base}/actions/{name}/results/{{requestId}}"),
+                    handle.clone(),
+                );
+            }
+            route.post(&format!("{base}/{{key}}/actions/{name}"), handle);
         }
         for (path, endpoint) in api.settings.routes(&base, self.list.is_some()) {
             let resource = Arc::clone(&self);

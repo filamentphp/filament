@@ -1,0 +1,255 @@
+<?php
+
+namespace Filament\Actions\Concerns;
+
+use Closure;
+use Filament\Actions\ActionReceipt;
+use Filament\Actions\ActionReceipts;
+use Filament\Actions\StaleRecord;
+use Filament\Context;
+use Filament\Resources\Resource;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
+use LogicException;
+use ReflectionMethod;
+
+trait HasActionReceipts
+{
+    protected bool $isRetryable = false;
+
+    protected ?Closure $authorizeResultUsing = null;
+
+    protected ?Closure $resultDataUsing = null;
+
+    private ?string $registeredName = null;
+
+    public function retryable(bool $condition = true): static
+    {
+        $this->ensureReceiptConfigurable();
+        $this->isRetryable = $condition;
+
+        return $this;
+    }
+
+    public function isRetryable(): bool
+    {
+        return $this->isRetryable;
+    }
+
+    /** @internal */
+    public function ensureReceiptConfiguration(): void
+    {
+        if ($this->isRetryable() && ($this->authorizeResultUsing === null || $this->handler === null)) {
+            throw new LogicException('Retryable actions require a handler and explicit result authorization.');
+        }
+    }
+
+    public function authorizeResultUsing(?Closure $callback): static
+    {
+        $this->ensureReceiptConfigurable();
+        $this->authorizeResultUsing = $callback;
+
+        return $this;
+    }
+
+    public function resultDataUsing(?Closure $callback): static
+    {
+        $this->ensureReceiptConfigurable();
+        $this->resultDataUsing = $callback;
+
+        return $this;
+    }
+
+    private function ensureReceiptConfigurable(): void
+    {
+        if ($this->registeredName !== null) {
+            throw new LogicException('Configure receipts on the registered action, not a copy.');
+        }
+    }
+
+    private function pageReceiptKey(Context $context): int | string | null
+    {
+        $model = $this->receiptResource()->getModel();
+        $handler = $this->handler ?? throw new LogicException('Missing action handler.');
+
+        foreach (new ReflectionMethod($handler, '__invoke')->getParameters() as $parameter) {
+            if (! $this->isRecordParameter($parameter)) {
+                continue;
+            }
+
+            $subject = $context->getSubject();
+            $key = $subject instanceof $model && $subject->exists ? $subject->getKey() : null;
+            if (! is_int($key) && ! is_string($key)) {
+                abort(404);
+            }
+
+            return $key;
+        }
+
+        return null;
+    }
+
+    /** @param array<array-key, mixed> $data */
+    public function attempt(int | string | null $key, array $data, string $requestId, ?string $readIdentifier = null): ActionReceipt
+    {
+        [$receipt, $fresh] = $this->claimReceipt($key, $data, $requestId, $readIdentifier);
+
+        if ($fresh) {
+            $started = false;
+            $run = static function (self $action) use ($key, $data, $receipt, &$started): mixed {
+                $started = true;
+
+                return $action->invokeHandler($key, $data, null, $receipt);
+            };
+
+            try {
+                $result = $this->requiresReadIdentifier || $readIdentifier !== null
+                    ? $this->withCurrentRecord($key, null, $readIdentifier, $run)
+                    : $run($this);
+            } catch (StaleRecord $exception) {
+                if (! $started) {
+                    app(ActionReceipts::class)->settle($receipt->id, 'failure');
+                }
+
+                throw $exception;
+            }
+
+            $this->finishReceipt($receipt, $result);
+        }
+
+        return $this->result($requestId);
+    }
+
+    /**
+     * @param array<array-key, mixed> $data
+     * @return array{ActionReceipt, bool}
+     */
+    private function claimReceipt(int | string | null $key, array $data, string $requestId, ?string $readIdentifier, bool $api = false): array
+    {
+        if (! $this->isRetryable()) {
+            throw new LogicException('This action does not support safe retries.');
+        }
+
+        $resource = $this->receiptResource();
+        $identity = $this->receiptIdentity($resource);
+        $identity['target'] = $key === null ? null : (string) $key;
+        $receipts = app(ActionReceipts::class);
+        $record = $this->authorizeReceipt($resource, $key, $requestId, $data);
+
+        if ($key !== null && $record === null) {
+            [$existing] = $receipts->find($identity['scope'], $requestId);
+            abort_if(in_array($existing->outcome, ['unknown', 'accepted'], true), 404);
+        }
+
+        return $receipts->claim($identity, [$api, $readIdentifier, $data], $requestId);
+    }
+
+    private function finishReceipt(ActionReceipt $receipt, mixed $result, string $outcome = 'success'): bool
+    {
+        if (in_array($outcome, ['halt', 'cancel'], true)) {
+            return app(ActionReceipts::class)->settle($receipt->id, $outcome);
+        }
+
+        if ($outcome === 'unknown') {
+            return true;
+        }
+
+        $projection = $this->resultDataUsing === null ? [] : app()->call($this->resultDataUsing, ['result' => $result]);
+        if (! is_array($projection) || array_filter(array_keys($projection), 'is_int') !== []) {
+            throw new LogicException('Action results must be an array of named values.');
+        }
+
+        /** @var array<string, mixed> $projection */
+        return app(ActionReceipts::class)->settle($receipt->id, $outcome, $projection);
+    }
+
+    /** @internal */
+    public function hasResultAuthorization(): bool
+    {
+        return $this->authorizeResultUsing !== null;
+    }
+
+    public function result(string $requestId): ActionReceipt
+    {
+        $resource = $this->receiptResource();
+        $identity = $this->receiptIdentity($resource);
+        [$receipt, $stored] = app(ActionReceipts::class)->find($identity['scope'], $requestId);
+        abort_unless($stored['action'] === $identity['action'] && $stored['resource'] === $identity['resource'], 404);
+        $key = $stored['target'];
+        if (! is_string($key) && $key !== null) {
+            abort(404);
+        }
+
+        $record = $this->authorizeReceipt($resource, $key, $requestId, null);
+        $data = $receipt->data;
+
+        if ($key !== null) {
+            $data = $record === null || $data === [] ? [] : $resource->filterActionResult($record, $data);
+        }
+
+        return new ActionReceipt($requestId, $receipt->outcome, $data);
+    }
+
+    private function receiptResource(): Resource
+    {
+        $this->ensureRegistered?->__invoke(null);
+
+        if ($this->authorizeResultUsing === null || $this->handler === null || $this->resource === null || $this->registeredName === null) {
+            throw new LogicException('Receipts require a registered resource handler with explicit result authorization.');
+        }
+
+        return $this->resource;
+    }
+
+    /** @return array{scope: array<string, mixed>, action: ?string, resource: string} */
+    private function receiptIdentity(Resource $resource): array
+    {
+        $user = Context::currentUser() ?? throw new AuthenticationException;
+        $tenant = request()->attributes->get('filament.tenant');
+        $identifier = $user->getAuthIdentifier();
+        if ((! is_int($identifier) && ! is_string($identifier)) || blank($identifier)) {
+            throw new AuthenticationException;
+        }
+
+        return [
+            'scope' => [
+                'requester' => [Auth::getDefaultDriver(), $user instanceof Model ? $user->getMorphClass() : $user::class, (string) $identifier],
+                'panel' => request()->route('filamentPanel'),
+                'tenant' => $tenant instanceof Model ? [$tenant->getMorphClass(), $tenant->getKey()] : null,
+            ],
+            'resource' => $resource->getSlug(),
+            'action' => $this->registeredName,
+        ];
+    }
+
+    /** @param array<array-key, mixed> | null $data */
+    private function authorizeReceipt(Resource $resource, int | string | null $key, string $requestId, ?array $data): ?Model
+    {
+        // Building the scoped query also verifies tenancy for recordless actions.
+        $query = $resource->scopedQuery();
+        if ($data !== null && $query->getConnection()->transactionLevel() !== 0) {
+            throw new LogicException('Start a retryable action outside the resource transaction.');
+        }
+
+        $query->useWritePdo();
+        $record = $key === null ? null : $query->whereKey($key)->first();
+        $decision = app()->call($this->authorizeResultUsing ?? throw new AuthorizationException, [
+            'user' => Context::currentUser(),
+            'record' => $record,
+            'key' => $key,
+            'requestId' => $requestId,
+            'data' => $data,
+        ]);
+
+        if ($decision instanceof Response) {
+            $decision->authorize();
+        } elseif ($decision !== true) {
+            throw new AuthorizationException;
+        }
+
+        return $record;
+    }
+}

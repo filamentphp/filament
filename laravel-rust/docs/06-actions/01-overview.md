@@ -540,6 +540,103 @@ Direct calls don't run panel middleware or check [`can_access_panel()`](../panel
 
 From a form's `submit_using()` callback, map the validated data in the same way and [map validation errors](#associating-errors-with-inputs) back to the form fields. For ordinary model edits, use [model persistence](../forms/persistence) instead.
 
+### Retrying an action safely
+
+If a caller loses the response to a refund, it can check the original result without issuing a second refund. Enable the `database` feature and run this optional application migration on the default connection before enabling retries:
+
+```rust
+use filament::actions::ActionReceipts;
+use laravel::db::Transaction;
+
+pub async fn migrate(transaction: &mut Transaction<'_>) -> laravel::Result<()> {
+    ActionReceipts::migrate(transaction).await
+}
+```
+
+Use `retryable(true)` on a registered resource action. Use `authorize_result_using()` to check current permissions and any required approval without running the handler:
+
+```rust
+use filament::actions::{Action, ResultContext};
+use filament::resources::{Attribute, Resource};
+use serde_json::{Map, json};
+
+use crate::models::{Project, User};
+
+async fn archive_project(user: &User, mut project: Project) -> laravel::Result<Project> {
+    if !user.editor || project.status != "approved" {
+        return Err(laravel::abort(403));
+    }
+
+    project.update().active(false).await?;
+    Ok(project)
+}
+
+let archive = Action::new("archive")
+    .retryable(true)
+    .record_handler(archive_project)
+    .authorize_result_using(|user: &User, context: ResultContext<'_, Project>| {
+        user.editor && context.record.is_some_and(|project| project.status == "approved")
+    })
+    .result_data_using(|project| Map::from_iter([("active".to_owned(), json!(project.active))]));
+
+let projects = Resource::new(Project::query)
+    .modify_query_using(|user: &User, query| {
+        query.filter(Project::organization_id.eq(user.organization_id))
+    })
+    .attributes([Attribute::new(Project::active)])
+    .actions([&archive]);
+
+let attempt = async |user: &User, id: u64, request_id: &str| {
+    archive.attempt(&projects, user, id, request_id).await
+};
+
+let check = async |user: &User, request_id: &str| {
+    archive.result(&projects, user, request_id).await
+};
+```
+
+Keep authorization and application rules in the handler too. The guard receives the original `key`, the current scoped `record`, the `request_id` and the mapped `data` (the original `meta.input` for an [API attempt](../resources/api#checking-a-retryable-action), `None` for a result lookup). If the record is gone, the guard must explicitly allow access to return even the status.
+
+`result_data_using()` selects the original values to save. For records, only attributes declared on the resource and still readable by the caller are returned. Omit it to save just the outcome.
+
+Put correctable checks in the form or the side-effect-free guard, before Filament claims the request. Filament saves and replays `halt()` and `cancel()` only when returned from `before()`.
+
+A stale read rejected before the handler starts leaves a `failure` receipt. Errors in the handler or `after()` leave the receipt `unknown`, since an external service may already have processed the request.
+
+### Checking the original result
+
+Generate a unique request ID **before** sending the request. Call `attempt()` with the same verified user, ID, target and input to retry, or `result()` to check the outcome without starting a write. For a handler with input, pass the mapped `Serialize` value immediately before the request ID.
+
+Call `attempt()` outside a transaction. To check freshness, call `attempt_with_read_identifier()` with the original read identifier after the request ID. Filament checks freshness only for a new write.
+
+Concurrent callers may see `unknown` until the first request finishes. Changing the action, target, input or read identifier requires a new ID. `run()` doesn't deduplicate requests.
+
+Keep `authorize_result_using()` when you turn retries off with `retryable(false)` so callers can still check existing receipts. Registering a retryable handler without this guard panics. `is_retryable()` reports the flag alone.
+
+The browser checks the receipt after losing a response to a retryable action. It never automatically repeats the write. Receipts don't expire. Deleting one allows the same request to run again.
+
+Retry or read the result in the same panel and verified tenant context as the original request. Direct calls outside a panel have a separate scope, so reusing a panel request ID there can run the action again.
+
+Receipts require a model-backed user. Keep user and tenant model table names, their identifiers and the panel ID stable across deployments. Changing them can make an old request look new.
+
+### Preventing duplicate external effects
+
+Only opt in if the external service can also prevent duplicates. Inside the handler, use `filament::actions::ActionReceipt::receipt_id()` as the provider's idempotency key on every delivery attempt. It returns `None` outside a claimed operation.
+
+Save the server-issued receipt ID in a trusted, durable record **before** sending the request to the provider, outside any transaction that could roll back. The `id` returned to the caller is their request ID, not the provider key.
+
+A database rollback can't undo an external refund. After verifying the provider's response, use the server-issued receipt ID and a confirmation reference to resolve an `unknown` outcome:
+
+```rust
+use filament::actions::ActionReceipts;
+
+async fn confirm_refund(receipt_id: &str, reference: &str) -> laravel::Result<bool> {
+    ActionReceipts::resolve(receipt_id, "success", reference).await
+}
+```
+
+`resolve()` accepts `success`, `failure` or `partialSuccess` and returns `false` if the receipt is no longer unknown. Use `resolve_with_data()` with a fourth argument containing the verified result values to publish. Only call these methods from trusted server code.
+
 ### Running a record action without input
 
 Use `Action::new("archive").record_handler(archive_project)` for a function taking `(&User, Project)`. With `handler()`, the second argument of a two-argument function is application input, not a model loaded by key.

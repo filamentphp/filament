@@ -589,6 +589,81 @@ Outside `runBulk()`, an uncaught `ActionFailed` causes a server error on a page 
 
 Stopping leaves earlier commits intact. A database rollback can't undo external effects. Check an unknown outcome before retrying.
 
+### Retrying an action safely
+
+If a caller loses the response to a refund, it can check the original result without issuing a second refund. Publish the optional receipt migration and run it before enabling retries:
+
+```bash
+php artisan vendor:publish --tag=filament-actions-migrations
+php artisan migrate
+```
+
+Use `retryable()` on a registered resource action. Use `authorizeResultUsing()` to check current permissions and any required approval without running the handler:
+
+```php
+use App\Actions\RenameProject;
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\Action;
+
+Action::make('rename')
+    ->retryable()
+    ->authorizeResultUsing(static fn (User $user, ?Project $record): bool =>
+        $record !== null && $user->can('update', $record))
+    ->resultDataUsing(static fn (Project $result): array => ['name' => $result->name])
+    ->action(RenameProject::class);
+```
+
+Keep authorization and application rules in the handler too. The guard receives the original `$key`, the current scoped `$record` or `null`, the `$requestId` and the submitted `$data` (`null` for a result lookup). For [HTTP requests](../resources/api#checking-a-retryable-action), this is the input before validation and mapping. If the record is gone, the guard must explicitly allow access to return even the status.
+
+Put checks the user can correct in form validation or the guard. Filament saves and replays `halt()` and `cancel()` from `before()`. Once the handler starts, an exception or a stop in `after()` leaves the outcome unknown because an external effect may already have happened.
+
+`resultDataUsing()` selects the original values to save. For a record, Filament returns only declared resource attributes the caller can still read. For actions without a record, the guard controls access to all selected values. Omit the projection to save just the outcome.
+
+### Checking the original result
+
+Generate a unique request ID **before** sending the request. Call `attempt()` with the same ID, target and input to retry, or `result()` to check the outcome without starting a write:
+
+```php
+use Filament\Actions\ActionReceipt;
+use Filament\Resources\Resource;
+
+function renameProject(Resource $projects, int $id, string $requestId): ActionReceipt
+{
+    return $projects->getAction('rename')->attempt($id, ['name' => 'Spring'], $requestId);
+}
+
+function checkRename(Resource $projects, string $requestId): ActionReceipt
+{
+    return $projects->getAction('rename')->result($requestId);
+}
+```
+
+`attempt()` claims the ID before the handler runs. Call it outside a transaction. Concurrent callers may see `unknown` until the first request finishes. If the action requires a read identifier, pass it as the fourth argument to `attempt()`. Use a new ID for a different action, target, input or read identifier. `run()` doesn't deduplicate requests.
+
+Retry and check the result as the same signed-in user, in the same panel and verified tenant. A direct call outside the panel is a separate request even with the same ID. Keep `authorizeResultUsing()` when you turn retries off with `retryable(false)` so callers can still check existing receipts.
+
+The browser checks the receipt after losing a response to a retryable action. It never automatically repeats the write. Receipts don't expire. Deleting one allows the same request to run again.
+
+Keep the authentication guard, user and tenant identifiers, model morph names and panel ID stable across deployments. Changing them can make an old request look new. If you must change them, migrate the receipt identities and request keys before allowing retries.
+
+### Preventing duplicate external effects
+
+Only opt in if the external service can also prevent duplicates. Request `string $receiptId` in the handler, save it before delivery and send it as the provider's idempotency key on every delivery attempt. This server-issued ID is separate from the caller's request ID returned by `result()`. A database rollback can't undo an external refund.
+
+If the provider doesn't respond, don't assume the refund failed. After verifying the provider's response, use the server-issued receipt ID and a confirmation reference to resolve an `unknown` outcome:
+
+```php
+use Filament\Actions\ActionReceipts;
+
+function confirmRefund(string $receiptId, string $reference, int $amount): bool
+{
+    return app(ActionReceipts::class)->resolve($receiptId, 'success', $reference, ['refunded' => $amount]);
+}
+```
+
+`resolve()` accepts `success`, `failure` or `partialSuccess` and returns `false` if the receipt is no longer unknown. Only call it from trusted server code.
+
 ### Calling an action from a form
 
 If your form calls the project name `title`, pass it as `name` and [map validation errors](#associating-errors-with-inputs) back to `title`. Use a `void` callback to keep the returned project on the server:

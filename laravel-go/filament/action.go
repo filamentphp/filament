@@ -13,7 +13,27 @@ import (
 )
 
 // Action is the builder shared by actions.NewAction and account page links.
-type Action struct{ ActionBase[*Action] }
+type Action struct {
+	ActionBase[*Action]
+	registered bool
+}
+
+// Retryable enables durable attempts for a registered handler with result authorization.
+func (a *Action) Retryable(enabled bool) *Action {
+	a.checkReceiptSettings()
+	a.retryable = enabled
+
+	return a
+}
+
+// IsRetryable reports whether the action opts into durable attempts.
+func (a *Action) IsRetryable() bool { return a.retryable }
+
+func (a *Action) checkReceiptSettings() {
+	if a.registered {
+		panic("filament: configure receipts before registering the action")
+	}
+}
 
 // NewAction uses its local key as the source of its default label.
 func NewAction(key string) *Action {
@@ -80,6 +100,8 @@ type ActionBase[Self any] struct {
 	recordBinding                                   *recordBinding
 	api                                             *ActionAPI
 	requiresReadIdentifier                          bool
+	retryable                                       bool
+	receipts                                        *receiptMethods
 	submit                                          any
 	refreshForm                                     any
 	refreshOnly                                     []string
@@ -295,8 +317,12 @@ func (a *ActionBase[Self]) FailureRedirectURL[V textSetting](url V) Self {
 // Action replaces the operation. Use NewWriteMethod for a draft edit, NewMethod
 // for a read. A form requires a write.
 func (a *ActionBase[Self]) Action(handler Method) Self {
+	if a.isRegistered != nil {
+		a.retryable = false
+	}
 	a.isRegistered = nil
 	a.recordBinding = nil
+	a.receipts = nil
 	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
 	return a.self
@@ -439,6 +465,9 @@ func (a *ActionBase[Self]) Node() Node { return Node{Type: "button"} }
 // Methods never exposes a direct route around validation of a required form.
 func (a *ActionBase[Self]) Methods() map[string]Method {
 	methods := map[string]Method{}
+	if a.receipts != nil {
+		methods["actionResult"] = a.receipts.result
+	}
 	if a.validateParent && a.handler.writes && a.opensModal() {
 		// The form runs validation before invoking the method, without executing the action.
 		methods["validateParentForm"] = Method{writes: true, call: func(*Context, map[string]any) (any, error) { return nil, nil }}
@@ -484,6 +513,9 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 		maps.Copy(arguments, defaults)
 		arguments["readIdentifier"] = identifier
 		props["arguments"] = arguments
+	}
+	if a.retryable && a.receipts != nil {
+		props["retryable"] = true
 	}
 	maps.Copy(props, triggerProps(trigger))
 	if a.icon.dynamic() || icon != "" {

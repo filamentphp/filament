@@ -25,6 +25,7 @@ export function ModalSurface({
     content,
     contentClassName,
     feedback,
+    completed,
     submitBlocked,
     children,
     trigger,
@@ -42,6 +43,7 @@ export function ModalSurface({
     content: SurfaceContent | null
     contentClassName?: string
     feedback?: string
+    completed?: boolean
     submitBlocked?: boolean
     children?: ReactNode
     trigger?: ReactElement
@@ -125,8 +127,15 @@ export function ModalSurface({
                         </fieldset>
                     )}
                     {feedback && (
-                        <p className="fi-modal-error" role="alert">
-                            {feedback}
+                        <p
+                            className={
+                                completed
+                                    ? 'fi-fo-actions-message'
+                                    : 'fi-modal-error'
+                            }
+                            role={completed ? 'status' : 'alert'}
+                        >
+                            {completed ? <bdi>{feedback}</bdi> : feedback}
                         </p>
                     )}
                     <OperationScopeContext.Provider value={{ busy: pending }}>

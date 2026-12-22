@@ -4,6 +4,7 @@ namespace Filament\Actions\Concerns;
 
 use Closure;
 use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionReceipts;
 use Filament\Actions\ActionResult;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
@@ -161,12 +162,18 @@ trait RunsActions
     {
         if ($this->handler !== null) {
             $this->ensureRegistered?->__invoke($context);
+            // A delayed retry must not fall through to an ordinary write.
+            abort_if(! $this->isRetryable() && isset($arguments['requestId']), 409);
 
             if ($this->requiresReadIdentifier || array_key_exists('readIdentifier', $arguments)) {
                 $identifier = $arguments['readIdentifier'] ?? null;
                 unset($arguments['readIdentifier']);
 
                 try {
+                    if ($this->isRetryable()) {
+                        return $this->executeChecked($context, $arguments, $data, is_string($identifier) ? $identifier : '');
+                    }
+
                     return $this->withCurrentRecord(null, $context, is_string($identifier) ? $identifier : '', static fn (self $action): mixed => $action->executeChecked($context, $arguments, $data));
                 } catch (StaleRecord $exception) {
                     throw new ActionInterrupted('failure', true, $exception->getMessage());
@@ -181,7 +188,7 @@ trait RunsActions
      * @param  array<string, mixed>  $arguments
      * @param  array<array-key, mixed>  $data
      */
-    private function executeChecked(Context $context, array $arguments, array $data): mixed
+    private function executeChecked(Context $context, array $arguments, array $data, ?string $identifier = null): mixed
     {
         if ($this->validatesParentForm && $context->getParentData() === null) {
             throw new LogicException('validateParentForm() requires a writing action inside a form.');
@@ -203,10 +210,41 @@ trait RunsActions
             abort_if(RateLimiter::increment($key, $this->decaySeconds) > $maxAttempts, 429);
         }
 
-        $run = static function () use ($action, $context, $arguments, $parameters): mixed {
+        $receipt = null;
+        $target = null;
+        if ($this->isRetryable()) {
+            $requestId = $arguments['requestId'] ?? null;
+            if (! is_string($requestId)) {
+                abort(422);
+            }
+
+            $target = $action->pageReceiptKey($context);
+            [$receipt, $fresh] = $action->claimReceipt($target, $data, $requestId, $identifier);
+
+            if (! $fresh) {
+                $outcome = $action->result($requestId)->outcome;
+
+                return match ($outcome) {
+                    'success' => null,
+                    'halt', 'cancel' => throw new ActionInterrupted($outcome, false),
+                    'failure' => throw new ActionInterrupted('failure', false, 'The action did not complete.'),
+                    'partialSuccess' => throw new ActionInterrupted('partialSuccess', false, 'The action completed in part.'),
+                    default => throw new ActionInterrupted('unknown', false, 'Check the result before continuing.'),
+                };
+            }
+        }
+
+        $started = false;
+        $handlerResult = null;
+        $run = static function (self $action) use ($context, $arguments, $parameters, $receipt, $target, &$started, &$handlerResult): mixed {
+            $parameters['action'] = $action;
             $action->evaluate($action->before, $context, $parameters);
+            $started = true;
             $isShared = $action->handler !== null;
-            $result = $action->action?->call($context, $arguments, $action, $parameters);
+            $result = $receipt === null
+                ? $action->action?->call($context, $arguments, $action, $parameters)
+                : $action->invokeHandler($target, $parameters['data'], null, $receipt);
+            $handlerResult = $result;
             $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
 
             if ($action->feedback !== null) {
@@ -221,9 +259,43 @@ trait RunsActions
             return $action->replacement === null ? $result : new ActionResult($result, $action->replacement);
         };
 
-        $result = ($this->usesDatabaseTransaction !== false && $action->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters))
-            ? $action->runInTransaction($run)
-            : $run();
+        try {
+            try {
+                if ($identifier !== null) {
+                    $result = $action->withCurrentRecord($target, null, $identifier, $run);
+                } elseif ($this->usesDatabaseTransaction !== false && $action->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters)) {
+                    $result = $action->runInTransaction(static fn (): mixed => $run($action));
+                } else {
+                    $result = $run($action);
+                }
+            } catch (StaleRecord $exception) {
+                if ($started || $receipt === null) {
+                    throw $exception;
+                }
+
+                app(ActionReceipts::class)->settle($receipt->id, 'failure');
+                $receipt = null;
+                $result = new ActionInterrupted('failure', true, $exception->getMessage());
+            } catch (ActionInterrupted $interruption) {
+                $result = $interruption;
+            }
+
+            if ($receipt !== null && $started && $result instanceof ActionInterrupted && in_array($result->outcome, ['halt', 'cancel'], true)) {
+                $result = new ActionInterrupted('unknown', false, 'Check the result before continuing.');
+            }
+
+            if ($receipt !== null && ! $action->finishReceipt($receipt, $handlerResult, $result instanceof ActionInterrupted ? $result->outcome : 'success')) {
+                throw new LogicException('The action receipt was already resolved.');
+            }
+        } catch (Throwable $exception) {
+            if ($receipt === null) {
+                throw $exception;
+            }
+
+            report($exception);
+
+            throw new ActionInterrupted('unknown', false, 'Check the result before continuing.');
+        }
 
         if ($result instanceof ActionInterrupted) {
             throw $result;

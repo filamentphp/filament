@@ -15,9 +15,12 @@ use serde_json::{Map, Value, json};
 
 #[cfg(feature = "database")]
 use super::handle::RecordBinding;
+use super::handle::Signature;
+#[cfg(feature = "database")]
+use super::receipts::BoundReceipts;
 use super::{ActionHandle, Actions, Handler, RegisteredAction};
 #[cfg(feature = "database")]
-use crate::context::ActionStop;
+use crate::context::{ActionState, ActionStop};
 use crate::expression::Operand;
 use crate::forms::Form;
 use crate::props::{Prop, Props, default_label, non_empty};
@@ -36,6 +39,8 @@ struct Lifecycle {
     validate_parent: bool,
     #[cfg(feature = "database")]
     transaction: bool,
+    #[cfg(feature = "database")]
+    receipts: Option<BoundReceipts>,
 }
 
 impl Lifecycle {
@@ -84,36 +89,9 @@ impl Lifecycle {
 
                         Ok::<_, laravel::Error>((response, mem::take(&mut *lock(&action))))
                     };
-                    #[cfg(not(feature = "database"))]
-                    let (mut response, state) = execute.await?;
                     #[cfg(feature = "database")]
-                    let (mut response, state) = if lifecycle.transaction {
-                        let mut completed = false;
-                        let result = db::transaction(async |_| {
-                            let (response, state) = execute.await?;
-                            // Roll back only if the action needs the unencodable result.
-                            if state.feedback.is_none()
-                                && let Some(error) = state.serialization_error
-                            {
-                                return Err(error.into());
-                            }
-                            completed = true;
-                            Ok((response, state))
-                        })
-                        .await;
-                        // Report commit errors at the submitting surface, not its owner.
-                        if completed && let Err(error) = result {
-                            laravel::report(error);
-                            return Err(ActionStop::Unknown(
-                                "Check the result before continuing.".to_owned(),
-                            )
-                            .into());
-                        }
-                        result?
-                    } else {
-                        execute.await?
-                    };
-
+                    let execute = lifecycle.execute(execute);
+                    let (mut response, state) = execute.await?;
                     let Some(feedback) = state.feedback else {
                         // Only direct actions need this fallback; a submitted form tracks its own save.
                         if !validated && method.mode.writes() {
@@ -162,6 +140,38 @@ impl Lifecycle {
                 result
             })
         });
+    }
+
+    #[cfg(feature = "database")]
+    async fn execute<R: Send>(
+        &self,
+        execute: impl Future<Output = laravel::Result<(R, ActionState)>> + Send,
+    ) -> laravel::Result<(R, ActionState)> {
+        if self.transaction {
+            let mut completed = false;
+            let result = db::transaction(async |_| {
+                let (response, state) = execute.await?;
+                // Roll back only if the action needs the unencodable result.
+                if state.feedback.is_none()
+                    && let Some(error) = state.serialization_error
+                {
+                    return Err(error.into());
+                }
+                completed = true;
+                Ok((response, state))
+            })
+            .await;
+            // Report commit errors at the submitting surface, not its owner.
+            if completed && let Err(error) = result {
+                laravel::report(error);
+                return Err(
+                    ActionStop::Unknown("Check the result before continuing.".to_owned()).into(),
+                );
+            }
+            result
+        } else {
+            execute.await
+        }
     }
 }
 
@@ -305,10 +315,16 @@ pub struct Action {
     #[cfg(feature = "database")]
     pub(crate) api: Option<crate::subject::Instance>,
     #[cfg(feature = "database")]
+    pub(crate) result_guard: Option<crate::subject::Instance>,
+    #[cfg(feature = "database")]
+    pub(super) result_projection: Option<crate::subject::Instance>,
+    #[cfg(feature = "database")]
     pub(super) record: Option<RecordBinding>,
     #[cfg(feature = "database")]
     pub(crate) requires_read_identifier: bool,
     component: CustomComponent,
+    #[cfg(feature = "database")]
+    pub(super) retryable: bool,
     triggers: Box<Triggers>,
     settings: Box<ActionSettings>,
     lifecycle: Box<Lifecycle>,
@@ -358,10 +374,16 @@ impl Action {
             #[cfg(feature = "database")]
             api: None,
             #[cfg(feature = "database")]
+            result_guard: None,
+            #[cfg(feature = "database")]
+            result_projection: None,
+            #[cfg(feature = "database")]
             record: None,
             #[cfg(feature = "database")]
             requires_read_identifier: false,
             label: default_label(&name).into(),
+            #[cfg(feature = "database")]
+            retryable: false,
             component: CustomComponent::new("button", ())
                 .key(name)
                 .with_action_behavior(),
@@ -394,6 +416,8 @@ impl Action {
         #[cfg(feature = "database")]
         Self {
             api: None,
+            result_guard: None,
+            result_projection: None,
             requires_read_identifier: false,
             ..self.clone()
         }
@@ -403,6 +427,8 @@ impl Action {
         #[cfg(feature = "database")]
         {
             self.api = None;
+            self.result_guard = None;
+            self.result_projection = None;
             self.record = None;
             self.requires_read_identifier = false;
         }
@@ -411,9 +437,30 @@ impl Action {
 
     /// Attaches a typed handler for application code. This doesn't expose a browser method.
     #[must_use]
-    pub fn handler<S, F: Handler<S>>(mut self, handler: F) -> ActionHandle<F, S> {
+    pub fn handler<S: Signature, F: Handler<S>>(mut self, handler: F) -> ActionHandle<F, S> {
         self.replace_operation(Some(Operation::Unbound));
         ActionHandle::new(self, handler)
+    }
+
+    /// Enables durable attempts for a registered handler with explicit result authorization.
+    ///
+    /// # Panics
+    /// Panics when called on a bound placement instead of the original action.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn retryable(mut self, enabled: bool) -> Self {
+        assert!(
+            !matches!(self.operation, Some(Operation::Call(_, Call::Shared(_)))),
+            "configure retries on the registered action, not a placement"
+        );
+        self.retryable = enabled;
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn with_receipts(mut self, receipts: BoundReceipts) -> Self {
+        self.lifecycle.receipts = Some(receipts);
+        self
     }
 
     /// Attaches a handler whose second argument is a scoped record, not application input.
@@ -893,6 +940,26 @@ impl Action {
         if let Some(paths) = self.reset_form_after_submit.take() {
             props = props.insert("resetFormAfterSubmit", paths);
         }
+        #[cfg(feature = "database")]
+        {
+            if matches!(self.operation, Some(Operation::Call(_, Call::Shared(_))))
+                && let Some(receipts) = &self.lifecycle.receipts
+            {
+                self.component
+                    .methods
+                    .insert("actionResult".to_owned(), receipts.result.clone());
+                if self.retryable {
+                    props = props.insert("retryable", true);
+                }
+            } else if self.retryable {
+                return Err(
+                    "retryable actions require a registered resource handler with authorize_result_using()",
+                );
+            }
+            if !self.retryable {
+                self.lifecycle.receipts = None;
+            }
+        }
         if let Some(refresh) = &self.component.action_node().refresh_form {
             if matches!(
                 self.operation,
@@ -983,21 +1050,30 @@ impl Action {
         }
     }
 
-    fn configure_operation(&mut self) -> Result<(), &'static str> {
-        self.reject_browser_modal()?;
+    fn configure_call(&mut self) {
         if let Some(Operation::Call(method, call)) = &mut self.operation {
-            *method = mem::take(&mut self.lifecycle).wrap(
-                method.clone(),
-                self.schema.is_some(),
-                call.clone(),
-            );
+            let validated = self.schema.is_some();
+            #[cfg(feature = "database")]
+            let receipts = self.lifecycle.receipts.take();
+            #[cfg(feature = "database")]
+            let limit = receipts.as_ref().and_then(|_| self.lifecycle.limit.take());
+            *method = mem::take(&mut self.lifecycle).wrap(method.clone(), validated, call.clone());
             #[cfg(feature = "database")]
             if let Some(record) = &self.record {
-                *method = (record.wrap)(method.clone(), self.schema.is_some());
+                *method = (record.wrap)(method.clone(), validated);
+            }
+            #[cfg(feature = "database")]
+            if let Call::Shared(registered) = call {
+                BoundReceipts::wrap(method, receipts, validated, Arc::clone(registered), limit);
             }
             #[cfg(feature = "database")]
             Lifecycle::settle(method);
         }
+    }
+
+    fn configure_operation(&mut self) -> Result<(), &'static str> {
+        self.reject_browser_modal()?;
+        self.configure_call();
         if let Some(schema) = self.schema.take() {
             self.requires_confirmation = None;
             let modal = self.component.surfaces.modal();

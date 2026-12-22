@@ -496,6 +496,20 @@ class Resource
         return $query->whereKey($key)->firstOrFail([$query->qualifyColumn('*')]);
     }
 
+    /**
+     * @internal
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public function filterActionResult(Model $record, array $data): array
+    {
+        if (! $this->canViewAny() || ! $this->canView($record)) {
+            return [];
+        }
+
+        return array_intersect_key($data, $this->getReadableAttributes($record, array_keys($data)));
+    }
+
     /** @param list<string> | null $only */
     public function find(int | string $key, ?array $only = null): ?Record
     {

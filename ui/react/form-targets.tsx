@@ -65,8 +65,10 @@ interface Targets {
     schema?: SchemaComponent[]
     directPending: boolean
     setDirectPending: (pending: boolean) => void
-    getBlock: (key: string) => { message?: string } | undefined
-    block: (key: string, message?: string) => void
+    getBlock: (
+        key: string,
+    ) => { message?: string; completed?: boolean } | undefined
+    block: (key: string, message?: string, completed?: boolean) => void
 }
 
 export const FormTargetsContext = createContext<Targets | null>(null)
@@ -209,7 +211,7 @@ export function FormTargets({
     // Remounting a form or action doesn't make the last write safe to repeat.
     // Scope page-owned blocks by dialog so siblings can reuse local keys.
     const [blocks, update] = useState(
-        () => new Map<string, { message?: string }>(),
+        () => new Map<string, { message?: string; completed?: boolean }>(),
     )
     const targets = useMemo<Targets>(() => {
         const path = (key: string) => `${owner}:${key}`
@@ -225,11 +227,11 @@ export function FormTargets({
             setDirectPending,
             getBlock: (key) =>
                 surrounding ? surrounding.getBlock(path(key)) : blocks.get(key),
-            block: (key, message) =>
+            block: (key, message, completed) =>
                 surrounding
-                    ? surrounding.block(path(key), message)
+                    ? surrounding.block(path(key), message, completed)
                     : update((current) =>
-                          new Map(current).set(key, { message }),
+                          new Map(current).set(key, { message, completed }),
                       ),
         }
     }, [

@@ -14,6 +14,14 @@ use crate::subject::{Replacement, Scope};
 use crate::tree::{Memo, lock};
 use crate::upload::UploadTarget;
 
+#[cfg(feature = "database")]
+#[derive(Debug, Default)]
+pub(crate) struct ReceiptState {
+    pub(crate) target: Option<Value>,
+    pub(crate) handler_started: bool,
+    pub(crate) data: Map<String, Value>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct ActionState {
     pub(crate) replacement: Option<Value>,
@@ -35,7 +43,7 @@ impl ActionStop {
         matches!(self, Self::PartialSuccess(_) | Self::Unknown(_))
     }
 
-    fn feedback(&self) -> (&'static str, &str) {
+    pub(crate) fn feedback(&self) -> (&'static str, &str) {
         match self {
             Self::Halt => ("halt", ""),
             Self::Cancel => ("cancel", ""),
@@ -187,6 +195,8 @@ pub struct Context {
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
     pub(crate) replacement: Option<Replacement>,
     pub(crate) action: Option<Arc<Mutex<ActionState>>>,
+    #[cfg(feature = "database")]
+    pub(crate) receipt: Option<Arc<Mutex<ReceiptState>>>,
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
     /// Whether display projections are inside an automatic refresh's read-only subtree.
@@ -242,6 +252,8 @@ impl Context {
             item_scopes: Arc::default(),
             replacement: None,
             action: None,
+            #[cfg(feature = "database")]
+            receipt: None,
             entry_scope: EntryScope::default(),
             entry_state: None,
             requires_read_only: false,

@@ -11,7 +11,7 @@ import {
     row,
     SchemaStory,
 } from './support/schema'
-import { delay } from './support/server'
+import { delay, type MethodRequest } from './support/server'
 
 const triggers = ['button', 'link', 'iconButton', 'badge'] as const
 const sizes = ['xs', 'sm', 'md', 'lg', 'xl'] as const
@@ -63,6 +63,16 @@ type Story = StoryObj<typeof meta>
  * story's server, which takes a moment, so the pending state shows.
  */
 export const Playground: Story = {}
+
+export const LostResponse: Story = {
+    args: { retryable: true },
+    parameters: {
+        server: async ({ method, arguments: args }: MethodRequest) =>
+            method === 'actionResult'
+                ? { result: { id: args.requestId, outcome: 'success' } }
+                : { result: null, outcome: 'unknown' },
+    },
+}
 
 /** The same action drawn as each `trigger`. */
 export const Triggers: Story = {

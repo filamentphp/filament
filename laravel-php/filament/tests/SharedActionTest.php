@@ -11,6 +11,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Http\JsonApi;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Attribute;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Modal;
@@ -224,6 +225,63 @@ it('runs the same project action over HTTP and rejects stale modal submissions',
     expect(fn () => $button->requiresReadIdentifier(false))->toThrow(LogicException::class, 'before registering');
 });
 
+it('checks an HTTP receipt against current access without repeating a stale write', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    $this->actingAs($this->editor);
+    $calls = 0;
+    Project::saved(static function () use (&$calls): void {
+        $calls++;
+    });
+    $rename = $this->projects->getActions()[0];
+    $this->projects->authorizeRecordUsing(static fn (): bool => true)
+        ->attributes([Attribute::make('name'), Attribute::make('id')])
+        ->api()
+        ->readIdentifierUsing(static fn (Project $record): string => $record->name)
+        ->actions([
+            $rename->requiresReadIdentifier()->retryable()
+                ->authorizeResultUsing(static function (User $user, ?array $data, string $requestId): bool {
+                    if ($data === null && $requestId === 'broken-read') {
+                        throw ValidationException::withMessages(['name' => 'Failed to check result.']);
+                    }
+
+                    return $user->editor;
+                })
+                ->resultDataUsing(static fn (Project $result): array => ['name' => $result->name, 'id' => $result->getKey()])
+                ->api(static fn (ActionApi $api) => $api->input(['display_name' => 'name'])),
+        ]);
+    Panel::make('studio')->resources([$this->projects])->register();
+    $url = '/api/studio/projects/42';
+    $results = '/api/studio/projects/actions/rename/results/';
+    $read = fn () => $this->get($url)->assertOk()->json('data.meta.readIdentifier');
+    $original = $read();
+    $post = fn (array $meta) => $this->postJson($url . '/actions/rename', ['meta' => $meta], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE]);
+    $post(['input' => (object) []])->assertBadRequest();
+    $post(['input' => (object) [], 'requestId' => 'bad/id'])->assertBadRequest();
+
+    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/api-receipts.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
+        $response = $case['method'] === 'GET' ? $this->get($results . $case['requestId']) : $post([
+            'input' => $case['input'],
+            'requestId' => $case['requestId'],
+            'readIdentifier' => $case['identifier'] === 'original' ? $original : $read(),
+        ]);
+        $response->assertStatus($case['status']);
+        if (isset($case['outcome'])) {
+            $response->assertJsonPath('meta.outcome', $case['outcome'])->assertJsonPath('meta.result', $case['result'] ?? null);
+        }
+    }
+
+    $this->editor->editor = false;
+    $this->get($results . 'rename-1')->assertForbidden();
+    $post(['input' => ['display_name' => ' Spring '], 'requestId' => 'rename-1', 'readIdentifier' => $original])->assertForbidden();
+    expect($calls)->toBe(1)->and(DB::table('projects')->value('name'))->toBe('Spring');
+
+    $this->editor->editor = true;
+    $meta = ['input' => ['display_name' => 'Winter'], 'requestId' => 'broken-read', 'readIdentifier' => $read()];
+    $post($meta)->assertStatus(500)->assertJsonPath('meta.outcome', 'unknown');
+    $post($meta)->assertStatus(500)->assertJsonPath('meta.outcome', 'unknown');
+    expect($calls)->toBe(2)->and(DB::table('projects')->value('name'))->toBe('Winter');
+});
+
 it('locks the project on the connection selected by the resource', function (): void {
     $this->actingAs($this->editor);
     config(['database.connections.organization' => ['driver' => 'sqlite', 'database' => ':memory:']]);
@@ -248,6 +306,14 @@ it('locks the project on the connection selected by the resource', function (): 
     $projects->getAction('rename')->run(42, ['name' => 'Changed'], $identifier);
     expect($connection->table('projects')->value('name'))->toBe('Changed')
         ->and(DB::table('projects')->value('name'))->toBe('Original');
+
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    $projects->actions([$projects->getActions()[0]->retryable()->authorizeResultUsing(static fn (): bool => true)]);
+    $connection->transaction(function () use ($projects): void {
+        expect(fn () => $projects->getAction('rename')->attempt(42, ['name' => 'Uncommitted'], 'nested'))
+            ->toThrow(LogicException::class, 'outside the resource transaction');
+    });
+    expect(DB::table('filament_action_receipts')->count())->toBe(0);
 });
 
 it('keeps HTTP input and outcomes independent of UI hooks and never repeats an uncertain write', function (): void {

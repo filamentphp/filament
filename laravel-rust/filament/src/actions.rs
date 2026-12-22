@@ -7,6 +7,8 @@ mod api;
 #[cfg(feature = "database")]
 mod bulk;
 mod handle;
+#[cfg(feature = "database")]
+mod receipts;
 
 pub use action::{Action, FormFill, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
@@ -18,6 +20,8 @@ pub(crate) use api::{ActionResponse, Endpoint};
 pub use bulk::{ActionFailed, BulkResult, BulkStatus, RunBulk};
 pub(crate) use handle::Actions;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
+#[cfg(feature = "database")]
+pub use receipts::{ActionReceipt, ActionReceipts, ResultContext};
 
 /// Adds the methods that choose how an action or an action group is drawn.
 macro_rules! trigger_methods {

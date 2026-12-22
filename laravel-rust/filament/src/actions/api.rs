@@ -6,11 +6,13 @@ use laravel::OrAbort;
 use laravel::http::{IntoResponse, Json, Response, header};
 use laravel::model::Model;
 use laravel::validation::InvalidInput;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use super::handle::UiHandler;
-use super::{Action, ActionHandle};
+use super::receipts::{Attempt, Claim, RECEIPT_ID, Target, settle, valid_id};
+use super::{Action, ActionHandle, ActionReceipt};
 use crate::Context;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 use crate::resources::{MEDIA_TYPE, Resource};
@@ -37,7 +39,7 @@ pub(crate) type Endpoint<M, A> = Box<
             &'a Resource<M, A>,
             &'a Context,
             ResolveAccess<A>,
-            bool,
+            &'a Action,
         ) -> BoxFuture<'a, Response>
         + Send
         + Sync,
@@ -197,7 +199,9 @@ impl<I, R> ActionApi<I, R> {
     fn respond(&self, context: &Context, result: laravel::Result<R>) -> laravel::Result<Response> {
         match result {
             // Projection errors can follow a commit, even if the mapper returned InvalidInput.
-            Ok(result) => Ok(self.project(context, &result).unwrap_or_else(unknown)),
+            Ok(result) => Ok(self
+                .project(context, &result)
+                .map_or_else(unknown, |meta| response(200, json!({"meta":meta})))),
             Err(error) if error.is::<StaleRecord>() => Ok(response(
                 409,
                 json!({
@@ -213,7 +217,7 @@ impl<I, R> ActionApi<I, R> {
         }
     }
 
-    fn project(&self, context: &Context, result: &R) -> laravel::Result<Response> {
+    fn project(&self, context: &Context, result: &R) -> laravel::Result<Value> {
         let mut meta = json!({"outcome":"success"});
         if let Some(project) = &self.result {
             let mut context = context.clone();
@@ -227,7 +231,29 @@ impl<I, R> ActionApi<I, R> {
                 feedback.write_to(&mut meta);
             }
         }
-        Ok(response(200, json!({"meta":meta})))
+        Ok(meta)
+    }
+
+    async fn settle_result(
+        &self,
+        context: &Context,
+        action: &Action,
+        id: &str,
+        result: R,
+    ) -> laravel::Result<()>
+    where
+        R: 'static,
+    {
+        // The API mapper can report feedback, but only the receipt projection may publish data.
+        let meta = self.project(context, &result)?;
+        let outcome = meta["outcome"].as_str().expect("action outcome");
+        if outcome != "unknown" {
+            let data = action
+                .projection::<R>()
+                .map_or_else(Map::new, |project| project(&result));
+            settle(id, "unknown", outcome, &data, None).await?;
+        }
+        Ok(())
     }
 
     fn invalid(&self, invalid: &InvalidInput) -> Response {
@@ -290,7 +316,7 @@ impl<I, R, F: FnOnce(ActionApi<I, R>) -> ActionApi<I, R>> Configuration<I, R> fo
     }
 }
 
-impl<F, A: Send + Sync + 'static, M: Model, Args, R: Send + 'static>
+impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
     ActionHandle<F, ((A, M), Args, R)>
 {
     /// Publishes the handler on a resource with its API enabled. `false` removes all settings.
@@ -310,28 +336,92 @@ impl<F, A: Send + Sync + 'static, M: Model, Args, R: Send + 'static>
             let form = api.prepare(action);
             let api = Arc::new(api);
             let handler = Arc::clone(&self.handler);
-            let endpoint: Endpoint<M, A> = Box::new(move |resource, context, resolve, required| {
+            let endpoint: Endpoint<M, A> = Box::new(move |resource, context, resolve, action| {
                 let (handler, form, api) = (Arc::clone(&handler), form.clone(), Arc::clone(&api));
                 Box::pin(async move {
                     let request = context.request();
-                    let key = request.route_as("key")?;
-                    let (input, identifier) = document(context)?;
                     let access = resolve(context).await?;
+                    let respond = |mut receipt: ActionReceipt| {
+                        resource.filter_api_result(&mut receipt.data)?;
+                        let mut meta = json!({"outcome":receipt.outcome});
+                        if !receipt.data.is_empty() {
+                            meta["result"] = Value::Object(receipt.data);
+                        }
+                        Ok(response(200, json!({"meta":meta})))
+                    };
+                    if let Some(id) = request.route("requestId") {
+                        if !valid_id(id) || request.uri().query().is_some() {
+                            return Err(laravel::abort(400));
+                        }
+                        let attempt = Attempt::new(
+                            resource,
+                            &*access,
+                            Target::Record(action.guard()?),
+                            action.name(),
+                            id,
+                        )?;
+                        return respond(attempt.read(None).await?);
+                    }
+                    let key: M::Key = request.route_as("key")?;
+                    let Document {
+                        input,
+                        identifier,
+                        request_id,
+                    } = document(context, action.retryable)?;
+                    let claim = if let Some(request_id) = &request_id {
+                        let mut attempt = Attempt::new(
+                            resource,
+                            &*access,
+                            Target::Record(action.guard()?),
+                            action.name(),
+                            request_id,
+                        )?
+                        .with_identifier(identifier.as_deref());
+                        attempt.api = true;
+                        match attempt
+                            .claim(Some(key.clone()), Value::Object(input.clone()))
+                            .await?
+                        {
+                            Claim::Replay(receipt) => return respond(receipt),
+                            Claim::New(id) => Some((attempt, id)),
+                        }
+                    } else {
+                        None
+                    };
+                    let mut started = false;
                     let result = resource
                         .action_transaction(
                             &access,
                             key,
-                            required,
+                            action.requires_read_identifier,
                             identifier.as_deref(),
                             None,
                             async |model| {
                                 let bound = context.for_record(Some(model.clone()));
                                 let input = api.validate(bound, form.as_ref(), input).await?;
-                                handler.invoke(&access, (model,), input).await
+                                started = true;
+                                let run = handler.invoke(&access, (model,), input);
+                                RECEIPT_ID
+                                    .scope(claim.as_ref().map(|(_, id)| id.clone()), run)
+                                    .await
                             },
                         )
                         .await;
-                    api.respond(context, result)
+                    let Some((attempt, id)) = claim else {
+                        return api.respond(context, result);
+                    };
+                    let result = match result {
+                        Err(error) if started => return Ok(unknown(error)),
+                        Err(error) => {
+                            settle(&id, "unknown", "failure", &Map::new(), None).await?;
+                            return api.respond(context, Err(error));
+                        }
+                        Ok(result) => result,
+                    };
+                    if let Err(error) = api.settle_result(context, action, &id, result).await {
+                        return Ok(unknown(error));
+                    }
+                    respond(attempt.read(None).await?)
                 })
             });
             Arc::new(endpoint) as crate::subject::Instance
@@ -340,7 +430,13 @@ impl<F, A: Send + Sync + 'static, M: Model, Args, R: Send + 'static>
     }
 }
 
-fn document(context: &Context) -> laravel::Result<(Map<String, Value>, Option<String>)> {
+struct Document {
+    input: Map<String, Value>,
+    identifier: Option<String>,
+    request_id: Option<String>,
+}
+
+fn document(context: &Context, retryable: bool) -> laravel::Result<Document> {
     let request = context.request();
     let kind = request
         .headers()
@@ -364,10 +460,19 @@ fn document(context: &Context) -> laravel::Result<(Map<String, Value>, Option<St
         None => None,
         _ => return Err(laravel::abort(400)),
     };
+    let request_id = match (retryable, meta.remove("requestId")) {
+        (true, Some(Value::String(id))) if valid_id(&id) => Some(id),
+        (false, None) => None,
+        _ => return Err(laravel::abort(400)),
+    };
     if !body.is_empty() || !meta.is_empty() || request.uri().query().is_some() {
         return Err(laravel::abort(400));
     }
-    Ok((input, identifier))
+    Ok(Document {
+        input,
+        identifier,
+        request_id,
+    })
 }
 
 #[derive(Clone)]

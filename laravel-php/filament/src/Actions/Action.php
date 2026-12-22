@@ -3,6 +3,7 @@
 namespace Filament\Actions;
 
 use Closure;
+use Filament\Actions\Concerns\HasActionReceipts;
 use Filament\Actions\Concerns\RunsActions;
 use Filament\Actions\Concerns\RunsBulkActions;
 use Filament\Context;
@@ -26,9 +27,11 @@ use LogicException;
 use ReflectionAttribute;
 use ReflectionMethod;
 use ReflectionParameter;
+use Throwable;
 
 class Action extends ActionTrigger
 {
+    use HasActionReceipts;
     use RunsActions;
     use RunsBulkActions;
 
@@ -403,6 +406,10 @@ class Action extends ActionTrigger
 
     private function clearOperation(): void
     {
+        if ($this->isRetryable || $this->authorizeResultUsing !== null) {
+            $this->ensureReceiptConfigurable();
+        }
+
         if ($this->ensureRegistered !== null && $this->handler !== null) {
             $this->api = null;
         }
@@ -421,6 +428,7 @@ class Action extends ActionTrigger
         $this->ensureRegistered = $ensureRegistered;
         $this->registeredHandler = $this->handler;
         $this->resource = $resource;
+        $this->registeredName = $this->getKey();
 
         return $this;
     }
@@ -483,16 +491,50 @@ class Action extends ActionTrigger
      *
      * @internal
      */
-    public function runForApi(Context $context, int | string $key, array $input, ?string $identifier): mixed
+    public function runForApi(Context $context, int | string $key, array $input, ?string $identifier, ?string $requestId = null): mixed
     {
         $this->ensureRegistered?->__invoke($context);
         $api = $this->api ?? abort(404);
+        abort_if($this->isRetryable() !== ($requestId !== null), 400);
+        $receipt = null;
 
-        return $this->withCurrentRecord($key, null, $identifier, static function (Action $action, Model $record) use ($context, $key, $input, $api): mixed {
-            $data = $api->validateInput($context, $action, $record, $action->actionSchema, $input);
+        if ($requestId !== null) {
+            [$receipt, $fresh] = $this->claimReceipt($key, $input, $requestId, $identifier, api: true);
 
-            return $action->invokeHandler($key, $data, null);
-        });
+            if (! $fresh) {
+                return null;
+            }
+        }
+
+        $started = false;
+        try {
+            $result = $this->withCurrentRecord($key, null, $identifier, static function (Action $action, Model $record) use ($context, $key, $input, $api, $receipt, &$started): mixed {
+                $data = $api->validateInput($context, $action, $record, $action->actionSchema, $input);
+                $started = true;
+
+                return $action->invokeHandler($key, $data, null, $receipt);
+            });
+
+            if ($receipt === null) {
+                return $result;
+            }
+
+            $this->finishReceipt($receipt, $result, $this->apiResult($context, $result)['outcome']);
+        } catch (Throwable $exception) {
+            if ($receipt === null) {
+                throw $exception;
+            }
+
+            if (! $started) {
+                app(ActionReceipts::class)->settle($receipt->id, 'failure');
+
+                throw $exception;
+            }
+
+            throw new LogicException('Check the result before continuing.', previous: $exception);
+        }
+
+        return null;
     }
 
     /**
@@ -584,7 +626,7 @@ class Action extends ActionTrigger
         return $type !== null && is_a($this->resource->getModel(), $type, true);
     }
 
-    private function invokeHandler(int | string | null $key, mixed $data, ?Context $context): mixed
+    private function invokeHandler(int | string | null $key, mixed $data, ?Context $context, ?ActionReceipt $receipt = null): mixed
     {
         if ($this->handler === null) {
             throw new LogicException("Action [{$this->key}] needs a handler class to run outside a page.");
@@ -598,6 +640,10 @@ class Action extends ActionTrigger
         }
 
         $named = ['data' => $data, 'user' => $user];
+        if ($receipt !== null) {
+            $named['receiptId'] = $receipt->id;
+        }
+
         $arguments = [];
         $record = null;
 
@@ -752,6 +798,13 @@ class Action extends ActionTrigger
         // Form handlers must only be reachable after validation through `applySurface`.
         return [
             ...parent::getMethods(),
+            ...($this->authorizeResultUsing !== null ? ['actionResult' => Method::make(function (array $arguments): ActionReceipt {
+                if (! is_string($arguments['requestId'] ?? null)) {
+                    abort(422);
+                }
+
+                return $this->result($arguments['requestId']);
+            })] : []),
             ...($this->actionSchema === null && ($method = $this->actionMethod()) !== null ? ['action' => $method] : []),
             ...($this->shouldValidateParentForm() && $this->hasModal() ? ['validateParentForm' => Method::write(static fn (): null => null)] : []),
         ];
@@ -775,6 +828,7 @@ class Action extends ActionTrigger
 
         return [
             ...$props,
+            ...($this->isRetryable() ? ['retryable' => true] : []),
             ...($this->modalLabel !== null ? ['modalLabel' => $this->modalLabel] : []),
             'url' => $context->prop('url', $this->url, $this),
             'action' => $this->actionSchema === null && $this->action !== null ? [

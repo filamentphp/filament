@@ -216,6 +216,7 @@ trait HasResourceApi
             if ($api && match (true) {
                 $key === null => $api->hasDefaultList(),
                 $list === null => $api->hasRecord(),
+                $key === 'actions' && preg_match('~^([^/]+)/results/[^/]+$~', $list, $matches) === 1 => ($this->apiActions[$resource][$matches[1]] ?? null)?->hasResultAuthorization(),
                 str_starts_with($list, 'actions/') => isset($this->apiActions[$resource][substr($list, 8)]),
                 default => ($key === 'lists') && in_array($list, $api->getLists(), true),
             }) {
@@ -267,9 +268,14 @@ trait HasResourceApi
                             ->setDefaults(isset($route['list']) ? [...$defaults, 'filamentList' => $route['list']] : $defaults);
                     }
 
-                    foreach (array_keys($this->apiActions[$slug] ?? []) as $name) {
+                    foreach ($this->apiActions[$slug] ?? [] as $name => $action) {
                         Route::post('{key}/actions/' . $name, ['uses' => ActionController::class, 'as' => 'actions.' . $name])
                             ->setDefaults([...$defaults, 'filamentAction' => (string) $name]);
+
+                        if ($action->hasResultAuthorization()) {
+                            Route::get('actions/' . $name . '/results/{requestId}', ['uses' => ActionController::class, 'as' => 'results.' . $name])
+                                ->setDefaults([...$defaults, 'filamentAction' => (string) $name]);
+                        }
                     }
                 });
         }
