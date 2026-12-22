@@ -34,6 +34,14 @@ class Slot extends Component
         $this->key($name)->statePath($name);
     }
 
+    public function withOwner(Component $owner): static
+    {
+        $slot = clone $this;
+        $slot->owner = $owner;
+
+        return $slot;
+    }
+
     /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | null $components */
     public static function toContentSchema(array | Schema | Component | string | Htmlable | null $components): Schema
     {

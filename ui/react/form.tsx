@@ -1126,7 +1126,7 @@ export function Form({
                         status === 'saving'
                             ? 'Submitting…'
                             : status === 'saved'
-                              ? (successMessage ?? 'Saved.')
+                              ? successMessage
                               : ''
                     }
                     failure={submissionBlock?.message ?? failure}

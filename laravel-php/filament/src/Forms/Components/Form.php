@@ -79,6 +79,10 @@ class Form extends Component
     {
         // The cached action evaluates its label against the original form.
         $this->configuredSubmitAction = null;
+
+        foreach ($this->slots as $name => $slot) {
+            $this->slots[$name] = $slot->withOwner($this);
+        }
     }
 
     public static function make(string $key): static
@@ -416,6 +420,8 @@ class Form extends Component
 
         if ($this->shouldSubmitDirectly()) {
             $props['submitDirectly'] = true;
+        } else {
+            $props['successMessage'] ??= 'Saved.';
         }
 
         if (($attributes = $this->getExtraAttributes($context->at(clone $state))) !== []) {

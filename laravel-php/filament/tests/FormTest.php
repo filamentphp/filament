@@ -55,6 +55,22 @@ it('customizes a fresh `submitAction()` with the form state and restores the def
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props.label', 'Submit Ben');
 });
 
+it('targets each form from its `header()` and `footer()` callbacks after cloning', function (): void {
+    $form = Form::make('profile')
+        ->header(static fn (Form $component): Action => Action::make('publish')->submit($component->getKey()))
+        ->footer(static fn (Form $component): Action => Action::make('save')->submit($component->getKey()))
+        ->submitAction(false);
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        $form,
+        (clone $form)->key('account'),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.*.schema.0.schema.0.props.submit', ['profile', 'account'])
+        ->assertJsonPath('props.page.schema.*.schema.1.schema.0.props.submit', ['profile', 'account']);
+});
+
 it('isolates the submit action label and feedback callbacks from each other and the form state', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('profile')

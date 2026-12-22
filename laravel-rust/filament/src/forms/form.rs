@@ -555,7 +555,8 @@ impl Form {
     }
 
     /// Sets the message shown after a successful submission. A closure or expression reads
-    /// the form's initial state. Blank text leaves the message out.
+    /// the form's initial state. Blank text defaults to "Saved." for ordinary forms and
+    /// no message for direct submissions.
     #[must_use]
     pub fn success_message(mut self, message: impl Into<Prop<String>>) -> Self {
         self.success_message = Some(Arc::new(message.into()));
@@ -779,6 +780,10 @@ impl Form {
         }
         if self.submits_directly {
             props.insert("submitDirectly".to_owned(), Value::Bool(true));
+        } else {
+            props
+                .entry("successMessage")
+                .or_insert_with(|| "Saved.".into());
         }
         let attributes =
             attributes(&self.extra_attributes, self.id.as_deref(), &root, &state).await?;

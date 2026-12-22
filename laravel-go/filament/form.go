@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -387,7 +388,8 @@ func (f *FormBase[Self]) SubmitAction[V func(*Action) *Action | bool](action V) 
 }
 
 // SuccessMessage sets the text shown after a successful submission. Callbacks
-// and expressions read the initial form state. Blank text is left out.
+// and expressions read the initial form state. Blank text defaults to "Saved."
+// for ordinary forms and no message for direct submissions.
 func (f *FormBase[Self]) SuccessMessage[V textSetting](message V) Self {
 	f.successMessage = OrIfBlank(NewProp[string](message), "")
 
@@ -583,6 +585,9 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	successMessage, err := f.successMessage.Resolve(settings)
 	if err != nil {
 		return wireNode{}, err
+	}
+	if !f.submitDirectly {
+		successMessage = cmp.Or(successMessage, "Saved.")
 	}
 	failureMessage, err := f.failureMessage.Resolve(settings)
 	if err != nil {

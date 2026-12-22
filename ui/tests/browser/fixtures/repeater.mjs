@@ -142,7 +142,12 @@ export async function renderRepeater(
                   {
                       type: 'form',
                       key: 'settings',
-                      props: { submitActionLabel: 'Save', state, localItems },
+                      props: {
+                          submitActionLabel: 'Save',
+                          successMessage: 'Saved.',
+                          state,
+                          localItems,
+                      },
                       schema: [component].flat(),
                   },
               ]

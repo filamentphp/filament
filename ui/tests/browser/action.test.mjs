@@ -962,7 +962,11 @@ test('a confirmed submit action in a page form submits the enclosing draft with 
             component: {
                 type: 'form',
                 key: 'settings',
-                props: { state: { name: 'Ada' }, submitActionLabel: null },
+                props: {
+                    state: { name: 'Ada' },
+                    submitActionLabel: null,
+                    successMessage: 'Saved.',
+                },
                 schema: [
                     field,
                     confirmedButton(
