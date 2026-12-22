@@ -56,7 +56,7 @@ func (a *ActionBase[Self]) hasActionSchema() bool { return a.actionSchema != nil
 // supplied action. The developer's label for add or addBetween stays in the
 // collection's scope, falls back to the default label when blank, and
 // configure's label wins over it.
-func (r *CollectionBase[Self]) collectionActionUsing(operation string, label *Prop[string], newAction func() collectionButton, configure func(ctx *Context, action Component) (Component, error)) {
+func (r *ItemsBase[Self]) collectionActionUsing(operation string, label *Prop[string], newAction func() collectionButton, configure func(ctx *Context, action Component) (Component, error)) {
 	if configure == nil {
 		delete(r.buttons, operation)
 

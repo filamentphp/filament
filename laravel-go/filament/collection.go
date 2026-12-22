@@ -40,12 +40,25 @@ func validateItemSchema(component Component, componentCount int) error {
 	return nil
 }
 
+// ItemsBase gives a field with an ItemSchema of its own the methods to read
+// and change the keyed items in its state. [CollectionBase] adds setters for
+// the schema.
+type ItemsBase[Self any] struct {
+	FieldBase[Self]
+	guards collectionGuards
+}
+
+// NewItemsBase creates the shared part of a field with items, whose
+// ItemSchema method returns their schema.
+func NewItemsBase[Self any](self Self, kind, name string) ItemsBase[Self] {
+	return ItemsBase[Self]{FieldBase: NewFieldBase(self, kind, name)}
+}
+
 // CollectionBase gives a field a schema for each keyed item in its state.
 type CollectionBase[Self any] struct {
-	FieldBase[Self]
+	ItemsBase[Self]
 	schema     Prop[*Schema]
 	simpleItem string
-	guards     collectionGuards
 }
 
 // collectionGuards are the checks a collection's own methods make before
@@ -56,7 +69,7 @@ type collectionGuards struct {
 	canReorderItems func(ctx *Context) (bool, error)
 }
 
-func (r *CollectionBase[Self]) collectionGuards() *collectionGuards { return &r.guards }
+func (r *ItemsBase[Self]) collectionGuards() *collectionGuards { return &r.guards }
 
 func init() {
 	fields.CollectionGuards = func(collection any, canDeleteItem func(context.Context) (bool, error), canReorderItems func(context.Context) (bool, error)) {
@@ -68,7 +81,7 @@ func init() {
 
 // NewCollectionBase creates a collection field with an empty item schema.
 func NewCollectionBase[Self any](self Self, kind, name string) CollectionBase[Self] {
-	return CollectionBase[Self]{FieldBase: NewFieldBase(self, kind, name), schema: fixed(NewSchema())}
+	return CollectionBase[Self]{ItemsBase: NewItemsBase(self, kind, name), schema: fixed(NewSchema())}
 }
 
 // Columns overrides [Schema.Columns] inside each item, even when Schema is
@@ -149,7 +162,7 @@ func (r *CollectionBase[Self]) ItemSchema() *Prop[*Schema] { return &r.schema }
 func (r *CollectionBase[Self]) SimpleItem() string { return r.simpleItem }
 
 // Items returns a detached copy of the collection in a field method.
-func (r *CollectionBase[Self]) Items(ctx *Context) Items {
+func (r *ItemsBase[Self]) Items(ctx *Context) Items {
 	items, _ := ctx.State.Get(ctx.where.path).(Items)
 
 	return items
@@ -157,13 +170,13 @@ func (r *CollectionBase[Self]) Items(ctx *Context) Items {
 
 // SetItems replaces the collection in a field's write method. Preserve existing
 // keys and use [Items.NewKey] for each added item.
-func (r *CollectionBase[Self]) SetItems(ctx *Context, items Items) {
+func (r *ItemsBase[Self]) SetItems(ctx *Context, items Items) {
 	ctx.State.Set(ctx.where.path, items)
 }
 
 // CopyItem clones a row under a new key. Record-backed copies and their
 // descendants start with new item keys and no record selectors.
-func (r *CollectionBase[Self]) CopyItem(ctx *Context, item Item, key string) Item {
+func (r *ItemsBase[Self]) CopyItem(ctx *Context, item Item, key string) Item {
 	copied := item.Clone(key)
 	resolved := ctx.where.tree
 	identified := false
@@ -211,7 +224,7 @@ func (r *CollectionBase[Self]) CopyItem(ctx *Context, item Item, key string) Ite
 }
 
 // ItemsFull checks the item limit in a collection's write method.
-func (r *CollectionBase[Self]) ItemsFull(ctx *Context, items Items) (bool, error) {
+func (r *ItemsBase[Self]) ItemsFull(ctx *Context, items Items) (bool, error) {
 	maxItemsForProcessing, err := ctx.where.tree.maxItemsForProcessingAt(ctx, ctx.where.path)
 
 	return len(items) >= maxItemsForProcessing, err
@@ -219,7 +232,7 @@ func (r *CollectionBase[Self]) ItemsFull(ctx *Context, items Items) (bool, error
 
 // ItemContext scopes settings to an item present when the method started.
 // A newly added item inherits the collection's subject until the next schema resolution.
-func (r *CollectionBase[Self]) ItemContext(ctx *Context, key string) *Context {
+func (r *ItemsBase[Self]) ItemContext(ctx *Context, key string) *Context {
 	here := ctx.where
 	here.container = with(with(ctx.where.container, r.base().name), key)
 

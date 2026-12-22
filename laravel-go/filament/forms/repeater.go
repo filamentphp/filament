@@ -1,12 +1,9 @@
 package forms
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"unicode"
 	"unicode/utf8"
@@ -60,22 +57,12 @@ type Repeater struct {
 	grid                       filament.Prop[filament.Columns]
 	itemCount                  itemCount
 	defaultItems               filament.Prop[int]
-	defaultValue               any
-	defaultUsing               func(ctx *filament.Context) (any, error)
-	hasDefault                 bool
+	defaults                   defaultItems
 	orderColumn                string
 	recordIdentity             bool
 	table                      schemas.TableColumns
-	invalidActions             map[string]string
+	invalidActions             invalidActions
 }
-
-// The method names of a repeater, which change its items.
-const (
-	repeaterAdd     = "add"
-	repeaterDelete  = "delete"
-	repeaterClone   = "clone"
-	repeaterReorder = "reorder"
-)
 
 var (
 	_ filament.Field               = (*Repeater)(nil)
@@ -105,54 +92,8 @@ func NewRepeater(name string) *Repeater {
 	return repeater
 }
 
-// actionCustomizer customizes a default button with a callback, or restores
-// the default with true.
-type actionCustomizer interface {
-	bool | func(*actions.Action) *actions.Action | func(ctx *filament.Context, action *actions.Action) (filament.Component, error)
-}
-
-// customizeAction binds configure to the button of operation, which method
-// names. true restores the default button. false and a nil callback are
-// startup problems, since settings such as Deletable(false) hide buttons.
 func (r *Repeater) customizeAction[V actionCustomizer](method, operation string, label *filament.Prop[string], configure V) *Repeater {
-	delete(r.invalidActions, method)
-	invalid := func(problem string) {
-		if r.invalidActions == nil {
-			r.invalidActions = map[string]string{}
-		}
-		r.invalidActions[method] = "its " + method + " " + problem
-	}
-
-	var customize func(ctx context.Context, action any) (any, error)
-	switch configure := any(configure).(type) {
-	case bool:
-		if !configure {
-			invalid("is false: pass true to restore the default button, or hide it with a setting such as Deletable(false)")
-		}
-	case func(*actions.Action) *actions.Action:
-		if configure == nil {
-			invalid("callback is nil: pass true to restore the default button")
-
-			break
-		}
-		customize = func(_ context.Context, action any) (any, error) {
-			if replacement := configure(action.(*actions.Action)); replacement != nil {
-				return replacement, nil
-			}
-
-			return nil, nil
-		}
-	case func(ctx *filament.Context, action *actions.Action) (filament.Component, error):
-		if configure == nil {
-			invalid("callback is nil: pass true to restore the default button")
-
-			break
-		}
-		customize = func(ctx context.Context, action any) (any, error) {
-			return configure(ctx.(*filament.Context), action.(*actions.Action))
-		}
-	}
-	fields.CollectionActionUsing(r, operation, label, func() any { return actions.NewAction("button") }, customize)
+	customizeItemAction(r, &r.invalidActions, method, operation, label, configure)
 
 	return r
 }
@@ -160,7 +101,7 @@ func (r *Repeater) customizeAction[V actionCustomizer](method, operation string,
 // AddAction customizes the button beneath the items with a callback, or
 // restores the default with true. The other button customizers take the same.
 func (r *Repeater) AddAction[V actionCustomizer](configure V) *Repeater {
-	return r.customizeAction("AddAction", repeaterAdd, &r.addActionLabel, configure)
+	return r.customizeAction("AddAction", addOperation, &r.addActionLabel, configure)
 }
 
 // AddBetweenAction customizes the button that adds an item after the current one.
@@ -170,12 +111,12 @@ func (r *Repeater) AddBetweenAction[V actionCustomizer](configure V) *Repeater {
 
 // CloneAction customizes the button that copies the current item.
 func (r *Repeater) CloneAction[V actionCustomizer](configure V) *Repeater {
-	return r.customizeAction("CloneAction", repeaterClone, nil, configure)
+	return r.customizeAction("CloneAction", cloneOperation, nil, configure)
 }
 
 // DeleteAction customizes removal in each item's own state scope.
 func (r *Repeater) DeleteAction[V actionCustomizer](configure V) *Repeater {
-	return r.customizeAction("DeleteAction", repeaterDelete, nil, configure)
+	return r.customizeAction("DeleteAction", deleteOperation, nil, configure)
 }
 
 // MoveUpAction customizes the move button disabled on the first item.
@@ -191,7 +132,7 @@ func (r *Repeater) MoveDownAction[V actionCustomizer](configure V) *Repeater {
 // ReorderAction customizes the drag handle, which sends the new order as
 // `{ "items": [keys] }`.
 func (r *Repeater) ReorderAction[V actionCustomizer](configure V) *Repeater {
-	return r.customizeAction("ReorderAction", repeaterReorder, nil, configure)
+	return r.customizeAction("ReorderAction", reorderOperation, nil, configure)
 }
 
 // CollapseAction customizes the button that collapses an item. Collapsing
@@ -280,11 +221,7 @@ func (r *Repeater) ValidateItemSchema(componentCount int) error {
 // such as []any{map[string]any{"name": "Dan"}}: a fixed list, or a
 // func(ctx *filament.Context) (any, error). It replaces [Repeater.DefaultItems].
 func (r *Repeater) Default[V []any | []map[string]any | func(ctx *filament.Context) (any, error)](items V) *Repeater {
-	r.defaultValue, r.defaultUsing = any(items), nil
-	if using, ok := any(items).(func(*filament.Context) (any, error)); ok {
-		r.defaultValue, r.defaultUsing = nil, using
-	}
-	r.hasDefault = true
+	r.defaults = newDefaultItems(items)
 
 	return r
 }
@@ -294,7 +231,7 @@ func (r *Repeater) Default[V []any | []map[string]any | func(ctx *filament.Conte
 // [Repeater.Default].
 func (r *Repeater) DefaultItems[V int | func(ctx *filament.Context) (int, error)](count V) *Repeater {
 	r.defaultItems = filament.NewProp[int](count)
-	r.defaultValue, r.defaultUsing, r.hasDefault = nil, nil, false
+	r.defaults = defaultItems{}
 
 	return r
 }
@@ -302,37 +239,8 @@ func (r *Repeater) DefaultItems[V int | func(ctx *filament.Context) (int, error)
 // DefaultState returns the items of [Repeater.Default], or as many empty
 // items as [Repeater.DefaultItems] says.
 func (r *Repeater) DefaultState(ctx *filament.Context) (any, error) {
-	if r.hasDefault {
-		value := r.defaultValue
-		if r.defaultUsing != nil {
-			var err error
-			value, err = r.defaultUsing(ctx)
-			if err != nil {
-				return nil, err
-			}
-		}
-		count, err := wire.ItemCount(value)
-		if err != nil {
-			return nil, err
-		}
-		if err := r.CheckDefaultItems(ctx, count); err != nil {
-			return nil, err
-		}
-		if r.defaultUsing != nil {
-			return value, nil
-		}
-
-		// Each form gets its own copy of the fixed items.
-		encoded, err := json.Marshal(value)
-		if err != nil {
-			return nil, err
-		}
-		decoder := json.NewDecoder(bytes.NewReader(encoded))
-		decoder.UseNumber()
-
-		var decoded any
-
-		return decoded, decoder.Decode(&decoded)
+	if r.defaults.set {
+		return r.defaults.resolve(ctx, r)
 	}
 
 	count, err := r.defaultItems.Resolve(ctx)
@@ -357,7 +265,7 @@ func (r *Repeater) DefaultState(ctx *filament.Context) (any, error) {
 // fixed number of empty items.
 func (r *Repeater) LocalDefaultItemCount() (int, bool) {
 	count, fixed := r.defaultItems.Value()
-	if r.hasDefault || !fixed || r.HasFillUsing() || (r.SimpleItem() != "" && count != 0) {
+	if r.defaults.set || !fixed || r.HasFillUsing() || (r.SimpleItem() != "" && count != 0) {
 		return 0, false
 	}
 
@@ -589,12 +497,10 @@ func (r *Repeater) ItemIdentity() string {
 // collection's own problems.
 func (r *Repeater) Validate() error {
 	problems := r.itemCount.problems()
-	if count, fixed := r.defaultItems.Value(); fixed && !r.hasDefault && count < 0 {
+	if count, fixed := r.defaultItems.Value(); fixed && !r.defaults.set && count < 0 {
 		problems = append(problems, "its DefaultItems is negative")
 	}
-	for _, method := range slices.Sorted(maps.Keys(r.invalidActions)) {
-		problems = append(problems, r.invalidActions[method])
-	}
+	problems = append(problems, r.invalidActions.problems()...)
 
 	return errors.Join(r.CollectionBase.Validate(), joinProblems(problems))
 }
@@ -621,7 +527,7 @@ func (r *Repeater) LocalItemSupport() filament.LocalItemSupport {
 
 	return filament.LocalItemSupport{
 		Component: r,
-		ExistingOnly: r.hasDefault || !fixedDefaultItems || filament.HasCallbacks(
+		ExistingOnly: r.defaults.set || !fixedDefaultItems || filament.HasCallbacks(
 			r.addActionLabel, r.addBetweenActionLabel, r.addActionAlignment, r.reorderableWithDragAndDrop, r.reorderableWithButtons,
 			r.collapsible, r.collapsed, r.itemNumbers, r.itemHeaders, r.truncateItemLabel, r.labelBetweenItems, r.compact, r.grid, r.itemCount.min,
 		),
@@ -638,81 +544,10 @@ func (r *Repeater) LocalItemSupport() filament.LocalItemSupport {
 // holds its most items. Each checks the setting that allows it again, for
 // the state the request holds, and changes nothing when it doesn't.
 func (r *Repeater) Methods() map[string]filament.Method {
-	type item struct {
-		Item     string          `json:"item"`
-		Identity json.RawMessage `json:"identity,omitempty"`
-	}
-	checkIdentity := func(arguments item, current filament.Item) error {
-		identity := r.ItemIdentity()
-		if identity == "" || arguments.Identity == nil {
-			return nil
-		}
-		selector, err := json.Marshal(current.Values[identity])
-		if err != nil {
-			return err
-		}
-		if !slices.Equal(selector, arguments.Identity) {
-			return wire.InvalidArguments("arguments", "The item has changed. Open the confirmation again.")
-		}
-
-		return nil
-	}
-
 	return map[string]filament.Method{
-		repeaterAdd: filament.NewWriteMethod(func(ctx *filament.Context, arguments struct {
-			After *string `json:"after"`
-		},
-		) (any, error) {
-			items := r.Items(ctx)
-
-			if allowed, err := r.addable.Resolve(ctx); !allowed || err != nil {
-				return nil, err
-			}
-
-			if arguments.After != nil {
-				if allowed, err := r.addBetween.Resolve(ctx); !allowed || err != nil {
-					return nil, err
-				}
-			}
-
-			if full, err := r.full(ctx, items); full || err != nil {
-				return nil, err
-			}
-
-			added := filament.Item{Key: items.NewKey(), Values: map[string]any{}}
-
-			if arguments.After == nil {
-				r.SetItems(ctx, append(items, added))
-
-				return nil, nil
-			}
-
-			if index := itemIndex(items, *arguments.After); index >= 0 {
-				r.SetItems(ctx, slices.Insert(items, index+1, added))
-			}
-
-			return nil, nil
-		}),
-		repeaterDelete: filament.NewWriteMethod(func(ctx *filament.Context, arguments item) (any, error) {
-			items := r.Items(ctx)
-
-			index := itemIndex(items, arguments.Item)
-			if index < 0 {
-				return nil, nil
-			}
-
-			if err := checkIdentity(arguments, items[index]); err != nil {
-				return nil, err
-			}
-			if allowed, err := r.deletable.Resolve(r.ItemContext(ctx, arguments.Item)); !allowed || err != nil {
-				return nil, err
-			}
-
-			r.SetItems(ctx, slices.Delete(items, index, index+1))
-
-			return nil, nil
-		}),
-		repeaterClone: filament.NewWriteMethod(func(ctx *filament.Context, arguments item) (any, error) {
+		addOperation:    addItemMethod(r, r.addable, r.addBetween, r.full),
+		deleteOperation: deleteItemMethod(r, r.deletable),
+		cloneOperation: filament.NewWriteMethod(func(ctx *filament.Context, arguments itemArguments) (any, error) {
 			if allowed, fixed := r.cloneable.Value(); fixed && !allowed && r.ItemIdentity() != "" {
 				return nil, web.Errorf(403, "Forbidden")
 			}
@@ -723,7 +558,7 @@ func (r *Repeater) Methods() map[string]filament.Method {
 				return nil, nil
 			}
 
-			if err := checkIdentity(arguments, items[index]); err != nil {
+			if err := arguments.checkIdentity(r, items[index]); err != nil {
 				return nil, err
 			}
 			if full, err := r.full(ctx, items); full || err != nil {
@@ -739,41 +574,7 @@ func (r *Repeater) Methods() map[string]filament.Method {
 
 			return nil, nil
 		}),
-		repeaterReorder: filament.NewWriteMethod(func(ctx *filament.Context, arguments struct {
-			Items []string `json:"items"`
-		},
-		) (any, error) {
-			if allowed, err := r.reorderableSetting().Resolve(ctx); !allowed || err != nil {
-				return nil, err
-			}
-
-			// One pass, since the browser decides how many keys it sends.
-			items := r.Items(ctx)
-			reordered := make(filament.Items, 0, len(items))
-			positions := make(map[string]int, len(items))
-			placed := make(map[string]bool, len(items))
-
-			for index, item := range items {
-				positions[item.Key] = index
-			}
-
-			for _, key := range arguments.Items {
-				if index, ok := positions[key]; ok && !placed[key] {
-					reordered = append(reordered, items[index])
-					placed[key] = true
-				}
-			}
-
-			for _, item := range items {
-				if !placed[item.Key] {
-					reordered = append(reordered, item)
-				}
-			}
-
-			r.SetItems(ctx, reordered)
-
-			return nil, nil
-		}),
+		reorderOperation: reorderItemsMethod(r, r.reorderableSetting()),
 	}
 }
 
@@ -887,9 +688,4 @@ func lcfirstPreservingAcronyms(label string) string {
 	}
 
 	return string(unicode.ToLower(first)) + label[size:]
-}
-
-// itemIndex returns the index of the item key in items, or -1.
-func itemIndex(items filament.Items, key string) int {
-	return slices.IndexFunc(items, func(found filament.Item) bool { return found.Key == key })
 }
