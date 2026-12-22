@@ -124,8 +124,8 @@ impl fmt::Debug for Customize {
     }
 }
 
-/// A customization of one of a repeater's default buttons, passed to methods such as
-/// [`Repeater::delete_action`].
+/// A customization of a default button of a repeater or key-value field, passed to methods such
+/// as [`Repeater::delete_action`](crate::forms::Repeater::delete_action).
 ///
 /// Pass a closure that receives the default [`Action`] and returns it, such as
 /// `|action: Action| action.label("Remove")`. When the customization reads the form or
