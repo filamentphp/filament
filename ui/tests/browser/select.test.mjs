@@ -1444,9 +1444,12 @@ for (const multiple of [false, true]) {
         await retry.click()
         await expect(input).toBeFocused()
         await expect(options).toHaveText(['Ada 1', 'Ada 2'])
-        await expect(
-            page.getByRole('status').filter({ hasText: 'End of results.' }),
-        ).toBeVisible()
+        const announcement = page
+            .getByRole('status')
+            .filter({ hasText: 'End of results.' })
+        await expect(announcement).toHaveText('2 results. End of results.')
+        await expect(announcement).toHaveCSS('position', 'absolute')
+        await expect(announcement).toHaveCSS('width', '1px')
         await input.fill('Ben')
         await expect(retry).toBeVisible()
         await expect(options).toHaveCount(0)
@@ -1564,6 +1567,7 @@ for (const multiple of [false, true]) {
                               : [],
                 })
             })
+            await addTheme(page)
             const control = page.getByRole('combobox', {
                 name: multiple ? 'Reviewers' : 'Owner',
                 exact: true,
@@ -1581,6 +1585,7 @@ for (const multiple of [false, true]) {
             await expect(page.getByRole('option')).toHaveCount(2)
             await expect(status).toHaveText('2 results')
             await expect(status).toHaveAttribute('aria-live', 'polite')
+            await expect(status).toHaveCSS('width', '1px')
             await expect(input).toBeFocused()
 
             await input.fill('one')

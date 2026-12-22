@@ -316,10 +316,14 @@ select.fi-input.fi-select-input {
     }
 }
 
+.fi-select-input-announcement {
+    @apply sr-only;
+}
+
 .fi-select-input-page {
     @apply bg-fi-surface sticky bottom-0 flex flex-wrap items-center justify-between;
 
-    &:has(> :not(:empty)) {
+    &:has(> .fi-select-input-message:not(:empty)) {
         border-top: var(--fi-border-width) solid var(--fi-divider-subtle-color);
     }
 

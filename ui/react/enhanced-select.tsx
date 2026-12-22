@@ -439,7 +439,16 @@ export function EnhancedSelect({
                     <div
                         className={paging ? 'fi-select-input-page' : undefined}
                     >
-                        <Status className="fi-select-input-message" dir="auto">
+                        <Status
+                            className={
+                                results.status === 'loading' ||
+                                failed ||
+                                stalled
+                                    ? 'fi-select-input-message'
+                                    : 'fi-select-input-announcement'
+                            }
+                            dir="auto"
+                        >
                             {({ loading, count }) => {
                                 if (loading)
                                     return searchingMessage || 'Searching...'
