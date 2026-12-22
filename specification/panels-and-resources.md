@@ -48,6 +48,10 @@ Each panel has its own brand name, logo, colors, typography, and choice of light
 
 A **resource** belongs to a panel. It describes one kind of record, how to identify it, who can access it, and which [reads](reading-data.md) and [actions](actions.md) are available. Two panels can define different resources for the same model.
 
+You can register the same resource more than once, even within one panel. Each registration has its own URL and settings. For example, the admin panel can list all invoices at one URL and only unpaid invoices at another. Applying or clearing a [filter](reading-data.md#filtering-boundaries) on the unpaid list can never reveal a paid invoice.
+
+The customer panel can use the same resource to show only the [current tenant's](#tenancy) invoices. One caller's filter values and tenant choice never become another caller's defaults.
+
 Connecting a resource to a model in the host framework should be enough to load and save records in the usual way. You can [customize how one action saves](actions.md#saving-data) or use a different persistence layer altogether.
 
 A resource's records can come from any data source, such as another service's API, not only the host framework's models. Each source states what it supports: finding a record by its identifier, listing records, filtering, sorting, searching, pagination with or without totals, and saving. A list can only offer [selections](reading-data.md#list-selection-capabilities) its source supports, and asking for one it doesn't is a configuration error. Record access, tenancy, and [attributes](README.md#attributes) work the same for every source. A source that can't report its own changes may only support live updates by checking periodically.

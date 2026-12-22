@@ -82,7 +82,13 @@ You can build fields, layout and content components, table columns, infolist ent
 
 ### Plugins
 
-Developers can distribute components and related Filament configuration as reusable plugins through their language's package ecosystem. Each implementation chooses how to register plugins, render components, and integrate them with the frontend.
+You can distribute components, resources, and pages through your language's package ecosystem. A package can support just one implementation. Each implementation chooses how to register plugins, render components, and integrate them with the frontend.
+
+You can use what a package supplies directly, or the package can bundle it into a **panel plugin**. For example, you might use a payment status column on its own or register a billing plugin that adds [invoices and payments](panels-and-resources.md#resources) and a reports page together. Registering the plugin preserves the panel's existing resources and pages.
+
+Installing a package doesn't enable its plugin on any panel. You choose which panels use it and can override its defaults separately in each. Sharing the column's renderer across panels doesn't give any panel access to invoices.
+
+You can check whether a plugin is enabled and look it up by its identifier to read the current panel's settings, such as the billing currency. A plugin can also run setup when a panel that uses it becomes active.
 
 ## UI schemas and data schemas
 
