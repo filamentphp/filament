@@ -113,10 +113,13 @@ export function blocksResubmission(response: MethodResponse) {
     )
 }
 
-export function outcomeMessage({ outcome, message }: MethodResponse) {
+export function outcomeMessage(
+    { outcome, message }: MethodResponse,
+    failure = 'The action failed.',
+) {
     switch (outcome) {
         case 'failure':
-            return message?.trim() || 'The action failed.'
+            return message?.trim() || failure
         case 'partialSuccess':
             return (
                 message?.trim() ||

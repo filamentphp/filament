@@ -82,7 +82,8 @@
                                             "score": null,
                                             "summary": ""
                                         },
-                                        "submitActionLabel": "Save"
+                                        "submitActionLabel": "Save",
+                                        "successMessage": "Saved."
                                     },
                                     "schema": [
                                         {

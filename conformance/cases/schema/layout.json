@@ -50,6 +50,7 @@
                                     },
                                     "props": {
                                         "submitActionLabel": "Save",
+                                        "successMessage": "Saved.",
                                         "state": {
                                             "mode": "wide",
                                             "first": "Ada",
@@ -137,6 +138,7 @@
                                     "key": "other",
                                     "props": {
                                         "submitActionLabel": "Save",
+                                        "successMessage": "Saved.",
                                         "state": { "first": "Separate" }
                                     },
                                     "schema": [

@@ -25,9 +25,15 @@ The `center` component centers its child schema in the available space and accep
 
 ### Rendering a form's submit action
 
+A form renders its `header` and `footer` slots outside the body grid, inside the same form. The footer's `schemaLayout` arranges its components and the submit button together, with the submit button last.
+
 A form renders a customized submit button from its `submitAction` slot through the registered `button` renderer. If the slot is absent, `submitActionLabel` supplies the default button's text or `null` removes it.
 
 Pressing Enter uses the primary action, including any confirmation. Hiding or disabling it prevents Enter from triggering an alternate action. Removing it lets Enter use the first action in schema order that submits the form.
+
+`successMessage` sets the form's inline success feedback. The backend supplies its default; omitting the prop shows no success text. `failureMessage` adds validation feedback and supplies the fallback for a failure without a reason. Omitting it keeps the field errors and the default failure reason.
+
+A conflict, partial success or unknown outcome keeps its own feedback and recovery controls.
 
 ### Submitting a form directly
 

@@ -58,6 +58,8 @@ class Table extends Component
 
     public function __clone(): void
     {
+        parent::__clone();
+
         if ($this->emptyState instanceof Component) {
             $this->emptyState = $this->emptyState->copyForConfiguration();
         }

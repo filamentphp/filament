@@ -315,6 +315,14 @@ class Schema
                 $targets->deferChildren($key);
             }
 
+            if ($component instanceof Form) {
+                // The header and footer belong to the form's own state and submission scope.
+                $targets->register($key, $component);
+                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $targets, $key, $displayOnly, $component->shouldSubmitDirectly(), allowsUpdates: false);
+
+                continue;
+            }
+
             $childFields = $allowsFields && (! $component instanceof Slot || $component->allowsFields);
             static::validateComponents($component->getSlots(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
 
@@ -324,9 +332,6 @@ class Schema
                 static::validateComponents($component->getSchema()->getComponents(), '', $itemKeys, $targets, displayOnly: true, allowsUpdates: false, requiresPollingReadOnly: $pollingReadOnly);
             } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
                 static::validateComponents($schema->getComponents(), $key . '.*', $keys, $targets, $form, allowsUpdates: false);
-            } elseif ($component instanceof Form) {
-                $targets->register($key, $component);
-                static::validateComponents($component->getSchemaWithActions()->getComponents(), $key, $keys, $targets, $key, $displayOnly, $component->shouldSubmitDirectly(), allowsUpdates: false);
             } else {
                 static::validateComponents($component->getSchema()->getComponents(), $key, $keys, $targets, $form, $displayOnly, $direct, $allowed, $readOnly, $childFields, $pollingReadOnly);
             }

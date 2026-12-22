@@ -570,6 +570,23 @@ Form::new("settings")
 
 For a [repeater](repeater), use positions in the list your handler receives, starting at `0`. For example, `teams.0.members.1.email` is the second member of the first team.
 
+### Adding a header and footer
+
+Use `header()` and `footer()` to add text, fields, [actions](../actions/overview) or other schema components above and below the form's fields. The submit button follows the footer content. To place Cancel beside Save, [align](#aligning-extra-content) the footer:
+
+```rust
+use filament::Schema;
+use filament::actions::Action;
+use filament::forms::{Form, TextInput};
+
+Form::new("profile")
+    .header("We send invoices to this address.")
+    .schema([TextInput::new("email").email()])
+    .footer(Schema::end(Action::new("cancel").url("/account")))
+```
+
+Each position accepts the same content as a [section footer](../schemas/sections#inserting-actions-and-other-components-in-the-footer-of-a-section), including a callback. Use `without_header()` or `without_footer()` to remove it. A field named `note` in the header has the state path `header.note`.
+
 ### Changing the submit button's label
 
 You may set the label of the submit button using the `submit_action_label()` method:
@@ -626,6 +643,26 @@ Form::new("project")
     ))
     .submit_action(false)
 ```
+
+To move Publish to the header, use `.header(Action::new("publish").submit_form("project"))` instead of putting the action in `schema()`. The form key keeps it targeting `project` even if you move the action outside the form.
+
+### Customizing submission messages
+
+Use `success_message()` to customize the default "Saved." feedback and `failure_message()` to add feedback when validation fails or a failure has no reason. Field errors stay visible:
+
+```rust
+use filament::forms::Form;
+
+Form::new("profile")
+    .success_message("Profile saved.")
+    .failure_message("Could not save your profile.")
+```
+
+<DynamicSetting language="rust" methods="success_message() failure_message()" expressions="server" />
+
+Pass blank text to omit a message. Forms that submit directly have no success message by default.
+
+Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. An explicit reason passed to [`context.failure()`](../actions/overview#reporting-the-outcome-of-an-action) takes precedence over `failure_message()`.
 
 ## Changing a field's submitted value
 

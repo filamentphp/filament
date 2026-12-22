@@ -864,6 +864,10 @@ export interface FormProps {
     /** The form owns its subscription so a refresh cannot replace the editor. */
     realtime?: RealtimeSubscription
     submitActionLabel: string | null
+    /** Inline success feedback, independent of the submit action. Absent means no success text. */
+    successMessage?: string
+    /** Validation feedback and the fallback for a failure without a reason. Absent means no custom text. */
+    failureMessage?: string
     /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
     submitDirectly?: true
     /** Absent when structural edits need a server render. */

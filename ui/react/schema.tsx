@@ -496,6 +496,8 @@ export function useSchemaVisibility() {
 
 interface SchemaProps {
     schema: SchemaComponent[]
+    /** Controls the owner places after the components in the same layout. */
+    children?: ReactNode
     layout?: SchemaLayout
     list?: 'ul' | 'ol'
     className?: string
@@ -694,6 +696,7 @@ function refreshAnchor(
 
 function SchemaContent({
     schema,
+    children,
     layout,
     list,
     className,
@@ -891,22 +894,29 @@ function SchemaContent({
                     </OperationScopeContext.Provider>
                 )
             })}
-            {unwrapped
-                ? rendered
-                : rendered.some(Boolean) && (
-                      <Root
-                          {...withAttributes(attributes, {
-                              className: `fi-sc${className ? ` ${className}` : ''}`,
-                              'data-gap': layout?.gap,
-                              'data-alignment': layout?.alignment,
-                              'data-columns': layout?.columns && '',
-                              style:
-                                  layout?.columns && gridStyle(layout.columns),
-                          })}
-                      >
-                          {rendered}
-                      </Root>
-                  )}
+            {unwrapped ? (
+                <>
+                    {rendered}
+                    {children}
+                </>
+            ) : (
+                (children || rendered.some(Boolean)) && (
+                    <Root
+                        {...withAttributes(attributes, {
+                            className: `fi-sc${className ? ` ${className}` : ''}`,
+                            'data-gap': layout?.gap,
+                            'data-alignment': layout?.alignment,
+                            'data-columns': layout?.columns && '',
+                            style: layout?.columns && gridStyle(layout.columns),
+                        })}
+                    >
+                        {rendered}
+                        {children && (
+                            <Item className="fi-sc-item">{children}</Item>
+                        )}
+                    </Root>
+                )
+            )}
         </>
     )
 }

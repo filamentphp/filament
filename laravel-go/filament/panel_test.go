@@ -45,6 +45,58 @@ func TestSimplePagesOnlyAppearInNavigationWhenEnabled(t *testing.T) {
 	client.Get("/admin/welcome").AssertOK().AssertProp("page.simple", true)
 }
 
+func TestFormMessagesDistinguishUnsetFromExplicitBlankSettings(t *testing.T) {
+	for _, direct := range []bool{false, true} {
+		mode := "ordinary"
+		if direct {
+			mode = "direct"
+		}
+		for _, test := range []struct {
+			name      string
+			configure func(*forms.Form) *forms.Form
+			want      string
+		}{
+			{name: "unset", configure: func(form *forms.Form) *forms.Form { return form }},
+			{name: "empty", configure: func(form *forms.Form) *forms.Form { return form.SuccessMessage("").FailureMessage("") }},
+			{name: "whitespace", configure: func(form *forms.Form) *forms.Form { return form.SuccessMessage(" \t\n").FailureMessage(" \t\n") }},
+			{name: "callback", configure: func(form *forms.Form) *forms.Form {
+				return form.SuccessMessage(func(ctx *filament.Context) (string, error) { return ctx.String("feedback"), nil }).
+					FailureMessage(func(ctx *filament.Context) (string, error) { return ctx.String("feedback"), nil })
+			}},
+			{name: "expression", configure: func(form *forms.Form) *forms.Form {
+				message := filament.When(filament.State("feedback").Is(" \t\n"), " \t\n", "Unexpected")
+				return form.SuccessMessage(message).FailureMessage(message)
+			}},
+			{name: "blank replaces callback", configure: func(form *forms.Form) *forms.Form {
+				return form.SuccessMessage(func(*filament.Context) (string, error) { panic("replaced callback ran") }).SuccessMessage("")
+			}},
+			{name: "text replaces blank", configure: func(form *forms.Form) *forms.Form {
+				return form.SuccessMessage("").SuccessMessage(" Saved profile. ").FailureMessage(" Could not save. ")
+			}, want: " Saved profile. "},
+		} {
+			t.Run(test.name+"/"+mode, func(t *testing.T) {
+				form := test.configure(forms.NewForm("form").SubmitDirectly(direct).
+					Schema(filament.NewSchema(forms.NewTextInput("feedback").Default(" \t\n"))))
+				response := newPage(t, form).Get(editPage).AssertOK()
+				want := test.want
+				if test.name == "unset" && !direct {
+					want = "Saved."
+				}
+				if want == "" {
+					response.AssertPropMissing("page.schema.0.props.successMessage")
+				} else {
+					response.AssertProp("page.schema.0.props.successMessage", want)
+				}
+				if test.want == "" {
+					response.AssertPropMissing("page.schema.0.props.failureMessage")
+				} else {
+					response.AssertProp("page.schema.0.props.failureMessage", " Could not save. ")
+				}
+			})
+		}
+	}
+}
+
 func TestADirectFormKeepsThePageQueryAndLeavesSiblingMethodsAlone(t *testing.T) {
 	var submissions []map[string]any
 	form := forms.NewForm("invitation + café").SubmitDirectly(true).Schema(filament.NewSchema(forms.NewTextInput("code").Required(true).MinLength(5))).

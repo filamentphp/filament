@@ -55,6 +55,71 @@ it('customizes a fresh `submitAction()` with the form state and restores the def
     ])->assertOk()->assertJsonPath('schema.1.schema.0.props.label', 'Submit Ben');
 });
 
+it('targets each form from its `header()` and `footer()` callbacks after cloning', function (): void {
+    $form = Form::make('profile')
+        ->header(static fn (Form $component): Action => Action::make('publish')->submit($component->getKey()))
+        ->footer(static fn (Form $component): Action => Action::make('save')->submit($component->getKey()))
+        ->submitAction(false);
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        $form,
+        (clone $form)->key('account'),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.*.schema.0.schema.0.props.submit', ['profile', 'account'])
+        ->assertJsonPath('props.page.schema.*.schema.1.schema.0.props.submit', ['profile', 'account']);
+});
+
+it('isolates the submit action label and feedback callbacks from each other and the form state', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')
+            ->schema([TextInput::make('name')->default('Ada')])
+            ->submitActionLabel(static function (Get $get, Set $set): string {
+                $name = $get('name');
+                $set('name', 'Grace');
+
+                return "Save {$name}";
+            })
+            ->successMessage(static function (Get $get, Set $set): string {
+                $name = $get('name');
+                $set('name', 'Ben');
+
+                return "Saved {$name}";
+            })
+            ->failureMessage(static fn (Get $get): string => "Could not save {$get('name')}"),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.submitActionLabel', 'Save Ada')
+        ->assertJsonPath('props.page.schema.0.props.successMessage', 'Saved Ada')
+        ->assertJsonPath('props.page.schema.0.props.failureMessage', 'Could not save Ada')
+        ->assertJsonPath('props.page.schema.0.props.state.name', 'Ada');
+});
+
+it('defaults unset success feedback and omits explicitly blank messages', function (): void {
+    $forms = [
+        Form::make('default'),
+        Form::make('restored')->successMessage('Custom')->successMessage(null),
+        Form::make('direct')->submitDirectly(),
+        Form::make('blank')->successMessage('')->failureMessage(''),
+        Form::make('whitespace')->successMessage(" \t\n")->failureMessage(" \t\n"),
+        Form::make('callback')->successMessage(static fn (): string => ' '),
+        Form::make('expression')->successMessage(Expression::when(Expression::value(true)->is(true), then: '', otherwise: 'Saved.')),
+        Form::make('custom')->successMessage('Profile saved.'),
+    ];
+    $rendered = Schema::render($forms, new Context(Request::create('/')));
+
+    expect($rendered[0]['props']['successMessage'])->toBe('Saved.')
+        ->and($rendered[1]['props']['successMessage'])->toBe('Saved.')
+        ->and($rendered[7]['props']['successMessage'])->toBe('Profile saved.');
+
+    foreach (array_slice($rendered, 2, 5) as $form) {
+        expect($form['props'])->not->toHaveKey('successMessage')
+            ->not->toHaveKey('failureMessage');
+    }
+});
+
 it('fills nested state, converts text values, and submits only declared fields as an array', function (): void {
     $saved = [];
     Panel::make('admin')->pages([Page::make('settings')->content([

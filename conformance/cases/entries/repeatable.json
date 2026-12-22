@@ -345,6 +345,7 @@
                                     "key": "pinned",
                                     "props": {
                                         "submitActionLabel": "Save",
+                                        "successMessage": "Saved.",
                                         "state": {
                                             "contacts": ["0"],
                                             "contacts.0.name": "Ada",

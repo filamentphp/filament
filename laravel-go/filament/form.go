@@ -61,10 +61,15 @@ type formSettings struct {
 	columnSpan              wireColumnSpan
 	schema                  *Schema
 	childLayout             schemaLayoutOverrides
+	header                  *slot
+	footer                  *slot
 	submitActionLabel       Prop[string]
 	submitAction            func(*Action) *Action
 	submitActionRemoved     bool
 	submitActionSlot        func() *slot
+	successMessage          Prop[string]
+	successMessageSet       bool
+	failureMessage          Prop[string]
 	submitDirectly          bool
 	fillUsing               func(ctx *Context) (any, error)
 	submitUsing             func(ctx *Context) (any, error)
@@ -318,6 +323,34 @@ func (f *FormBase[Self]) Schema[V fixedSchemaContent](components V) Self {
 	return f.self
 }
 
+// Header sets content above the form body. Its fields use the header state path.
+func (f *FormBase[Self]) Header[V SlotContent](content V) Self {
+	f.header = newContentSlot("header", content)
+
+	return f.self
+}
+
+// WithoutHeader removes the content above the form body.
+func (f *FormBase[Self]) WithoutHeader() Self {
+	f.header = nil
+
+	return f.self
+}
+
+// Footer sets content below the form body. Its fields use the footer state path.
+func (f *FormBase[Self]) Footer[V SlotContent](content V) Self {
+	f.footer = newContentSlot("footer", content)
+
+	return f.self
+}
+
+// WithoutFooter removes the content below the form body.
+func (f *FormBase[Self]) WithoutFooter() Self {
+	f.footer = nil
+
+	return f.self
+}
+
 // DefaultFormMaxItemsForProcessing is the most items a form's fields with items hold
 // together from a request, unless [FormBase.MaxItemsForProcessing] sets another.
 const DefaultFormMaxItemsForProcessing = 500
@@ -350,6 +383,27 @@ func (f *FormBase[Self]) SubmitAction[V func(*Action) *Action | bool](action V) 
 	f.submitAction, _ = any(action).(func(*Action) *Action)
 	f.submitActionRemoved = any(action) == false
 	f.prepareSubmitAction()
+
+	return f.self
+}
+
+// SuccessMessage sets the text shown after a successful submission. Callbacks
+// and expressions read the initial form state. Unset messages default to "Saved."
+// for ordinary forms and no message for direct submissions. Blank text leaves
+// the message out in either case.
+func (f *FormBase[Self]) SuccessMessage[V textSetting](message V) Self {
+	f.successMessage = OrIfBlank(NewProp[string](message), "")
+	f.successMessageSet = true
+
+	return f.self
+}
+
+// FailureMessage sets validation feedback or the message for a submission that
+// reports failure without a reason. An explicit reason from [Context.Failure]
+// takes precedence. It accepts the same settings as [FormBase.SuccessMessage],
+// and blank text leaves the message out.
+func (f *FormBase[Self]) FailureMessage[V textSetting](message V) Self {
+	f.failureMessage = OrIfBlank(NewProp[string](message), "")
 
 	return f.self
 }
@@ -430,6 +484,8 @@ type formProps struct {
 	EditBaseline      string                `json:"editBaseline,omitempty"`
 	Realtime          *realtimeSubscription `json:"realtime,omitempty"`
 	SubmitActionLabel any                   `json:"submitActionLabel"`
+	SuccessMessage    string                `json:"successMessage,omitempty"`
+	FailureMessage    string                `json:"failureMessage,omitempty"`
 	SubmitDirectly    bool                  `json:"submitDirectly,omitzero"`
 	LocalItems        *localItems           `json:"localItems,omitempty"`
 }
@@ -450,11 +506,19 @@ func (f *formSettings) prepareSubmitAction() {
 }
 
 func (f *formSettings) schemaWithActions() *Schema {
-	if f.submitActionSlot == nil {
+	if f.header == nil && f.footer == nil && f.submitActionSlot == nil {
 		return f.schema
 	}
 	schema := f.schema.snapshot()
-	schema.components = append(schema.components, f.submitActionSlot())
+	if f.header != nil {
+		schema.components = append([]Component{f.header}, schema.components...)
+	}
+	if f.footer != nil {
+		schema.components = append(schema.components, f.footer)
+	}
+	if f.submitActionSlot != nil {
+		schema.components = append(schema.components, f.submitActionSlot())
+	}
 
 	return schema
 }
@@ -511,16 +575,28 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		return wireNode{}, err
 	}
 
-	// The label reads the form's state as its fields' settings do.
+	// Form settings read the initial state as the fields' settings do.
 	around := whereOf(ctx)
 	around.tree = resolved
+	settings := at(ctx, around, state)
 
 	var submitActionLabel string
 	if !f.submitActionRemoved && f.submitAction == nil {
-		submitActionLabel, err = f.submitActionLabel.resolve(at(ctx, around, state), state)
+		submitActionLabel, err = f.submitActionLabel.Resolve(settings)
 		if err != nil {
 			return wireNode{}, err
 		}
+	}
+	successMessage, err := f.successMessage.Resolve(settings)
+	if err != nil {
+		return wireNode{}, err
+	}
+	if !f.submitDirectly && !f.successMessageSet {
+		successMessage = "Saved."
+	}
+	failureMessage, err := f.failureMessage.Resolve(settings)
+	if err != nil {
+		return wireNode{}, err
 	}
 
 	held, err := flat(ctx, resolved, state)
@@ -528,7 +604,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		return wireNode{}, err
 	}
 
-	attributes, err := resolveAttributesWithID(at(ctx, around, state), f.extraAttributes, f.id)
+	attributes, err := resolveAttributesWithID(settings, f.extraAttributes, f.id)
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -537,7 +613,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	if err != nil {
 		return wireNode{}, err
 	}
-	surfaces, err := f.surfaces.render(at(ctx, around, state))
+	surfaces, err := f.surfaces.render(settings)
 
 	return wireNode{
 		Type:       "form",
@@ -546,6 +622,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		Props: formProps{
 			ExtraAttributes: attributes, State: held, EditBaseline: baseline, Realtime: updates,
 			SubmitActionLabel: wire.TextOrNull(submitActionLabel), SubmitDirectly: f.submitDirectly,
+			SuccessMessage: successMessage, FailureMessage: failureMessage,
 			LocalItems: f.localItems(ctx, resolved, children),
 		},
 		Schema:       children,

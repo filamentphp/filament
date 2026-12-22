@@ -668,9 +668,12 @@ it('checks fixed slot keys without evaluating callbacks and injects the owning c
         ->afterHeader([Text::make('Summary')->key('summary')])
         ->footer(static fn (Section $component): array => [Text::make($component->getKey())]);
     Schema::validate([$section]);
-    Panel::make('admin')->pages([Page::make('dashboard')->content([$section])])->register();
+    Panel::make('admin')->pages([Page::make('dashboard')->content([
+        $section,
+        (clone $section)->key('shipping'),
+    ])])->register();
     $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.content', 'billing');
+        ->assertJsonPath('props.page.schema.*.schema.1.schema.0.props.content', ['billing', 'shipping']);
 
     expect(fn () => Schema::validate([
         Section::make('Billing')->key('billing')->afterHeader([

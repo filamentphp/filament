@@ -526,6 +526,141 @@ test('Enter uses Save before a sibling submitter and follows a replaced submit a
     })
 })
 
+test('Enter follows a named header action and reports only the submitted direct form’s result', async (context) => {
+    const editor = form(null, { email }, [
+        {
+            type: 'slot',
+            key: 'form.header',
+            props: { slot: 'header' },
+            schemaLayout: { alignment: 'end' },
+            schema: [
+                {
+                    type: 'button',
+                    key: 'form.header.invite',
+                    props: { label: 'Invite', submit: 'form' },
+                },
+            ],
+        },
+        input('email', 'Invitee', 'email'),
+    ])
+    editor.props.successMessage = 'Invitation sent.'
+    editor.props.failureMessage = 'Could not send invitation.'
+    const other = form('Join', { email: '' }, [
+        input('email', 'Member', 'email'),
+    ])
+    other.key = 'other'
+    other.schema[0].key = 'other.email'
+    const options = { schema: [other, editor] }
+    const page = await start(context, account('login', options))
+    const requests = []
+    await page.route(`https://filament.test${loginUrl}`, (route) => {
+        requests.push(route.request().headers()['x-filament-form'])
+        return route.fulfill({
+            headers: { 'X-Inertia': 'true' },
+            json: account(
+                'login',
+                options,
+                requests.length === 1 ? { email: 'Already invited.' } : {},
+            ),
+        })
+    })
+    const invitee = page.getByLabel('Invitee')
+    await invitee.press('Enter')
+    await expect(invitee).toHaveAccessibleDescription('Already invited.')
+    await expect(page.getByText('Could not send invitation.')).toBeVisible()
+    await expect(page.getByLabel('Member')).toHaveAccessibleDescription('')
+    await page.getByRole('button', { name: 'Invite' }).click()
+    await expect(page.getByText('Invitation sent.')).toBeVisible()
+    await expect(page.getByText('Could not send invitation.')).toHaveCount(0)
+    expect(requests).toEqual(['form', 'form'])
+})
+
+test('a form lays out its footer with the primary action and submits fields in both slots', async (context) => {
+    const editor = form(null, { 'header.name': '', 'footer.name': '' }, [
+        {
+            type: 'slot',
+            key: 'form.header',
+            props: { slot: 'header' },
+            schema: [input('header.name', 'First name', 'text')],
+        },
+        text('Check your details before saving.'),
+        {
+            type: 'slot',
+            key: 'form.footer',
+            props: { slot: 'footer' },
+            schemaLayout: { alignment: 'end' },
+            schema: [
+                input('footer.name', 'Last name', 'text'),
+                link('Cancel', '/admin'),
+            ],
+        },
+        submitAction({
+            type: 'button',
+            key: 'form.submitAction.submit',
+            props: {
+                label: 'Save',
+                submit: true,
+                arguments: { publish: true },
+            },
+        }),
+    ])
+    delete editor.props.submitDirectly
+    editor.props.successMessage = 'Profile saved.'
+    editor.props.failureMessage = 'Profile not saved.'
+    const page = await start(context, account('login', { schema: [editor] }))
+    await page.setViewportSize({ width: 800, height: 600 })
+    const requests = []
+    const pending = Promise.withResolvers()
+    await page.route(`https://filament.test${loginUrl}`, async (route) => {
+        const request = route.request().postDataJSON()
+        requests.push(request)
+        if (requests.length === 1) {
+            return route.fulfill({
+                json: {
+                    result: null,
+                    errors: { 'footer.name': 'Enter a last name.' },
+                },
+            })
+        }
+        await pending.promise
+        return route.fulfill({
+            json: {
+                result: null,
+                submitted: { state: request.state, schema: editor.schema },
+            },
+        })
+    })
+    const first = page.getByLabel('First name')
+    const last = page.getByLabel('Last name')
+    const save = page.getByRole('button', { name: 'Save' })
+    const cancel = page.getByRole('link', { name: 'Cancel' })
+    await first.fill('Ada')
+    await first.press('Enter')
+    await expect(last).toBeFocused()
+    await expect(last).toHaveAccessibleDescription('Enter a last name.')
+    await expect(page.getByRole('alert')).toHaveText('Profile not saved.')
+    await last.fill('Lovelace')
+    const button = await save.boundingBox()
+    const linkBox = await cancel.boundingBox()
+    expect(linkBox.x).toBeLessThan(button.x)
+    expect(
+        Math.abs(linkBox.y + linkBox.height / 2 - button.y - button.height / 2),
+    ).toBeLessThan(2)
+    await save.click()
+    await expect(save).toBeDisabled()
+    await expect(page.getByText('Profile not saved.')).toHaveCount(0)
+    await last.press('Enter')
+    pending.resolve()
+    await expect(page.getByText('Profile saved.')).toBeVisible()
+    expect(requests).toHaveLength(2)
+    expect(requests[0].arguments).toEqual({ publish: true })
+    expect(requests[1]).toMatchObject({
+        component: 'form',
+        method: 'submit',
+        state: { 'header.name': 'Ada', 'footer.name': 'Lovelace' },
+    })
+})
+
 test('an ordinary page posts autofilled controls and hidden fields without sending edits', async (context) => {
     const support = {
         component: 'filament/Page',

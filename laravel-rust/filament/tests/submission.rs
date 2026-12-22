@@ -6,13 +6,77 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::Context;
-use filament::expression::{state, value};
-use filament::forms::{Repeater, TextInput};
+use filament::expression::{state, value, when};
+use filament::forms::{Form, Repeater, TextInput};
 use filament::schemas::{Component, Section};
 use laravel::testing::prelude::*;
 use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission, Submitted};
+
+#[laravel::test]
+async fn form_messages_distinguish_unset_from_explicit_blank_settings() {
+    for direct in [false, true] {
+        for setting in [
+            "unset",
+            "empty",
+            "whitespace",
+            "callback",
+            "expression",
+            "replaced",
+            "text",
+        ] {
+            let form = Form::new("settings")
+                .submit_directly(direct)
+                .schema([TextInput::new("feedback").default(" \t\n")]);
+            let form = match setting {
+                "unset" => form,
+                "empty" => form.success_message("").failure_message(""),
+                "whitespace" => form.success_message(" \t\n").failure_message(" \t\n"),
+                "callback" => form
+                    .success_message(|context: Context| async move {
+                        Ok(context.get_string("feedback").expect("initial form state"))
+                    })
+                    .failure_message(|context: Context| async move {
+                        Ok(context.get_string("feedback").expect("initial form state"))
+                    }),
+                "expression" => form
+                    .success_message(when(state("feedback").is(" \t\n"), " \t\n", "Unexpected"))
+                    .failure_message(when(state("feedback").is(" \t\n"), " \t\n", "Unexpected")),
+                "replaced" => form
+                    .success_message(|_: Context| async {
+                        Err::<String, _>(laravel::Error::msg("replaced callback ran"))
+                    })
+                    .success_message(""),
+                "text" => form
+                    .success_message("")
+                    .success_message(" Saved profile. ")
+                    .failure_message(" Could not save. "),
+                _ => unreachable!(),
+            };
+            let app = common::form_app(form);
+            let response = app.get(PAGE).await;
+            let page = response.assert_ok().assert_inertia();
+            let props = page.prop("page.schema.0.props").expect("form props");
+            let success = match setting {
+                "unset" if !direct => Some(json!("Saved.")),
+                "text" => Some(json!(" Saved profile. ")),
+                _ => None,
+            };
+            assert_eq!(
+                props.get("successMessage"),
+                success.as_ref(),
+                "{setting}, direct={direct}"
+            );
+            let failure = (setting == "text").then(|| json!(" Could not save. "));
+            assert_eq!(
+                props.get("failureMessage"),
+                failure.as_ref(),
+                "{setting}, direct={direct}"
+            );
+        }
+    }
+}
 
 #[laravel::test]
 async fn fields_can_hide_what_users_type_transform_their_value_and_stay_out_of_the_submission() {

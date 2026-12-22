@@ -270,6 +270,7 @@ test('a conflict with `closeAfterSubmit(false)` requires exactly one more confir
                 props: {
                     state: { name: 'Ada' },
                     submitActionLabel: null,
+                    successMessage: 'Saved.',
                     editBaseline: 'opening',
                 },
                 schema,
@@ -534,6 +535,7 @@ test('later typing stays focused and a changed refill needs explicit review befo
                 props: {
                     state: { name: 'Before' },
                     submitActionLabel: 'Save',
+                    successMessage: 'Saved.',
                     editBaseline: 'start',
                 },
                 schema,

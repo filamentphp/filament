@@ -4541,6 +4541,14 @@
                         "null"
                     ]
                 },
+                "successMessage": {
+                    "type": "string",
+                    "description": "Inline success feedback, independent of the submit action. Absent means no success text."
+                },
+                "failureMessage": {
+                    "type": "string",
+                    "description": "Validation feedback and the fallback for a failure without a reason. Absent means no custom text."
+                },
                 "submitDirectly": {
                     "type": "boolean",
                     "const": true,

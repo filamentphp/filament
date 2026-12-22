@@ -306,10 +306,7 @@ func (c *ComponentBase[Self]) Slot[V SlotContent](name string, schema V) Self {
 			panic("filament: invalid slot name")
 		}
 	}
-	child := &slot{name: name}
-	child.ComponentBase = NewComponentBase(child)
-	child.Key(name).StatePath(name)
-	child.schema = schemaSetting(schema)
+	child := newContentSlot(name, schema)
 	if index := slices.IndexFunc(c.slots, func(existing *slot) bool { return existing.name == name }); index >= 0 {
 		c.slots[index] = child
 	} else {
@@ -447,6 +444,14 @@ type slot struct {
 	ComponentBase[*slot]
 	name         string
 	fixedActions *Schema
+}
+
+func newContentSlot[V SlotContent](name string, content V) *slot {
+	child := &slot{name: name}
+	child.ComponentBase = NewComponentBase(child)
+	child.schema = schemaSetting(content)
+
+	return child.Key(name).StatePath(name)
 }
 
 func (s *slot) smallTriggers() {

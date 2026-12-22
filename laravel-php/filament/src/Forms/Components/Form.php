@@ -28,6 +28,7 @@ use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Slot;
 use Filament\Schemas\Tree;
 use Filament\Upload;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
@@ -63,6 +64,12 @@ class Form extends Component
 
     protected ?Action $configuredSubmitAction = null;
 
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $successMessage = null;
+
+    /** @var string | Expression<string> | Closure(mixed ...): string | null */
+    protected string | Expression | Closure | null $failureMessage = null;
+
     public function __construct(string $key)
     {
         $this->key = $key;
@@ -70,6 +77,8 @@ class Form extends Component
 
     public function __clone(): void
     {
+        parent::__clone();
+
         // The cached action evaluates its label against the original form.
         $this->configuredSubmitAction = null;
     }
@@ -107,7 +116,7 @@ class Form extends Component
 
     public function getPersistence(?Context $context = null): ?ModelPersistence
     {
-        $mapping = $this->persistence?->withSchema($this->getSchema());
+        $mapping = $this->persistence?->withSchema($this->getSchemaWithSlots());
         $subjectType = $context === null ? $this->subjectBinding?->getSubjectType() : $context->getSubjectType();
 
         if ($mapping !== null && $context !== null && $subjectType === null) {
@@ -186,6 +195,49 @@ class Form extends Component
         return parent::schema($components);
     }
 
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure | null $components */
+    public function header(array | Schema | Component | string | Htmlable | Closure | null $components): static
+    {
+        return $this->contentSlot('header', $components);
+    }
+
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure | null $components */
+    public function footer(array | Schema | Component | string | Htmlable | Closure | null $components): static
+    {
+        return $this->contentSlot('footer', $components);
+    }
+
+    /** @param list<Component | string | Htmlable> | Schema | Component | string | Htmlable | Closure(mixed ...): (list<Component | string | Htmlable> | Schema | Component | string | Htmlable | null) | null $components */
+    protected function contentSlot(string $name, array | Schema | Component | string | Htmlable | Closure | null $components): static
+    {
+        if ($components === null) {
+            unset($this->slots[$name]);
+
+            return $this;
+        }
+
+        $this->slots[$name] = app(Slot::class, ['name' => $name, 'owner' => $this])->schema($components instanceof Closure
+            ? static fn (Context $context, Form $component): Schema => Slot::toContentSchema($component->evaluate($components, $context))
+            : Slot::toContentSchema($components));
+
+        return $this;
+    }
+
+    protected function getSchemaWithSlots(): Schema
+    {
+        $schema = $this->getSchema();
+
+        if ($this->slots === []) {
+            return $schema;
+        }
+
+        return $schema->components([
+            ...isset($this->slots['header']) ? [$this->slots['header']] : [],
+            ...$schema->getComponents(),
+            ...isset($this->slots['footer']) ? [$this->slots['footer']] : [],
+        ]);
+    }
+
     public function fillUsing(Closure $callback): static
     {
         $this->fillUsing = $callback;
@@ -251,10 +303,26 @@ class Form extends Component
         return $this;
     }
 
+    /** @param string | Expression<string> | Closure | null $message */
+    public function successMessage(string | Expression | Closure | null $message): static
+    {
+        $this->successMessage = $message;
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $message */
+    public function failureMessage(string | Expression | Closure | null $message): static
+    {
+        $this->failureMessage = $message;
+
+        return $this;
+    }
+
     /** @internal */
     public function getSchemaWithActions(): Schema
     {
-        $schema = $this->getSchema();
+        $schema = $this->getSchemaWithSlots();
 
         if (! $this->submitAction instanceof Closure || $this->submitActionLabel === null) {
             return $schema;
@@ -294,7 +362,7 @@ class Form extends Component
 
     /**
      * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
-     * @return array{props: array{state: object, editBaseline?: string, realtime?: array{channel: string, scope: string}, submitActionLabel: string | null, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
+     * @return array{props: array{state: object, editBaseline?: string, realtime?: array{channel: string, scope: string}, submitActionLabel: string | null, successMessage?: string, failureMessage?: string, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
      */
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = [], bool $withLocalItems = true): array
     {
@@ -326,11 +394,18 @@ class Form extends Component
                 }
             }
         }
-        $label = $this->submitAction !== null ? null : $this->evaluate($this->submitActionLabel, $context->at(clone $state)
-            ->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path)));
+
+        $settings = $context->withExpressionValues(static fn (string $path): mixed => $tree->expressionValue($context, $state, $path));
+        $label = $this->submitAction !== null ? null : $this->evaluate($this->submitActionLabel, $settings->at(clone $state));
         $surfaces = $this->renderOwnSurfaces($context, $state, $tree);
         $visible = $tree->flat($context, $state);
         $props = ['state' => (object) $visible, 'submitActionLabel' => $label];
+
+        foreach (['successMessage' => $this->successMessage, 'failureMessage' => $this->failureMessage] as $name => $message) {
+            if ($message !== null && filled($text = $this->evaluate($message, $settings->at(clone $state)))) {
+                $props[$name] = $text;
+            }
+        }
 
         if ($snapshot !== null) {
             $snapshot->capture($context, $state, $tree);
@@ -343,6 +418,8 @@ class Form extends Component
 
         if ($this->shouldSubmitDirectly()) {
             $props['submitDirectly'] = true;
+        } elseif ($this->successMessage === null) {
+            $props['successMessage'] = 'Saved.';
         }
 
         if (($attributes = $this->getExtraAttributes($context->at(clone $state))) !== []) {
