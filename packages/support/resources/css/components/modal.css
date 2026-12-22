@@ -59,19 +59,8 @@
 
     &:not(.fi-modal-slide-over) {
         &:not(.fi-width-screen) {
-            &:not(.fi-modal-has-sticky-header):not(
-                    .fi-modal-has-sticky-footer
-                ) {
-                & > .fi-modal-window-ctn {
-                    @apply overflow-y-auto;
-                }
-            }
-
-            &.fi-modal-has-sticky-header,
-            &.fi-modal-has-sticky-footer {
-                & > .fi-modal-window-ctn > .fi-modal-window {
-                    @apply max-h-[calc(100dvh-2rem)] overflow-y-auto;
-                }
+            & > .fi-modal-window-ctn {
+                @apply overflow-y-auto;
             }
         }
 
@@ -152,15 +141,16 @@
             }
         }
 
+        /* The negative offsets cancel out the padding of the container, so content does not show around the sticky header and footer. */
         &.fi-modal-has-sticky-header {
             & > .fi-modal-window-ctn > .fi-modal-window > .fi-modal-header {
-                @apply rounded-t-xl;
+                @apply -top-4 rounded-t-xl;
             }
         }
 
         &.fi-modal-has-sticky-footer {
             & > .fi-modal-window-ctn > .fi-modal-window > .fi-modal-footer {
-                @apply rounded-b-xl;
+                @apply -bottom-4 rounded-b-xl;
             }
         }
     }

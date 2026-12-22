@@ -311,7 +311,7 @@ describe('browser interactions', function (): void {
             ->assertNoAccessibilityIssues();
     });
 
-    it('allows keyboard scrolling in a long modal without tabbable content', function (string $modalType, string $scrollKey): void {
+    it('allows keyboard scrolling in a long modal without tabbable content', function (string $modalType, string $scrollContainerSelector, string $scrollKey): void {
         $this->actingAs(User::factory()->create());
 
         $browser = visit('/modal-browser-test?scroll=1');
@@ -329,7 +329,7 @@ describe('browser interactions', function (): void {
             ->assertPresent("{$modalSelector}:focus")
             ->assertScript('window.scrollY', $scrollPosition)
             ->keys(':focus', $scrollKey)
-            ->assertScript("document.querySelector('{$modalSelector}').scrollTop > 0", true)
+            ->assertScript("document.querySelector('{$modalSelector}').closest('{$scrollContainerSelector}').scrollTop > 0", true)
             ->assertPresent("{$modalSelector}:focus")
             ->assertNoSmoke();
 
@@ -350,8 +350,8 @@ describe('browser interactions', function (): void {
                 ->assertNoAccessibilityIssues();
         }
     })->with([
-        'sticky modal' => ['sticky'],
-        'slide-over' => ['slide-over'],
+        'sticky modal' => ['sticky', '.fi-modal-window-ctn'],
+        'slide-over' => ['slide-over', '.fi-modal-window'],
     ])->with(['PageDown', 'ArrowDown', 'Space']);
 
     it('does not restore focus to the trigger after closing a standalone modal using `:restores-focus="false"`', function (): void {
@@ -460,7 +460,7 @@ describe('browser interactions', function (): void {
             ->keys(':focus', 'Shift+Tab')
             ->assertPresent('[data-testid="scroll-field-1"]:focus')
             ->keys('[data-testid="scroll-modal"]', 'Control+End')
-            ->assertScript('(() => { const modal = document.querySelector(\'[data-testid="scroll-modal"]\'); return modal.scrollTop === modal.scrollHeight - modal.clientHeight })()', true)
+            ->assertScript('(() => { const container = document.querySelector(\'[data-testid="scroll-modal"]\').closest(\'.fi-modal-window-ctn\'); return container.scrollTop === container.scrollHeight - container.clientHeight })()', true)
             ->click('[data-testid="scroll-nested-trigger"]')
             ->assertVisible('[data-testid="scroll-nested-modal"]')
             ->assertPresent('[data-testid="scroll-nested-modal"] :focus')
@@ -468,7 +468,7 @@ describe('browser interactions', function (): void {
             ->assertMissing('[data-testid="scroll-nested-modal"]')
             ->assertVisible('[data-testid="scroll-modal"]')
             ->assertPresent('[data-testid="scroll-nested-trigger"]:focus')
-            ->assertScript('(() => { const modal = document.querySelector(\'[data-testid="scroll-modal"]\'); return modal.scrollTop === modal.scrollHeight - modal.clientHeight })()', true)
+            ->assertScript('(() => { const container = document.querySelector(\'[data-testid="scroll-modal"]\').closest(\'.fi-modal-window-ctn\'); return container.scrollTop === container.scrollHeight - container.clientHeight })()', true)
             ->assertNoSmoke();
     });
 
