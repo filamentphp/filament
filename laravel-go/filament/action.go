@@ -68,6 +68,7 @@ func (a *Action) Modal[V *Modal | func(*Modal) *Modal | func(*Modal)](modal V) *
 
 type actionComponent interface {
 	ActionGroupItem
+	pageSubject() *Subject
 	authorizer() func(*Context) error
 	validatesParent() bool
 	formToRefresh() any
@@ -98,6 +99,8 @@ type ActionBase[Self any] struct {
 	handler                                         Method
 	isRegistered                                    func(*Context) bool
 	recordBinding                                   *recordBinding
+	resourceAction                                  *resourceAction
+	requiresRecordLock                              bool
 	api                                             *ActionAPI
 	requiresReadIdentifier                          bool
 	retryable                                       bool
@@ -296,6 +299,13 @@ func (a *ActionBase[Self]) SuccessNotificationTitle[V textSetting](title V) Self
 	return a.self
 }
 
+// WithoutSuccessNotificationTitle disables the action's success notification.
+func (a *ActionBase[Self]) WithoutSuccessNotificationTitle() Self {
+	delete(a.options, "successNotificationTitle")
+
+	return a.self
+}
+
 // FailureNotificationTitle displays a notification when execution fails.
 func (a *ActionBase[Self]) FailureNotificationTitle[V textSetting](title V) Self {
 	a.options.set("failureNotificationTitle", MapProp(NewProp[string](title), wire.TextOrNull))
@@ -323,6 +333,8 @@ func (a *ActionBase[Self]) Action(handler Method) Self {
 	a.isRegistered = nil
 	a.recordBinding = nil
 	a.receipts = nil
+	a.resourceAction = nil
+	a.requiresRecordLock = false
 	a.handler, a.url, a.submit, a.close = handler, Prop[string]{}, nil, false
 
 	return a.self
@@ -503,6 +515,11 @@ func (a *ActionBase[Self]) Render(ctx *Context) (Node, error) {
 		return Node{}, errors.New("filament: an icon button needs an icon")
 	}
 	props := a.options.props(ctx, a.label, a.disabled)
+	if a.resourceAction != nil && a.resourceAction.defaults != nil {
+		if err := a.resourceAction.defaults(ctx, props); err != nil {
+			return Node{}, err
+		}
+	}
 	if a.recordBinding != nil && a.recordBinding.required {
 		identifier, err := a.recordBinding.identifier(ctx)
 		if err != nil {
@@ -617,7 +634,30 @@ func (a *ActionBase[Self]) opensModal() bool {
 
 func (a *ActionBase[Self]) actionBase() *ActionBase[Self] { return a }
 
-func (a *ActionBase[Self]) authorizer() func(*Context) error { return a.authorize }
+func (a *ActionBase[Self]) pageSubject() *Subject {
+	if a.resourceAction != nil {
+		return a.resourceAction.subject
+	}
+
+	return nil
+}
+
+func (a *ActionBase[Self]) authorizer() func(*Context) error {
+	if a.resourceAction == nil {
+		return a.authorize
+	}
+
+	return func(ctx *Context) error {
+		if err := a.resourceAction.authorize(ctx); err != nil {
+			return err
+		}
+		if a.authorize != nil {
+			return a.authorize(ctx)
+		}
+
+		return nil
+	}
+}
 
 func (a *ActionBase[Self]) validatesParent() bool { return a.validateParent }
 
@@ -633,6 +673,9 @@ func (a *ActionBase[Self]) configuredModal() modalSettings {
 }
 
 func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
+	if a.resourceAction != nil && a.isRegistered == nil {
+		return nil, errors.New("filament: register the resource action and place it with actions.Lookup")
+	}
 	if a.key == "" {
 		return nil, errors.New("filament: an action needs a key")
 	}
@@ -697,6 +740,9 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 	}
 	if modal.heading == nil {
 		modal.heading = a.label
+		if a.resourceAction != nil && a.resourceAction.heading != nil {
+			modal.heading = a.resourceAction.heading
+		}
 	}
 	surfaces := surfaceSet{}
 	maps.Copy(surfaces, a.surfaces)

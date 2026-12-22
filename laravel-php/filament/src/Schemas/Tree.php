@@ -6,6 +6,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ActionResult;
 use Filament\Actions\ActionTrigger;
+use Filament\Actions\ResourceAction;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
@@ -446,7 +447,21 @@ class Tree
         $entry = $this->find($request['component']);
         $method = $entry?->component->getMethods()[$request['method']] ?? null;
 
-        if ($entry === null || $method === null || $entry->isHidden($context, $state)) {
+        if ($entry === null || $method === null) {
+            abort(404);
+        }
+
+        if ($entry->isHidden($context, $state)) {
+            if (
+                $entry->component instanceof ResourceAction &&
+                $entry->component->requiresExistingRecord() &&
+                $request['method'] === 'action' &&
+                $method->isWriting() &&
+                $entry->context($context, $state)->getSubject() === null
+            ) {
+                return ['result' => null, 'outcome' => 'failure', 'message' => 'This record is no longer available.'];
+            }
+
             abort(404);
         }
 

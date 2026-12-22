@@ -176,6 +176,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self.pages.routes.iter().any(|(key, _)| key == name)
     }
 
+    pub(crate) fn get_model_label(&self) -> &str {
+        &self.pages.label
+    }
+
     /// Overrides the singular label inferred from the model name.
     #[must_use]
     pub fn model_label(mut self, label: impl Into<String>) -> Self {

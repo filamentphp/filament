@@ -18,6 +18,8 @@ use super::handle::RecordBinding;
 use super::handle::Signature;
 #[cfg(feature = "database")]
 use super::receipts::BoundReceipts;
+#[cfg(feature = "database")]
+use super::resource_action::Prebuilt;
 use super::{ActionHandle, Actions, Handler, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::context::{ActionState, ActionStop};
@@ -311,6 +313,13 @@ enum Fill {
 
 /// A named schema button. Its trigger, operation and modal settings are independent.
 #[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "database",
+    expect(
+        clippy::struct_excessive_bools,
+        reason = "record locks, read identifiers, retries and trigger visibility are independent settings"
+    )
+)]
 pub struct Action {
     #[cfg(feature = "database")]
     pub(crate) api: Option<crate::subject::Instance>,
@@ -322,6 +331,10 @@ pub struct Action {
     pub(super) record: Option<RecordBinding>,
     #[cfg(feature = "database")]
     pub(crate) requires_read_identifier: bool,
+    #[cfg(feature = "database")]
+    pub(crate) requires_record_lock: bool,
+    #[cfg(feature = "database")]
+    pub(super) prebuilt: Option<Box<Prebuilt>>,
     component: CustomComponent,
     #[cfg(feature = "database")]
     pub(super) retryable: bool,
@@ -381,6 +394,10 @@ impl Action {
             record: None,
             #[cfg(feature = "database")]
             requires_read_identifier: false,
+            #[cfg(feature = "database")]
+            requires_record_lock: false,
+            #[cfg(feature = "database")]
+            prebuilt: None,
             label: default_label(&name).into(),
             #[cfg(feature = "database")]
             retryable: false,
@@ -431,6 +448,8 @@ impl Action {
             self.result_projection = None;
             self.record = None;
             self.requires_read_identifier = false;
+            self.requires_record_lock = false;
+            self.prebuilt = None;
         }
         self.operation = operation;
     }
@@ -460,6 +479,20 @@ impl Action {
     #[cfg(feature = "database")]
     pub(super) fn with_receipts(mut self, receipts: BoundReceipts) -> Self {
         self.lifecycle.receipts = Some(receipts);
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn resource_action(mut self, requires_record_lock: bool) -> Self {
+        self.replace_operation(Some(Operation::Unbound));
+        self.requires_record_lock = requires_record_lock;
+        self
+    }
+
+    /// Suppresses the success notification, including a prebuilt action's default.
+    #[must_use]
+    pub fn without_success_notification_title(mut self) -> Self {
+        self.settings.success_notification_title = None;
         self
     }
 
@@ -932,6 +965,10 @@ impl Action {
 
     fn configure(&mut self) -> Result<Props, &'static str> {
         self.validate()?;
+        #[cfg(feature = "database")]
+        if let Some(prebuilt) = &self.prebuilt {
+            prebuilt.configure(&mut self.component, self.requires_confirmation.as_ref());
+        }
         let validate_parent = self.lifecycle.validate_parent;
         let mut props = Props::new();
         if let Some(arguments) = self.arguments.take() {
@@ -996,6 +1033,17 @@ impl Action {
             props = props.insert("validateParentForm", true);
         }
         if self.component.surfaces.has_modal() {
+            #[cfg(feature = "database")]
+            if let Some(heading) = self
+                .prebuilt
+                .as_ref()
+                .and_then(|defaults| defaults.heading.as_ref())
+            {
+                self.component
+                    .surfaces
+                    .modal()
+                    .with_default_heading(heading);
+            }
             self.component
                 .surfaces
                 .modal()
@@ -1016,6 +1064,27 @@ impl Action {
             }
         }
         Ok(props)
+    }
+
+    fn modal_props(&self, mut props: Props) -> Props {
+        if self.component.surfaces.has_modal() || self.name().contains('.') {
+            props = props.insert("actionName", &self.component.key);
+        }
+        if let Some(label) = self.modal_label {
+            props = props.insert("modalLabel", label);
+        }
+        for (name, target) in [
+            ("cancelParentActions", &self.cancel_parent_actions),
+            (
+                "cancelParentActionsOnClose",
+                &self.cancel_parent_actions_on_close,
+            ),
+        ] {
+            if !matches!(target, ParentActions::All(false)) {
+                props = props.insert(name, target);
+            }
+        }
+        props
     }
 
     /// A repeater collapses and expands its items in the browser, which never calls the
@@ -1059,12 +1128,20 @@ impl Action {
             let limit = receipts.as_ref().and_then(|_| self.lifecycle.limit.take());
             *method = mem::take(&mut self.lifecycle).wrap(method.clone(), validated, call.clone());
             #[cfg(feature = "database")]
+            if let Some(prebuilt) = &self.prebuilt {
+                prebuilt.guard(method);
+            }
+            #[cfg(feature = "database")]
             if let Some(record) = &self.record {
                 *method = (record.wrap)(method.clone(), validated);
             }
             #[cfg(feature = "database")]
             if let Call::Shared(registered) = call {
                 BoundReceipts::wrap(method, receipts, validated, Arc::clone(registered), limit);
+            }
+            #[cfg(feature = "database")]
+            if let Some(prebuilt) = &self.prebuilt {
+                prebuilt.report_failure(method);
             }
             #[cfg(feature = "database")]
             Lifecycle::settle(method);
@@ -1181,38 +1258,17 @@ impl RecordBinding {
 
 impl From<Action> for Component {
     fn from(mut action: Action) -> Self {
-        let mut base = match action.configure() {
-            Ok(props) => props,
+        let base = match action.configure() {
+            Ok(props) => action.modal_props(props),
             Err(error) => {
                 action.component.props = NodeProps::Invalid(error);
                 return action.component.into();
             }
         };
-        if action.component.surfaces.has_modal()
-            || action
-                .component
-                .key
-                .as_deref()
-                .is_some_and(|key| key.contains('.'))
-        {
-            base = base.insert("actionName", &action.component.key);
-        }
-        if let Some(label) = action.modal_label {
-            base = base.insert("modalLabel", label);
-        }
-        for (name, target) in [
-            ("cancelParentActions", action.cancel_parent_actions),
-            (
-                "cancelParentActionsOnClose",
-                action.cancel_parent_actions_on_close,
-            ),
-        ] {
-            if !matches!(target, ParentActions::All(false)) {
-                base = base.insert(name, target);
-            }
-        }
         #[cfg(feature = "database")]
         let record = action.record.filter(|_| action.requires_read_identifier);
+        #[cfg(feature = "database")]
+        let redirect = action.prebuilt.and_then(|defaults| defaults.redirect);
         let settings = Arc::new((
             action.label,
             action.icon,
@@ -1229,6 +1285,8 @@ impl From<Action> for Component {
                 let settings = Arc::clone(&settings);
                 #[cfg(feature = "database")]
                 let record = record.clone();
+                #[cfg(feature = "database")]
+                let redirect = redirect.clone();
                 async move {
                     let (label, icon, color, operation, confirmation, base, triggers, optional) =
                         &*settings;
@@ -1258,6 +1316,13 @@ impl From<Action> for Component {
                             .await?;
                     }
                     props = optional.render(props, &context).await?;
+                    #[cfg(feature = "database")]
+                    if optional.success_redirect_url.is_none()
+                        && let Some(redirect) = redirect
+                        && let Some(url) = redirect.resolve(&context).await?
+                    {
+                        props = props.insert("successRedirectUrl", url);
+                    }
                     Ok(match operation {
                         Some(Operation::Unbound) => unreachable!("validated before rendering"),
                         Some(Operation::Call(method, call)) => {

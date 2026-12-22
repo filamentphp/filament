@@ -117,6 +117,23 @@ This check doesn't filter lists or authorize writes. Put restrictions that apply
 
 For a loaded model, use `can_view(&user, &project).await?`, `authorize_view(&user, &project).await?` or `view_authorization_response(&user, &project).await?` on the resource. These methods check the record policy independently of resource access and query restrictions.
 
+### Checking delete access
+
+Use `authorize_delete_using()` to restrict the [delete action](../actions/delete). Without a delete policy, anyone with resource access can delete a record in the resource query. `authorize_record_using()` only controls reads.
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::new(Project::query)
+    .authorize_delete_using(|user: &User, project: &Project| {
+        user.editor && project.organization_id == user.organization_id
+    })
+```
+
+For a loaded model, use `can_delete(&user, &project).await?`, `authorize_delete(&user, &project).await?` or `delete_authorization_response(&user, &project).await?` to check, enforce or inspect the delete policy independently of resource access.
+
 ## Restricting attributes
 
 Use `readable()` on an attribute or on an `AttributeGroup` whose members share a rule. Both the group and the attribute must allow access.

@@ -634,6 +634,11 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					}
 				}
 			}
+			if action, ok := component.(actionComponent); ok && !setting.set && action.pageSubject() != nil {
+				if bound, ok := mode.ctx.(*Context); !ok || bound.subject == nil {
+					setting = subjectSetting{set: true, value: action.pageSubject()}
+				}
+			}
 			if setting.set {
 				bound, err := setting.context(at(mode.ctx, place, copyState(mode.state)), strings.Join(keys, ".")+"/"+location+"/"+ownKey)
 				if err != nil {

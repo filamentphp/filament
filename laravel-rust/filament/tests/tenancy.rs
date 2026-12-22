@@ -7,14 +7,14 @@ use std::future::ready;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use filament::actions::Action;
+use filament::actions::{Action, ActionFailed, DeleteAction, StaleRecord};
 use filament::forms::{FileUpload, Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::resources::pages::ListRecords;
 use filament::resources::{Record, Resource};
 use filament::schemas::{Method, Section, Text};
 use filament::tables::{Table, TextColumn};
-use filament::{Context, HasTenants, Page, Panel, Realtime, Subject, Upload};
+use filament::{Context, HasTenants, Page, Panel, Realtime, Schema, Subject, Upload};
 use laravel::config::broadcasting::Reverb;
 use laravel::db::{self, values};
 use laravel::hash::PasswordHash;
@@ -72,6 +72,14 @@ impl Hooks for HookedProject {
             Self::organization_id,
             Organization::id,
         ))
+    }
+
+    async fn deleting(&self) -> laravel::Result<()> {
+        assert!(db::in_transaction()?);
+        db::table("reports")
+            .insert(values! {organization_slug: self.id.to_string()})
+            .await?;
+        Ok(())
     }
 }
 
@@ -338,6 +346,378 @@ async fn resource_pages_authorize_navigation_visits_and_methods_and_scope_the_de
         .await
         .assert_not_found();
     Ok(())
+}
+
+#[laravel::test]
+async fn delete_actions_lock_the_tenant_record_and_redirect_to_its_list_only_on_success()
+-> laravel::Result<()> {
+    let case: Value =
+        serde_json::from_str(include_str!("../../../conformance/delete-action.json"))?;
+    let delete = DeleteAction::new();
+    let projects = Resource::<_, User>::new(Project::query)
+        .table(|table| table.columns([TextColumn::new(Project::name)]))
+        .actions([&delete]);
+    let view = Page::route("/{record}").header_actions([delete.for_subject(&projects)?]);
+    let projects = projects.pages([("index", ListRecords::route("/")), ("view", view)]);
+    let app = app([panel().resources([projects]).pages([])]);
+    app.scope(seed_projects).await?;
+    let post = |path: &str, arguments| {
+        app.post(path).acting_as(&member()).json(common::call(
+            "headerActions.delete",
+            "action",
+            arguments,
+            json!({}),
+        ))
+    };
+    for visit in case["cases"].as_array().unwrap() {
+        let path = visit["path"].as_str().unwrap();
+        let page = app
+            .get(path)
+            .acting_as(&member())
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let action = page.prop("page.headerActions.0").unwrap();
+        let props = &action["props"];
+        assert_eq!(props["label"], case["label"]);
+        assert_eq!(props["color"], case["color"]);
+        assert_eq!(props["keyBindings"], json!(["mod+d"]));
+        assert_eq!(props["requiresConfirmation"], true);
+        assert_eq!(props["successNotificationTitle"], case["notification"]);
+        assert_eq!(
+            url::Url::parse(props["successRedirectUrl"].as_str().unwrap())?.path(),
+            visit["redirect"]
+        );
+        let modal = &action["surfaces"]["modal"]["props"];
+        assert_eq!(modal["heading"], case["heading"]);
+        assert_eq!(modal["icon"], "heroicon-o-trash");
+        assert_eq!(modal["submitActionLabel"], case["label"]);
+        let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
+        post(url, json!({"readIdentifier":"stale"}))
+            .await
+            .assert_ok()
+            .assert_exact_json(
+                json!({"result": null, "outcome":"failure", "message":StaleRecord.to_string()}),
+            );
+        let result = post(url, json!({"record":13})).await.assert_ok().json();
+        assert!(result.get("outcome").is_none(), "{result}");
+        let remaining = app
+            .scope(async || {
+                Project::query()
+                    .order_by(Project::id.asc())
+                    .pluck(Project::id)
+                    .await
+            })
+            .await?;
+        assert_eq!(json!(remaining), visit["remaining"]);
+        post(url, json!({})).await.assert_ok().assert_exact_json(
+            json!({"result":null,"outcome":"failure","message":case["missing"]}),
+        );
+    }
+    let path = "/app/north/projects/13";
+    post(
+        &methods_url(&app, "/app/south/projects/13").await,
+        json!({}),
+    )
+    .await
+    .assert_ok()
+    .assert_exact_json(json!({"result":null,"outcome":"failure","message":case["missing"]}));
+    app.scope(async || {
+        db::table("project_tasks")
+            .insert(values! {project_id:13})
+            .await
+    })
+    .await?;
+    post(&methods_url(&app, path).await, json!({}))
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({"result":null,"outcome":"failure","message":case["failure"]}));
+    app.scope(async || Project::find_or_fail(13).await).await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn delete_policies_precede_hooks_on_the_locked_record_for_direct_and_page_calls()
+-> laravel::Result<()> {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let log = |event| {
+        let events = events.clone();
+        move |_: &User, model: Project| {
+            let events = events.clone();
+            async move {
+                assert!(db::in_transaction()?);
+                events.lock().unwrap().push((event, model.id));
+                Ok(())
+            }
+        }
+    };
+    let delete = DeleteAction::new()
+        .before(log("before"))
+        .using(log("using"))
+        .after(log("after"));
+    let projects = Resource::<_, User>::new(Project::query)
+        .scope_to_tenant(false)
+        .authorize_resource_using(|user: &User| user.id == 7)
+        .authorize_delete_using(|_: &User, project: &Project| project.id != 12)
+        .actions([&delete]);
+    let placement = delete
+        .for_subject(&projects)?
+        .authorize(true)
+        .requires_confirmation(false)
+        .without_success_notification_title();
+    let view = Page::route("/{record}").header_actions([placement]);
+    let projects = Arc::new(projects.pages([("view", view)]));
+    let app = app([panel().resources([projects.clone()]).pages([])]);
+    app.scope(async || {
+        seed_projects().await?;
+        assert_eq!(
+            delete
+                .run(&projects, &member(), 12)
+                .await
+                .unwrap_err()
+                .status(),
+            403
+        );
+        assert_eq!(
+            delete
+                .run(&projects, &User { id: 8, ..member() }, 11)
+                .await
+                .unwrap_err()
+                .status(),
+            403
+        );
+        assert!(
+            delete
+                .run_with_read_identifier(&projects, &member(), 11, "stale")
+                .await
+                .unwrap_err()
+                .is::<StaleRecord>()
+        );
+        delete.run(&projects, &member(), 11).await?;
+        Project::find_or_fail(11).await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    let post = |path: &str| {
+        app.post(path).acting_as(&member()).json(common::call(
+            "headerActions.delete",
+            "action",
+            json!({}),
+            json!({}),
+        ))
+    };
+    post(&methods_url(&app, "/app/north/projects/12").await)
+        .await
+        .assert_not_found();
+    let path = "/app/north/projects/13";
+    let page = app
+        .get(path)
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let action = page.prop("page.headerActions.0").unwrap();
+    assert!(action["surfaces"]["modal"].is_null());
+    assert!(action["props"]["successNotificationTitle"].is_null());
+    assert_eq!(action["props"]["successRedirectUrl"], "/app/north");
+    post(page.prop("page.methodsUrl").unwrap().as_str().unwrap())
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({"result":null}));
+    assert_eq!(
+        *events.lock().unwrap(),
+        [
+            ("before", 11),
+            ("using", 11),
+            ("after", 11),
+            ("before", 13),
+            ("using", 13),
+            ("after", 13)
+        ]
+    );
+    app.scope(async || Project::find_or_fail(13).await).await?;
+    Ok(())
+}
+
+#[laravel::test]
+async fn delete_uses_the_saved_subject_and_checks_its_read_before_writing() -> laravel::Result<()> {
+    let delete = DeleteAction::new().requires_read_identifier(true);
+    let projects = Resource::<_, User>::new(Project::query)
+        .read_identifier_using(|project| project.name.clone())
+        .actions([&delete]);
+    let button = delete
+        .for_subject(&projects)?
+        .success_notification_title("Project deleted");
+    let subject = Subject::of::<Project>().resolve_using(|context| async move {
+        context.new_query::<Project>()?.find_or_fail(13).await
+    });
+    let view = Page::route("/{record}").content(Schema::new([button]).subject(subject));
+    let app = app([panel()
+        .resources([projects.pages([("view", view)])])
+        .pages([])]);
+    app.scope(seed_projects).await?;
+    let path = "/app/north/projects/11";
+    let render = async || {
+        app.get(path)
+            .acting_as(&member())
+            .await
+            .assert_ok()
+            .assert_inertia()
+    };
+    let page = render().await;
+    let props = page.prop("page.schema.0.props").unwrap();
+    assert!(props.get("successRedirectUrl").is_none());
+    assert_eq!(props["successNotificationTitle"], "Project deleted");
+    let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
+    let post = |arguments| {
+        app.post(url).acting_as(&member()).json(common::call(
+            "delete",
+            "action",
+            arguments,
+            json!({}),
+        ))
+    };
+    app.scope(async || {
+        Project::find_or_fail(13)
+            .await?
+            .update()
+            .name("Updated")
+            .await
+    })
+    .await?;
+    for arguments in [json!({}), props["arguments"].clone()] {
+        post(arguments).await.assert_ok().assert_exact_json(
+            json!({"result":null,"outcome":"failure","message":StaleRecord.to_string()}),
+        );
+    }
+    let arguments = render()
+        .await
+        .prop("page.schema.0.props.arguments")
+        .unwrap()
+        .clone();
+    post(arguments)
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({"result":null}));
+    app.scope(async || {
+        Project::find_or_fail(11).await?;
+        assert!(Project::find(13).await?.is_none());
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn delete_actions_reject_divergent_handles_and_can_restore_model_deletion()
+-> laravel::Result<()> {
+    async fn skip(_: &User, _: HookedProject) -> laravel::Result<()> {
+        Ok(())
+    }
+    let delete = DeleteAction::new().using(skip);
+    let projects = Resource::<_, User>::new(HookedProject::query).actions([&delete]);
+    let app = app([]);
+    Box::pin(app.scope(async || {
+        seed_projects().await?;
+        for changed in [
+            delete.clone().before(skip),
+            delete.clone().after(skip),
+            delete.clone().using(skip),
+            delete.clone().without_using(),
+        ] {
+            assert!(changed.for_subject(&projects).is_err());
+            assert!(changed.run(&projects, &member(), 11).await.is_err());
+        }
+        delete.run(&projects, &member(), 11).await?;
+        HookedProject::find_or_fail(11).await?;
+        let restored = delete.without_using();
+        let projects = projects.actions([&restored]);
+        restored.run(&projects, &member(), 11).await?;
+        assert!(HookedProject::find(11).await?.is_none());
+        assert_eq!(
+            Report::query().pluck(Report::organization_slug).await?,
+            ["11"]
+        );
+        Ok(())
+    }))
+    .await
+}
+
+#[laravel::test]
+async fn delete_placement_feedback_does_not_undo_a_completed_write() -> laravel::Result<()> {
+    let delete = DeleteAction::new();
+    let projects = Resource::<_, User>::new(Project::query).actions([&delete]);
+    let button = delete.for_subject(&projects)?.after(|context| async move {
+        match context.subject::<Project>()?.unwrap().id {
+            11 => context.failure("Email failed."),
+            12 => context.partial_success("Email failed."),
+            _ => context.unknown("Check your inbox."),
+        }
+    });
+    let view = Page::route("/{record}").header_actions([button]);
+    let app = app([panel()
+        .resources([projects.pages([("view", view)])])
+        .pages([])]);
+    app.scope(seed_projects).await?;
+    for (tenant, key, outcome) in [
+        ("north", 11, "failure"),
+        ("south", 12, "partialSuccess"),
+        ("north", 13, "unknown"),
+    ] {
+        let response = app
+            .post(&methods_url(&app, &format!("/app/{tenant}/projects/{key}")).await)
+            .acting_as(&member())
+            .json(common::call(
+                "headerActions.delete",
+                "action",
+                json!({}),
+                json!({}),
+            ))
+            .await;
+        assert_eq!(response.assert_ok().json()["outcome"], outcome);
+        assert!(
+            app.scope(async || Project::find(key).await)
+                .await?
+                .is_none()
+        );
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn delete_actions_roll_back_hook_failures_but_report_uncertain_commits_as_unknown()
+-> laravel::Result<()> {
+    async fn after(_: &User, model: Project) -> laravel::Result<()> {
+        if model.id == 11 {
+            return Err(ActionFailed.into());
+        }
+        db::after_commit(|| async { Err(ActionFailed.into()) }).await
+    }
+    let delete = DeleteAction::new().after(after);
+    let projects = Resource::<_, User>::new(Project::query).actions([&delete]);
+    let view = Page::route("/{record}").header_actions([delete.for_subject(&projects)?]);
+    let app = app([panel()
+        .resources([projects.pages([("view", view)])])
+        .pages([])]);
+    app.scope(seed_projects).await?;
+    for (key, outcome) in [(11, "failure"), (13, "unknown")] {
+        let response = app
+            .post(&methods_url(&app, &format!("/app/north/projects/{key}")).await)
+            .acting_as(&member())
+            .json(common::call(
+                "headerActions.delete",
+                "action",
+                json!({}),
+                json!({}),
+            ))
+            .await;
+        assert_eq!(response.assert_ok().json()["outcome"], outcome);
+    }
+    app.scope(async || {
+        Project::find_or_fail(11).await?;
+        assert!(Project::find(13).await?.is_none());
+        Ok(())
+    })
+    .await
 }
 
 #[laravel::test]

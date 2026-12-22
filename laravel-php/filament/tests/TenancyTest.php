@@ -4,6 +4,7 @@ namespace Filament\Tests\Tenancy;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Context;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
@@ -159,6 +160,33 @@ it('serves the registered resource pages and rechecks access on every request', 
     $this->getJson('/app/west/projects')->assertNotFound();
     expect($projects->getUrl('history', ['record' => Project::findOrFail(11), 'tab' => 'work'], isAbsolute: false, panel: 'staff'))->toBe('/staff/projects/11/history?tab=work')
         ->and($projects->getUrl(panel: 'app', tenant: Organization::findOrFail(2)))->toBe('http://localhost/app/south/projects');
+});
+
+it('deletes only the current tenant’s project and redirects to its list', function (): void {
+    $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/delete-action.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $projects = Resource::make(Project::class)->actions([DeleteAction::make()]);
+    $projects->pages([
+        'index' => ListRecords::route('/')->content([Text::make('Projects')]),
+        'view' => ResourcePage::route('/{record}')->headerActions([$projects->getAction('delete')]),
+    ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+    $delete = ['component' => 'headerActions.delete', 'method' => 'action', 'arguments' => ['record' => 13]];
+
+    foreach ($case['cases'] as $visit) {
+        $page = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+        $props = $page['headerActions'][0]['props'];
+        expect($props['label'])->toBe($case['label'])
+            ->and($page['headerActions'][0]['surfaces']['modal']['props']['heading'])->toBe($case['heading'])
+            ->and($props['color'])->toBe($case['color'])
+            ->and($props['requiresConfirmation'])->toBeTrue()
+            ->and($props['successNotificationTitle'])->toBe($case['notification'])
+            ->and(parse_url($props['successRedirectUrl'], PHP_URL_PATH))->toBe($visit['redirect']);
+        $this->postJson($page['methodsUrl'], $delete)->assertOk()->assertJsonMissingPath('outcome');
+        expect(DB::table('projects')->orderBy('id')->pluck('id')->all())->toBe($visit['remaining']);
+        $this->postJson($page['methodsUrl'], $delete)->assertOk()->assertJsonPath('outcome', 'failure')->assertJsonPath('message', $case['missing']);
+    }
 });
 
 it('keeps the server-side page and record on cached component routes', function (): void {

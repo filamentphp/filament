@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\ActionInterrupted;
 use Filament\Actions\ActionReceipts;
 use Filament\Actions\ActionResult;
+use Filament\Actions\ResourceAction;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
 use Filament\Schemas\Method;
@@ -165,16 +166,18 @@ trait RunsActions
             // A delayed retry must not fall through to an ordinary write.
             abort_if(! $this->isRetryable() && isset($arguments['requestId']), 409);
 
-            if ($this->requiresReadIdentifier || array_key_exists('readIdentifier', $arguments)) {
-                $identifier = $arguments['readIdentifier'] ?? null;
+            if ($this->requiresRecordLock || $this->requiresReadIdentifier || array_key_exists('readIdentifier', $arguments)) {
+                $identifier = array_key_exists('readIdentifier', $arguments)
+                    ? (is_string($arguments['readIdentifier']) ? $arguments['readIdentifier'] : '')
+                    : null;
                 unset($arguments['readIdentifier']);
 
                 try {
                     if ($this->isRetryable()) {
-                        return $this->executeChecked($context, $arguments, $data, is_string($identifier) ? $identifier : '');
+                        return $this->executeChecked($context, $arguments, $data, $identifier);
                     }
 
-                    return $this->withCurrentRecord(null, $context, is_string($identifier) ? $identifier : '', static fn (self $action): mixed => $action->executeChecked($context, $arguments, $data));
+                    return $this->withCurrentRecord(null, $context, $identifier, static fn (self $action): mixed => $action->executeChecked($context, $arguments, $data));
                 } catch (StaleRecord $exception) {
                     throw new ActionInterrupted('failure', true, $exception->getMessage());
                 }
@@ -240,14 +243,17 @@ trait RunsActions
         $handlerResult = null;
         $run = static function (self $action) use ($context, $arguments, $parameters, $receipt, $target, &$started, &$handlerResult): mixed {
             $parameters['action'] = $action;
-            $action->evaluate($action->before, $context, $parameters);
-            $started = true;
             $isShared = $action->handler !== null;
-            $result = $receipt === null
-                ? $action->action?->call($context, $arguments, $action, $parameters)
-                : $action->invokeHandler($target, $parameters['data'], null, $receipt);
-            $handlerResult = $result;
-            $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
+            if ($isShared && $action instanceof ResourceAction) {
+                $result = $handlerResult = $action->invokeHandler($target, $parameters['data'], $context, $receipt, $started);
+            } else {
+                $action->evaluate($action->before, $context, $parameters);
+                $started = true;
+                $result = $handlerResult = $receipt === null
+                    ? $action->action?->call($context, $arguments, $action, $parameters)
+                    : $action->invokeHandler($target, $parameters['data'], null, $receipt);
+                $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
+            }
 
             if ($action->feedback !== null) {
                 return $action->feedback;
@@ -263,7 +269,7 @@ trait RunsActions
 
         try {
             try {
-                if ($identifier !== null) {
+                if ($identifier !== null || ($receipt !== null && ($this->requiresRecordLock || $this->requiresReadIdentifier))) {
                     $result = $action->withCurrentRecord($target, null, $identifier, $run);
                 } elseif ($this->usesDatabaseTransaction !== false && $action->evaluate($this->usesDatabaseTransaction, $context->inside(''), $parameters)) {
                     $result = $action->runInTransaction(static fn (): mixed => $run($action));

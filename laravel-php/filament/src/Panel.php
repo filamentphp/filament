@@ -331,7 +331,7 @@ class Panel
 
     public function getHomeUrl(): ?string
     {
-        return $this->pages === [] ? null : $this->path;
+        return $this->pages === [] ? null : $this->currentPath();
     }
 
     protected function redirectToFirstPage(Request $request): HttpResponse

@@ -158,6 +158,21 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 				stale = rejectedStaleRecord(err)
 				return nil, err
 			}
+			stoppedBeforeHandler = true
+			handler.call = func(ctx *Context, _ map[string]any) (any, error) {
+				stoppedBeforeHandler = false
+
+				return nil, attempt.invoke(ctx.Context)
+			}
+		} else if a.resourceAction != nil {
+			var read *string
+			if supplied {
+				value, _ := identifier.(string)
+				read = &value
+			}
+			if err := a.resourceAction.prepare(&here, nil, read); err != nil {
+				return nil, err
+			}
 		} else if check {
 			value, _ := identifier.(string)
 			var err error
@@ -167,26 +182,9 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 			}
 		}
 
-		if a.before != nil {
-			if err := a.before(&here); err != nil {
-				stoppedBeforeHandler = true
-				return nil, err
-			}
-		}
-		var result any
-		var err error
-		if attempt != nil {
-			err = attempt.invoke(here.Context)
-		} else {
-			result, err = handler.call(&here, arguments)
-		}
+		result, err := a.process(&here, handler, arguments)
 		if err != nil {
 			return nil, err
-		}
-		if a.after != nil {
-			if err := a.after(&here); err != nil {
-				return nil, err
-			}
 		}
 
 		if here.actionFeedback.outcome != "" {
@@ -205,7 +203,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 
 	var result any
 	var err error
-	if a.transaction || check {
+	if a.transaction || check || a.requiresRecordLock {
 		result, err = runActionTransaction(ctx, run)
 	} else {
 		result, err = run(ctx.Context)
@@ -218,6 +216,14 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		}
 
 		return actionOutcome{outcome: "failure", message: staleRecordMessage}, nil
+	}
+	if err != nil && a.resourceAction != nil && !uncertainActionError(err) {
+		if db.IsNotFound(err) {
+			return actionOutcome{outcome: "failure", message: missingActionRecord}, nil
+		}
+		if errors.Is(err, ErrActionFailed) {
+			return actionOutcome{outcome: "failure", message: a.resourceAction.failure}, nil
+		}
 	}
 	if err != nil && attempt == nil {
 		return resolveActionOutcome(nil, err)
@@ -252,6 +258,32 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	request.terminal = &feedback
 
 	return feedback, nil
+}
+
+func (a *ActionBase[Self]) process(ctx *Context, handler Method, arguments map[string]any) (result any, err error) {
+	if a.resourceAction != nil {
+		defer func() {
+			if _, query := errors.AsType[*db.QueryError](err); query && !db.IsNotFound(err) {
+				err = resourceActionFailure{cause: err}
+			}
+		}()
+	}
+	if a.before != nil {
+		if err := a.before(ctx); err != nil {
+			return nil, err
+		}
+	}
+	result, err = handler.call(ctx, arguments)
+	if err != nil {
+		return nil, err
+	}
+	if a.after != nil {
+		if err := a.after(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	return result, nil
 }
 
 func markActionUncertain(ctx *Context) actionOutcome {

@@ -120,7 +120,7 @@ func (h *recordHandler[T, Input, Result]) binding(resource *Resource[T]) receipt
 	binding := receiptBinding[Input, Result]{
 		template: h.template, resource: resource, project: h.project,
 		load: func(ctx context.Context, key any, request ActionRequest[Input], identifier *string) (func(context.Context) (Result, error), error) {
-			record, err := resource.actionRecord(ctx, key, h.template.requiresReadIdentifier || identifier != nil, identifier)
+			record, err := resource.actionRecord(ctx, key, h.template, identifier)
 			if err != nil {
 				return nil, err
 			}

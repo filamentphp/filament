@@ -52,6 +52,8 @@ class Resource
 
     protected ?Closure $authorizeRecordUsing = null;
 
+    protected ?Closure $authorizeDeleteUsing = null;
+
     protected ?Closure $readIdentifierUsing = null;
 
     /** @var list<string> | Closure */
@@ -162,6 +164,13 @@ class Resource
         return $this;
     }
 
+    public function authorizeDeleteUsing(Closure $callback): static
+    {
+        $this->authorizeDeleteUsing = $callback;
+
+        return $this;
+    }
+
     public function getViewAnyAuthorizationResponse(): Response
     {
         return $this->authorizationResponse('viewAny', $this->authorizeResourceUsing);
@@ -233,6 +242,21 @@ class Resource
     final public function authorizeView(Model $record): void
     {
         $this->getViewAuthorizationResponse($record)->authorize();
+    }
+
+    public function getDeleteAuthorizationResponse(Model $record): Response
+    {
+        return $this->authorizationResponse('delete', $this->authorizeDeleteUsing, $record);
+    }
+
+    final public function canDelete(Model $record): bool
+    {
+        return $this->getDeleteAuthorizationResponse($record)->allowed();
+    }
+
+    final public function authorizeDelete(Model $record): void
+    {
+        $this->getDeleteAuthorizationResponse($record)->authorize();
     }
 
     /** @param list<Attribute | AttributeGroup> | Closure $attributes */

@@ -112,6 +112,20 @@ public function getViewAuthorizationResponse(Model $record): Response
 
 For a model already in scope, `canView($record)` returns a boolean. `authorizeView($record)` throws Laravel's `AuthorizationException` on denial, preserving the message and status. Neither method checks resource access or runs the resource query.
 
+### Checking delete access
+
+For a record already in scope, `canDelete($record)` checks the model policy's `delete()` method. A missing policy or method allows deletion unless `Gate::before()` denies it. Use `authorizeDelete($record)` to throw on denial or `getDeleteAuthorizationResponse($record)` to inspect the decision.
+
+Use `authorizeDeleteUsing()` to restrict deletion further. The callback can't override a policy denial.
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->authorizeDeleteUsing(static fn (Project $record): bool => $record->getAttribute('status') === 'draft');
+```
+
 ## Restricting attributes
 
 Use `readable()` on an attribute or on a group of attributes that share a rule. For example, add this group to `getAttributes()` if your model has `budget` and `spent` columns:

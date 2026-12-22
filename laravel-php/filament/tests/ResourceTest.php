@@ -609,6 +609,39 @@ it('preserves the current user’s `view` policy response and only narrows acces
         ->and($projects->find(4))->toBeNull();
 });
 
+it('allows a missing `delete` policy or method but preserves gate and policy denials', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $projects = ProjectResource::make();
+    $open = Project::findOrFail(1);
+    $closed = Project::findOrFail(4);
+
+    expect($projects->canDelete($open))->toBeTrue();
+
+    Gate::policy(Project::class, (new class {})::class);
+    Gate::before(static fn (GenericUser $user, string $ability, array $arguments): ?Response => ($ability === 'delete' && $arguments[0]->is($closed)) ? Response::denyAsNotFound() : null);
+
+    expect($projects->canDelete($open))->toBeTrue()
+        ->and($projects->getDeleteAuthorizationResponse($closed)->status())->toBe(404);
+
+    Gate::policy(Project::class, (new class
+    {
+        public function delete(GenericUser $user, Project $project): Response
+        {
+            return $user->id === 1 ? Response::denyWithStatus(409, 'Project in use.') : Response::allow();
+        }
+    })::class);
+
+    $projects->authorizeDeleteUsing(static fn (): bool => true);
+    expect(static fn () => $projects->authorizeDelete($open))->toThrow(function (AuthorizationException $exception): void {
+        expect($exception->status())->toBe(409)
+            ->and($exception->getMessage())->toBe('Project in use.');
+    });
+
+    $this->actingAs(new GenericUser(['id' => 2]));
+    $projects->authorizeDeleteUsing(static fn (Project $record): bool => $record->status !== 'open');
+    expect($projects->canDelete($open))->toBeFalse();
+});
+
 it('honors `Gate::before()` without a `view` method and leaves other gate checks alone', function (): void {
     $this->actingAs(new GenericUser(['id' => 1]));
     Gate::policy(Project::class, (new class {})::class);

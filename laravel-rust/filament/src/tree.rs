@@ -178,7 +178,12 @@ impl Entry {
     ) -> laravel::Result<()> {
         let (setting, own_key) = match &*component.0 {
             Inner::Node(node) => (
-                node.subject_binding(),
+                node.subject_binding().or_else(|| {
+                    if inherited.is_some() {
+                        return None;
+                    }
+                    node.action.as_ref()?.default_subject.as_ref()
+                }),
                 node.key.as_deref().unwrap_or_default(),
             ),
             Inner::Field(field) => (field.base().subject.as_ref(), field.key()),

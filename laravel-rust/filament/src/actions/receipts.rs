@@ -636,16 +636,10 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input, R> ActionHandle<F, ((A,
         } = request;
         self.execute(request, Some(key.clone()), input, async |started| {
             resource
-                .with_action_record(
-                    user,
-                    key,
-                    self.action.requires_read_identifier,
-                    identifier,
-                    async |model| {
-                        *started = true;
-                        run(model).await
-                    },
-                )
+                .with_action_record(user, key, &self.action, identifier, async |model| {
+                    *started = true;
+                    run(model).await
+                })
                 .await
         })
         .await

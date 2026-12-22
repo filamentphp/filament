@@ -444,6 +444,10 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	}
 
 	if usable, _, err := t.usable(ctx, index, NewFormState(nil), method.writes || method.isolated); !usable {
+		if action, ok := entry.component.(actionComponent); err == nil && ok && request.Method == "action" && method.writes && action.pageSubject() != nil && (entry.subject == nil || entry.subject.instance == nil) {
+			return methodResponse{Outcome: "failure", Message: missingActionRecord}, true, nil
+		}
+
 		return response, err != nil, err
 	}
 	if request.readOnly && (method.writes || method.isolated) {

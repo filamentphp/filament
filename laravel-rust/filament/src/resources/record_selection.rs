@@ -10,7 +10,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::record_list::ListQuery;
-use super::{AttributeName, Resource, invalid_selection};
+use super::{AttributeName, RecordCheck, Resource, invalid_selection};
 use crate::forms::BoxFuture;
 use crate::panel::{CurrentPanel, tenancy::Verified};
 
@@ -89,8 +89,11 @@ impl<M: Model + Serialize, A: Authenticatable> RecordSelection<M, A> {
             .action_transaction(
                 access,
                 key.clone(),
-                required,
-                identifier,
+                RecordCheck {
+                    required,
+                    identifier,
+                    lock: true,
+                },
                 Some(prepared.query.clone()),
                 async |model| {
                     if M::META.key.get(&model) != key

@@ -862,6 +862,7 @@ pub struct CustomComponent {
 /// The settings of an action or action group node.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ActionNode {
+    pub(crate) default_subject: Option<Subject>,
     pub(crate) parent_form: Option<ParentForm>,
     pub(crate) refresh_form: Option<RefreshForm>,
     /// Whether disabling the owner also blocks reads such as opening the action's form.

@@ -2,16 +2,20 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionTrigger;
+use Filament\Actions\ResourceAction;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Surface;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Auth\GenericUser;
+use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\Request;
 
 /** @return list<class-string<Component | Surface>> */
@@ -73,6 +77,13 @@ function makeBooleanSettingOwner(string $class): Component | Surface
 
     if ($owner instanceof Table) {
         $owner->columns([TextColumn::make('name')])->records(static fn (): array => []);
+    }
+
+    if ($owner instanceof ResourceAction) {
+        test()->actingAs(new GenericUser(['id' => 1]));
+        $record = (new User)->newFromBuilder(['id' => 1]);
+
+        return Resource::make(User::class)->actions([$owner])->getAction($owner->getKey())->subject($record);
     }
 
     // An action reads `requiresConfirmation()` only once it has an operation to confirm.

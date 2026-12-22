@@ -89,6 +89,8 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 	action.requiresReadIdentifier = false
 	if registered.method.call != nil {
 		action.Action(registered.method)
+		action.resourceAction = registered.template.resourceAction
+		action.requiresRecordLock = registered.template.requiresRecordLock
 		action.isRegistered = registered.isRegistered
 		action.recordBinding = registered.binding
 		action.receipts = registered.receipts
@@ -111,10 +113,13 @@ func (r registeredAction) isRegistered(ctx *Context) bool {
 	return r.owner.action(r.template.GetKey()).template == r.template
 }
 
-func (a *Action) registration(ActionSource) registeredAction {
+func (a *Action) registration(source ActionSource) registeredAction {
 	if a.isRegistered != nil {
 		// A UI placement is already bound to another registration's query.
 		panic("filament: register the shared handler, not a copy from actions.Lookup")
+	}
+	if a.resourceAction != nil {
+		return a.registerResourceAction(source)
 	}
 
 	return registeredAction{template: a.snapshot()}
@@ -188,7 +193,7 @@ func (h *recordHandler[T, Input, Result]) run(ctx context.Context, resource *Res
 	}
 	check := h.template.requiresReadIdentifier || identifier != nil
 	run := func(ctx context.Context) (Result, error) {
-		record, err := resource.actionRecord(ctx, key, check, identifier)
+		record, err := resource.actionRecord(ctx, key, h.template, identifier)
 		if err != nil {
 			return zero, err
 		}
@@ -212,23 +217,8 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 	if !ok {
 		panic(fmt.Sprintf("filament: action %q needs a resource for %v", h.template.GetKey(), reflect.TypeFor[T]()))
 	}
-	subjectKey := func(ctx *Context) (any, error) {
-		subject, err := ctx.Subject[T]()
-		if err != nil {
-			return nil, err
-		}
-		var key reflect.Value
-		if subject != nil {
-			key = resource.key.Value(reflect.ValueOf(subject).Elem())
-		}
-		if !key.IsValid() || key.IsZero() {
-			return nil, errors.New("filament: a record action needs a saved model subject")
-		}
-
-		return key.Interface(), nil
-	}
 	method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
-		key, err := subjectKey(ctx)
+		key, err := resource.actionSubjectKey(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -237,24 +227,17 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 		return nil, err
 	})
 	binding := &recordBinding{
-		required: h.template.requiresReadIdentifier,
-		identifier: func(ctx *Context) (string, error) {
-			subject, err := ctx.Subject[T]()
-			if err != nil || subject == nil {
-				return "", err
-			}
-
-			return resource.readIdentifier(ctx, subject)
-		},
+		required:   h.template.requiresReadIdentifier,
+		identifier: resource.actionIdentifier,
 		checked: func(ctx *Context, identifier string) (Method, error) {
 			if err := checkAction(ctx, resource, h.template); err != nil {
 				return Method{}, err
 			}
-			key, err := subjectKey(ctx)
+			key, err := resource.actionSubjectKey(ctx)
 			if err != nil {
 				return Method{}, err
 			}
-			record, err := resource.actionRecord(ctx, key, true, &identifier)
+			record, err := resource.actionRecord(ctx, key, h.template, &identifier)
 			if err != nil {
 				return Method{}, err
 			}
@@ -282,7 +265,32 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 		}
 	}
 
-	return registeredAction{template: h.template, method: method, owner: source, binding: binding, receipts: h.binding(resource).methods(subjectKey)}
+	return registeredAction{template: h.template, method: method, owner: source, binding: binding, receipts: h.binding(resource).methods(resource.actionSubjectKey)}
+}
+
+func (r *Resource[T]) actionSubjectKey(ctx *Context) (any, error) {
+	subject, err := ctx.Subject[T]()
+	if err != nil {
+		return nil, err
+	}
+	var key reflect.Value
+	if subject != nil {
+		key = r.key.Value(reflect.ValueOf(subject).Elem())
+	}
+	if !key.IsValid() || key.IsZero() {
+		return nil, errors.New("filament: a record action needs a saved model subject")
+	}
+
+	return key.Interface(), nil
+}
+
+func (r *Resource[T]) actionIdentifier(ctx *Context) (string, error) {
+	subject, err := ctx.Subject[T]()
+	if err != nil || subject == nil {
+		return "", err
+	}
+
+	return r.readIdentifier(ctx, subject)
 }
 
 type recordOnlyHandler[T, Result any] struct {

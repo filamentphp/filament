@@ -107,7 +107,7 @@ trait HasActionReceipts
             };
 
             try {
-                $result = $this->requiresReadIdentifier || $readIdentifier !== null
+                $result = $this->requiresRecordLock || $this->requiresReadIdentifier || $readIdentifier !== null
                     ? $this->withCurrentRecord($key, null, $readIdentifier, $run)
                     : $run($this);
             } catch (StaleRecord $exception) {

@@ -410,7 +410,7 @@ impl Settings {
         false
     }
 
-    fn current_path<'a>(&'a self, request: &'a Request) -> &'a str {
+    pub(crate) fn current_path<'a>(&'a self, request: &'a Request) -> &'a str {
         if !self.has_tenancy() {
             return &self.path;
         }

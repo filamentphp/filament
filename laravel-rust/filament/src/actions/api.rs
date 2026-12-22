@@ -15,7 +15,7 @@ use super::receipts::{Attempt, Claim, RECEIPT_ID, Target, settle, valid_id};
 use super::{Action, ActionHandle, ActionReceipt};
 use crate::Context;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
-use crate::resources::{MEDIA_TYPE, Resource};
+use crate::resources::{MEDIA_TYPE, RecordCheck, Resource};
 use crate::schemas::Inner;
 use crate::tables::ResolveAccess;
 use crate::tree::lock;
@@ -393,8 +393,11 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                         .action_transaction(
                             &access,
                             key,
-                            action.requires_read_identifier,
-                            identifier.as_deref(),
+                            RecordCheck {
+                                required: action.requires_read_identifier,
+                                identifier: identifier.as_deref(),
+                                lock: action.requires_record_lock,
+                            },
                             None,
                             async |model| {
                                 let bound = context.for_record(Some(model.clone()));

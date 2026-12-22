@@ -68,6 +68,7 @@ type Resource[T any] struct {
 	modifiers           []func(context.Context, *model.Builder[T]) *model.Builder[T]
 	authorizeResource   func(context.Context) error
 	authorizeRecord     func(context.Context, *T) error
+	authorizeDelete     func(context.Context, *T) error
 	version             func(context.Context, *T) (string, error)
 	attributes          func(context.Context) ([]ResourceAttribute, error)
 	relationships       func(context.Context) ([]Relationship, error)
@@ -187,6 +188,30 @@ func (r *Resource[T]) AuthorizeView(ctx context.Context, record *T) error {
 // CanView reports whether a loaded record passes the record check.
 func (r *Resource[T]) CanView(ctx context.Context, record *T) (bool, error) {
 	return resourceAllowed(r.AuthorizeView(ctx, record))
+}
+
+// AuthorizeDeleteUsing replaces the delete policy, independently of read access.
+func (r *Resource[T]) AuthorizeDeleteUsing(authorize func(context.Context, *T) error) *Resource[T] {
+	if authorize == nil {
+		panic("filament: AuthorizeDeleteUsing takes a callback, not nil")
+	}
+	r.authorizeDelete = authorize
+
+	return r
+}
+
+// AuthorizeDelete returns the policy's original denial or failure for a loaded record.
+func (r *Resource[T]) AuthorizeDelete(ctx context.Context, record *T) error {
+	if r.authorizeDelete == nil {
+		return nil
+	}
+
+	return r.authorizeDelete(ctx, record)
+}
+
+// CanDelete reports whether a loaded record passes the delete policy.
+func (r *Resource[T]) CanDelete(ctx context.Context, record *T) (bool, error) {
+	return resourceAllowed(r.AuthorizeDelete(ctx, record))
 }
 
 // Attributes sets the resource's attributes and groups, fixed or resolved once per read.

@@ -146,6 +146,31 @@ Each `ModifyQueryUsing()` call adds a restriction. Return the supplied builder w
 
 For a model already in scope, use `projects.AuthorizeView(ctx, record)` or `projects.CanView(ctx, record)` on the typed resource. Neither runs the resource check or query. Calling either authorization setter again replaces only its own check.
 
+### Checking delete access
+
+Use `AuthorizeDeleteUsing()` to restrict the [delete action](../actions/delete). Without a delete policy, any signed-in caller with resource access can delete records in the resource query.
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
+
+type Project struct {
+	ID     int64
+	Status string
+}
+
+filament.NewResource[Project]().
+	AuthorizeDeleteUsing(func(ctx context.Context, record *Project) error {
+		return auth.Allow(record.Status == "draft")
+	})
+```
+
+For a record already in scope, use `projects.AuthorizeDelete(ctx, record)` for the original decision or `projects.CanDelete(ctx, record)` for a `(bool, error)` result.
+
 ## Restricting attributes
 
 Use `Readable()` on an attribute or on a group of attributes that share a rule. For example, add `Attributes(ProjectAttributes(CanViewBudgets))` to `Projects()` to restrict financial information to managers:

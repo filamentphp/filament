@@ -208,7 +208,7 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
 /// A model query, reads and actions for callers with verified application access `A`.
 #[cfg(feature = "database")]
 pub struct Resource<M: Model, A> {
-    identity: Arc<()>,
+    pub(crate) identity: Arc<()>,
     pub(crate) slug: String,
     pages: pages::Pages<M, A>,
     query: fn() -> Builder<M>,
@@ -218,6 +218,7 @@ pub struct Resource<M: Model, A> {
     scopes: Vec<Scope<M, A>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
+    delete: Option<AuthorizeRecord<M, A>>,
     attributes: Option<Attributes<A>>,
     relationships: Option<Rule<A, display::Relationships<M>>>,
     table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
@@ -249,6 +250,7 @@ impl<M: Model, A> Resource<M, A> {
             scopes: Vec::new(),
             view_any: None,
             view: None,
+            delete: None,
             attributes: None,
             relationships: None,
             table: None,
@@ -394,6 +396,54 @@ impl<M: Model, A> Resource<M, A> {
     /// Returns the original denial or policy error.
     pub async fn authorize_view(&self, access: &A, record: &M) -> laravel::Result<()> {
         self.view_authorization_response(access, record)
+            .await?
+            .authorize()
+    }
+
+    /// Checks a policy method before deleting a record.
+    #[must_use]
+    pub fn authorize_delete_using<Marker: 'static>(
+        mut self,
+        authorize: impl for<'a> Ability<A, &'a M, Marker> + 'static,
+    ) -> Self {
+        self.delete = Some(Box::new(move |access, model| {
+            Box::pin(authorize.check(Some(access), model))
+        }));
+        self
+    }
+
+    /// Returns the delete decision, allowing deletion if no policy was configured.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn delete_authorization_response(
+        &self,
+        access: &A,
+        record: &M,
+    ) -> laravel::Result<Access> {
+        match &self.delete {
+            Some(authorize) => authorize(access, record).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the delete policy allows the caller to delete this record.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn can_delete(&self, access: &A, record: &M) -> laravel::Result<bool> {
+        Ok(self
+            .delete_authorization_response(access, record)
+            .await?
+            .allowed())
+    }
+
+    /// Enforces the delete policy independently of resource access.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_delete(&self, access: &A, record: &M) -> laravel::Result<()> {
+        self.delete_authorization_response(access, record)
             .await?
             .authorize()
     }
@@ -659,24 +709,34 @@ impl<M: Model, A> Resource<M, A> {
         &self,
         access: &A,
         key: M::Key,
-        required: bool,
+        action: &Action,
         identifier: Option<&str>,
         run: impl AsyncFnOnce(M) -> laravel::Result<R>,
     ) -> laravel::Result<R> {
-        if !required && identifier.is_none() {
+        if !action.requires_record_lock && !action.requires_read_identifier && identifier.is_none()
+        {
             let query = self.scoped(access, Some(&key))?;
             return run(query.find_or_fail(key).await?).await;
         }
-        self.action_transaction(access, key, required, identifier, None, run)
-            .await
+        self.action_transaction(
+            access,
+            key,
+            RecordCheck {
+                required: action.requires_read_identifier,
+                identifier,
+                lock: action.requires_record_lock,
+            },
+            None,
+            run,
+        )
+        .await
     }
 
     pub(crate) async fn action_transaction<R>(
         &self,
         access: &A,
         key: M::Key,
-        required: bool,
-        identifier: Option<&str>,
+        read: RecordCheck<'_>,
         selection: Option<Builder<M>>,
         run: impl AsyncFnOnce(M) -> laravel::Result<R>,
     ) -> laravel::Result<R> {
@@ -705,8 +765,8 @@ impl<M: Model, A> Resource<M, A> {
         connection
             .transaction(async |_| {
                 let query = query.connection(connection.name());
-                let check = required || identifier.is_some();
-                let query = if bulk || check {
+                let check = read.required || read.identifier.is_some();
+                let query = if bulk || read.lock || check {
                     query.lock_for_update()
                 } else {
                     query
@@ -716,7 +776,7 @@ impl<M: Model, A> Resource<M, A> {
                     return run(model).await;
                 }
                 let Some((identifier, payload)) =
-                    identifier.zip(self.read_binding(access, &model)?)
+                    read.identifier.zip(self.read_binding(access, &model)?)
                 else {
                     return Err(laravel::Error::new(409, crate::actions::StaleRecord));
                 };
@@ -771,6 +831,13 @@ impl<M: Model, A> Resource<M, A> {
         }
         Ok(query)
     }
+}
+
+#[cfg(feature = "database")]
+pub(crate) struct RecordCheck<'a> {
+    pub(crate) required: bool,
+    pub(crate) identifier: Option<&'a str>,
+    pub(crate) lock: bool,
 }
 
 #[cfg(feature = "database")]

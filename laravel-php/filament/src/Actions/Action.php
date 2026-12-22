@@ -79,7 +79,9 @@ class Action extends ActionTrigger
 
     protected bool $requiresReadIdentifier = false;
 
-    private ?Model $checkedRecord = null;
+    protected bool $requiresRecordLock = false;
+
+    protected ?Model $checkedRecord = null;
 
     protected ?string $repeaterOperation = null;
 
@@ -575,7 +577,7 @@ class Action extends ActionTrigger
     {
         $this->ensureRegistered?->__invoke(null);
 
-        if (! $this->requiresReadIdentifier && $readIdentifier === null) {
+        if (! $this->requiresRecordLock && ! $this->requiresReadIdentifier && $readIdentifier === null) {
             $action = clone $this;
             $action->checkedRecord = null;
 
@@ -593,7 +595,7 @@ class Action extends ActionTrigger
 
         $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run, $selection): mixed {
             $check = $this->requiresReadIdentifier || $identifier !== null;
-            $record = $this->resolveHandlerRecord($key, $context, $query, $check || $selection !== null);
+            $record = $this->resolveHandlerRecord($key, $context, $query, $this->requiresRecordLock || $check || $selection !== null);
 
             if ($check && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier))) {
                 throw new StaleRecord('Refresh the record and review your changes before continuing.');
@@ -627,7 +629,7 @@ class Action extends ActionTrigger
         return $type !== null && is_a($this->resource->getModel(), $type, true);
     }
 
-    private function invokeHandler(int | string | null $key, mixed $data, ?Context $context, ?ActionReceipt $receipt = null): mixed
+    protected function invokeHandler(int | string | null $key, mixed $data, ?Context $context, ?ActionReceipt $receipt = null): mixed
     {
         if ($this->handler === null) {
             throw new LogicException("Action [{$this->key}] needs a handler class to run outside a page.");

@@ -1,0 +1,193 @@
+use std::any::{Any, TypeId};
+use std::sync::Arc;
+
+use laravel::OrAbort;
+use laravel::auth::{Access, Authenticatable};
+use laravel::model::Model;
+
+use super::Action;
+use super::handle::RecordBinding;
+use crate::context::ActionStop;
+use crate::forms::BoxFuture;
+use crate::props::Prop;
+use crate::resources::Resource;
+use crate::schemas::{CustomComponent, Method, Modal};
+use crate::{Context, Subject};
+
+type Policy<M, A> = for<'a> fn(&'a Resource<M, A>, &'a A, Option<&'a M>) -> BoxFuture<'a, Access>;
+
+#[derive(Clone, Debug)]
+pub(super) struct Prebuilt {
+    authorized: Prop<Access>,
+    subject: Option<Subject>,
+    pub(super) modal: Option<Modal>,
+    pub(super) heading: Option<Prop<String>>,
+    pub(super) redirect: Option<Prop<Option<String>>>,
+    failure: &'static str,
+}
+
+impl Prebuilt {
+    // The resource is still being built when a placement goes into one of its pages.
+    // Resolve the exact registered instance, not another resource for the same model.
+    pub(super) fn bind<M: Model, A: Authenticatable>(
+        definition: &Arc<Action>,
+        resource: &Resource<M, A>,
+        method: Method,
+        policy: Policy<M, A>,
+        failure: &'static str,
+    ) -> laravel::Result<(Action, Self)> {
+        resource.actions.require(definition)?;
+        let identity = Arc::clone(&resource.identity);
+        let registered = Arc::clone(definition);
+        let resolve = move |context: &Context| {
+            context
+                .panel
+                .resources
+                .iter()
+                .find_map(|entry| {
+                    let owner: Arc<dyn Any + Send + Sync> = entry.definition.clone();
+                    let owner = owner.downcast::<Resource<M, A>>().ok()?;
+                    (Arc::ptr_eq(&owner.identity, &identity) && owner.actions.contains(&registered))
+                        .then_some(owner)
+                })
+                .or_abort(404)
+        };
+        let mut action = definition.bind(method, |_| true);
+        let locked = definition.requires_record_lock;
+        let mut subject = None;
+        if locked {
+            action.record = Some(RecordBinding::new(Arc::clone(definition), resolve.clone()));
+            let source = resolve.clone();
+            subject = Some(Subject::of::<M>().optional_resolve_using(move |context| {
+                let owner = source(&context);
+                async move {
+                    let owner = owner?;
+                    let Some(key) = page_key(&owner, &context) else {
+                        return Ok(None);
+                    };
+                    let Some(user) = context.request().user::<A>().await? else {
+                        return Ok(None);
+                    };
+                    if !owner.can_view_any(&user).await? {
+                        return Ok(None);
+                    }
+                    owner.scoped(&user, Some(&key))?.find(key).await
+                }
+            }));
+        }
+        let authorized = Prop::from(move |context: Context| {
+            let owner = resolve(&context);
+            async move {
+                let owner = owner?;
+                let Some(user) = context.request().user::<A>().await? else {
+                    return Ok(Access::deny_with_status(401));
+                };
+                let access = owner.view_any_authorization_response(&user).await?;
+                if !access.allowed() {
+                    return Ok(access);
+                }
+                let record = if locked {
+                    if context.subject_type() != Some(TypeId::of::<M>()) {
+                        return Ok(Access::deny_with_status(404));
+                    }
+                    let Some(record) = context.subject::<M>()? else {
+                        // Let a repeated submit reach the missing-record outcome, never the handler.
+                        return Ok(Access::from(
+                            context.request().method() == "POST"
+                                && page_key(&owner, &context).is_some(),
+                        ));
+                    };
+                    Some(record)
+                } else {
+                    None
+                };
+                policy(&owner, &user, record.as_deref()).await
+            }
+        });
+        let defaults = Self {
+            authorized,
+            subject,
+            modal: None,
+            heading: None,
+            redirect: None,
+            failure,
+        };
+        Ok((action, defaults))
+    }
+
+    pub(super) fn configure(
+        &self,
+        component: &mut CustomComponent,
+        confirmation: Option<&Prop<bool>>,
+    ) {
+        let authorized = self.authorized.clone();
+        let additional = component.authorized.take();
+        component.authorized = Some(Arc::new(Prop::from(move |context: Context| {
+            let authorized = authorized.clone();
+            let additional = additional.clone();
+            async move {
+                if !authorized.resolve(&context).await?.allowed() {
+                    return Ok(false);
+                }
+                match additional {
+                    Some(condition) => condition.resolve(&context).await,
+                    None => Ok(true),
+                }
+            }
+        })));
+        component
+            .action_node()
+            .default_subject
+            .clone_from(&self.subject);
+        if !component.surfaces.has_modal()
+            && confirmation.is_some_and(|required| required.value() != Some(&false))
+            && let Some(modal) = &self.modal
+        {
+            component.surfaces.set("modal".into(), Some(modal.clone()));
+        }
+    }
+
+    // Recheck the mandatory policy on the locked subject before any placement hooks.
+    pub(super) fn guard(&self, method: &mut Method) {
+        let authorized = self.authorized.clone();
+        let execute = Arc::clone(&method.function);
+        method.function = Arc::new(move |context, arguments| {
+            let authorized = authorized.clone();
+            let execute = Arc::clone(&execute);
+            Box::pin(async move {
+                authorized.resolve(&context).await?.authorize()?;
+                execute(context, arguments).await
+            })
+        });
+    }
+
+    // Translate errors only after the transaction has rolled back. UI feedback is a normal return.
+    pub(super) fn report_failure(&self, method: &mut Method) {
+        let execute = Arc::clone(&method.function);
+        let failure = self.failure;
+        method.function = Arc::new(move |context, arguments| {
+            let result = execute(context, arguments);
+            Box::pin(async move {
+                match result.await {
+                    Err(error)
+                        if !error.status().is_client_error() && !error.is::<ActionStop>() =>
+                    {
+                        laravel::report(error);
+                        Err(ActionStop::Failure(failure.to_owned()).into())
+                    }
+                    result => result,
+                }
+            })
+        });
+    }
+}
+
+pub(super) fn page_key<M: Model, A>(
+    resource: &Resource<M, A>,
+    context: &Context,
+) -> Option<M::Key> {
+    if context.resource_slug()? != resource.slug {
+        return None;
+    }
+    context.request().route_as("record").ok()
+}
