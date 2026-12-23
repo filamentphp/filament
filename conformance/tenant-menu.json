@@ -1,7 +1,17 @@
 {
     "visits": [
-        { "path": "/app/north/dashboard", "current": "north", "other": "south", "url": "/app/south" },
-        { "path": "/app/south/projects/list", "current": "south", "other": "north", "url": "/app/north/projects/list" }
+        {
+            "path": "/app/north/dashboard",
+            "current": "north",
+            "other": "south",
+            "url": "/app/south"
+        },
+        {
+            "path": "/app/south/projects/list",
+            "current": "south",
+            "other": "north",
+            "url": "/app/north/projects/list"
+        }
     ],
     "before": ["settings"],
     "groups": [["help", "terms"], ["lock"]]

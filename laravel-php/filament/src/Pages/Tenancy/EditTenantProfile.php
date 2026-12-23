@@ -35,6 +35,7 @@ class EditTenantProfile extends TenantFormPage
     public function getRedirectUrl(): ?string
     {
         $redirect = parent::getRedirectUrl();
+
         if ($redirect !== null || $this->tenant === null) {
             return $redirect;
         }

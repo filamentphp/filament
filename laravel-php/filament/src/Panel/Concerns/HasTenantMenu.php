@@ -74,6 +74,7 @@ trait HasTenantMenu
 
         $groups = [];
         $actions = [];
+
         foreach ($items as $key => $item) {
             if (is_array($item)) {
                 $groups[] = $item;
@@ -154,14 +155,17 @@ trait HasTenantMenu
     {
         $model = $this->getTenantModel();
         $tenant = request()->attributes->get('filament.tenant');
+
         if (! $model || ! $tenant instanceof $model || ! $this->hasTenantMenu()) {
             return [];
         }
 
         $user = request()->user();
         $tenants = [];
+
         if ($user instanceof HasTenants && $this->hasTenantSwitcher()) {
             $resource = $current instanceof ResourcePage ? $current->getResource() : null;
+
             foreach ($user->getTenants($this) as $other) {
                 if (! $other instanceof $model || ! $other->exists || $tenant->is($other) || ! $user->canAccessTenant($other)) {
                     continue;
@@ -178,10 +182,13 @@ trait HasTenantMenu
 
         $before = [];
         $groups = [];
+
         foreach ($this->getTenantMenuItemGroups() as $group) {
             $items = [];
+
             foreach ($group as $item) {
                 $sort = $item->getSort();
+
                 if ($tenants !== [] && $sort < 0) {
                     $before[$sort][] = $item;
                 } else {
@@ -222,19 +229,23 @@ trait HasTenantMenu
     {
         $defaults = [];
         $profile = $this->getTenantProfilePage();
+
         if ($profile?->canView()) {
             $defaults['profile'] = Action::make('profile')->label($profile->getLabel())->icon(Heroicon::Cog6Tooth)->url($this->getTenantProfileUrl())->sort(-2);
         }
 
         $registration = $this->getTenantRegistrationPage();
+
         if ($registration?->canView()) {
             $defaults['register'] = Action::make('register')->label($registration->getLabel())->icon(Heroicon::Plus)->url($this->getTenantRegistrationUrl())->sort(PHP_INT_MAX);
         }
 
         $groups = [];
         $context = app(Context::class);
+
         foreach ($this->tenantMenuItemGroups ?: [[]] as $group) {
             $items = [];
+
             foreach ($group as $key => $item) {
                 if ($item instanceof Closure) {
                     if (in_array($key, ['profile', 'register'], true)) {
@@ -260,6 +271,7 @@ trait HasTenantMenu
         if (isset($defaults['profile'])) {
             $groups[0] = ['profile' => $defaults['profile']] + $groups[0];
         }
+
         if (isset($defaults['register'])) {
             $groups[array_key_last($groups)]['register'] = $defaults['register'];
         }
@@ -268,7 +280,7 @@ trait HasTenantMenu
     }
 
     /**
-     * @param array<int, list<Action>> $items
+     * @param  array<int, list<Action>>  $items
      * @return list<array<string, mixed>>
      */
     private function renderMenuItems(array $items): array

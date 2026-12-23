@@ -109,7 +109,10 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                             {panel.brandName}
                         </Link>
                         {panel.tenantMenu && (
-                            <Switcher {...panel.tenantMenu} container={layout} />
+                            <Switcher
+                                {...panel.tenantMenu}
+                                container={layout}
+                            />
                         )}
                     </div>
                     <ul className="fi-topbar-nav-groups">
