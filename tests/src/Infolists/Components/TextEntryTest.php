@@ -16,6 +16,7 @@ use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Contracts\HasLabel;
 use Filament\Support\Enums\TextSize;
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
@@ -27,6 +28,7 @@ use Filament\Tests\Fixtures\Models\Team;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\HtmlString;
 use Livewire\Component;
@@ -166,6 +168,123 @@ it('keeps the decimal places of `numeric()` formatted state with custom separato
         ->and(TextEntry::make('cost')->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->container($container)->formatState('1234.56'))->toBe('1 234.6')
         ->and(TextEntry::make('cost')->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->container($container)->formatState(1234.5))->toBe('1.234,50');
 });
+
+it('uses the default Filament timezone when displaying only the time of a timestamp', function (string $method, string $format): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->{$method}($format)->formatState('2025-01-15T01:30:45+00:00'))
+        ->toBe('20:30:45');
+})->with([
+    'PHP time format' => ['time', 'H:i:s'],
+    'ISO time format' => ['isoTime', 'HH:mm:ss'],
+]);
+
+it('keeps the app timezone for date-only formatting', function (string $method, string $format): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->{$method}($format)->formatState('2025-01-15T01:30:45+00:00'))
+        ->toBe('2025-01-15');
+})->with([
+    'PHP date format' => ['date', 'Y-m-d'],
+    'ISO date format' => ['isoDate', 'YYYY-MM-DD'],
+]);
+
+it('keeps the default Filament timezone for date-time formatting', function (string $method, string $format): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->{$method}($format)->formatState('2025-01-15T01:30:45+00:00'))
+        ->toBe('2025-01-14 20:30:45');
+})->with([
+    'PHP date-time format' => ['dateTime', 'Y-m-d H:i:s'],
+    'ISO date-time format' => ['isoDateTime', 'YYYY-MM-DD HH:mm:ss'],
+]);
+
+it('keeps an explicit component timezone for time-only formatting', function (string $method, string $format): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->timezone(static fn (): string => 'Asia/Tokyo')->{$method}($format)->formatState('2025-01-15T01:30:45+00:00'))
+        ->toBe('10:30:45');
+})->with([
+    'PHP time format' => ['time', 'H:i:s'],
+    'ISO time format' => ['isoTime', 'HH:mm:ss'],
+]);
+
+it('keeps a method timezone ahead of component and default timezones', function (string $method, string $format): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->timezone('Asia/Tokyo')->{$method}($format, timezone: 'Europe/London')->formatState('2025-01-15T01:30:45+00:00'))
+        ->toBe('01:30:45');
+})->with([
+    'PHP time format' => ['time', 'H:i:s'],
+    'ISO time format' => ['isoTime', 'HH:mm:ss'],
+]);
+
+it('falls back to the app timezone for time-only formatting without a Filament timezone', function (string $method, string $format): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set(null);
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->{$method}($format)->formatState('2025-01-15T01:30:45+00:00'))
+        ->toBe('01:30:45');
+})->with([
+    'PHP time format' => ['time', 'H:i:s'],
+    'ISO time format' => ['isoTime', 'HH:mm:ss'],
+]);
+
+it('uses the default timezone for a bare time unless explicitly overridden', function (string $method, string $format): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $previousTestNow = Carbon::getTestNow();
+    Carbon::setTestNow(Carbon::parse('2025-01-15T00:00:00+00:00'));
+
+    try {
+        $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+        $component->{$method}($format);
+
+        expect($component->timezone('UTC')->formatState('01:30:45'))
+            ->toBe('01:30:45')
+            ->and($component->timezone(null)->formatState('01:30:45'))
+            ->toBe('20:30:45');
+    } finally {
+        Carbon::setTestNow($previousTestNow);
+    }
+})->with([
+    'PHP time format' => ['time', 'H:i:s'],
+    'ISO time format' => ['isoTime', 'HH:mm:ss'],
+]);
+
+it('keeps the app timezone when date formatting replaces time formatting', function (string $timeMethod, string $timeFormat, string $dateMethod, string $dateFormat, string $state): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->{$timeMethod}($timeFormat)->{$dateMethod}($dateFormat)->formatState($state))
+        ->toBe('2025-01-15');
+})->with([
+    'PHP date format' => ['time', 'H:i:s', 'date', 'Y-m-d'],
+    'ISO date format' => ['isoTime', 'HH:mm:ss', 'isoDate', 'YYYY-MM-DD'],
+])->with([
+    'date-only value' => ['2025-01-15'],
+    'full timestamp' => ['2025-01-15T01:30:45+00:00'],
+]);
 
 it('uses the displayed collapsed-list state for the clipboard', function (): void {
     $entry = TextEntry::make('items')
