@@ -8,7 +8,6 @@ use Carbon\Exceptions\InvalidFormatException;
 use Closure;
 use DateTime;
 use DateTimeInterface;
-use Filament\Actions\Action;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Filament\Schemas\Components\StateCasts\DateTimeStateCast;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
@@ -144,25 +143,9 @@ class DateTimePicker extends Field implements Contracts\HasAffixes, HasEmbeddedV
             $maxDate = null;
         }
 
-        // Mirror the snapshot Blade: the input's inline prefix/suffix classes
-        // are computed against the unfiltered prefix/suffix actions, while the
-        // wrapper Blade filtered actions before computing `$hasPrefix` /
-        // `$hasSuffix` for the prefix/suffix div rendering.
+        // The input's inline prefix/suffix classes count hidden prefix/suffix actions too.
         $hasInlinePrefix = count($prefixActions) || $prefixIcon || filled($prefixLabel);
         $hasInlineSuffix = count($suffixActions) || $suffixIcon || filled($suffixLabel);
-
-        // Filter visible prefix/suffix actions
-        $prefixActions = array_filter(
-            $prefixActions,
-            static fn (Action $action): bool => $action->isVisible(),
-        );
-        $suffixActions = array_filter(
-            $suffixActions,
-            static fn (Action $action): bool => $action->isVisible(),
-        );
-
-        $hasPrefix = count($prefixActions) || $prefixIcon || filled($prefixLabel);
-        $hasSuffix = count($suffixActions) || $suffixIcon || filled($suffixLabel);
 
         $wrapperAttributes = $extraAttributeBag
             ->merge([
