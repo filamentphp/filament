@@ -73,6 +73,8 @@ type Panel struct {
 	resetPasswordPage        func(*ResetPasswordPage)
 	emailVerificationPage    func(*EmailVerificationPage)
 	panelPages               []*Page
+	plugins                  []*panelPlugin
+	registeringPlugin        *panelPlugin
 	pages                    []*Page
 	embeddableSchemas        []*Schema
 	orderedResources         []ResourceReader
@@ -207,9 +209,14 @@ func (p *Panel) NavigationGroups(groups ...*NavigationGroup) *Panel {
 
 // Pages replaces the panel's pages. They appear in the navigation in this
 // order unless [Page.NavigationSort] changes it, and the panel's own path
-// redirects to the first.
+// redirects to the first. Inside a [Plugin]'s Register, it replaces that
+// plugin's pages instead, which follow the panel's own.
 func (p *Panel) Pages(pages ...*Page) *Panel {
-	p.panelPages = slices.Clone(pages)
+	if p.registeringPlugin != nil {
+		p.registeringPlugin.pages = slices.Clone(pages)
+	} else {
+		p.panelPages = slices.Clone(pages)
+	}
 
 	return p
 }
@@ -263,6 +270,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	}
 	// Laravel may register the same package in more than one application.
 	p.pages = slices.Clip(p.panelPages)
+	for _, plugin := range p.plugins {
+		p.pages = append(p.pages, plugin.pages...)
+	}
 	for _, resource := range p.orderedResources {
 		if record, field, err := resource.listOwner(p); err == nil {
 			laravel.Builder[subjects.Lists](app).Register(record, field)
@@ -386,7 +396,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		if p.middlewareGroup != nil {
 			route = route.Middleware(web.MiddlewareFunc(p.limitFormBody)).Middleware((*p.middlewareGroup)...)
 		}
-		accountRoutes = route.Middleware(p.middleware...)
+		accountRoutes = route.Middleware(web.MiddlewareFunc(p.identifyPanel)).Middleware(p.middleware...)
 		if registerAuthRoutes == nil {
 			registerPages(accountRoutes)
 		}

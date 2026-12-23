@@ -53,7 +53,11 @@ for filename, declaration in {
     write(filename, example, example.source)
 
 shutil.copy(fixtures / "models.rs", directory / "src")
+shutil.copy(fixtures / "rust-billing.rs", directory / "src")
 modules = ['''#![allow(unused)]
+// The plugin crate of the plugins guide, which its app examples import as `acme_billing`.
+extern crate self as acme_billing;
+include!("rust-billing.rs");
 mod models;
 mod settings;
 mod filament {

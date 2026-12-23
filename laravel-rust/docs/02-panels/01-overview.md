@@ -25,9 +25,11 @@ Application::configure()
 
 Register the same panels for every user, and work out anything that depends on the request in [component callbacks](../forms/overview#field-callbacks).
 
-A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
+A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. Pages from [plugins](plugins) stay. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
 
 The panel's path redirects to the first page in the navigation. If all pages are hidden from navigation, it redirects to the first registered page.
+
+To add a crate's resources and pages to some of your panels, add its [plugin](plugins) to each.
 
 ## Changing the brand name
 

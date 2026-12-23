@@ -231,4 +231,4 @@ If each item holds one field, use `Simple()` on `CollectionBase` or return the f
 
 ## Shipping a custom field in a package
 
-You may ship a custom field in its own module, for other apps to use. Put its React half in a `ui` directory beside the module's `go.mod`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the module's path in its Vite plugin's `packages` option.
+You may ship a custom field in its own module, for other apps to use. Put its React half in a `ui` directory beside the module's `go.mod`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the module's path in its Vite plugin's `packages` option. To add the field with resources and pages to chosen panels, bundle them in a [plugin](../panels/plugins).

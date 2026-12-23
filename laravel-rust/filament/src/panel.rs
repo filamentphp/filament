@@ -4,6 +4,7 @@ mod embedding;
 mod json_api;
 #[cfg(feature = "database")]
 pub(crate) mod origin;
+mod plugin;
 #[cfg(feature = "database")]
 pub(crate) mod tenancy;
 
@@ -45,6 +46,8 @@ use serde_json::{Map, Value};
 use url::form_urlencoded;
 
 use self::auth::{Accounts, PanelAccess};
+pub use self::plugin::Plugin;
+use self::plugin::RegisteredPlugin;
 use crate::actions::{Action, Actions, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::database_notifications::{self, Mailbox};
@@ -150,6 +153,8 @@ impl Panel {
                 profile_action: OnceLock::new(),
                 actions: OnceLock::new(),
                 shared_actions: Actions::default(),
+                plugins: Vec::new(),
+                registering_plugin: None,
             },
             accounts: None,
             tenant: PhantomData,
@@ -273,10 +278,16 @@ impl<User, Tenant> Panel<User, Tenant> {
 
     /// Replaces the panel's pages. They appear in the navigation in this order unless they set
     /// [`Page::navigation_sort`], and the panel's own path redirects to the first navigation
-    /// item.
+    /// item. Pages from [plugins](Plugin) stay. Inside [`Plugin::register`], this replaces the
+    /// plugin's pages instead.
     #[must_use]
     pub fn pages(mut self, pages: impl IntoIterator<Item = Page>) -> Self {
-        self.settings.pages = pages.into_iter().map(Page::prepare).collect();
+        let pages = pages.into_iter().map(Page::prepare).collect();
+        if let Some(index) = self.settings.registering_plugin {
+            self.settings.plugins[index].pages = pages;
+            return self;
+        }
+        self.settings.pages = pages;
         #[cfg(feature = "database")]
         for resource in &self.settings.resources {
             self.settings.pages.extend(resource.pages.iter().cloned());
@@ -441,6 +452,9 @@ pub(crate) struct Settings {
     profile_action: OnceLock<Schema>,
     actions: OnceLock<Schema>,
     pub(crate) shared_actions: Actions,
+    plugins: Vec<RegisteredPlugin>,
+    /// The index in `plugins` of the plugin whose registration is running.
+    registering_plugin: Option<usize>,
 }
 
 impl Settings {
@@ -1073,7 +1087,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
             }
             Arc::new(accounts.clone())
         });
-        let panel = Arc::new(self.settings.clone());
+        let panel = Arc::new(self.settings.with_plugin_pages());
         if accounts
             .as_ref()
             .is_some_and(|accounts| accounts.verification.is_some())
@@ -1172,7 +1186,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
     /// can't work as configured, such as a select that searches the server without
     /// `get_option_labels_using()`, so the mistake shows at startup instead of on a request.
     fn boot(&self, app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
-        let panel = self.settings.clone();
+        let panel = self.settings.with_plugin_pages();
         let accounts = self.accounts.clone();
 
         async move {

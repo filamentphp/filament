@@ -53,9 +53,11 @@ use filament::schemas::{
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
-    IconPosition, IconSize, Page, Panel, Realtime, Schema, Subject, TextSize, Upload, Width,
+    IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Subject, TextSize, Upload,
+    Width,
 };
 use laravel::Enum as _;
+use laravel::OrAbort;
 use laravel::http::client::Attachment;
 use laravel::model::model;
 use laravel::storage;
@@ -5407,6 +5409,42 @@ fn replace_edit_tokens(data: &mut Value, baseline: &Value, details: &Value, comp
     }
 }
 
+/// The `plugins` fixture panel, whose plugin adds a page after the panel's own.
+fn plugins() -> Panel {
+    Panel::new("plugins")
+        .plugin(ConformancePlugin::new().currency("GBP"))
+        .pages([Page::new("overview")])
+}
+
+/// Adds a page that shows the panel's currency, as a billing crate's plugin would.
+struct ConformancePlugin {
+    currency: String,
+}
+
+impl ConformancePlugin {
+    fn new() -> Self {
+        Self {
+            currency: "USD".to_owned(),
+        }
+    }
+
+    fn currency(mut self, currency: &str) -> Self {
+        currency.clone_into(&mut self.currency);
+        self
+    }
+}
+
+impl Plugin for ConformancePlugin {
+    fn register(&self, panel: Panel) -> Panel {
+        panel.pages([Page::new("revenue").content([Text::new(
+            |context: Context| async move {
+                let plugin = context.plugin::<ConformancePlugin>().or_abort(404)?;
+                Ok(format!("Revenue in {}", plugin.currency))
+            },
+        )])])
+    }
+}
+
 fn projects() -> Panel<User> {
     Panel::new("projects")
         .brand_name("Projects")
@@ -5517,7 +5555,7 @@ async fn every_conformance_case_passes() {
         } else {
             fixture()
         };
-        let builder = user::configure([panel, navigation()])
+        let builder = user::configure([panel, navigation(), plugins()])
             .with_routing(|routing, _| {
                 routing.web(|route| directory().register(route));
             })

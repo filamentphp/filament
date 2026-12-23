@@ -1,3 +1,4 @@
+use acme_billing::BillingServiceProvider;
 use filament::history::Tracking;
 use filament::{History, Realtime};
 use laravel::foundation::ApplicationBuilder;
@@ -35,6 +36,7 @@ pub(crate) fn configure_panels(
             }
             let workspace = crate::filament::workspace::panel();
             providers
+                .add(BillingServiceProvider)
                 .add(crate::filament::admin::panel(
                     upload_documents_to_s3,
                     shared_project_id,

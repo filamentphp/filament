@@ -77,7 +77,7 @@ pub use panel::tenancy::{HasTenants, TenantMenuItems};
 pub mod pages {
     pub use crate::panel::tenancy::pages as tenancy;
 }
-pub use panel::{Panel, auth};
+pub use panel::{Panel, Plugin, auth};
 pub use realtime::Realtime;
 pub use schemas::Schema;
 pub use size::Size;

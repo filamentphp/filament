@@ -1,0 +1,17 @@
+{
+    "name": "@acme/billing",
+    "files": [
+        "amount-input.css",
+        "amount-input.tsx",
+        "components.tsx"
+    ],
+    "type": "module",
+    "exports": {
+        "./components": "./components.tsx",
+        "./amount-input.css": "./amount-input.css"
+    },
+    "peerDependencies": {
+        "@ui-sdk/react": "0.1.0-beta.24",
+        "react": "^19.0.0"
+    }
+}

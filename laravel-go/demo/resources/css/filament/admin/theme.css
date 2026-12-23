@@ -1,5 +1,6 @@
 @import '@filament-hq/ui/theme.css';
 @import './rating.css';
+@import '@acme/billing/amount-input.css';
 
 /* A dark topbar, in light and dark mode. */
 .fi-topbar {

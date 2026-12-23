@@ -5,6 +5,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/acme/billing"
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -33,6 +34,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
 		Middleware(web.MiddlewareFunc(withProjectSelection)).
 		Resources(projectResource, productResource).
+		Plugin(billing.New().Currency("GBP")).
 		Pages(
 			pages.Dashboard().
 				NavigationIcon(filament.HeroiconOutlinedHome).

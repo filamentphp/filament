@@ -79,6 +79,10 @@ write(
     rating,
 )
 
+# The plugin guide's app examples import the finished plugin as its own module.
+shutil.copytree(fixtures / "go-billing", module / "acme-billing", dirs_exist_ok=True)
+billing_helpers = (fixtures / "go-billing/helpers.go").read_text()
+
 for path in files(["laravel-go"]):
     for example in examples(path):
         if example.tag in {"html", "gotemplate"} and "{{" in example.source:
@@ -101,6 +105,14 @@ for path in files(["laravel-go"]):
             if re.search(rf"(?<![\w.]){name}\(", source) and f"func {name}(" not in source:
                 source = named_example(path, "go", f"func {name}").source + "\n" + source
                 is_contextual = True
+        if path.name == "07-plugins.md" and source.startswith("package billing\n"):
+            # Later examples extend the configurable plugin with its `Register()`.
+            if "type Plugin " not in source:
+                source = named_example(path, "go", r"type Plugin struct \{\n\tcurrency").source + "\n" + source
+            if "Register(panel" not in source:
+                source = named_example(path, "go", r"func \(p \*Plugin\) Register\(panel \*filament\.Panel\) \{\n\tpanel\.Middleware").source + "\n" + source
+            source += "\n" + billing_helpers
+            is_contextual = True
         for name in ("SyncProject",):
             if re.search(rf"(?<![\w.]){name}\{{", source) and f"type {name} " not in source:
                 source = named_example(path, "go", f"type {name}").source + "\n" + source
@@ -118,8 +130,11 @@ versions = "\n".join(
 )
 (module / "go.mod").write_text(
     f"module app\n\n{versions}\n\nrequire github.com/filamentphp/filament-laravel-go v0.0.0\n\n"
-    f"replace github.com/filamentphp/filament-laravel-go => {repository / 'laravel-go/filament'}\n"
+    f"require github.com/acme/billing v0.0.0\n\n"
+    f"replace github.com/filamentphp/filament-laravel-go => {repository / 'laravel-go/filament'}\n\n"
+    f"replace github.com/acme/billing => ./acme-billing\n"
 )
+(module / "acme-billing/go.mod").write_text(f"module github.com/acme/billing\n\n{versions}\n")
 report(
     standalone,
     contextual,

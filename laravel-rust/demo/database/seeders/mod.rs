@@ -1,3 +1,4 @@
+use acme_billing::Invoice;
 use laravel::db::seeder;
 use laravel::hash;
 use laravel::model::create;
@@ -112,6 +113,17 @@ pub async fn admin() -> laravel::Result<()> {
         ProjectTemplate::first_or_create(
             ProjectTemplate::name.eq(name),
             create!(ProjectTemplate { name }),
+        )
+        .await?;
+    }
+    for (customer, amount) in [("Northwind Traders", 120_000), ("Contoso", 4550)] {
+        Invoice::first_or_create(
+            Invoice::customer.eq(customer),
+            create!(Invoice {
+                customer,
+                amount,
+                currency: "GBP"
+            }),
         )
         .await?;
     }

@@ -1,5 +1,6 @@
 mod pages;
 
+use acme_billing::Billing;
 use filament::actions::Action;
 use filament::navigation::NavigationGroup;
 use filament::resources::{RecordList, Resource};
@@ -32,6 +33,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
         .navigation_groups([NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth)])
         .resources([projects])
         .resources([products])
+        .plugin(Billing::new().currency("GBP"))
         .pages([
             pages::dashboard::page()
                 .navigation_icon(Heroicon::OutlinedHome)
