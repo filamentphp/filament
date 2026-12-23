@@ -3574,7 +3574,10 @@ fn key_value() -> Page {
         Form::new("rejected")
             .schema([Repeater::new("products")
                 .default_items(0)
-                .schema([KeyValue::new("meta")])])
+                .schema([KeyValue::new("meta").submit_using(|_, value| async move {
+                    let values = value.as_object().cloned().unwrap_or_default();
+                    Ok(Value::Object(values.into_iter().rev().collect()))
+                })])])
             .submit_using(|_, _: Value| async {
                 Err::<(), _>(
                     InvalidInput::new()

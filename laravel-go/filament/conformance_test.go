@@ -1786,7 +1786,10 @@ func keyValueConformancePage() *filament.Page {
 			forms.NewRepeater("products").DefaultItems(0).Schema([]filament.Component{forms.NewKeyValue("meta").Reorderable(true)}),
 		),
 		forms.NewForm("rejected").Schema([]filament.Component{
-			forms.NewRepeater("products").DefaultItems(0).Schema([]filament.Component{forms.NewKeyValue("meta")}),
+			forms.NewRepeater("products").DefaultItems(0).Schema([]filament.Component{
+				// Go maps have no order to reverse, as the other implementations do.
+				forms.NewKeyValue("meta").SubmitUsing(func(_ *filament.Context, value any) (any, error) { return value, nil }),
+			}),
 		}).SubmitUsing(func(*filament.Context, map[string]any) error {
 			var invalid validation.Errors
 			invalid.Add("products.0.meta.b", "Reserved.")

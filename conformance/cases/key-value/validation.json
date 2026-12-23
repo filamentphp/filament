@@ -1,5 +1,5 @@
 {
-    "description": "Every row that repeats a key gets an error on its key input. Keys compare as exact text, so 1 and 01 differ. A value needs a key, even when the value is 0 or false, and a key of only spaces, including Unicode ones, counts as blank. Values can't be nested. Inside a repeater, keys only need to be unique within their own field, and an error a handler returns for a submitted key shows on that row's value. A field that submits a list maps the errors by position, and a blank row doesn't shift them.",
+    "description": "Every row that repeats a key gets an error on its key input. Keys compare as exact text, so 1 and 01 differ. A value needs a key, even when the value is 0 or false, and a key of only spaces, including Unicode ones, counts as blank. Values can't be nested. Inside a repeater, keys only need to be unique within their own field, and an error a handler returns for a submitted key shows on that row's value, even when the field's own submit callback reorders the map. A field that submits a list maps the errors by position, and a blank row doesn't shift them.",
     "steps": [
         {
             "request": {

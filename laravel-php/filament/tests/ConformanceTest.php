@@ -1098,7 +1098,9 @@ class ConformanceFixture
                 Repeater::make('products')->defaultItems(0)->schema([KeyValue::make('meta')->reorderable()]),
             ]),
             Form::make('rejected')->schema([
-                Repeater::make('products')->defaultItems(0)->schema([KeyValue::make('meta')]),
+                Repeater::make('products')->defaultItems(0)->schema([
+                    KeyValue::make('meta')->submitUsing(static fn (array $state): array => array_reverse($state, preserve_keys: true)),
+                ]),
             ])->submitUsing(static fn (): never => throw ValidationException::withMessages([
                 'products.0.meta.b' => 'Reserved.',
                 'products.0.meta.og.title' => 'Too long.',
