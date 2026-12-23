@@ -161,7 +161,9 @@ In `getItemProps()`, the context is inside one item, so pass the collection's st
 
 If each item holds one field, return its name from `getSimpleItem(): ?string`, and the collection fills from and submits a flat list of that field's values. Simple items can't carry record identity or map a relationship.
 
-To leave an item out of the submitted list, return `false` for it from `shouldSubmitItem(array $item): bool`, as the [key-value field](key-value#key-value-validation) does for blank rows. `$item` holds the values the item's fields submit.
+To submit a map instead of a list, return the names of the two fields that hold each item's key and value from `getMapItem(): ?array`, such as `['key', 'value']`.
+
+To leave an item out of the submitted value, return `false` for it from `shouldSubmitItem(array $item): bool`, as the [key-value field](key-value#key-value-validation) does for blank rows. `$item` holds the values the item's fields submit.
 
 ## Shipping a custom field in a package
 

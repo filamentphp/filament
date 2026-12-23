@@ -12,7 +12,7 @@ use Filament\Forms\Components\KeyValue;
 KeyValue::make('meta');
 ```
 
-You may fill it with an array of keys and values, or with a list of rows with `key` and `value`. It submits a list of rows in their current order, such as `[['key' => 'og:type', 'value' => 'website']]`.
+You may fill it with an array of keys and values, or with a list of rows with `key` and `value`. It submits an array of keys and values, such as `['og:type' => 'website']`.
 
 A number, boolean or `null` that the user doesn't edit keeps its type, except that an integer beyond 9,007,199,254,740,991 becomes text, since browsers can't hold it exactly. An edited value is submitted as text, and an emptied value as `null`. Values can't be nested arrays or objects.
 
@@ -20,7 +20,7 @@ Use a [key-value entry](../infolists/key-value-entry) to display the same rows w
 
 ### Saving to an Eloquent model
 
-If you save the rows in an Eloquent model, add an `array` [cast](https://laravel.com/docs/eloquent-mutators#array-and-json-casting) to the attribute:
+If you save the values in an Eloquent model, add an `array` [cast](https://laravel.com/docs/eloquent-mutators#array-and-json-casting) to the attribute:
 
 ```php
 use Illuminate\Database\Eloquent\Model;
@@ -38,8 +38,6 @@ class Product extends Model
     }
 }
 ```
-
-An attribute that holds an array of keys and values is saved as a list of rows the next time the form saves it.
 
 ## Setting default values
 
@@ -87,7 +85,7 @@ KeyValue::make('meta')
 
 <DynamicSetting language="php" methods="addable()" expressions="browser" />
 
-`addable()`, `deletable()`, `reorderable()`, `editableKeys()` and `editableValues()` control the field's interface, not what a request may submit. To protect saved rows, check the submitted rows before saving them.
+`addable()`, `deletable()`, `reorderable()`, `editableKeys()` and `editableValues()` control the field's interface, not what a request may submit. To protect saved values, check the submitted values before saving them.
 
 ## Deleting rows
 
@@ -138,6 +136,20 @@ KeyValue::make('meta')
 ```
 
 <DynamicSetting language="php" methods="reorderable() reorderActionLabel()" expressions="browser" />
+
+MySQL `JSON` and PostgreSQL `jsonb` columns don't keep the order of keys, so a saved order can be lost. To keep it, [submit a list of rows](#submitting-a-list-of-rows).
+
+### Submitting a list of rows
+
+You may submit a list of rows with `key` and `value` in their current order, such as `[['key' => 'og:type', 'value' => 'website']]`, using the `submitAsList()` method:
+
+```php
+use Filament\Forms\Components\KeyValue;
+
+KeyValue::make('meta')
+    ->reorderable()
+    ->submitAsList();
+```
 
 ## Editing keys
 
@@ -224,7 +236,9 @@ KeyValue::make('meta')
 
 ## Key-value validation
 
-Rows with a blank key and value aren't submitted. A row with a value needs a key, and each key must be unique. Keys are compared as exact text, so `1` and `01` are different keys.
+Rows with a blank key and value aren't submitted. A row with a value needs a key, and each key must be unique. Keys are compared as exact text, so `1` and `01` are different keys. PHP turns a submitted key such as `1` into an integer.
+
+If your submit handler [returns a validation error](overview#returning-validation-errors-from-the-submit-handler) for a key, such as `meta.og:type`, the message shows on that row's value.
 
 Use `required()` to require at least one row with a key:
 

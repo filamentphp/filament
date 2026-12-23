@@ -12,7 +12,7 @@ import "github.com/filamentphp/filament-laravel-go/forms"
 forms.NewKeyValue("meta")
 ```
 
-You may fill it with a map, whose rows are in sorted key order, or with a slice of rows with `key` and `value`, which keep their order. It submits a list of rows in their current order, such as `[]map[string]any{{"key": "og:type", "value": "website"}}`, which the submit handler may receive as a slice of structs with those JSON names.
+You may fill it with a map, whose rows are in sorted key order, or with a slice of rows with `key` and `value`, which keep their order. It submits a map of keys to values, such as `map[string]any{"og:type": "website"}`.
 
 A number, `bool` or `nil` that the user doesn't edit keeps its type, except that an integer beyond 9,007,199,254,740,991 becomes text, since browsers can't hold it exactly. An edited value is submitted as text, and an emptied value as `nil`. Values can't be nested maps or slices.
 
@@ -20,23 +20,16 @@ Use a [key-value entry](../infolists/key-value-entry) to display the same rows w
 
 ### Saving to a model
 
-If you save the rows in a model, use a JSON column and declare its field as a slice of rows:
+If you save the values in a model, use a JSON column and declare its field as a map:
 
 ```go
 import "go.laravel.com/db"
 
-type Property struct {
-	Key   string `json:"key"`
-	Value any    `json:"value"`
-}
-
 type Product struct {
-	ID   int64               `json:"id"`
-	Meta db.JSON[[]Property] `json:"meta"`
+	ID   int64                   `json:"id"`
+	Meta db.JSON[map[string]any] `json:"meta"`
 }
 ```
-
-If the column already holds objects of keys and values, convert them to lists of rows first.
 
 ## Setting default values
 
@@ -84,7 +77,7 @@ forms.NewKeyValue("meta").
 
 <DynamicSetting language="go" methods="Addable()" expressions="browser" />
 
-`Addable()`, `Deletable()`, `Reorderable()`, `EditableKeys()` and `EditableValues()` control the field's interface, not what a request may submit. To protect saved rows, check the submitted rows before saving them.
+`Addable()`, `Deletable()`, `Reorderable()`, `EditableKeys()` and `EditableValues()` control the field's interface, not what a request may submit. To protect saved values, check the submitted values before saving them.
 
 ## Deleting rows
 
@@ -139,6 +132,36 @@ forms.NewKeyValue("meta").
 ```
 
 <DynamicSetting language="go" methods="Reorderable() ReorderActionLabel()" expressions="browser" />
+
+Go maps, MySQL `JSON` and PostgreSQL `jsonb` columns don't keep the order of keys, so the rows return in key order after saving. To keep their order, [submit a list of rows](#submitting-a-list-of-rows).
+
+### Submitting a list of rows
+
+You may submit a list of rows with `key` and `value` in their current order using the `SubmitAsList(true)` method:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/forms"
+
+forms.NewKeyValue("meta").
+	Reorderable(true).
+	SubmitAsList(true)
+```
+
+The submit handler and the model may then hold the rows as a slice of structs:
+
+```go
+import "go.laravel.com/db"
+
+type Property struct {
+	Key   string `json:"key"`
+	Value any    `json:"value"`
+}
+
+type Product struct {
+	ID   int64               `json:"id"`
+	Meta db.JSON[[]Property] `json:"meta"`
+}
+```
 
 ## Editing keys
 
@@ -226,6 +249,8 @@ forms.NewKeyValue("meta").
 ## Key-value validation
 
 Rows with a blank key and value aren't submitted. A row with a value needs a key, and each key must be unique. Keys are compared as exact text, so `1` and `01` are different keys.
+
+If your submit handler [returns a validation error](overview#returning-validation-errors-from-the-submit-handler) for a key, such as `meta.og:type`, the message shows on that row's value.
 
 Use `Required()` to require at least one row with a key:
 

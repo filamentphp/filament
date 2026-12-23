@@ -12,7 +12,7 @@ use filament::forms::KeyValue;
 KeyValue::new("meta")
 ```
 
-You may fill it with a JSON object of keys and values, or with a list of rows with `key` and `value`. It submits a list of rows in their current order, such as `[{ "key": "og:type", "value": "website" }]`. A `HashMap` has no stable order, so use rows to choose one.
+You may fill it with a JSON object of keys and values, or with a list of rows with `key` and `value`. It submits an object of keys to values, such as `{ "og:type": "website" }`. A `HashMap` has no stable order, so use rows to choose one.
 
 A number, `bool` or `null` that the user doesn't edit keeps its type, except that an integer beyond 9,007,199,254,740,991 becomes text, since browsers can't hold it exactly. An edited value is submitted as text, and an emptied value as `null`. Values can't be nested objects or lists.
 
@@ -20,28 +20,19 @@ Use a [key-value entry](../infolists/key-value-entry) to display the same rows w
 
 ### Saving to a model
 
-If you save the rows in a model, use a JSON column and declare its field as a list of rows:
+If you save the values in a model, use a JSON column and declare its field as an object:
 
 ```rust
 use laravel::db::Json;
 use laravel::model::model;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct Property {
-    pub key: String,
-    pub value: Value,
-}
+use serde_json::{Map, Value};
 
 #[model]
 pub struct Product {
     pub id: u64,
-    pub meta: Json<Vec<Property>>,
+    pub meta: Json<Map<String, Value>>,
 }
 ```
-
-If the column already holds objects of keys and values, convert them to lists of rows first.
 
 ## Setting default values
 
@@ -90,7 +81,7 @@ KeyValue::new("meta")
 
 <DynamicSetting language="rust" methods="addable()" expressions="browser" />
 
-`addable()`, `deletable()`, `reorderable()`, `editable_keys()` and `editable_values()` control the field's interface, not what a request may submit. To protect saved rows, check the submitted rows before saving them.
+`addable()`, `deletable()`, `reorderable()`, `editable_keys()` and `editable_values()` control the field's interface, not what a request may submit. To protect saved values, check the submitted values before saving them.
 
 ## Deleting rows
 
@@ -141,6 +132,41 @@ KeyValue::new("meta")
 ```
 
 <DynamicSetting language="rust" methods="reorderable() reorder_action_label()" expressions="browser" />
+
+A `HashMap`, a `BTreeMap`, and MySQL `JSON` and PostgreSQL `jsonb` columns don't keep the order of keys, so a saved order can be lost. To keep it, [submit a list of rows](#submitting-a-list-of-rows).
+
+### Submitting a list of rows
+
+You may submit a list of rows with `key` and `value` in their current order using the `submit_as_list(true)` method:
+
+```rust
+use filament::forms::KeyValue;
+
+KeyValue::new("meta")
+    .reorderable(true)
+    .submit_as_list(true)
+```
+
+The submit handler and the model may then hold the rows as a list of structs:
+
+```rust
+use laravel::db::Json;
+use laravel::model::model;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Property {
+    pub key: String,
+    pub value: Value,
+}
+
+#[model]
+pub struct Product {
+    pub id: u64,
+    pub meta: Json<Vec<Property>>,
+}
+```
 
 ## Editing keys
 
@@ -228,6 +254,8 @@ KeyValue::new("meta")
 ## Key-value validation
 
 Rows with a blank key and value aren't submitted. A row with a value needs a key, and each key must be unique. Keys are compared as exact text, so `1` and `01` are different keys.
+
+If your submit handler [returns a validation error](overview#returning-validation-errors-from-the-submit-handler) for a key, such as `meta.og:type`, the message shows on that row's value.
 
 Use `required()` to require at least one row with a key:
 
