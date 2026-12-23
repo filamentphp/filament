@@ -14,6 +14,7 @@ use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\VerticalAlignment;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Js;
 
 class Flex extends Component implements HasEmbeddedView
@@ -88,8 +89,21 @@ class Flex extends Component implements HasEmbeddedView
                         [false, true] => $visibleJs,
                         default => null,
                     };
+
+                    // As in `Component::toSchemaHtml()`, a `disabled` `<fieldset>` bars the controls
+                    // of a hidden component from native browser validation.
+                    $wrapperTag = filled($visibilityJs) ? 'fieldset' : 'div';
+
+                    $wrapperClasses = Arr::toCssClasses([
+                        'fi-growable' => $schemaComponent->canGrow(),
+                        'fi-sc-visibility-fieldset' => $wrapperTag === 'fieldset',
+                    ]);
                     ?>
-                    <div
+                    <<?= $wrapperTag ?>
+                        <?php if ($wrapperTag === 'fieldset') { ?>
+                            disabled
+                            role="none"
+                        <?php } ?>
                         wire:key="<?= e($schemaComponent->getLivewireKey()) ?>"
                         x-data="filamentSchemaComponent(<?= Js::from($schemaComponent->getAlpineScopeConfiguration()) ?>)"
                         <?php if ($afterStateUpdatedJs = $schemaComponent->getAfterStateUpdatedJs()) { ?>
@@ -100,14 +114,15 @@ class Flex extends Component implements HasEmbeddedView
                         <?php } ?>
                         <?php if (filled($visibilityJs)) { ?>
                             x-bind:class="{ 'fi-hidden': ! (<?= $visibilityJs ?>) }"
+                            x-bind:disabled="! (<?= $visibilityJs ?>)"
                             x-cloak
                         <?php } ?>
-                        <?php if ($schemaComponent->canGrow()) { ?>
-                            class="fi-growable"
+                        <?php if (filled($wrapperClasses)) { ?>
+                            class="<?= $wrapperClasses ?>"
                         <?php } ?>
                     >
                         <?= $schemaComponent->toHtml() ?>
-                    </div>
+                    </<?= $wrapperTag ?>>
                 <?php } ?>
             <?php } ?>
         </div>
