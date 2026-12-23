@@ -1126,6 +1126,8 @@ class ConformanceFixture
                 ]),
                 TextInput::make('source')->afterStateUpdated(static fn (Context $context) => $context->set('meta', match ($context->get('source')) {
                     'append' => $context->get('meta') + ['count' => count($context->get('meta'))],
+                    'same' => $context->get('meta'),
+                    'texts' => ['A', 'B'],
                     'row' => ['first' => $context->get('meta.x.key')],
                     'map' => ['01' => null, '7' => 5, 'og.title' => 'Title'],
                     'rows' => [['key' => 'b', 'value' => 'B'], ['key' => 'a', 'value' => 'A']],

@@ -123,6 +123,80 @@
                         "source": ""
                     },
                     "state": {
+                        "source": "texts",
+                        "meta": ["x"],
+                        "meta.x.key": "x",
+                        "meta.x.value": "X",
+                        "list": [],
+                        "products": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "meta": ["0", "1"],
+                        "meta.0.key": "0",
+                        "meta.0.value": "A",
+                        "meta.1.key": "1",
+                        "meta.1.value": "B"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "hooks",
+                    "method": "afterStateUpdated",
+                    "updated": ["source"],
+                    "old": {
+                        "source": ""
+                    },
+                    "state": {
+                        "source": "same",
+                        "meta": ["x", "y"],
+                        "meta.x.key": "0",
+                        "meta.x.value": "red",
+                        "meta.y.key": "1",
+                        "meta.y.value": "blue",
+                        "list": [],
+                        "products": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "meta": ["0", "1"],
+                        "meta.0.key": "0",
+                        "meta.0.value": "red",
+                        "meta.1.key": "1",
+                        "meta.1.value": "blue"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "hooks",
+                    "method": "afterStateUpdated",
+                    "updated": ["source"],
+                    "old": {
+                        "source": ""
+                    },
+                    "state": {
                         "source": "empty",
                         "meta": ["x"],
                         "meta.x.key": "x",

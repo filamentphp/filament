@@ -1830,6 +1830,10 @@ func keyValueConformancePage() *filament.Page {
 					meta := ctx.Get("meta").(map[string]any)
 					meta["count"] = len(meta)
 					ctx.Set("meta", meta)
+				case "same":
+					ctx.Set("meta", ctx.Get("meta"))
+				case "texts":
+					ctx.Set("meta", []string{"A", "B"})
 				case "row":
 					ctx.Set("meta", map[string]any{"first": ctx.Get("meta.x.key")})
 				case "map":

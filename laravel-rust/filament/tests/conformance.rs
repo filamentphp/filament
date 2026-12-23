@@ -3637,6 +3637,8 @@ fn key_value_hooks() -> Vec<Component> {
                             meta["count"] = json!(count);
                             meta
                         }
+                        Some("same") => context.get("meta"),
+                        Some("texts") => json!(["A", "B"]),
                         Some("row") => json!({ "first": context.get("meta.x.key") }),
                         Some("map") => json!({ "01": null, "7": 5, "og.title": "Title" }),
                         Some("rows") => {
