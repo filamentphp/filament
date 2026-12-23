@@ -511,20 +511,50 @@ func (i Items) withEdits(edits Items, identity string) Items {
 	return i
 }
 
-// setItems reports whether value is a repeater's items as a callback set
+// setItems reports whether value is a collection's items as a callback set
 // them, a list or an object of their values, rather than its items or their
-// keys, and returns them as items.
-func setItems(value any) (Items, bool) {
-	switch value := value.(type) {
-	case []any:
-		if slices.ContainsFunc(value, func(item any) bool { _, isKey := item.(string); return !isKey }) {
-			return keyedItems(value, ""), true
+// keys, and returns them as items. A value that isn't made of items has the
+// shape field fills from.
+func setItems(field Field, value any) (Items, bool, error) {
+	isObject := func(item any) bool { _, ok := item.(map[string]any); return ok }
+	isKey := func(item any) bool { _, ok := item.(string); return ok }
+	var values []any
+
+	switch value.(type) {
+	case nil, Items, []string, []any, map[string]any:
+	default:
+		// Such as []map[string]any or map[string]string.
+		var err error
+		value, err = normalize(value)
+		if err != nil {
+			return nil, false, err
 		}
-	case map[string]any:
-		return keyedItems(value, ""), true
 	}
 
-	return nil, false
+	switch value := value.(type) {
+	case []any:
+		if !slices.ContainsFunc(value, func(item any) bool { return !isKey(item) }) {
+			return nil, false, nil
+		}
+		values = value
+	case map[string]any:
+		values = slices.Collect(maps.Values(value))
+	default:
+		return nil, false, nil
+	}
+
+	if slices.ContainsFunc(values, func(item any) bool { return !isObject(item) }) {
+		decoded, err := normalize(value)
+		if err != nil {
+			return nil, false, err
+		}
+		value, err = field.FilledItems(decoded)
+		if err != nil {
+			return nil, false, err
+		}
+	}
+
+	return keyedItems(value, ""), true, nil
 }
 
 func (f *formSettings) submittedSource(input map[string]any, browser bool) fieldSource {

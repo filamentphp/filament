@@ -751,7 +751,11 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			if mode.live {
 				// Items a callback set as a list or an object of their values
 				// get keys, so their fields find their values.
-				if set, ok := setItems(mode.state.Get(here.path)); ok {
+				set, ok, err := setItems(component, mode.state.Get(here.path))
+				if err != nil {
+					return err
+				}
+				if ok {
 					mode.state.set(here.path, set)
 				}
 

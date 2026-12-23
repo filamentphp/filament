@@ -1763,7 +1763,11 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 			return value, ok, nil
 		}
 
-		if items, keyed := setItems(value); keyed {
+		items, keyed, err := setItems(field, value)
+		if err != nil {
+			return nil, false, err
+		}
+		if keyed {
 			after.Set(path, items)
 			value = items
 		}
@@ -1779,7 +1783,7 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 			return partialItems(after.itemEdits(path, identity, written)), false, nil
 		}
 
-		items := field.itemSkeleton(value)
+		items = field.itemSkeleton(value)
 		if canReplay && field.relationship != nil && len(items) > 0 {
 			previous, present := getPath(before.values, path)
 			rows, _ := previous.(Items)
