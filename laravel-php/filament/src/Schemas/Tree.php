@@ -245,9 +245,9 @@ class Tree
             if ($component instanceof Field) {
                 $this->byPath[$path][] = $entry;
 
-                // Fields can share a path. The first one decides what callbacks read there.
-                if ($context->collectionFields !== null && count($this->byPath[$path]) === 1) {
-                    if ($component->getItemSchema() !== null) {
+                // Different types of field can share a path, where callbacks read the stored items.
+                if ($context->collectionFields !== null) {
+                    if ($component->getItemSchema() !== null && $component::class === $this->byPath[$path][0]->component::class) {
                         $context->collectionFields[$path] = $component;
                     } else {
                         unset($context->collectionFields[$path]);
@@ -363,11 +363,16 @@ class Tree
         }
 
         foreach ($schema->getComponents() as $component) {
+            // A nested form has its own state.
+            if ($component instanceof Form) {
+                continue;
+            }
+
             $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
 
             if (! $component instanceof Field) {
                 $this->collectFields($component->getSchema(), $context, $path);
-            } elseif (! isset($fields[$path]) && $component->getItemSchema() !== null) {
+            } elseif (! isset($this->byPath[$path]) && ! isset($fields[$path]) && $component->getItemSchema() !== null) {
                 $fields[$path] = $component;
             }
         }

@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Reflector;
+use IteratorAggregate;
 use LogicException;
 use ReflectionAttribute;
 use ReflectionFunction;
@@ -713,7 +714,17 @@ class Context
 
     public function set(string $path, mixed $value): void
     {
-        $this->state->set(FormState::relative($this->container, $path), $value);
+        $path = FormState::relative($this->container, $path);
+        $field = $this->collectionFields[$path] ?? null;
+
+        $list = $value instanceof IteratorAggregate ? iterator_to_array($value) : $value;
+
+        // A list of text would otherwise be read as item keys.
+        if ($field !== null && $list !== [] && Items::isKeyList($list)) {
+            $value = $field->getFilledItems($list);
+        }
+
+        $this->state->set($path, $value);
     }
 
     public function old(): mixed

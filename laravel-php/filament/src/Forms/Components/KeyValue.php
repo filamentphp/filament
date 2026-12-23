@@ -252,15 +252,15 @@ class KeyValue extends Field
     /**
      * Callbacks read a map of keys to values, without rows that have a blank key. The last row with a key wins.
      *
-     * @return array<array-key, mixed>
+     * A value that isn't a map or a list stays as it is.
      */
-    public function getCallbackState(mixed $value): array
+    public function getCallbackState(mixed $value): mixed
     {
         $value = $value instanceof Traversable ? iterator_to_array($value) : $value;
         $value = $value instanceof stdClass ? (array) $value : $value;
 
         if (! is_array($value)) {
-            return [];
+            return $value ?? [];
         }
 
         if (Items::isKeyList($value) || ! Items::hasOnlyItems($value)) {

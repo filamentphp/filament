@@ -4,11 +4,13 @@ use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\KeyValue;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Modal;
+use Filament\Schemas\Components\Section;
 use Illuminate\Http\Request;
 use Illuminate\Support\Fluent;
 
@@ -37,6 +39,7 @@ it('sets rows from PHP values in a hook', function (mixed $state, array $rows): 
     ])->assertOk()->assertJsonPath('state', $rows);
 })->with([
     'collection' => [collect(['a' => 'A']), ['meta' => ['0'], 'meta.0.key' => 'a', 'meta.0.value' => 'A']],
+    'collection of text' => [collect(['A']), ['meta' => ['0'], 'meta.0.key' => '0', 'meta.0.value' => 'A']],
     'array object of rows' => [new ArrayObject([['key' => 'a', 'value' => 'A']]), ['meta' => ['0'], 'meta.0.key' => 'a', 'meta.0.value' => 'A']],
     'unsupported list value' => [['tags' => ['a', 'b']], ['meta' => ['0'], 'meta.0.key' => 'tags', 'meta.0.value' => ['a', 'b']]],
 ]);
@@ -68,6 +71,35 @@ it('reads a map in callbacks and the submitted list in the submit handler', func
 
     expect($read)->toEqual(['button' => ['a' => 'A'], 'hook' => ['a' => 'A'], 'submit' => [['key' => 'a', 'value' => 'A']]]);
 });
+
+it('only converts what callbacks read at its own path', function (array $components, array $state, mixed $expected): void {
+    $read = 'unread';
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            TextInput::make('source')->afterStateUpdated(static function (Get $get) use (&$read): void {
+                $read = $get('meta');
+            }),
+            ...$components,
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['source'], 'state' => ['source' => 'a', ...$state],
+    ])->assertOk();
+
+    expect($read)->toBe($expected);
+})->with([
+    'a nested form with the same name' => [
+        fn (): array => [TextInput::make('meta'), Section::make('More')->schema([Form::make('nested')->schema([KeyValue::make('meta')])])],
+        ['meta' => null],
+        null,
+    ],
+    'a repeater sharing the path' => [
+        fn (): array => [KeyValue::make('meta')->hidden(), Repeater::make('meta')->key('named')->schema([TextInput::make('name')])],
+        ['meta' => ['x'], 'meta.x.name' => 'N'],
+        ['x' => ['key' => '', 'value' => null, 'name' => 'N']],
+    ],
+]);
 
 it('rejects state that is not a map or a list of rows', function (): void {
     KeyValue::make('meta')->fillValue(new Context(Request::create('/')), '{"a":1}');
