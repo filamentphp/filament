@@ -525,7 +525,7 @@ impl<M: Model> CreateAction<M> {
         }
         let mut form = Form::new(key)
             .schema(self.schema.clone().unwrap_or_else(|| resource.get_form()))
-            .success_message("")
+            .without_success_notification()
             .persistence(mapping)
             .hidden(move |context| {
                 let authorized = check(context);

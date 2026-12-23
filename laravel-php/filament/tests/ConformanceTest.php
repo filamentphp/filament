@@ -1212,8 +1212,8 @@ class ConformanceFixture
                 Form::make('contact')
                     ->header(static fn (): Schema => Schema::center(TextInput::make('note')->default('Header')->required()))
                     ->footer(Schema::end([TextInput::make('note')->default('Footer'), Action::make('cancel')->url('/navigation')]))
-                    ->successMessage(static fn (Get $get): string => 'Sent ' . $get('header.note'))
-                    ->failureMessage('Could not send.')
+                    ->successNotificationTitle(static fn (Get $get): string => 'Sent ' . $get('header.note'))
+                    ->failureNotificationTitle('Could not send.')
                     ->submitAction(static fn (Action $action): Action => $action->disabled(Expression::state('code')->isBlank()))
                     ->submitActionLabel('Send')
                     ->schema([TextInput::make('code')->required()]),

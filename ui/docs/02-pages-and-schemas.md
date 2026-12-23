@@ -89,7 +89,9 @@ A form renders a customized submit button from its `submitAction` slot through t
 
 Pressing Enter uses the primary action, including any confirmation. Hiding or disabling it prevents Enter from triggering an alternate action. Removing it lets Enter use the first action in schema order that submits the form.
 
-`successMessage` sets the form's inline success feedback. The backend supplies its default; omitting the prop shows no success text. `failureMessage` adds validation feedback and supplies the fallback for a failure without a reason. Omitting it keeps the field errors and the default failure reason.
+A form reports its submission result with [popup notifications](notifications), and closes that popup when it submits again. `successNotification` is the popup after a successful submission, with the success status unless it sets one. The backend supplies its default; omitting the prop shows no popup. `failureNotification` is the popup when validation fails and the fallback for a failure without a reason, with the danger status unless it sets one. A failure's reason shows in a danger popup. Inside a modal, the action reports the submission's outcome with its own notifications.
+
+Field errors stay at their fields. Errors without a visible field and connection errors stay beside the form's actions, which also repeat the field errors unless a `failureNotification` popup appeared.
 
 A conflict, partial success or unknown outcome keeps its own feedback and recovery controls.
 

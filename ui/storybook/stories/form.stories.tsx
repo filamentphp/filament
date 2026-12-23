@@ -68,11 +68,11 @@ const server: Server = ({ method, state }) => {
 const meta = {
     title: 'Layout/Form',
     args: {
-        successMessage: 'Project created.',
-        failureMessage: 'Could not create the project.',
+        successNotification: { title: 'Project created' },
+        failureNotification: { title: 'Could not create the project' },
     },
     parameters: { server },
-    render: (messages) => (
+    render: (notifications) => (
         <SchemaStory
             schema={[
                 component(
@@ -80,24 +80,24 @@ const meta = {
                     {
                         state: { name: '', 'footer.notify': true },
                         submitActionLabel: null,
-                        ...messages,
+                        ...notifications,
                     },
                     { key: 'project', schema },
                 ),
             ]}
         />
     ),
-} satisfies Meta<Pick<FormProps, 'successMessage' | 'failureMessage'>>
+} satisfies Meta<Pick<FormProps, 'successNotification' | 'failureNotification'>>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Submit with and without a project name to try both messages. */
+/** Submit with and without a project name to try both notifications. */
 export const Playground: Story = {}
 
-/** Omitted feedback keeps field errors without adding success text. */
-export const WithoutMessages: Story = {
-    args: { successMessage: undefined, failureMessage: undefined },
+/** Omitted notifications keep field errors without a popup. */
+export const WithoutNotifications: Story = {
+    args: { successNotification: undefined, failureNotification: undefined },
 }
 
 const projectFields = [
@@ -157,8 +157,8 @@ const headerActionForms = ['Profile', 'Workspace'].map((title) => {
         props: {
             state: { name: '' },
             submitActionLabel: null,
-            successMessage: `${title} saved.`,
-            failureMessage: `Could not save ${key}.`,
+            successNotification: { title: `${title} saved` },
+            failureNotification: { title: `Could not save ${key}` },
         },
         schema: [
             component(

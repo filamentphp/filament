@@ -24,7 +24,9 @@
                                             "address.city": "Paris"
                                         },
                                         "submitActionLabel": "Save",
-                                        "successMessage": "Saved."
+                                        "successNotification": {
+                                            "title": "Saved"
+                                        }
                                     },
                                     "schema": [
                                         {

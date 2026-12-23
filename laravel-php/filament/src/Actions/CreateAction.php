@@ -236,7 +236,7 @@ class CreateAction extends ResourceAction
 
     protected function makeForm(string $key): Form
     {
-        return Form::make($key)->subject($this->resource()->getModel())->schema($this->formSchema())->successMessage('')
+        return Form::make($key)->subject($this->resource()->getModel())->schema($this->formSchema())->successNotification(null)
             ->hidden(fn (Context $context): bool => ! $this->isAuthorized($context))
             ->submitActionUsing($this->submitForm(...), function (string $hook, Context $context): void {
                 $callback = match ($hook) {

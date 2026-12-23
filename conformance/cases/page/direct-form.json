@@ -46,8 +46,12 @@
                                             "code": "",
                                             "footer.note": "Footer"
                                         },
-                                        "successMessage": "Sent Header",
-                                        "failureMessage": "Could not send.",
+                                        "successNotification": {
+                                            "title": "Sent Header"
+                                        },
+                                        "failureNotification": {
+                                            "title": "Could not send."
+                                        },
                                         "submitActionLabel": null
                                     },
                                     "schema": [

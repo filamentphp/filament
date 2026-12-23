@@ -1268,7 +1268,7 @@ test('a confirmed submit action in a page form submits the enclosing draft with 
                 props: {
                     state: { name: 'Ada' },
                     submitActionLabel: null,
-                    successMessage: 'Saved.',
+                    successNotification: { title: 'Saved' },
                 },
                 schema: [
                     field,
@@ -1297,7 +1297,11 @@ test('a confirmed submit action in a page form submits the enclosing draft with 
     ).toBeVisible()
     assert.deepEqual(calls, [])
     await page.getByRole('button', { name: 'Proceed' }).click()
-    await expect(page.getByRole('status')).toHaveText('Saved.')
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText(['Saved'])
     assert.equal(calls.length, 1)
     assert.equal(calls[0].component, 'settings')
     assert.equal(calls[0].method, 'submit')
@@ -1320,6 +1324,9 @@ for (const defaultFooter of [true, false]) {
                 },
             },
         )
+        // The action reports applying its form, so the form's own popup stays closed.
+        content.schema[0].props.successNotification = { title: 'Saved' }
+        editor.props.successNotificationTitle = 'Published'
         editor.surfaces.modal.defaultFooter = defaultFooter
         editor.surfaces.modal.content = content
         const calls = []
@@ -1353,6 +1360,11 @@ for (const defaultFooter of [true, false]) {
         await confirmation.getByRole('button', { name: 'Proceed' }).click()
         await expect(page.getByRole('button', { name: 'Edit' })).toBeFocused()
         assert.deepEqual(calls, [{ publish: true }])
+        await expect(
+            page
+                .getByRole('region', { name: 'Notifications' })
+                .getByRole('listitem'),
+        ).toHaveText(['Published'])
     })
 }
 

@@ -62,52 +62,70 @@ func TestSimplePagesOnlyAppearInNavigationWhenEnabled(t *testing.T) {
 	client.Get("/admin/welcome").AssertOK().AssertProp("page.simple", true)
 }
 
-func TestFormMessagesDistinguishUnsetFromExplicitBlankSettings(t *testing.T) {
+func TestFormNotificationsDefaultToSavedAndTheLastSettingWins(t *testing.T) {
+	profileSaved := map[string]any{"title": "Profile saved"}
+	couldNotSave := map[string]any{"title": "Could not save your profile"}
 	for _, direct := range []bool{false, true} {
 		mode := "ordinary"
 		if direct {
 			mode = "direct"
 		}
 		for _, test := range []struct {
-			name      string
-			configure func(*forms.Form) *forms.Form
-			want      string
+			name             string
+			configure        func(*forms.Form) *forms.Form
+			success, failure map[string]any
 		}{
 			{name: "unset", configure: func(form *forms.Form) *forms.Form { return form }},
-			{name: "empty", configure: func(form *forms.Form) *forms.Form { return form.SuccessMessage("").FailureMessage("") }},
-			{name: "whitespace", configure: func(form *forms.Form) *forms.Form { return form.SuccessMessage(" \t\n").FailureMessage(" \t\n") }},
+			{name: "without", configure: func(form *forms.Form) *forms.Form {
+				return form.SuccessNotificationTitle("Replaced").WithoutSuccessNotification()
+			}},
+			{name: "empty", configure: func(form *forms.Form) *forms.Form {
+				return form.SuccessNotificationTitle("").FailureNotificationTitle("")
+			}},
+			{name: "whitespace", configure: func(form *forms.Form) *forms.Form {
+				return form.SuccessNotificationTitle(" \t\n").FailureNotificationTitle(" \t\n")
+			}},
 			{name: "callback", configure: func(form *forms.Form) *forms.Form {
-				return form.SuccessMessage(func(ctx *filament.Context) (string, error) { return ctx.String("feedback"), nil }).
-					FailureMessage(func(ctx *filament.Context) (string, error) { return ctx.String("feedback"), nil })
+				return form.SuccessNotificationTitle(func(ctx *filament.Context) (string, error) { return ctx.String("feedback"), nil }).
+					FailureNotificationTitle(func(ctx *filament.Context) (string, error) { return ctx.String("feedback"), nil })
 			}},
 			{name: "expression", configure: func(form *forms.Form) *forms.Form {
-				message := filament.When(filament.State("feedback").Is(" \t\n"), " \t\n", "Unexpected")
-				return form.SuccessMessage(message).FailureMessage(message)
+				title := filament.When(filament.State("feedback").Is(" \t\n"), " \t\n", "Unexpected")
+				return form.SuccessNotificationTitle(title).FailureNotificationTitle(title)
 			}},
 			{name: "blank replaces callback", configure: func(form *forms.Form) *forms.Form {
-				return form.SuccessMessage(func(*filament.Context) (string, error) { panic("replaced callback ran") }).SuccessMessage("")
+				return form.SuccessNotification(func(*filament.Context) (*filament.Notification, error) { panic("replaced callback ran") }).
+					SuccessNotificationTitle("")
 			}},
-			{name: "text replaces blank", configure: func(form *forms.Form) *forms.Form {
-				return form.SuccessMessage("").SuccessMessage(" Saved profile. ").FailureMessage(" Could not save. ")
-			}, want: " Saved profile. "},
+			{name: "title replaces notification", configure: func(form *forms.Form) *forms.Form {
+				return form.SuccessNotification(filament.NewNotification().Title("Replaced")).
+					SuccessNotificationTitle("Profile saved").
+					FailureNotificationTitle("Could not save your profile")
+			}, success: profileSaved, failure: couldNotSave},
+			{name: "notification replaces title", configure: func(form *forms.Form) *forms.Form {
+				return form.SuccessNotificationTitle("Replaced").
+					SuccessNotification(filament.NewNotification().ID("profile").Title("Profile saved").Body("Ada is up to date.").Info().Persistent(true)).
+					FailureNotification(func(*filament.Context) (*filament.Notification, error) {
+						return filament.NewNotification().Title("Could not save your profile"), nil
+					})
+			}, success: map[string]any{
+				"title": "Profile saved", "body": "Ada is up to date.", "status": "info", "id": "profile", "persistent": true,
+			}, failure: couldNotSave},
 		} {
 			t.Run(test.name+"/"+mode, func(t *testing.T) {
 				form := test.configure(forms.NewForm("form").SubmitDirectly(direct).
 					Schema(filament.NewSchema(forms.NewTextInput("feedback").Default(" \t\n"))))
 				response := newPage(t, form).Get(editPage).AssertOK()
-				want := test.want
+				success := test.success
 				if test.name == "unset" && !direct {
-					want = "Saved."
+					success = map[string]any{"title": "Saved"}
 				}
-				if want == "" {
-					response.AssertPropMissing("page.schema.0.props.successMessage")
-				} else {
-					response.AssertProp("page.schema.0.props.successMessage", want)
-				}
-				if test.want == "" {
-					response.AssertPropMissing("page.schema.0.props.failureMessage")
-				} else {
-					response.AssertProp("page.schema.0.props.failureMessage", " Could not save. ")
+				for path, want := range map[string]map[string]any{"successNotification": success, "failureNotification": test.failure} {
+					if want == nil {
+						response.AssertPropMissing("page.schema.0.props." + path)
+					} else {
+						response.AssertProp("page.schema.0.props."+path, want)
+					}
 				}
 			})
 		}

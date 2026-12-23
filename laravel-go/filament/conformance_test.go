@@ -3794,10 +3794,10 @@ func navigationConformancePanel() *filament.Panel {
 					forms.NewTextInput("note").Default("Footer"),
 					actions.NewAction("cancel").URL("/navigation"),
 				})).
-				SuccessMessage(func(ctx *filament.Context) (string, error) {
+				SuccessNotificationTitle(func(ctx *filament.Context) (string, error) {
 					return "Sent " + ctx.String("header.note"), nil
 				}).
-				FailureMessage("Could not send.").
+				FailureNotificationTitle("Could not send.").
 				SubmitAction(func(action *actions.Action) *actions.Action {
 					return action.Disabled(filament.State("code").IsBlank())
 				}).

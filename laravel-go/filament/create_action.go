@@ -291,7 +291,7 @@ func (a *Action) createForm(key string) *Form {
 	if a.create == nil || a.isRegistered == nil || a.actionSchema == nil || a.actionSchema.dynamic() {
 		panic("filament: use actions.Lookup for a create action with a fixed schema")
 	}
-	form := NewForm(key).Schema(a.actionSchema.value).SuccessMessage("").Visible(func(ctx *Context) (bool, error) {
+	form := NewForm(key).Schema(a.actionSchema.value).WithoutSuccessNotification().Visible(func(ctx *Context) (bool, error) {
 		return resourceAllowed(a.authorizer()(ctx))
 	})
 	form.createAction = a

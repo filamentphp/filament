@@ -153,7 +153,7 @@ async fn create_uses_the_shared_dialog_and_rolls_back_rejected_writes() {
             .json();
         assert!(
             content["result"]["schema"][0]["props"]
-                .get("successMessage")
+                .get("successNotification")
                 .is_none()
         );
         let another = &content["result"]["schema"][1]["schema"][1]["props"];
@@ -500,7 +500,7 @@ async fn full_page_and_direct_creation_share_validation_and_the_registered_write
         .await
         .assert_ok()
         .assert_inertia();
-    assert!(page.prop("page.schema.0.props.successMessage").is_none());
+    assert!(page.prop("page.schema.0.props.successNotification").is_none());
     app.post(PAGE)
         .acting_as(&user)
         .json(common::submit_to(

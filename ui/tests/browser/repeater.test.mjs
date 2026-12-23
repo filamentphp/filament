@@ -754,7 +754,11 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
     await expect(names).toHaveCount(2)
     assert.deepEqual(requests, [])
     await button('Save').click()
-    await expect(page.getByText('Saved.')).toBeVisible()
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText(['Saved'])
     const [first, second] = requests[0].state.members
     assert.notEqual(first, second)
     assert.deepEqual(requests, [
@@ -1467,7 +1471,7 @@ test('`RepeaterField` does not delete the member who inherited a queued deleteâ€
     saving.resolve()
     await expect(remove).toBeEnabled()
     assert.equal(requests.length, 1)
-    await expect(page.getByRole('alert')).not.toBeEmpty()
+    await expect(page.getByRole('main').getByRole('alert')).not.toBeEmpty()
     await remove.click()
     await expect.poll(() => requests.length).toBe(2)
     assert.equal(requests[1].arguments.item, '0')

@@ -5344,13 +5344,13 @@ fn navigation() -> Panel {
                         TextInput::new("note").default("Footer"),
                         Action::new("cancel").url("/navigation"),
                     )))
-                    .success_message(|context: Context| async move {
+                    .success_notification_title(|context: Context| async move {
                         Ok(format!(
                             "Sent {}",
                             context.get_string("header.note").unwrap_or_default()
                         ))
                     })
-                    .failure_message("Could not send.")
+                    .failure_notification_title("Could not send.")
                     .submit_action(|action: Action| action.disabled(state("code").is_blank()))
                     .submit_action_label("Send")
                     .schema([TextInput::new("code").required(true)]),

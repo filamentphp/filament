@@ -30,6 +30,7 @@ use crate::actions::ActionForm;
 use crate::context::ActionStop;
 use crate::context::{FilledState, ItemStateResolver, PersistenceMode};
 use crate::infolists::EntryScope;
+use crate::notifications::Notification;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::ModelPersistence;
@@ -68,6 +69,16 @@ const AFTER_STATE_UPDATED: &str = "afterStateUpdated";
 /// The name of a form's method that sends the user's changes and submits it.
 const SUBMIT: &str = "submit";
 
+/// The popup a form shows for one submission outcome.
+#[derive(Clone, Debug)]
+enum Feedback {
+    /// "Saved" after a successful submission of an ordinary form, otherwise none.
+    Default,
+    Without,
+    Title(Prop<String>),
+    Message(Box<Prop<Notification>>),
+}
+
 /// A form in a page's schema. Its `submit` method, which the browser calls when the user saves,
 /// runs the hooks of the changes not yet sent, validates the fields' values and passes them to
 /// [`Form::submit_using`].
@@ -83,8 +94,8 @@ pub struct Form {
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
     submit_action: DefaultAction,
-    success_message: Option<Prop<String>>,
-    failure_message: Option<Prop<String>>,
+    success_notification: Feedback,
+    failure_notification: Feedback,
     pub(crate) submits_directly: bool,
     pub(crate) max_items_for_processing: Limit,
     pub(crate) fill_using: Option<FillUsingFn>,
@@ -122,8 +133,8 @@ impl Form {
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
             submit_action: DefaultAction::Default,
-            success_message: None,
-            failure_message: None,
+            success_notification: Feedback::Default,
+            failure_notification: Feedback::Default,
             submits_directly: false,
             max_items_for_processing: Limit::from(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING),
             fill_using: None,
@@ -583,21 +594,43 @@ impl Form {
         self
     }
 
-    /// Sets the message shown after a successful submission. A closure or expression reads
-    /// the form's initial state. Unset messages default to "Saved." for ordinary forms and
-    /// no message for direct submissions. Blank text leaves the message out in either case.
+    /// Shows a popup after a successful submission, replacing any title-only setting. A
+    /// closure reads the form's initial state.
     #[must_use]
-    pub fn success_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.success_message = Some(message.into());
+    pub fn success_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
+        self.success_notification = Feedback::Message(Box::new(notification.into()));
         self
     }
 
-    /// Sets validation feedback or the message for a submission that reports failure without
-    /// a reason. An explicit reason from [`Context::failure`] takes precedence. A closure or
-    /// expression reads the form's initial state. Blank text leaves the message out.
+    /// Shows just this title after a successful submission, replacing the default "Saved" of
+    /// ordinary forms. A closure or expression reads the form's initial state. Blank text
+    /// shows no popup.
     #[must_use]
-    pub fn failure_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.failure_message = Some(message.into());
+    pub fn success_notification_title(mut self, title: impl Into<Prop<String>>) -> Self {
+        self.success_notification = Feedback::Title(title.into());
+        self
+    }
+
+    /// Shows no popup after a successful submission.
+    #[must_use]
+    pub fn without_success_notification(mut self) -> Self {
+        self.success_notification = Feedback::Without;
+        self
+    }
+
+    /// Shows a popup when validation fails or a failure has no reason, replacing any
+    /// title-only setting. An explicit reason from [`Context::failure`] takes precedence.
+    #[must_use]
+    pub fn failure_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
+        self.failure_notification = Feedback::Message(Box::new(notification.into()));
+        self
+    }
+
+    /// Shows just this title when validation fails or a failure has no reason. Blank text
+    /// shows no popup.
+    #[must_use]
+    pub fn failure_notification_title(mut self, title: impl Into<Prop<String>>) -> Self {
+        self.failure_notification = Feedback::Title(title.into());
         self
     }
 
@@ -809,14 +842,25 @@ impl Form {
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
             ),
         ]);
-        for (name, message) in [
-            ("successMessage", &self.success_message),
-            ("failureMessage", &self.failure_message),
+        for (name, notification, default) in [
+            (
+                "successNotification",
+                &self.success_notification,
+                (!self.submits_directly).then_some("Saved"),
+            ),
+            ("failureNotification", &self.failure_notification, None),
         ] {
-            let Some(message) = message else { continue };
-            let text = message.resolve(&root).await?;
-            if !text.trim().is_empty() {
-                props.insert(name.to_owned(), text.into());
+            let title = match notification {
+                Feedback::Default => default.map(str::to_owned),
+                Feedback::Without => None,
+                Feedback::Title(title) => Some(title.resolve(&root).await?),
+                Feedback::Message(message) => {
+                    props.insert(name.to_owned(), message.resolve(&root).await?.popup()?);
+                    continue;
+                }
+            };
+            if let Some(title) = title.filter(|title| !title.trim().is_empty()) {
+                props.insert(name.to_owned(), json!({ "title": title }));
             }
         }
         if let Some(proof) = proof {
@@ -827,8 +871,6 @@ impl Form {
         }
         if self.submits_directly {
             props.insert("submitDirectly".to_owned(), Value::Bool(true));
-        } else if self.success_message.is_none() {
-            props.insert("successMessage".to_owned(), "Saved.".into());
         }
         let attributes =
             attributes(&self.extra_attributes, self.id.as_deref(), &root, &state).await?;
@@ -2854,8 +2896,8 @@ impl fmt::Debug for Form {
             .field("column_span", &self.column_span)
             .field("submit_action_label", &self.submit_action_label)
             .field("submit_action", &self.submit_action)
-            .field("success_message", &self.success_message)
-            .field("failure_message", &self.failure_message)
+            .field("success_notification", &self.success_notification)
+            .field("failure_notification", &self.failure_notification)
             .field("submits_directly", &self.submits_directly)
             .field(
                 "protects_against_conflicts",

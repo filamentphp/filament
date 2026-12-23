@@ -197,7 +197,11 @@ function account(
         ...(notification && {
             flash: {
                 filamentNotifications: [
-                    { id: notification, title: notification, status: 'success' },
+                    {
+                        id: notification,
+                        title: notification,
+                        status: 'success',
+                    },
                 ],
             },
         }),
@@ -545,8 +549,8 @@ test('Enter follows a named header action and reports only the submitted direct 
         },
         input('email', 'Invitee', 'email'),
     ])
-    editor.props.successMessage = 'Invitation sent.'
-    editor.props.failureMessage = 'Could not send invitation.'
+    editor.props.successNotification = { title: 'Invitation sent' }
+    editor.props.failureNotification = { title: 'Could not send invitation' }
     const other = form('Join', { email: '' }, [
         input('email', 'Member', 'email'),
     ])
@@ -568,12 +572,16 @@ test('Enter follows a named header action and reports only the submitted direct 
     })
     const invitee = page.getByLabel('Invitee')
     await invitee.press('Enter')
+    const popups = page.getByRole('region', { name: 'Notifications' })
     await expect(invitee).toHaveAccessibleDescription('Already invited.')
-    await expect(page.getByText('Could not send invitation.')).toBeVisible()
+    await expect(popups).toContainText('Could not send invitation')
+    await expect(page.locator('form').getByText('Could not send')).toHaveCount(
+        0,
+    )
     await expect(page.getByLabel('Member')).toHaveAccessibleDescription('')
     await page.getByRole('button', { name: 'Invite' }).click()
-    await expect(page.getByText('Invitation sent.')).toBeVisible()
-    await expect(page.getByText('Could not send invitation.')).toHaveCount(0)
+    await expect(popups).toContainText('Invitation sent')
+    await expect(popups).not.toContainText('Could not send invitation')
     expect(requests).toEqual(['form', 'form'])
 })
 
@@ -607,8 +615,11 @@ test('a form lays out its footer with the primary action and submits fields in b
         }),
     ])
     delete editor.props.submitDirectly
-    editor.props.successMessage = 'Profile saved.'
-    editor.props.failureMessage = 'Profile not saved.'
+    editor.props.successNotification = {
+        title: 'Profile saved',
+        body: 'Ada is up to date.',
+    }
+    editor.props.failureNotification = { title: 'Profile not saved' }
     const page = await start(context, account('login', { schema: [editor] }))
     await page.setViewportSize({ width: 800, height: 600 })
     const requests = []
@@ -639,8 +650,11 @@ test('a form lays out its footer with the primary action and submits fields in b
     await first.fill('Ada')
     await first.press('Enter')
     await expect(last).toBeFocused()
+    const popups = page.getByRole('region', { name: 'Notifications' })
     await expect(last).toHaveAccessibleDescription('Enter a last name.')
-    await expect(page.getByRole('alert')).toHaveText('Profile not saved.')
+    await expect(popups).toContainText('Profile not saved')
+    // The popup summarizes the errors, so the field's own error isn't repeated beside Save.
+    await expect(page.locator('.fi-fo-actions-error')).toBeEmpty()
     await last.fill('Lovelace')
     const button = await save.boundingBox()
     const linkBox = await cancel.boundingBox()
@@ -650,10 +664,11 @@ test('a form lays out its footer with the primary action and submits fields in b
     ).toBeLessThan(2)
     await save.click()
     await expect(save).toBeDisabled()
-    await expect(page.getByText('Profile not saved.')).toHaveCount(0)
     await last.press('Enter')
     pending.resolve()
-    await expect(page.getByText('Profile saved.')).toBeVisible()
+    await expect(
+        popups.getByRole('listitem', { name: 'Profile saved' }),
+    ).toContainText('Ada is up to date.')
     expect(requests).toHaveLength(2)
     expect(requests[0].arguments).toEqual({ publish: true })
     expect(requests[1]).toMatchObject({

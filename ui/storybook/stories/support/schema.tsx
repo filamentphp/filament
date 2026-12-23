@@ -117,7 +117,7 @@ export function form(
         {
             state,
             submitActionLabel,
-            successMessage: 'Saved.',
+            successNotification: { title: 'Saved' },
             ...(localItems && { localItems }),
         },
         { key, schema, schemaLayout },

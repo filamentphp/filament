@@ -5334,13 +5334,13 @@
                         "null"
                     ]
                 },
-                "successMessage": {
-                    "type": "string",
-                    "description": "Inline success feedback, independent of the submit action. Absent means no success text."
+                "successNotification": {
+                    "$ref": "#/definitions/Notification",
+                    "description": "The popup after a successful submission, with the success status unless it sets one. Absent means none."
                 },
-                "failureMessage": {
-                    "type": "string",
-                    "description": "Validation feedback and the fallback for a failure without a reason. Absent means no custom text."
+                "failureNotification": {
+                    "$ref": "#/definitions/Notification",
+                    "description": "The popup when validation fails or a failure has no reason, with the danger status unless it sets one."
                 },
                 "submitDirectly": {
                     "type": "boolean",

@@ -16,6 +16,7 @@ use Filament\Forms\LocalItems;
 use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Submission;
 use Filament\Http\UploadRequest;
+use Filament\Notifications\Notification;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\EditConflict;
 use Filament\Persistence\EditSnapshot;
@@ -68,11 +69,11 @@ class Form extends Component
 
     protected ?Action $configuredSubmitAction = null;
 
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $successMessage = null;
+    /** @var array{notification: Notification | Closure | null} | array{title: string | Expression<string> | Closure | null} | null */
+    protected ?array $successNotification = null;
 
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $failureMessage = null;
+    /** @var array{notification: Notification | Closure | null} | array{title: string | Expression<string> | Closure | null} | null */
+    protected ?array $failureNotification = null;
 
     public function __construct(string $key)
     {
@@ -318,18 +319,32 @@ class Form extends Component
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $message */
-    public function successMessage(string | Expression | Closure | null $message): static
+    public function successNotification(Notification | Closure | null $notification): static
     {
-        $this->successMessage = $message;
+        $this->successNotification = ['notification' => $notification];
 
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $message */
-    public function failureMessage(string | Expression | Closure | null $message): static
+    /** @param string | Expression<string> | Closure | null $title */
+    public function successNotificationTitle(string | Expression | Closure | null $title): static
     {
-        $this->failureMessage = $message;
+        $this->successNotification = ['title' => $title];
+
+        return $this;
+    }
+
+    public function failureNotification(Notification | Closure | null $notification): static
+    {
+        $this->failureNotification = ['notification' => $notification];
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $title */
+    public function failureNotificationTitle(string | Expression | Closure | null $title): static
+    {
+        $this->failureNotification = ['title' => $title];
 
         return $this;
     }
@@ -382,7 +397,7 @@ class Form extends Component
 
     /**
      * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
-     * @return array{props: array{state: object, editBaseline?: string, realtime?: array{channel: string, scope: string}, submitActionLabel: string | null, successMessage?: string, failureMessage?: string, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
+     * @return array{props: array{state: object, editBaseline?: string, realtime?: array{channel: string, scope: string}, submitActionLabel: string | null, successNotification?: array<string, mixed>, failureNotification?: array<string, mixed>, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
      */
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = [], bool $withLocalItems = true): array
     {
@@ -426,9 +441,14 @@ class Form extends Component
         $visible = $tree->flat($context, $state);
         $props = ['state' => (object) $visible, 'submitActionLabel' => $label];
 
-        foreach (['successMessage' => $this->successMessage, 'failureMessage' => $this->failureMessage] as $name => $message) {
-            if ($message !== null && filled($text = $this->evaluate($message, $settings->at(clone $state)))) {
-                $props[$name] = $text;
+        $notifications = [
+            'successNotification' => $this->successNotification ?? ($this->shouldSubmitDirectly() ? null : ['title' => 'Saved']),
+            'failureNotification' => $this->failureNotification,
+        ];
+
+        foreach ($notifications as $name => $notification) {
+            if ($notification !== null && ($popup = $this->resolveNotification($notification, $settings->at(clone $state))) !== null) {
+                $props[$name] = $popup;
             }
         }
 
@@ -443,8 +463,6 @@ class Form extends Component
 
         if ($this->shouldSubmitDirectly()) {
             $props['submitDirectly'] = true;
-        } elseif ($this->successMessage === null) {
-            $props['successMessage'] = 'Saved.';
         }
 
         if (($attributes = $this->getExtraAttributes($context->at(clone $state))) !== []) {
@@ -477,6 +495,27 @@ class Form extends Component
         $state = $this->initialState($context, $key);
 
         return [$context, $state, $this->tree($context, $state, $key)];
+    }
+
+    /**
+     * @param  array{notification: Notification | Closure | null} | array{title: string | Expression<string> | Closure | null}  $setting
+     * @return array<string, mixed> | null
+     */
+    protected function resolveNotification(array $setting, Context $context): ?array
+    {
+        if (array_key_exists('title', $setting)) {
+            $title = $this->evaluate($setting['title'], $context);
+
+            return filled($title) ? ['title' => $title] : null;
+        }
+
+        $notification = $this->evaluate($setting['notification'], $context);
+
+        if ($notification !== null && ! $notification instanceof Notification) {
+            throw new LogicException('A form notification callback must return a notification or null.');
+        }
+
+        return $notification?->popup();
     }
 
     protected function initialState(Context $context, string $key, ?EditSnapshot $snapshot = null, ?FormState $shape = null): FormState
