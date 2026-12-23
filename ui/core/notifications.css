@@ -21,12 +21,50 @@
     }
 
     & [data-slot='toast-list'] {
-        @apply m-0 flex list-none flex-col gap-3 p-0;
+        @apply m-0 -mb-3 flex list-none flex-col p-0;
     }
     & [data-slot='toast'] {
-        @apply rounded-fi bg-fi-surface pointer-events-auto;
+        @apply rounded-fi bg-fi-surface pointer-events-auto mb-3 overflow-hidden;
         box-shadow: var(--fi-overlay-shadow);
         outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        /* The measured height lets the stack open and close around a popup. */
+        height: var(--toast-height, auto);
+        translate: var(--toast-swipe-x, 0px) var(--toast-swipe-y, 0px);
+        transition-property: opacity, translate, height, margin-block-end;
+        /* Popups travel further than menus, so they take twice as long. */
+        transition-duration: calc(var(--fi-motion-duration) * 2);
+        transition-timing-function: var(--fi-motion-easing);
+
+        &:is([data-starting-style], [data-ending-style]) {
+            opacity: 0;
+            height: 0;
+            margin-block-end: 0;
+            translate: 1rem 0;
+        }
+        &[data-ending-style] {
+            transition-duration: calc(var(--fi-motion-exit-duration) * 2);
+        }
+        &[data-swiping] {
+            transition: none;
+        }
+    }
+
+    /* Popups slide in from the edge they're aligned to. */
+    &:is(
+            [data-position='start']:not(:dir(rtl)),
+            [data-position='end']:dir(rtl),
+            [data-position='left']
+        )
+        [data-slot='toast']:is([data-starting-style], [data-ending-style]) {
+        translate: -1rem 0;
+    }
+    &[data-position='center']
+        [data-slot='toast']:is([data-starting-style], [data-ending-style]) {
+        translate: 0 -0.5rem;
+    }
+    &[data-position='center'][data-vertical='end']
+        [data-slot='toast']:is([data-starting-style], [data-ending-style]) {
+        translate: 0 0.5rem;
     }
 }
 
