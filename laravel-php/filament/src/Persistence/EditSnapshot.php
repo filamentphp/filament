@@ -42,6 +42,9 @@ class EditSnapshot
     /** @var array<string, array<string, mixed>> */
     private array $raw = [];
 
+    /** @var array<string, array<string, string>> */
+    private array $associations = [];
+
     /** @var array<string, string> */
     private array $owners = [];
 
@@ -161,6 +164,11 @@ class EditSnapshot
         ksort($raw);
         $this->records[$binding] = self::hash($raw);
         $this->raw[$binding] = $raw;
+    }
+
+    public function association(string $owner, string $path, string $name, mixed $keys): void
+    {
+        $this->associations[$owner][$path] = self::hash([$this->identities[$owner], $name, $keys]);
     }
 
     public function subject(string $key): void
@@ -411,6 +419,10 @@ class EditSnapshot
         $field = $entry->component;
         $definition = [$previous, $field::class, $field->getAttribute(), $field->getRelationship()['name'] ?? null];
 
+        if ($field->getAssociation() !== null) {
+            $definition[] = 'association';
+        }
+
         foreach ($entry->getStateAncestors() as $ancestor) {
             if (($relationship = $ancestor->component->getRelationship()) !== null) {
                 $definition[] = [$relationship['name'], $ancestor->component->getStatePath()];
@@ -461,13 +473,15 @@ class EditSnapshot
             /** @var Field $field */
             $field = $entry->component;
             $path = self::canonical($entry, $state);
-            [$owner] = self::relationshipOwner($entry, $state);
+            [$owner, $relative] = self::relationshipOwner($entry, $state);
 
             if ($owner !== null && isset($this->raw[$owner]) && $field->getRelationship() === null) {
                 $this->owners[$path] = $owner;
                 $raw = $this->raw[$owner];
                 $column = $field->getAttribute();
-                $attribute = self::hash([$this->identities[$owner], $column, array_key_exists($column, $raw), $raw[$column] ?? null]);
+                $attribute = $field->getAssociation() !== null
+                    ? ($this->associations[$owner][$relative] ?? self::fieldHash($values->get($entry->path)))
+                    : self::hash([$this->identities[$owner], $column, array_key_exists($column, $raw), $raw[$column] ?? null]);
 
                 // A shared path can fill from a different owner or column than the one it writes.
                 if (isset($this->attributes[$path]) && $this->attributes[$path] !== $attribute) {

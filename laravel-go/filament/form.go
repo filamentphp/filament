@@ -915,7 +915,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	}
 
 	var declared []Component
-	if submitting && f.persistence != nil {
+	if submitting && (f.persistence != nil || surface != nil && surface.applying && surface.modal.persistsForm) {
 		if err := resolved.checkRelationshipPaths(0); err != nil {
 			return nil, err
 		}
@@ -1029,6 +1029,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	// A failed handoff cannot undo a completed submission.
 	request.saved = err == nil && saving && editing(ctx) == nil
 	if err == nil && surface != nil && surface.applying {
+		surface.owner.actionFields = declared
 		result, err = surface.modal.apply(surface.owner, values, result)
 		if err != nil {
 			if request.saved {
@@ -1095,6 +1096,9 @@ func (s submittedLists) validationErrors(err error) *submissionErrors {
 	inputError, ok := errors.AsType[*web.InputError](err)
 	if !ok || len(inputError.Fields) == 0 || web.StatusOf(err) != http.StatusUnprocessableEntity {
 		return nil
+	}
+	if _, resolved := errors.AsType[associationInputError](err); resolved {
+		s = nil
 	}
 
 	failure := &submissionErrors{}

@@ -89,6 +89,8 @@ pub struct Form {
     subject_key: Option<Arc<Prop<String>>>,
     realtime: Option<Arc<Prop<bool>>>,
     pub(crate) persistence: Option<PersistentForm>,
+    #[cfg(feature = "database")]
+    pub(crate) action_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
     pub(crate) protects_against_conflicts: bool,
     pub(crate) hidden: Prop<bool>,
     pub(crate) grow: Option<Prop<bool>>,
@@ -124,6 +126,8 @@ impl Form {
             subject_key: None,
             realtime: None,
             persistence: None,
+            #[cfg(feature = "database")]
+            action_persistence: None,
             protects_against_conflicts: false,
             hidden: Prop::fixed(false),
             grow: None,
@@ -455,6 +459,10 @@ impl Form {
     #[must_use]
     pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
         self.schema = schema.into();
+        #[cfg(feature = "database")]
+        if let Some(form) = &self.action_persistence {
+            form.schema.get_or_init(|| self.schema.clone());
+        }
         self
     }
 
@@ -1139,7 +1147,7 @@ impl Form {
 
         let conditions = HashMap::new();
         #[cfg(feature = "database")]
-        let conditions = if self.persistence.is_some() {
+        let conditions = if self.persistence.is_some() || self.action_persistence.is_some() {
             tree.relationship_conditions(context, state, &values, "", &submitted)
                 .await?
         } else {
@@ -1308,6 +1316,13 @@ impl Form {
             };
             if saves {
                 context.mark_saved(key, true);
+            }
+            #[cfg(feature = "database")]
+            if dispatch.applies()
+                && let Some(form) = &self.action_persistence
+            {
+                form.retain_submission(context, &tree, &submitted, &conditions)
+                    .await?;
             }
             dispatch
                 .handoff(values, result)

@@ -584,22 +584,24 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 		}
 		var relationship *relationshipSetting
+		var association *Association
 		if field, ok := component.(Field); ok {
 			if mode.fieldRestriction != nil {
 				return mode.fieldRestriction
 			}
 			relationship = field.base().relationship
+			association = associationOf(field)
 			if mode.live && field.SimpleItem() != "" && (relationship != nil || field.ItemIdentity() != "") {
 				return errors.New("filament: a simple collection cannot have item identity, which needs items that are maps")
 			}
 		} else if settings := settingsOf(component); settings != nil {
 			relationship = settings.relationship
 		}
-		if relationship != nil {
+		if relationship != nil || association != nil {
 			if _, display := component.(DisplayItemComponent); display || mode.entryScope.displayItem {
 				return errors.New("filament: display items cannot map relationships")
 			}
-			if relationship.err != nil {
+			if relationship != nil && relationship.err != nil {
 				return relationship.err
 			}
 			for ancestor := parent; ancestor >= 0; ancestor = t.stateParent(ancestor) {

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use filament::actions::{Action, ActionFailed, DeleteAction, StaleRecord};
-use filament::forms::{FileUpload, Form, Repeater, TextInput};
+use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::realtime;
@@ -19,7 +19,7 @@ use filament::tables::{Table, TextColumn};
 use filament::{Context, HasTenants, Page, Panel, Realtime, Schema, Subject, Upload};
 use laravel::auth::Access;
 use laravel::config::broadcasting::Reverb;
-use laravel::db::{self, values};
+use laravel::db::{self, Builder, values};
 use laravel::hash::PasswordHash;
 use laravel::http::client::Attachment;
 use laravel::http::{Next, Request, Response, middleware};
@@ -1468,6 +1468,122 @@ async fn explicit_queries_filter_unregistered_models_and_respect_overrides_witho
     })
     .await
     .unwrap();
+}
+
+#[model]
+struct Task {
+    id: u64,
+    project_id: u64,
+    #[belongs_to]
+    project: BelongsTo<Project>,
+}
+
+#[laravel::test]
+async fn relationship_options_scope_the_modifier_and_its_replacement_query() {
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let captured = observed.clone();
+    let page = move || {
+        let captured = captured.clone();
+        let field = Select::new(Task::project_id)
+            .relationship(Task::project, Project::name)
+            .relationship_modify_query_using(move |_, query: Builder<Project>, _| {
+                let captured = captured.clone();
+                async move {
+                    let ids = query.order_by(Project::id.asc()).pluck(Project::id).await?;
+                    captured.lock().unwrap().push(json!(ids));
+                    Ok(Project::query().filter(Project::id.eq(11) | Project::id.gt(11)))
+                }
+            })
+            .authorize_option_using(|_, _: Project| async { Ok(true) });
+        Page::new("projects").content([Form::new("settings")
+            .subject(Subject::of::<Task>())
+            .schema([field])])
+    };
+    let app = app([
+        panel().scope_model_to_tenant::<Project>().pages([page()]),
+        Panel::new("shared")
+            .can_access_panel::<User>(true)
+            .tenant::<Organization>()
+            .pages([page()]),
+    ]);
+    let cases = app.scope(seed_projects).await.unwrap();
+    for (path, expected) in [
+        (
+            "/app/north/projects",
+            cases["visits"][0]["projects"].clone(),
+        ),
+        (
+            "/app/south/projects",
+            cases["visits"][1]["projects"].clone(),
+        ),
+        ("/shared/1/projects", json!([11, 12, 13])),
+    ] {
+        let url = methods_url(&app, path).await;
+        let request = json!({"component":"settings.project_id","method":"optionsPage","arguments":{"search":null,"page":1},"state":{}});
+        let response = app.post(&url).json(request).acting_as(&member()).await;
+        let options = &response.assert_ok().json()["result"]["options"];
+        let ids: Vec<_> = options
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|option| option["value"].as_str().unwrap().parse::<u64>().unwrap())
+            .collect();
+        assert_eq!(json!(ids), expected);
+        assert_eq!(observed.lock().unwrap().pop(), Some(expected));
+    }
+}
+
+#[laravel::test]
+async fn automatic_option_forms_create_in_the_current_tenant_and_reject_other_tenants_keys() {
+    let field = Select::new(Task::project_id)
+        .relationship(Task::project, Project::name)
+        .authorize_option_using(|_, _: Project| async { Ok(true) })
+        .manage_option_form([TextInput::new(Project::name)])
+        .manage_option_actions(|action: Action| action.authorize(true));
+    let form = Form::new("settings")
+        .subject(Subject::of::<Task>())
+        .schema([field]);
+    let app = app([panel()
+        .scope_model_to_tenant::<Project>()
+        .pages([Page::new("projects").content([form])])]);
+    app.scope(seed_projects).await.unwrap();
+    let url = methods_url(&app, "/app/north/projects").await;
+    let data = common::call(
+        "form",
+        "submit",
+        json!({}),
+        json!({"name":"Harbour", "organization_id":2}),
+    );
+    app.post(&url)
+        .acting_as(&member())
+        .json(common::call(
+            "settings.project_id.@suffixActions.createOption",
+            "applySurface",
+            json!({"surface":"modal", "key":"modal", "request": data}),
+            json!({"project_id":null}),
+        ))
+        .await
+        .assert_ok();
+    app.post(&url)
+        .acting_as(&member())
+        .json(common::call(
+            "settings.project_id.@suffixActions.editOption",
+            "applySurface",
+            json!({"surface":"modal", "key":"editOption:12", "request": data}),
+            json!({"project_id":"12"}),
+        ))
+        .await
+        .assert_not_found();
+    app.scope(async || {
+        let project = Project::query()
+            .filter(Project::name.eq("Harbour"))
+            .first_or_fail()
+            .await
+            .unwrap();
+        assert_eq!(project.organization_id, Some(1));
+        assert_eq!(Project::find_or_fail(12).await.unwrap().name, "Launch");
+    })
+    .await;
 }
 
 #[laravel::test]

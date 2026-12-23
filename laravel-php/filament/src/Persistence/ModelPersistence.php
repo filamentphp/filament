@@ -26,8 +26,11 @@ use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
@@ -36,7 +39,12 @@ use ReflectionMethod;
 use ReflectionNamedType;
 use Throwable;
 
-/** @phpstan-import-type EntryScope from Context */
+/**
+ * @phpstan-import-type EntryScope from Context
+ *
+ * @phpstan-type LoadedAssociation array{name: string, keys: mixed, value: int|string|list<int|string>|null}
+ * @phpstan-type Associations array<string, array{field: Association, context: Context, loaded?: LoadedAssociation}>
+ */
 class ModelPersistence
 {
     protected ?Closure $authorizeUsing = null;
@@ -440,6 +448,12 @@ class ModelPersistence
         if (! $record instanceof Model) {
             return null;
         }
+
+        if (($association = $field->getAssociation()) !== null) {
+            $exists = true;
+
+            return $this->loadAssociation($association, $context, $record)['value'];
+        }
         $configuration = $field->getRelationship($record::class);
 
         if ($configuration !== null && $field->getItemSchema() !== null) {
@@ -604,6 +618,14 @@ class ModelPersistence
             }
         }
 
+        foreach ($mapping['associations'] as $path => $association) {
+            if (isset($association['loaded'])) {
+                $loaded = $association['loaded'];
+                $snapshot?->association($binding ?? $owner, $path, $loaded['name'], $loaded['keys']);
+                Arr::set($values, $path, $loaded['value']);
+            }
+        }
+
         foreach ($mapping['relationships'] as $path => $configuration) {
             $relationship = $this->relationship($context, $record, $configuration);
             $mapping = $configuration['mapping'];
@@ -734,6 +756,97 @@ class ModelPersistence
         return $loaded;
     }
 
+    /** @return BelongsTo<Model, Model> | BelongsToMany<Model, Model> */
+    private function association(Association $field, Context $context, Model $parent): BelongsTo | BelongsToMany
+    {
+        $relationship = $field->getOptionRelationship($context, $parent);
+
+        if ($relationship->getRelated()->getConnection() !== $parent->getConnection()) {
+            throw new LogicException('The persistence tree must use one native database connection.');
+        }
+
+        return $relationship;
+    }
+
+    /** @return LoadedAssociation */
+    private function loadAssociation(Association $field, Context $context, Model $parent): array
+    {
+        $relationship = $this->association($field, $context, $parent);
+        $keys = $field->getLinkedOptionKeys($context, $relationship);
+
+        return [
+            'name' => $relationship->getRelationName(),
+            'keys' => $relationship instanceof BelongsTo ? $parent->getRawOriginal($relationship->getForeignKeyName()) : $keys,
+            'value' => $relationship instanceof BelongsTo ? ($keys[0] ?? null) : $keys,
+        ];
+    }
+
+    /**
+     * @param  BelongsToMany<Model, Model>  $relationship
+     * @param  list<int|string>  $keys
+     */
+    private function syncAssociation(Association $field, Context $context, Model $saved, BelongsToMany $relationship, array $keys): void
+    {
+        // Eloquent appends the parent key after pivot predicates without grouping them.
+        foreach ($relationship->newPivotQuery()->wheres as $where) {
+            if (is_array($where) && ($where['boolean'] ?? null) === 'or') {
+                throw new LogicException('Group `orWherePivot()` conditions inside `wherePivot()` to restrict writes to the parent.');
+            }
+        }
+
+        $linked = $field->getLinkedOptionKeys($context, $relationship);
+        $pivot = $field->getPivotData($context);
+        $reserved = array_map(strtolower(...), [$relationship->getForeignPivotKeyName(), $relationship->getRelatedPivotKeyName()]);
+
+        foreach (array_keys($pivot) as $column) {
+            if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1 || in_array(strtolower($column), $reserved, true)) {
+                throw new LogicException('`pivotData()` requires native columns other than the relationship keys.');
+            }
+        }
+
+        $removed = array_diff($linked, $keys);
+
+        if ($removed !== [] && $relationship->detach($removed) !== count($removed)) {
+            throw new SaveRejectedException('The pivot rejected the removal.');
+        }
+
+        // Native sync compares keys loosely and ignores cancelled custom pivot saves.
+        $added = array_diff($keys, $linked);
+        $retained = $pivot === [] ? [] : array_intersect($keys, $linked);
+
+        if ($relationship->getPivotClass() === Pivot::class) {
+            if ($added !== []) {
+                $relationship->attach(array_values($added), $pivot);
+            }
+
+            foreach ($retained as $key) {
+                $relationship->newPivotStatementForId($key)->lockForUpdate()->sole();
+                $relationship->updateExistingPivot($key, $pivot);
+            }
+        } else {
+            foreach ($added as $key) {
+                $link = $relationship->newPivot([
+                    $relationship->getForeignPivotKeyName() => $saved->getAttribute($relationship->getParentKeyName()),
+                    $relationship->getRelatedPivotKeyName() => $key,
+                ]);
+
+                if (! $link->fill($pivot)->save()) {
+                    throw new SaveRejectedException('The pivot rejected the attachment.');
+                }
+            }
+
+            foreach ($retained as $key) {
+                $link = $relationship->newExistingPivot((array) $relationship->newPivotStatementForId($key)->sole());
+
+                if ($link->fill($pivot)->isDirty() && ! $link->save()) {
+                    throw new SaveRejectedException('The pivot rejected the update.');
+                }
+            }
+            $relationship->touchIfTouching();
+        }
+        $saved->unsetRelation($relationship->getRelationName());
+    }
+
     /**
      * @param  array<array-key, mixed>  $data
      * @param  HasOne<Model, Model> | HasMany<Model, Model> | null  $owner
@@ -789,6 +902,36 @@ class ModelPersistence
         }
 
         $ownership = $this->tenantOwnership($context->request);
+        $foreignKeys = [];
+        $pivots = [];
+        $target = $record ?? app($this->model);
+
+        foreach ($mapping['associations'] as $path => ['field' => $field, 'context' => $here]) {
+            if (! Arr::has($data, $path) || $context->editSnapshot?->preserves(FormState::relative($source->getContainer(), $path))) {
+                continue;
+            }
+
+            $relationship = $this->association($field, $here, $target);
+
+            if ($relationship instanceof BelongsToMany) {
+                $pivots[$path] = [$field, $here];
+
+                continue;
+            }
+
+            $keys = $field->getAuthorizedOptionKeys($here, $relationship, Arr::get($data, $path), FormState::relative($source->getContainer(), $path));
+            $column = $relationship->getForeignKeyName();
+
+            if ($column === $target->getKeyName() || $column === $owner?->getForeignKeyName()) {
+                throw new LogicException('An association cannot change the record key or its owner.');
+            }
+
+            // A link the user cannot see is not an empty selection they can clear.
+            if ($record !== null && $relationship->getParentKey() !== null && $field->getLinkedOptionKeys($here, $relationship) === []) {
+                continue;
+            }
+            $foreignKeys[$column] = [$keys[0] ?? null, $relationship->getRelationName()];
+        }
 
         if ($this->saveUsing !== null) {
             // The saver can mutate and return the very same model instance.
@@ -798,8 +941,20 @@ class ModelPersistence
             if ($original !== null && ! $saved->is($original)) {
                 throw new LogicException('`saveUsing()` must return the record being edited.');
             }
+
+            // A custom saver can set its own foreign key, including on a newly created record.
+            foreach ($foreignKeys as $column => [$key, $name]) {
+                if ($saved->getAttribute($column) === $original?->getAttribute($column)) {
+                    $saved->setAttribute($column, $key);
+                    $saved->unsetRelation($name);
+                }
+            }
+
+            if ($foreignKeys !== [] && $saved->isDirty(array_keys($foreignKeys)) && ! $saved->save()) {
+                throw new SaveRejectedException('The model rejected the persistence write.');
+            }
         } else {
-            $saved = $record === null ? app($this->model) : clone $record;
+            $saved = $record === null ? $target : clone $record;
             $this->checkedRecord($saved, $connection, mustExist: false);
 
             foreach ($mapping['attributes'] as $path => $column) {
@@ -810,6 +965,11 @@ class ModelPersistence
                     }
                     $saved->setAttribute($column, Arr::get($data, $path));
                 }
+            }
+
+            foreach ($foreignKeys as $column => [$key, $name]) {
+                $saved->setAttribute($column, $key);
+                $saved->unsetRelation($name);
             }
 
             foreach ($this->values as $column => $value) {
@@ -848,6 +1008,21 @@ class ModelPersistence
             $owner?->whereKey($saved->getKey())->firstOrFail();
         }
         $context = $this->recordContext($parent->at(new FormState($data)), $saved);
+
+        foreach ($pivots as $path => [$field, $here]) {
+            $here = $here->withSubjectScope($context->getSubjectScope());
+            $relationship = $this->association($field, $here, $saved);
+
+            if (! $relationship instanceof BelongsToMany) {
+                throw new LogicException('The association changed while saving the record.');
+            }
+            $keys = $field->getAuthorizedOptionKeys($here, $relationship, Arr::get($data, $path), FormState::relative($source->getContainer(), $path));
+            $this->syncAssociation($field, $here, $saved, $relationship, $keys);
+        }
+
+        if ($pivots !== []) {
+            $ownership?->check($saved);
+        }
 
         if (($after = $record === null ? $this->afterCreate : $this->afterUpdate) !== null) {
             $context->evaluate($after, parameters: ['data' => $data]);
@@ -1206,7 +1381,7 @@ class ModelPersistence
                 }
             }
 
-            if ($relationship !== null) {
+            if ($relationship !== null || $entry->component->getAssociation() !== null) {
                 if (isset($relationships[$location][$entry->path])) {
                     throw new LogicException('Relationship components must have distinct state paths within their persistence scope.');
                 }
@@ -1224,11 +1399,12 @@ class ModelPersistence
 
     /**
      * @param  array<string, array<string, list<int>>>  $submitted
-     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>}
+     * @return array{attributes: array<string, string>, associations: Associations, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>}
      */
     protected function resolvedMapping(Tree $tree, Context $source, array $submitted): array
     {
         $attributes = [];
+        $associations = [];
         $relationships = [];
         $prefix = $source->getContainer() === '' ? '' : $source->getContainer() . '.';
 
@@ -1250,6 +1426,8 @@ class ModelPersistence
                     'component' => $component,
                     'condition' => static fn (): bool => $component->getRelationshipCondition($entry->context($source, $source->state)),
                 ];
+            } elseif ($component instanceof Field && ($association = $component->getAssociation()) !== null) {
+                $associations[$path] = ['field' => $association, 'context' => $entry->context($source, $source->state)];
             } elseif ($component instanceof Field) {
                 $column = $component->getAttribute();
 
@@ -1260,17 +1438,18 @@ class ModelPersistence
             }
         }
 
-        return ['attributes' => $attributes, 'relationships' => $relationships];
+        return ['attributes' => $attributes, 'associations' => $associations, 'relationships' => $relationships];
     }
 
     /**
      * @param  list<Component> | Schema | null  $schema
      * @param  list<Component>  $slots
-     * @return array{attributes: array<string, string>, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>, dynamicSchema: bool, withheldSchema: bool}
+     * @return array{attributes: array<string, string>, associations: Associations, relationships: array<string, array{name: string, many: bool, mapping: self, component: Component, condition: Closure(): bool}>, dynamicSchema: bool, withheldSchema: bool}
      */
     protected function mapping(?Context $context = null, ?Model $loading = null, array | Schema | null $schema = null, string $container = '', bool $insideAttributeCollection = false, bool $reconstruct = false, bool $hidden = false, bool $disabled = false, bool $schemasHidden = false, array $slots = [], ?SubjectScope $owner = null): array
     {
         $attributes = [];
+        $associations = [];
         $relationships = [];
         $dynamicSchema = false;
         $withheldSchema = false;
@@ -1312,7 +1491,7 @@ class ModelPersistence
 
         // Slots inherit the owner's scope, independently of its body schema.
         if ($slots !== []) {
-            ['attributes' => $attributes, 'relationships' => $relationships, 'dynamicSchema' => $dynamicSlots] = $this->mapping($context?->withoutItem(), $loading, $slots, $container, $insideAttributeCollection, $reconstruct, $hidden, $disabled, $schemasHidden, owner: $owner);
+            ['attributes' => $attributes, 'associations' => $associations, 'relationships' => $relationships, 'dynamicSchema' => $dynamicSlots] = $this->mapping($context?->withoutItem(), $loading, $slots, $container, $insideAttributeCollection, $reconstruct, $hidden, $disabled, $schemasHidden, owner: $owner);
             $dynamicSchema = $dynamicSchema || $dynamicSlots;
         }
 
@@ -1371,7 +1550,7 @@ class ModelPersistence
                     );
                     $children = $mapping->mapping($child->at($child->state, FormState::relative($context->getContainer(), $path)));
 
-                    if ($children['attributes'] === [] && $children['relationships'] === []) {
+                    if ($children['attributes'] === [] && $children['associations'] === [] && $children['relationships'] === []) {
                         continue;
                     }
                 }
@@ -1388,6 +1567,24 @@ class ModelPersistence
 
                 if (! $component instanceof Field) {
                     continue;
+                }
+            } elseif ($component instanceof Field && ($association = $component->getAssociation()) !== null) {
+                if ($insideAttributeCollection) {
+                    throw new LogicException('A relationship cannot be nested inside a collection stored as an attribute.');
+                }
+
+                if ($here !== null) {
+                    $associations[$path] = ['field' => $association, 'context' => $here];
+
+                    if ($loading !== null) {
+                        $associations[$path]['loaded'] = $this->loadAssociation($association, $here, $loading);
+                        $absolute = FormState::relative($here->getContainer(), $component->getName());
+
+                        if (! $here->state->has($absolute)) {
+                            $value = $associations[$path]['loaded']['value'];
+                            $here->state->set($absolute, $reconstruct ? $component->fillValue($here, $value) : $value);
+                        }
+                    }
                 }
             } elseif ($component instanceof Field) {
                 if (($items = $component->getItemSchema()) !== null) {
@@ -1452,6 +1649,7 @@ class ModelPersistence
             $childSchema = $component instanceof Field || $component instanceof HasDisplayItems ? [] : $component->getSchema($childSchemasHidden && ! $reconstruct ? null : $here);
             $children = $this->mapping($childContext, $loading, $childSchema, $component instanceof Field ? $container : $path, $insideAttributeCollection, $reconstruct, $childHidden, $childDisabled, $childSchemasHidden, $childSlots, $owner);
             $attributes = array_replace($attributes, $children['attributes']);
+            $associations = array_replace($associations, $children['associations']);
             $dynamicSchema = $dynamicSchema || $children['dynamicSchema'] || ($childSchema instanceof Schema && $component->hasDynamicSchema());
 
             if (array_intersect_key($relationships, $children['relationships']) !== []) {
@@ -1462,6 +1660,7 @@ class ModelPersistence
 
         return [
             'attributes' => $attributes,
+            'associations' => $associations,
             'relationships' => $relationships,
             'dynamicSchema' => $dynamicSchema,
             'withheldSchema' => $withheldSchema || ($root && $schemasHidden && $dynamicSchema),

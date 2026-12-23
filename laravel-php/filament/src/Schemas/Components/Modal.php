@@ -316,7 +316,7 @@ class Modal extends Surface
         $fill = $this->fillActionForm;
 
         if ($context !== null && $fill !== null) {
-            $form->fillUsing(static fn (): array => $context->inside('')->evaluate($fill, $owner));
+            $form->fillUsing(static fn (): array => $context->inside('')->evaluate($fill, $owner, ['schema' => $schema]));
         }
 
         return Schema::make()->components([$form]);

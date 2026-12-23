@@ -481,6 +481,11 @@ entries:
 			if draft {
 				snapshot.Relationships[path] = keys
 			}
+		} else if association := associationOf(entry.field.Field); association != nil {
+			column = "association:" + association.Name
+			if !draft {
+				field.Stored = fingerprint(value)
+			}
 		} else if f.persistence == nil && entry.itemSchema() != nil {
 			value = manualEditValue(value)
 		} else if !draft {

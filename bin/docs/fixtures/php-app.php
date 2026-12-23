@@ -36,6 +36,8 @@ namespace App\Models {
 
     class Task extends Model {}
 
+    class Tag extends Model {}
+
     class Category extends Model {}
 
     class Comment extends Model {}

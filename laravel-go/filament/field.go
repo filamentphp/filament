@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"go.laravel.com/validation"
 )
 
@@ -235,6 +236,7 @@ type fieldSettings struct {
 	columnSpan               wireColumnSpan
 	itemLayout               schemaLayoutOverrides
 	label                    Prop[string]
+	hasLabel                 bool
 	helperText               Prop[string]
 	required                 Prop[bool]
 	disabled                 Prop[bool]
@@ -380,8 +382,18 @@ func (f *FieldBase[Self]) ColumnSpanFull() Self {
 // When(State("is_company").IsTrue(), "Company name", "Full name").
 func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | Expression[string]](label V) Self {
 	f.label = NewProp[string](label)
+	f.hasLabel = true
 
 	return f.self
+}
+
+func init() {
+	fields.DefaultLabelFrom = func(field any, name string) {
+		settings := field.(Field).base()
+		if !settings.hasLabel {
+			settings.label = fixed(defaultLabel(name))
+		}
+	}
 }
 
 // HasLabelExpression reports whether the browser can change the field's label.

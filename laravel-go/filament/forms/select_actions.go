@@ -44,7 +44,7 @@ func (s *Select) WithoutManageOptionForm() *Select {
 	return s.syncOptionActions()
 }
 
-// CreateOptionForm sets the schema for adding an option with CreateOptionUsing.
+// CreateOptionForm sets the schema for adding a related record or a custom option.
 func (s *Select) CreateOptionForm[V filament.SchemaContent](schema V) *Select {
 	s.management.createForm = optionSchema(schema)
 
@@ -85,20 +85,8 @@ func (s *Select) CreateOptionUsing[T any, Key ~string | ~int | ~int8 | ~int16 | 
 			if value == "" {
 				return nil, errors.New("filament: CreateOptionUsing must return a non-empty option key")
 			}
-			multiple, err := s.multiple.Resolve(ctx)
-			if err != nil {
-				return nil, err
-			}
-			var selection any = value
-			if multiple {
-				selection, err = s.BrowserState(ctx, append(s.currentItems(ctx), value))
-				if err != nil {
-					return nil, err
-				}
-			}
-			ctx.Set(s.stateName, selection)
 
-			return nil, nil
+			return nil, s.selectCreated(ctx, value)
 		})
 	}
 
@@ -119,7 +107,7 @@ func (s *Select) FillEditOptionActionFormUsing[T any](fill func(ctx *filament.Co
 	return s
 }
 
-// WithoutFillEditOptionActionFormUsing restores the edit form's own defaults.
+// WithoutFillEditOptionActionFormUsing restores automatic fill for relationships or the form defaults.
 func (s *Select) WithoutFillEditOptionActionFormUsing() *Select {
 	s.management.fill = nil
 
@@ -284,6 +272,23 @@ func (s *Select) managesOptions() bool {
 	return s.management.createForm != nil || s.management.editForm != nil
 }
 
+func (s *Select) selectCreated(ctx *filament.Context, value string) error {
+	multiple, err := s.multiple.Resolve(ctx)
+	if err != nil {
+		return err
+	}
+	var selection any = value
+	if multiple {
+		selection, err = s.BrowserState(ctx, append(s.currentItems(ctx), value))
+		if err != nil {
+			return err
+		}
+	}
+	ctx.Set(s.stateName, selection)
+
+	return nil
+}
+
 func (s *Select) syncOptionActions() *Select {
 	var declared []filament.Component
 	if s.management.createForm != nil {
@@ -341,11 +346,15 @@ func (s *Select) optionActions(ctx *filament.Context) ([]filament.Component, err
 	if multiple || value == "" || s.management.editForm == nil {
 		return buttons, nil
 	}
-	options, err := s.selectedOptions(ctx, []string{value})
+	canEdit := s.relationship.canEdit
+	if canEdit == nil {
+		canEdit = s.hasEnabledLabel
+	}
+	enabled, err := canEdit(ctx, value)
 	if err != nil {
 		return nil, err
 	}
-	if _, enabled := enabledLabels(options)[value]; !enabled {
+	if !enabled {
 		return buttons, nil
 	}
 	edit, err := s.optionAction(ctx, value, false)
@@ -354,6 +363,13 @@ func (s *Select) optionActions(ctx *filament.Context) ([]filament.Component, err
 	}
 
 	return append(buttons, edit), nil
+}
+
+func (s *Select) hasEnabledLabel(ctx *filament.Context, value string) (bool, error) {
+	options, err := s.selectedOptions(ctx, []string{value})
+	_, enabled := enabledLabels(options)[value]
+
+	return enabled, err
 }
 
 func (s *Select) optionAction(ctx *filament.Context, value string, multiple bool) (*actions.Action, error) {
@@ -373,6 +389,9 @@ func (s *Select) optionAction(ctx *filament.Context, value string, multiple bool
 		modal.ExtraFooterActions(actions.NewAction("createAnother").Label("Create & create another").Submit().ResetFormAfterSubmit())
 	}
 	action := form.action(name).Label(label).Color(filament.ColorGray).Icon(icon).Modal(modal)
+	if s.relationship.bindOption != nil {
+		s.relationship.bindOption(action, value)
+	}
 	if value != "" && settings.fill != nil {
 		action.FillForm(func(ctx *filament.Context) (any, error) { return settings.fill(ctx, value) })
 	}

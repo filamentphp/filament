@@ -2391,7 +2391,9 @@ fn check_relationship(
 ) -> laravel::Result<()> {
     if match &*component.0 {
         Inner::Node(node) => node.relationship.is_some(),
-        Inner::Field(field) => field.base().relationship.is_some(),
+        Inner::Field(field) => {
+            field.base().relationship.is_some() || field.base().association.is_some()
+        }
         Inner::Form(_) => false,
     } {
         match &*component.0 {
@@ -2400,7 +2402,9 @@ fn check_relationship(
                     "a singular relationship requires a state path",
                 ));
             }
-            Inner::Field(field) if field.item_schema().is_none() => {
+            Inner::Field(field)
+                if field.base().relationship.is_some() && field.item_schema().is_none() =>
+            {
                 return Err(laravel::Error::msg(
                     "a collection relationship requires an item field",
                 ));
@@ -2622,11 +2626,17 @@ async fn walk_field(
         ..
     } = mode
         && context.persistence == PersistenceMode::Loading
-        && let Some(attribute) = &field.base().attribute
+        && field.base().has_attribute()
         && let Some(path) = &entries[index].path
         && get_path(&values.snapshot(), path).is_none()
-        && let Some(value) =
-            attribute.read(&context.with_subject(entries[index].owner(entries, context)))?
+        && let Some(value) = field
+            .base()
+            .read_attribute(
+                &context
+                    .at(container)
+                    .with_subject(entries[index].owner(entries, context)),
+            )
+            .await?
     {
         values.set(path, value);
     }

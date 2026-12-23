@@ -1,0 +1,911 @@
+//! Selecting existing records through native relationships.
+#![cfg(feature = "database")]
+
+mod common;
+
+use filament::actions::Action;
+use filament::expression::state;
+use filament::forms::{Field, Form, Repeater, Select, TextInput};
+use filament::persistence::ModelPersistence;
+use filament::schemas::Section;
+use filament::{Context, Page, Panel, Schema, Subject};
+use laravel::db::{self, Builder};
+use laravel::model::{BelongsTo, BelongsToMany, HasMany, model};
+use laravel::testing::prelude::*;
+use serde_json::Value;
+
+use common::{METHODS, PAGE, Submission};
+
+db::migrations!(fn migrations = "tests/fixtures/relationship_select");
+
+#[model]
+struct User {
+    id: u64,
+    name: String,
+    #[default]
+    email: String,
+    #[default]
+    allowed: bool,
+}
+
+#[model]
+struct Tag {
+    id: u64,
+    name: String,
+    active: bool,
+    allowed: bool,
+}
+
+#[model]
+struct Post {
+    id: u64,
+    parent_id: Option<u64>,
+    author_id: Option<u64>,
+    #[belongs_to]
+    parent: BelongsTo<Option<Post>>,
+    #[has_many(foreign_key = "parent_id")]
+    replies: HasMany<Post>,
+    #[belongs_to]
+    author: BelongsTo<Option<User>>,
+    #[belongs_to_many]
+    tags: BelongsToMany<Tag>,
+}
+
+#[model(table = "post_tag")]
+struct Link {
+    id: u64,
+    post_id: u64,
+    tag_id: u64,
+    role: String,
+}
+
+fn fixture() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../conformance/relationship-select.json"
+    ))
+    .unwrap()
+}
+
+async fn seed() -> laravel::Result<()> {
+    let case = fixture();
+    for user in case["users"].as_array().unwrap() {
+        User::create()
+            .name(user["name"].as_str().unwrap())
+            .email(user["email"].as_str().unwrap())
+            .allowed(user["allowed"].as_bool().unwrap())
+            .await?;
+    }
+    for tag in case["tags"].as_array().unwrap() {
+        Tag::create()
+            .name(tag["name"].as_str().unwrap())
+            .active(tag["active"].as_bool().unwrap())
+            .allowed(tag["allowed"].as_bool().unwrap())
+            .await?;
+    }
+    Ok(())
+}
+
+fn fields() -> [Select; 2] {
+    let case = fixture();
+    [
+        Select::new(Post::author_id)
+            .relationship(Post::author, User::name)
+            .authorize_option_using(|_, record: User| async move { Ok(record.allowed) })
+            .searchable([User::name, User::email])
+            .get_option_label_from_record_using(|_, record: User| async move {
+                Ok(format!("{} ({})", record.name, record.email))
+            }),
+        Select::new("tags")
+            .multiple(true)
+            .relationship(Post::tags, "name")
+            .relationship_modify_query_using(|_, query: Builder<Tag>, _| async move {
+                Ok(query
+                    .filter(Tag::active.eq(true))
+                    .order_by(Tag::name.desc()))
+            })
+            .authorize_option_using(|_, record: Tag| async move { Ok(record.allowed) })
+            .pivot_data(case["pivotData"].clone())
+            .preload(true)
+            .options_limit(u32::try_from(case["limit"].as_u64().unwrap()).unwrap()),
+    ]
+}
+
+fn persistence() -> ModelPersistence<Post> {
+    ModelPersistence::new().authorize_using(|_, _| async { Ok(()) })
+}
+
+fn option_form(value: Option<&str>, name: Option<&str>) -> Value {
+    let action = if value.is_some() {
+        "editOption"
+    } else {
+        "createOption"
+    };
+    let key = value.map_or_else(|| "modal".to_owned(), |value| format!("editOption:{value}"));
+    let mut arguments = json!({"surface":"modal", "key":key});
+    let method = if let Some(name) = name {
+        arguments["request"] = common::call(
+            "form",
+            "submit",
+            json!({}),
+            json!({"name":name,"email":"forged"}),
+        );
+        "applySurface"
+    } else {
+        "prepareSurface"
+    };
+    common::call(
+        &format!("settings.author_id.@suffixActions.{action}"),
+        method,
+        arguments,
+        json!({"author_id":value}),
+    )
+}
+
+#[laravel::test]
+async fn relationship_actions_create_fill_and_edit_without_saving_the_parent() {
+    let [author, _] = fields();
+    let field = author
+        .manage_option_form([TextInput::new(User::name).required(true)])
+        .create_option_action(|action: Action| action.authorize(true))
+        .edit_option_action(|_: Context, action: Action, value: String| async move {
+            Ok(action.authorize(value != "1"))
+        });
+    let app = common::configure([Panel::new("admin").pages([Page::new("settings").content([
+        Form::new("settings")
+            .persistence(persistence())
+            .schema([field]),
+    ])])])
+    .with_migrations(migrations())
+    .create();
+    app.scope(async || {
+        seed().await.unwrap();
+        let names = &fixture()["optionForm"];
+        let response = app
+            .post(METHODS)
+            .json(option_form(None, names["create"].as_str()))
+            .await;
+        assert_eq!(response.assert_ok().json()["state"]["author_id"], "4");
+        let response = app.post(METHODS).json(option_form(Some("4"), None)).await;
+        assert_eq!(
+            response.assert_ok().json()["result"]["schema"][0]["props"]["state"]["name"],
+            names["create"]
+        );
+        app.post(METHODS)
+            .json(option_form(Some("4"), names["edit"].as_str()))
+            .await
+            .assert_ok();
+        for key in ["1", "3", "04"] {
+            app.post(METHODS)
+                .json(option_form(Some(key), Some("Denied")))
+                .await
+                .assert_not_found();
+        }
+        let user = User::find_or_fail(4).await.unwrap();
+        assert_eq!(user.name, names["edit"]);
+        assert_eq!(user.email, "");
+        assert_eq!(User::find_or_fail(1).await.unwrap().name, "Ada");
+        assert!(Post::query().first().await.unwrap().is_none());
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn option_updates_use_the_attribute_resolved_when_validating_the_modal() {
+    let [author, _] = fields();
+    let field = author
+        .edit_option_form((
+            TextInput::new("mode").submitted(false),
+            Section::new("Details").schema(|context: Context| async move {
+                let column = if context.get("mode") == "name" {
+                    User::name
+                } else {
+                    User::email
+                };
+                Ok(Schema::new([TextInput::new("headline").attribute(column)]))
+            }),
+        ))
+        .edit_option_action(|action: Action| action.authorize(true));
+    let app = edit_app(Form::new("settings").schema([field]));
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().author_id(1).await.unwrap();
+        let mut request = option_form(Some("1"), Some("ignored"));
+        request["arguments"]["request"]["state"] =
+            json!({"mode":"name", "headline":"Ada Lovelace"});
+        app.post(METHODS).json(request).await.assert_ok();
+        let user = User::find_or_fail(1).await.unwrap();
+        assert_eq!(user.name, "Ada Lovelace");
+        assert_eq!(user.email, "ada@example.test");
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn automatic_option_writes_roll_back_if_the_result_is_ineligible() {
+    let [author, _] = fields();
+    let field = author
+        .manage_option_form([TextInput::new(User::name)])
+        .manage_option_actions(|action: Action| action.authorize(true))
+        .authorize_option_using(|_, record: User| async move {
+            Ok(record.allowed && record.name != "Denied")
+        })
+        .relationship_modify_query_using(|_, query: Builder<User>, _| async move {
+            Ok(query.filter(User::name.ne("Excluded")))
+        })
+        .disable_option_when(|_, _, label| async move { Ok(label.starts_with("Disabled")) });
+    let app = edit_app(Form::new("settings").schema([field]));
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().author_id(1).await.unwrap();
+        for name in ["Denied", "Excluded", "Disabled"] {
+            for key in [None, Some("1")] {
+                app.post(METHODS)
+                    .json(option_form(key, Some(name)))
+                    .await
+                    .assert_forbidden();
+            }
+        }
+        assert_eq!(User::query().get().await.unwrap().len(), 3);
+        assert_eq!(User::find_or_fail(1).await.unwrap().name, "Ada");
+    })
+    .await;
+}
+
+fn app(mapping: ModelPersistence<Post>) -> Application {
+    let create = Form::new("create")
+        .persistence(mapping.clone())
+        .schema(fields());
+    let edit = Form::new("settings")
+        .subject(
+            Subject::of::<Post>().resolve_using(|_| async { Post::query().first_or_fail().await }),
+        )
+        .persistence(mapping)
+        .schema(fields());
+    common::configure([Panel::new("admin").pages([
+        Page::new("settings").content([edit]),
+        Page::new("create").content([create]),
+    ])])
+    .with_migrations(migrations())
+    .create()
+}
+
+async fn links() -> Value {
+    json!(
+        Link::query()
+            .order_by(Link::tag_id.asc())
+            .get()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|link| (link.tag_id, link.role))
+            .collect::<Vec<_>>()
+    )
+}
+
+#[laravel::test]
+async fn relationship_choices_fill_search_and_sync_only_accessible_links() {
+    let app = app(persistence());
+    let case = fixture();
+    app.scope(async || {
+        seed().await.unwrap();
+        app.post("/admin/create")
+            .json(common::submit_to("create", case["create"].clone()))
+            .await
+            .assert_submitted();
+        let post = Post::query().first_or_fail().await.unwrap();
+        assert_eq!(post.author_id, Some(1));
+        assert_eq!(links().await, json!([[1, "editor"], [2, "editor"]]));
+        for id in case["protectedTags"].as_array().unwrap() {
+            Link::create()
+                .post_id(post.id)
+                .tag_id(id.as_u64().unwrap())
+                .role("reader")
+                .await
+                .unwrap();
+        }
+        let response = app.get(PAGE).await;
+        let page = response.assert_ok().assert_inertia();
+        let form = page.prop("page.schema.0").unwrap();
+        assert_eq!(form["props"]["state"], case["create"]);
+        let fields = &form["schema"];
+        assert_eq!(fields[0]["props"]["options"], json!([]));
+        assert_eq!(
+            fields[0]["props"]["optionLabels"]["1"],
+            "Ada (ada@example.test)"
+        );
+        assert_eq!(fields[1]["props"]["searchesPages"], true);
+        assert_eq!(fields[1]["props"]["options"], json!([]));
+        assert_eq!(
+            fields[1]["props"]["optionLabels"],
+            json!({"1":"Amber","2":"Blue"})
+        );
+        let state = case["create"].clone();
+        let read = async |component, search, page| {
+            app.post(METHODS)
+                .json(options_page(component, search, page, state.clone()))
+                .await
+                .assert_ok()
+                .json()["result"]
+                .clone()
+        };
+        assert_eq!(
+            read("settings.author_id", Value::Null, 1).await,
+            json!({"options":[],"hasMore":false})
+        );
+        let first = read("settings.tags", Value::Null, 1).await;
+        assert_eq!(
+            (values(&first), &first["hasMore"]),
+            (case["preload"].clone(), &json!(true))
+        );
+        let next = read("settings.tags", Value::Null, 2).await;
+        assert_eq!(
+            (values(&next), &next["hasMore"]),
+            (case["preloadNextPage"].clone(), &json!(false))
+        );
+        assert_eq!(
+            read("settings.author_id", case["search"].clone(), 1).await["options"],
+            case["results"]
+        );
+        for invalid in case["invalid"].as_array().unwrap() {
+            let field = if invalid["author_id"] == "2" {
+                "tags"
+            } else {
+                "author_id"
+            };
+            app.post(METHODS)
+                .json(common::submit(invalid.clone()))
+                .await
+                .assert_errors(&[field]);
+            assert_eq!(
+                links().await,
+                json!([[1, "editor"], [2, "editor"], [4, "reader"], [5, "reader"]])
+            );
+        }
+        app.post(METHODS)
+            .json(common::submit(case["edit"].clone()))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            Post::query().first_or_fail().await.unwrap().author_id,
+            Some(2)
+        );
+        assert_eq!(
+            links().await,
+            json!([[2, "editor"], [3, "editor"], [4, "reader"], [5, "reader"]])
+        );
+        app.post(METHODS)
+            .json(common::submit(case["clear"].clone()))
+            .await
+            .assert_submitted();
+        assert_eq!(Post::query().first_or_fail().await.unwrap().author_id, None);
+        assert_eq!(links().await, json!([[4, "reader"], [5, "reader"]]));
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_denied_author_is_not_disclosed_or_replaced() {
+    let app = app(persistence());
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().author_id(3).await.unwrap();
+        app.get(PAGE)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.props.state.author_id", Value::Null);
+        app.post(METHODS)
+            .json(common::submit(fixture()["edit"].clone()))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            Post::query().first_or_fail().await.unwrap().author_id,
+            Some(3)
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn revoking_access_before_save_rolls_back_the_parent_and_links() {
+    let app = app(
+        persistence().mutate_data_before_create_using(|_, data| async move {
+            Tag::query()
+                .filter(Tag::id.eq(2))
+                .update()
+                .allowed(false)
+                .await?;
+            Ok(data)
+        }),
+    );
+    app.scope(async || {
+        seed().await.unwrap();
+        app.post("/admin/create")
+            .json(common::submit_to("create", fixture()["create"].clone()))
+            .await
+            .assert_errors(&["tags"]);
+        assert!(Post::query().first().await.unwrap().is_none());
+        assert_eq!(links().await, json!([]));
+        assert!(Tag::find_or_fail(2).await.unwrap().allowed);
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_custom_save_receives_native_keys_and_can_override_the_foreign_key() {
+    let app = app(persistence().save_using(|_, data: Value| async move {
+        assert_eq!(data, json!({"author_id":1,"tags":[1,2]}));
+        Post::create().author_id(2).await
+    }));
+    app.scope(async || {
+        seed().await.unwrap();
+        app.post("/admin/create")
+            .json(common::submit_to("create", fixture()["create"].clone()))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            Post::query().first_or_fail().await.unwrap().author_id,
+            Some(2)
+        );
+        assert_eq!(links().await, json!([[1, "editor"], [2, "editor"]]));
+    })
+    .await;
+}
+
+fn edit_app(form: Form) -> Application {
+    let form = form
+        .subject(Subject::of::<Post>().resolve_using(|_| async { Post::find_or_fail(1).await }))
+        .persistence(persistence());
+    common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+        .with_migrations(migrations())
+        .create()
+}
+
+#[laravel::test]
+async fn a_union_modifier_pages_each_record_once() {
+    let tags = Select::new("tags")
+        .multiple(true)
+        .relationship(Post::tags, Tag::name)
+        .relationship_modify_query_using(|_, query: Builder<Tag>, _| async move {
+            Ok(db::union_all([query.clone(), query]))
+        })
+        .authorize_option_using(|_, record: Tag| async move { Ok(record.allowed) })
+        .searchable(false)
+        .options_limit(2);
+    let app = edit_app(Form::new("settings").schema([tags]));
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().author_id(1).await.unwrap();
+        let mut pages = Vec::new();
+        for page in [1, 2] {
+            let request = options_page("settings.tags", Value::Null, page, json!({"tags":[]}));
+            let result = app.post(METHODS).json(request).await.assert_ok().json()["result"].clone();
+            pages.push((values(&result), result["hasMore"].clone()));
+        }
+        assert_eq!(
+            pages,
+            [
+                (json!(["1", "2"]), json!(true)),
+                (json!(["3", "5"]), json!(false))
+            ]
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn preloading_and_searching_respect_the_query_offset_and_limit() {
+    let tags = Select::new("tags")
+        .multiple(true)
+        .relationship(Post::tags, Tag::name)
+        .relationship_modify_query_using(|_, query: Builder<Tag>, _| async move {
+            Ok(query.order_by(Tag::id.asc()).offset(1).limit(1))
+        })
+        .authorize_option_using(|_, record: Tag| async move { Ok(record.allowed) })
+        .pivot_data(fixture()["pivotData"].clone())
+        .preload(true)
+        .options_limit(2);
+    let app = edit_app(Form::new("settings").schema([tags]));
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().author_id(1).await.unwrap();
+        let expected = json!({"options":[{"value":"2","label":"Blue"}],"hasMore":false});
+        for search in [Value::Null, json!("l")] {
+            let request = options_page("settings.tags", search, 1, json!({"tags":[]}));
+            assert_eq!(
+                app.post(METHODS).json(request).await.assert_ok().json()["result"],
+                expected
+            );
+        }
+        app.post(METHODS)
+            .json(common::submit(json!({"tags":["2"]})))
+            .await
+            .assert_submitted();
+        assert_eq!(links().await, json!([[2, "editor"]]));
+        app.get(PAGE)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.props.state.tags", json!(["2"]))
+            .equals(
+                "page.schema.0.schema.0.props.optionLabels",
+                json!({"2":"Blue"}),
+            );
+        app.post(METHODS)
+            .json(common::submit(json!({"tags":["3"]})))
+            .await
+            .assert_errors(&["tags"]);
+        app.post(METHODS)
+            .json(common::submit(json!({"tags":[]})))
+            .await
+            .assert_submitted();
+        assert_eq!(links().await, json!([]));
+    })
+    .await;
+}
+
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "tests pass `json!()` values straight in"
+)]
+fn options_page(component: &str, search: Value, page: u64, state: Value) -> Value {
+    common::call(
+        component,
+        "optionsPage",
+        json!({"search":search,"page":page}),
+        state,
+    )
+}
+
+fn values(page: &Value) -> Value {
+    page["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|option| option["value"].clone())
+        .collect()
+}
+
+#[laravel::test]
+async fn another_field_can_link_records_without_mapping_its_name_to_a_column() {
+    let [author, _] = fields();
+    let source = author.clone().preload(true).association().unwrap();
+    let mut field = TextInput::new("writer")
+        .attribute(Post::author_id)
+        .helper_text(move |context| {
+            let source = source.clone();
+            async move {
+                let options = source.options_page(&context, None, 1).await?.options;
+                assert_eq!(options.len(), 2);
+                assert_eq!(
+                    json!(
+                        source
+                            .options_page(&context, Some("navy".to_owned()), 1)
+                            .await?
+                            .options
+                    ),
+                    fixture()["results"]
+                );
+                assert_eq!(
+                    source.option_labels(&context, &["1", "2", "3"]).await?,
+                    options
+                );
+                Ok("Select an author".to_owned())
+            }
+        });
+    field.base_mut().association = author.association();
+    let app = edit_app(Form::new("settings").schema([field]));
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().author_id(1).await.unwrap();
+        app.get(PAGE)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.props.state.writer", "1");
+        app.post(METHODS)
+            .json(common::submit(json!({"writer":"3"})))
+            .await
+            .assert_errors(&["writer"]);
+        app.post(METHODS)
+            .json(common::submit(json!({"writer":"2"})))
+            .await
+            .assert_submitted();
+        assert_eq!(Post::find_or_fail(1).await.unwrap().author_id, Some(2));
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn excluded_or_disabled_associations_are_not_synchronized() {
+    let [author, tags] = fields();
+    let app =
+        edit_app(Form::new("settings").schema([author.submitted(false), tags.disabled(true)]));
+    app.scope(async || {
+        seed().await.unwrap();
+        let post = Post::create().author_id(1).await.unwrap();
+        Link::create()
+            .post_id(post.id)
+            .tag_id(1)
+            .role("reader")
+            .await
+            .unwrap();
+        app.post(METHODS)
+            .json(common::submit(fixture()["edit"].clone()))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            Post::find_or_fail(post.id).await.unwrap().author_id,
+            Some(1)
+        );
+        assert_eq!(links().await, json!([[1, "reader"]]));
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn associations_belong_to_their_own_repeater_row() {
+    let app = edit_app(
+        Form::new("settings").schema([Repeater::new("replies")
+            .relationship(Post::replies)
+            .schema(fields())]),
+    );
+    app.scope(async || {
+        seed().await.unwrap();
+        let post = Post::create().author_id(1).await.unwrap();
+        let reply = post.replies().create().author_id(2).await.unwrap();
+        let response = app.get(PAGE).await;
+        let page = response.assert_ok().assert_inertia();
+        let mut state = page.prop("page.schema.0.props.state").unwrap().clone();
+        let row = format!("replies.{}", state["replies"][0].as_str().unwrap());
+        assert_eq!(state[format!("{row}.author_id")], "2");
+        state[format!("{row}.author_id")] = json!("1");
+        state[format!("{row}.tags")] = json!(["1", "2"]);
+        app.post(METHODS)
+            .json(common::submit(state))
+            .await
+            .assert_submitted();
+        assert_eq!(
+            Post::find_or_fail(reply.id).await.unwrap().author_id,
+            Some(1)
+        );
+        assert_eq!(
+            Link::query().pluck(Link::post_id).await.unwrap(),
+            [reply.id, reply.id]
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_concurrent_attachment_conflicts_with_a_different_selection() {
+    let app = edit_app(
+        Form::new("settings")
+            .protect_against_conflicts(true)
+            .schema(fields()),
+    );
+    app.scope(async || {
+        seed().await.unwrap();
+        let post = Post::create().author_id(1).await.unwrap();
+        Link::create()
+            .post_id(post.id)
+            .tag_id(1)
+            .role("reader")
+            .await
+            .unwrap();
+        let response = app.get(PAGE).await;
+        let page = response.assert_ok().assert_inertia();
+        let mut request = common::submit(json!({"author_id":"1","tags":["3"]}));
+        request["editBaseline"] = page
+            .prop("page.schema.0.props.editBaseline")
+            .unwrap()
+            .clone();
+        Link::create()
+            .post_id(post.id)
+            .tag_id(2)
+            .role("reader")
+            .await
+            .unwrap();
+        let result = app.post(METHODS).json(request).await.assert_ok().json();
+        assert_eq!(result["conflict"]["fields"][0]["path"], "tags", "{result}");
+        assert_eq!(links().await, json!([[1, "reader"], [2, "reader"]]));
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_live_change_updates_search_and_options_together_without_a_browser_expression() {
+    let field = Select::new(Post::author_id)
+        .label("Author id")
+        .relationship_without_title(Post::author)
+        .authorize_option_using(|_, record: User| async move { Ok(record.allowed) })
+        .get_option_label_from_record_using(|_, record: User| async move { Ok(record.email) })
+        .searchable(state("mode").is("search"));
+    let app = edit_app(
+        Form::new("settings").schema((TextInput::new("mode").default("list").live(true), field)),
+    );
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().author_id(2).await.unwrap();
+        app.get(PAGE)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.schema.1.props.label", "Author id")
+            .equals("page.schema.0.schema.1.props.searchesPages", true)
+            .missing("page.schema.0.schema.1.expressions.searchable");
+        for (mode, search, count) in [("search", true, 0), ("list", false, 2)] {
+            let response = app
+                .post(METHODS)
+                .json(common::update(
+                    "mode",
+                    &json!({"mode":mode,"author_id":"2"}),
+                ))
+                .await
+                .assert_ok()
+                .json();
+            let select = &response["schema"][1];
+            assert_eq!(select["props"]["searchable"], search);
+            assert!(select["expressions"].get("searchable").is_none());
+            let state = json!({"mode":mode,"author_id":"2"});
+            let page = app
+                .post(METHODS)
+                .json(options_page(
+                    "settings.author_id",
+                    Value::Null,
+                    1,
+                    state.clone(),
+                ))
+                .await
+                .assert_ok()
+                .json();
+            assert_eq!(page["result"]["options"].as_array().unwrap().len(), count);
+            app.post(METHODS)
+                .json(options_page("settings.author_id", json!("ada"), 1, state))
+                .await
+                .assert_status(if search { 200 } else { 422 });
+        }
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn a_persisted_belongs_to_requires_the_matching_typed_foreign_key() {
+    for field in [Select::new("author_id"), Select::new(Post::parent_id)] {
+        let app = edit_app(
+            Form::new("settings").schema([field
+                .relationship(Post::author, "name")
+                .authorize_option_using(|_, _: User| async { Ok(true) })]),
+        );
+        app.scope(async || {
+            seed().await.unwrap();
+            Post::create().author_id(1).await.unwrap();
+            app.get(PAGE).await.assert_status(500);
+        })
+        .await;
+    }
+}
+
+#[laravel::test]
+async fn the_last_relationship_replaces_the_query_ignore_and_title_settings() {
+    let field = Select::new(Post::parent_id)
+        .relationship(Post::parent, Post::id)
+        .relationship_ignore_record(true)
+        .relationship_modify_query_using(|_, query: Builder<Post>, _| async move {
+            Ok(query.filter(Post::id.gt(3)))
+        })
+        .get_option_label_from_record_using(|_, _: Post| async { Ok("old") })
+        .relationship(Post::parent, |_| async { Ok(Post::author_id.into()) })
+        .without_get_option_label_from_record_using()
+        .force_search_case_insensitive(false)
+        .force_search_case_insensitive(true)
+        .authorize_option_using(|_, _: Post| async { Ok(true) });
+    let app = edit_app(Form::new("settings").schema([field]));
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().author_id(2).await.unwrap();
+        let request = options_page("settings.parent_id", Value::Null, 1, json!({}));
+        assert_eq!(
+            app.post(METHODS).json(request).await.assert_ok().json()["result"]["options"],
+            json!([{"value":"1","label":"2"}])
+        );
+    })
+    .await;
+}
+
+#[laravel::test]
+async fn disabling_forced_case_insensitivity_uses_database_like() {
+    let [author, _] = fields();
+    let app = edit_app(Form::new("settings").schema([author.force_search_case_insensitive(false)]));
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().author_id(1).await.unwrap();
+        let expected = User::query()
+            .filter(User::email.like("%NAVY%") & User::allowed.eq(true))
+            .get()
+            .await
+            .unwrap();
+        let request = options_page(
+            "settings.author_id",
+            json!("NAVY"),
+            1,
+            json!({"author_id":"1"}),
+        );
+        let response = app.post(METHODS).json(request).await.assert_ok().json();
+        let count = if db::default_connection().unwrap().driver() == db::Driver::Postgres {
+            0
+        } else {
+            expected.len()
+        };
+        assert_eq!(
+            response["result"]["options"].as_array().unwrap().len(),
+            count
+        );
+    })
+    .await;
+}
+
+#[test]
+fn relationship_settings_require_a_relationship_without_evaluating_callbacks() {
+    let select = || Select::new("author_id");
+    let invalid = |field: Select| {
+        assert!(field.validate().unwrap_err()[0].contains("relationship()"));
+    };
+    invalid(select().searchable([User::name]));
+    invalid(select().authorize_option_using(|_, _: User| async { Ok(true) }));
+    invalid(select().get_option_label_from_record_using(|_, _: User| async { Ok("label") }));
+    invalid(
+        select()
+            .relationship_modify_query_using(|_, query: Builder<User>, _| async move { Ok(query) }),
+    );
+    invalid(select().relationship_ignore_record(true));
+    invalid(select().preload(|_| async { Ok(false) }));
+    invalid(select().force_search_case_insensitive(true));
+    invalid(select().pivot_data(json!({"role":"editor"})));
+    select()
+        .searchable([User::name])
+        .searchable(false)
+        .preload(true)
+        .preload(false)
+        .relationship_ignore_record(true)
+        .relationship_ignore_record(false)
+        .force_search_case_insensitive(true)
+        .force_search_case_insensitive(false)
+        .validate()
+        .unwrap();
+}
+
+#[laravel::test]
+async fn a_relationship_without_a_title_requires_a_record_label() {
+    let field = Select::new(Post::author_id)
+        .relationship_without_title(Post::author)
+        .authorize_option_using(|_, _: User| async { Ok(true) })
+        .get_option_label_from_record_using(|_, _: User| async { Ok("label") })
+        .without_get_option_label_from_record_using();
+    let error = edit_app(Form::new("settings").schema([field]))
+        .boot()
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("get_option_label_from_record_using"),
+        "{error}"
+    );
+}
+
+#[laravel::test]
+async fn a_relationship_requires_explicit_authorization() {
+    let form = Form::new("settings")
+        .schema([Select::new(Post::author_id).relationship(Post::author, User::name)]);
+    let error =
+        common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
+            .create()
+            .boot()
+            .await
+            .unwrap_err();
+    assert!(
+        error.to_string().contains("authorize_option_using"),
+        "{error}"
+    );
+}

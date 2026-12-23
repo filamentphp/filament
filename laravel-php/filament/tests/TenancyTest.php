@@ -10,6 +10,7 @@ use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Models\Contracts\HasDefaultTenant;
 use Filament\Models\Contracts\HasTenants;
@@ -84,6 +85,16 @@ class Project extends Model
     public function organizations(): BelongsToMany
     {
         return $this->belongsToMany(Organization::class);
+    }
+}
+
+class Assignment extends Model
+{
+    public $timestamps = false;
+
+    public function project(): BelongsTo
+    {
+        return $this->belongsTo(Project::class);
     }
 }
 
@@ -414,6 +425,61 @@ it('scopes application queries by model and resource queries by their own relati
     }
 });
 
+it('scopes relationship select queries, search and submissions to the current tenant', function (): void {
+    DB::statement('create table assignments (id integer primary key, project_id integer)');
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+
+    foreach ($this->tenancy['projects'] as $project) {
+        DB::table('projects')->insert([...$project, 'name' => 'Project ' . $project['id']]);
+    }
+
+    $observed = [];
+    $page = Page::make('projects')->content([
+        Form::make('form')->subject(Assignment::class)->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))->schema([
+            Select::make('project_id')->relationship('project', 'name', modifyQueryUsing: static function (Builder $query) use (&$observed): Builder {
+                $observed[] = $query->clone()->whereKey(11)->orWhere('id', 12)->orderBy('id')->pluck('id')->all();
+
+                return $query->whereKey(11)->orWhere('id', '>', 11)->union(Project::query());
+            })->authorizeOptionUsing(static fn (): bool => true)->searchable()->preload(),
+        ]),
+    ]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->scopeModelToTenant(Project::class, 'organization')->pages([$page])->register();
+    Panel::make('shared')->tenant(Organization::class)->pages([$page])->register();
+
+    $visits = $this->tenancy['visits'];
+    $visits[] = ['path' => '/shared/1/projects', 'status' => 200, 'projects' => [11, 12, 13], 'modifierMatches' => [11, 12]];
+
+    foreach ($visits as $visit) {
+        if ($visit['status'] !== 200) {
+            continue;
+        }
+
+        $observed = [];
+        $expected = array_map(strval(...), $visit['projects']);
+        $response = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk();
+        $url = $response->json('props.page.methodsUrl');
+        $read = fn (?string $search): array => $this->postJson($url, [
+            'component' => 'form.project_id', 'method' => 'optionsPage', 'arguments' => ['search' => $search, 'page' => 1],
+        ])->assertOk()->json('result.options');
+        $options = $read(null);
+        $results = $read('Project');
+        expect(array_column($options, 'value'))->toBe($expected)->and(array_column($results, 'value'))->toBe($expected);
+
+        $submit = ['component' => 'form', 'method' => 'submit', 'state' => ['project_id' => '12']];
+        $count = Assignment::count();
+        $response = $this->postJson($url, $submit)->assertOk();
+
+        if (in_array('12', $expected, true)) {
+            $response->assertJsonMissingPath('errors');
+            expect(Assignment::where('project_id', 12)->count())->toBe($count + 1);
+        } else {
+            $response->assertJsonStructure(['errors' => ['project_id']]);
+            expect(Assignment::count())->toBe($count);
+        }
+        expect($observed)->not->toBeEmpty()->each->toBe($visit['modifierMatches']);
+    }
+});
+
 it('scopes eager-loaded projects to the current sponsor without restricting shared models', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
@@ -629,6 +695,26 @@ it('keeps resource overrides local when a standalone form saves the same model',
         ->assertJsonPath('props.page.schema.0.props.content', '1')
         ->assertJsonPath('props.page.schema.1.props.content', '0');
 })->with(['inferred ownership' => false, 'explicit ownership' => true]);
+
+it('rolls back a selection that would remove the current tenant membership', function (bool $editing): void {
+    DB::statement('create table projects (id integer primary key, name text)');
+    DB::statement('create table organization_project (project_id integer, organization_id integer)');
+
+    if ($editing) {
+        Project::forceCreate(['name' => 'Original'])->organizations()->attach(1);
+    }
+    Panel::make('app')->tenant(Organization::class)->scopeModelToTenant(Project::class, 'organizations')
+        ->pages([Page::make('projects')->content([
+            Form::make('project')->subject(static fn (): Project | string => Project::first() ?? Project::class)
+                ->schema([TextInput::make('name'), Select::make('organizations')->multiple()->relationship(titleAttribute: 'slug')->authorizeOptionUsing(static fn (): bool => true)])
+                ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true)),
+        ])])->register();
+
+    $url = $this->get('/app/1/projects', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($url, ['component' => 'project', 'method' => 'submit', 'state' => ['name' => 'Changed', 'organizations' => []]])->assertNotFound();
+    expect(DB::table('projects')->pluck('name')->all())->toBe($editing ? ['Original'] : [])
+        ->and(DB::table('organization_project')->pluck('organization_id')->all())->toBe($editing ? [1] : []);
+})->with([true, false]);
 
 it('uses the same ownership relationship for creating and reading a project', function (string $relationship): void {
     DB::statement('create table projects (id integer primary key, name text, owner_type text, owner_id integer)');

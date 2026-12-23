@@ -343,6 +343,10 @@ pub(crate) fn validate_field(field: &dyn Field) -> Result<(), Vec<String>> {
     let mut problems = field.validate().err().unwrap_or_default();
     let base = field.base();
     problems.extend(base.relationship_problems());
+    #[cfg(feature = "database")]
+    if let Some(association) = &base.association {
+        problems.extend(association.problems());
+    }
     for (name, is_expression) in [
         ("trim", base.trim.is_expression()),
         (
@@ -375,6 +379,9 @@ pub struct FieldBase {
     pub(crate) surfaces: Surfaces,
     #[cfg(feature = "database")]
     pub(crate) attribute: Option<crate::persistence::model::ColumnBinding>,
+    /// A relationship that links existing records instead of owning them.
+    #[cfg(feature = "database")]
+    pub association: Option<super::Association>,
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
@@ -402,6 +409,7 @@ pub struct FieldBase {
     pub(crate) item_spacing: Spacing,
     #[doc(hidden)]
     pub label: Prop<String>,
+    pub(super) has_explicit_label: bool,
     #[doc(hidden)]
     pub helper_text: Prop<String>,
     #[doc(hidden)]
@@ -709,6 +717,12 @@ impl FieldBase {
         slots
     }
 
+    #[doc(hidden)]
+    pub fn set_label(&mut self, label: Prop<String>) {
+        self.label = label;
+        self.has_explicit_label = true;
+    }
+
     /// The base of a field of the React component type `kind`, such as `rating`, for the form
     /// value `name`, labelled from its name until it gets a label: `owner_id` is labelled
     /// "Owner id".
@@ -718,6 +732,8 @@ impl FieldBase {
         Self {
             #[cfg(feature = "database")]
             attribute: name.attribute,
+            #[cfg(feature = "database")]
+            association: None,
             #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]
@@ -730,6 +746,7 @@ impl FieldBase {
             surfaces: Surfaces::default(),
             kind: kind.into(),
             label: Prop::fixed(default_label(&name.name)),
+            has_explicit_label: false,
             key: None,
             column_span: Responsive::default(),
             item_columns: None,
@@ -914,9 +931,21 @@ impl FieldBase {
         false
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) async fn read_attribute(&self, context: &Context) -> laravel::Result<Option<Value>> {
+        if let Some(association) = &self.association {
+            return association.read(context).await;
+        }
+        self.attribute
+            .as_ref()
+            .map(|attribute| attribute.read(context))
+            .transpose()
+            .map(Option::flatten)
+    }
+
     pub(crate) fn has_attribute(&self) -> bool {
         #[cfg(feature = "database")]
-        return self.attribute.is_some();
+        return self.attribute.is_some() || self.association.is_some();
         #[cfg(not(feature = "database"))]
         false
     }

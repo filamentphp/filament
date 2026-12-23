@@ -6,6 +6,7 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Concerns\CanBeValidated;
+use Filament\Persistence\Association;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
@@ -30,6 +31,11 @@ abstract class Field extends Component
     public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = 100;
 
     protected ?string $attribute = null;
+
+    public function getAssociation(): ?Association
+    {
+        return null;
+    }
 
     /** @var bool | Closure(mixed ...): bool */
     protected bool | Closure $isTrimmed = false;

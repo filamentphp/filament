@@ -375,6 +375,8 @@ pub struct Action {
     hidden_trigger: bool,
     operation: Option<Operation>,
     pub(super) schema: Option<Prop<Schema>>,
+    #[cfg(feature = "database")]
+    pub(crate) form_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
     fill: Option<Fill>,
     requires_confirmation: Option<Prop<bool>>,
     modal_label: Option<&'static str>,
@@ -475,6 +477,8 @@ impl Action {
             hidden_trigger: false,
             operation: None,
             schema: None,
+            #[cfg(feature = "database")]
+            form_persistence: None,
             fill: None,
             requires_confirmation: None,
             modal_label: None,
@@ -1252,6 +1256,12 @@ impl Action {
                 }
             };
             modal.surface.apply = Some(("form".to_owned(), method));
+            #[cfg(feature = "database")]
+            let form = {
+                let mut form = form;
+                form.action_persistence = self.form_persistence.take();
+                form
+            };
             let form = form.submit_action(false);
             modal.surface.schema = match schema.value() {
                 Some(fixed) => Prop::fixed(Schema::new([form.schema(fixed.clone())])),

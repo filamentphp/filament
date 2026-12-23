@@ -100,7 +100,10 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 		form := NewForm("form").Schema(schema).SubmitAction(false)
 		if m.fillUsing != nil && owner != nil {
 			form.FillUsing(func(*Context) (any, error) {
-				return m.fillUsing(owner.Clone())
+				here := owner.Clone()
+				here.actionFields = schema.children()
+
+				return m.fillUsing(here)
 			})
 		}
 		body = NewSchema(form)

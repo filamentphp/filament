@@ -800,6 +800,10 @@ impl Component {
 }
 
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a component holds its variant once, behind an `Arc`"
+)]
 pub(crate) enum Inner {
     Node(CustomComponent),
     Form(Form),

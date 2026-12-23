@@ -1938,7 +1938,7 @@ class Form extends Component
         $isSubmitting = $validateOnly === null && ($this->submitUsing !== null || $this->persistence !== null);
 
         foreach ($submitted as [$entry, $value]) {
-            if ($this->persistence !== null) {
+            if ($this->persistence !== null || $afterSubmit !== null) {
                 foreach ([...$entry->ancestors, $entry] as $owner) {
                     $submittedLocations[$owner->location] = true;
                 }
@@ -2015,9 +2015,11 @@ class Form extends Component
                 $context->request->attributes->set('filament.savedForm', $key);
             }
 
-            $handoff = static function () use ($afterSubmit, &$result, $values, $submittedResult, $context, $key, $writing): void {
+            $handoff = static function () use ($afterSubmit, &$result, $values, $submittedResult, $context, $key, $writing, $tree, $state, $submittedLocations): void {
                 if ($afterSubmit !== null) {
-                    $result = $afterSubmit($values->all(), $submittedResult);
+                    // An action that persists this form needs the same resolved fields that passed validation.
+                    $save = static fn (ModelPersistence $persistence, Context $target) => $persistence->save($target->at($values), $state, $tree, $submittedLocations);
+                    $result = $afterSubmit($values->all(), $submittedResult, $save);
                     $context->request->attributes->set('filament.appliedForm', $key);
                 } else {
                     $result = $submittedResult;

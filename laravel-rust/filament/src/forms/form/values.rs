@@ -278,13 +278,16 @@ impl Form {
                     let value = if value.is_none() && self.persistence.is_some() {
                         if let Some(relationship) = &field.base().relationship {
                             relationship.load_items(&tree, index, context).await?
-                        } else if let Some(attribute) = &field.base().attribute
+                        } else if field.base().has_attribute()
                             && (field.item_schema().is_none()
                                 || convert
                                 || from_fill
                                 || tree.path_from_server(path, context, &state).await?)
                         {
-                            attribute.read(&tree.at_owner(context, index))?
+                            field
+                                .base()
+                                .read_attribute(&tree.at_owner(context, index))
+                                .await?
                         } else {
                             None
                         }

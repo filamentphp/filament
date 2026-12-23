@@ -87,6 +87,7 @@ type Method struct {
 	call              func(ctx *Context, arguments map[string]any) (any, error)
 	writes            bool
 	isolated          bool
+	persistsForm      bool
 	repeaterOperation string
 }
 

@@ -7,11 +7,13 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\HasAffixes;
 use Filament\Forms\Components\Concerns\HasOptions;
+use Filament\Forms\Components\Concerns\HasRelationshipOptions;
 use Filament\Forms\Components\Concerns\ManagesOptions;
 use Filament\Forms\Concerns\CanLimitItemCount;
 use Filament\Forms\Rules\SelectValue;
 use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
+use Filament\Persistence\Association;
 use Filament\Schemas\Method;
 use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Contracts\Support\Arrayable;
@@ -29,13 +31,14 @@ use WeakMap;
  *
  * @phpstan-type SelectOptionGroupData array{label: string, options: list<SelectOptionData>}
  */
-class Select extends Field
+class Select extends Field implements Association
 {
     use CanLimitItemCount;
     use HasAffixes;
     use HasOptions {
         hasDisabledOptions as protected;
     }
+    use HasRelationshipOptions;
     use ManagesOptions;
 
     public const int MAX_LABELS = 100;
@@ -45,8 +48,8 @@ class Select extends Field
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $isMultiple = false;
 
-    /** @var bool | Expression<bool> | Closure */
-    protected bool | Expression | Closure $isSearchable = false;
+    /** @var bool | Expression<bool> | Closure | null */
+    protected bool | Expression | Closure | null $isSearchable = null;
 
     /** @var bool | Expression<bool> | Closure */
     protected bool | Expression | Closure $isNative = true;
@@ -160,6 +163,11 @@ class Select extends Field
         $this->searchesPages = in_array('page', $parameters, true) || in_array('perPage', $parameters, true);
         $this->searchesServer = $this->searchesPages || in_array('search', $parameters, true);
 
+        if ($this->hasRelationship() && ! $this->searchesServer) {
+            // A local list labels and validates its own options; saving still authorizes each related record.
+            $this->getOptionLabelsUsing = null;
+        }
+
         return $this->setOptions($options);
     }
 
@@ -198,10 +206,11 @@ class Select extends Field
             : parent::getDefault($context);
     }
 
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function searchable(bool | Expression | Closure $condition = true): static
+    /** @param bool | list<string> | Expression<bool> | Closure $condition */
+    public function searchable(bool | array | Expression | Closure $condition = true): static
     {
-        $this->isSearchable = $condition;
+        $this->searchColumns = is_array($condition) ? $condition : null;
+        $this->isSearchable = is_array($condition) ? true : $condition;
 
         return $this;
     }
@@ -333,6 +342,25 @@ class Select extends Field
 
     public function validate(): void
     {
+        if (! $this->hasRelationship() && (
+            $this->isPreloaded !== false ||
+            $this->pivotData !== [] ||
+            $this->searchColumns !== null ||
+            $this->authorizeOptionUsing !== null ||
+            $this->hasOptionLabelFromRecordUsingCallback() ||
+            $this->isSearchForcedCaseInsensitive
+        )) {
+            throw new LogicException('Relationship option settings require relationship().');
+        }
+
+        if ($this->hasRelationship() && $this->authorizeOptionUsing === null) {
+            throw new LogicException('A relationship select requires authorizeOptionUsing().');
+        }
+
+        if ($this->hasRelationship() && $this->relationshipTitleAttribute === null && ! $this->hasOptionLabelFromRecordUsingCallback()) {
+            throw new LogicException('Provide a relationship title attribute or getOptionLabelFromRecordUsing().');
+        }
+
         if ($this->searchesServer() !== ($this->getOptionLabelsUsing !== null)) {
             throw new LogicException('A select must configure remote options() and getOptionLabelsUsing() together; the label callback validates chosen values.');
         }
@@ -557,7 +585,7 @@ class Select extends Field
                 throw ValidationException::withMessages(['arguments.search' => 'The search field is required.']);
             }
 
-            if ($search !== null && ! $this->evaluateBoolean($this->isSearchable, $context, 'searchable')) {
+            if ($search !== null && ! $this->isSearchable($context)) {
                 throw ValidationException::withMessages(['arguments.search' => 'This select is not searchable.']);
             }
 
@@ -645,7 +673,7 @@ class Select extends Field
             'loadingPlaceholder' => $this->getLoadingPlaceholder($context),
             ...($this->hasCreateOptionActionFormSchema() || $this->hasEditOptionActionFormSchema() ? ['managesOptions' => true] : []),
             'multiple' => $this->evaluateBoolean($this->isMultiple, $context, 'multiple'),
-            'searchable' => $this->evaluateBoolean($this->isSearchable, $context, 'searchable'),
+            'searchable' => $this->isSearchable($context),
             'searchesServer' => $this->searchesServer(),
             ...($this->searchesPages ? ['searchesPages' => true] : []),
             'options' => $options,

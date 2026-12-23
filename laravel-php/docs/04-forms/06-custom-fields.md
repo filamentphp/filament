@@ -137,6 +137,12 @@ public function validate(): void
 }
 ```
 
+## Linking existing records
+
+Extend `Select` to reuse its [relationship options](select#integrating-with-an-eloquent-relationship), search and authorization. For a different field, override `getAssociation(): ?\Filament\Persistence\Association` and return a configured relationship select or your own implementation. Filament loads and saves the links using the custom field's state path.
+
+`getAuthorizedOptionKeys()` runs inside the save transaction. Look up the submitted keys again, reject missing or unauthorized choices, and return the related records' own keys. Filament writes the links.
+
 ## Building collection fields
 
 For a custom collection field, return the schema inside each item from `getItemSchema(?Context $context = null): ?Filament\Schema`, or `null` for a scalar field. An empty `Schema` still means a collection, and its columns apply inside each item.

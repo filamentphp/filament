@@ -119,6 +119,10 @@ ModelPersistence::make()
 
 <DynamicSetting language="php" methods="value()" expressions="server" />
 
+## Linking existing records
+
+Use a [relationship select](select#integrating-with-an-eloquent-relationship) to choose an author or several tags. Filament saves the foreign key or pivot rows in the same transaction as the parent. Removing a choice never deletes the related record.
+
 ## Saving owned relationships
 
 You may load and save a has-many relationship's records using a repeater's `relationship()` method. It uses the relationship with the repeater's name, or the name you pass:

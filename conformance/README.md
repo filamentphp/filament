@@ -52,6 +52,8 @@ The [bulk action cases](bulk-actions.json) select open projects across two-row p
 
 The [action API cases](api-actions.json) run in order against the same project. Post `meta.input` and, when specified, `meta.readIdentifier` to the named record action. `current` uses the latest read and `original` uses the first. The `rename` action requires an identifier and maps `display_name` to `name`. The `optional` action infers `name` and returns no application data. Check the stored name after each request, including rejections.
 
+The [relationship select cases](relationship-select.json) use a post with one author and many tags. Both selects authorize `allowed` records. Authors start without options, search name and email and display `name (email)`. Tags query only active records in descending name order and preload pages of `limit` choices: `preload` is the first page and `preloadNextPage` the second and last. `create`, `edit` and `clear` are browser states. Save the selected tags with `pivotData`. Before editing, attach `protectedTags` with role `reader`: these links fall outside authorization or the query and must survive edits and clears unchanged. Excluded fields leave all links alone. Each `invalid` submission must fail without changing the post or its links.
+
 ## A case
 
 Each file in `cases/<area>/` is one case, with steps that run in order against a fresh app:

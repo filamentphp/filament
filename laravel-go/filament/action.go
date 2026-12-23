@@ -747,6 +747,7 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 		modal.schema = *a.actionSchema
 		if a.handler.writes {
 			modal.hasActionForm = true
+			modal.persistsForm = a.handler.persistsForm
 			modal.fillUsing = a.fillUsing
 			modal.applyForm = "form"
 			modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {

@@ -39,6 +39,7 @@ type ModelPersistence[T any] struct {
 	authorize     func(*Context, PersistenceOperation) error
 	generation    func(*Context, *T) (any, error)
 	attributes    []persistenceAttribute
+	associations  []persistedAssociation
 	related       []persistedRelation[T]
 	create        func(*Context, *T, db.Values) error
 	save          func(*Context) (*T, error)
@@ -501,16 +502,18 @@ func (p *ModelPersistence[T]) modifiesRecords() bool {
 	return p.modifyQuery != nil || p.modifyRecords != nil
 }
 
+func createRecord[T any](ctx *Context, record *T, _ db.Values) error {
+	// tenantquery:allow model.Create: write associates the new root with its tenant and verifies ownership after insertion.
+	return model.Create(ctx, record)
+}
+
 func (p *ModelPersistence[T]) form() *persistentForm {
 	configuration := *p
 	p = &configuration
 	p.root = true
 	create := p.create
 	if create == nil {
-		create = func(ctx *Context, record *T, _ db.Values) error {
-			// tenantquery:allow model.Create: write associates the new root with its tenant and verifies ownership after insertion.
-			return model.Create(ctx, record)
-		}
+		create = createRecord[T]
 	}
 	authorizeRead := func(ctx *Context, record any) error {
 		saved := record.(*T)
@@ -668,7 +671,7 @@ func (t *tree) checkRelationshipPaths(start int) error {
 	for index := start; index < len(t.entries); index++ {
 		entry := &t.entries[index]
 		if entry.field != nil {
-			if entry.field.relationship == nil {
+			if entry.field.relationship == nil && associationOf(entry.field.Field) == nil {
 				continue
 			}
 		} else if settings := settingsOf(entry.component); settings == nil || settings.relationship == nil {
@@ -776,10 +779,16 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 	if err != nil {
 		return nil, err
 	}
+	foreignKeys, err := p.associationValues(ctx, record, values, ownership)
+	if err != nil {
+		return nil, err
+	}
 	var saved *T
+	var original T
 	if p.save != nil {
 		var editing string
 		if record != nil {
+			original = *record
 			editing = persistenceKey(record)
 		}
 		var err error
@@ -799,6 +808,9 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 			target = *record
 		}
 		updates := db.Values{}
+		for column, value := range foreignKeys {
+			p.attributes = slices.Insert(p.attributes, 0, persistenceAttribute{column: column, value: value})
+		}
 		// Trusted values run last, so browser input cannot replace them.
 		for _, serverOnly := range []bool{false, true} {
 			for _, attribute := range p.attributes {
@@ -895,9 +907,24 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 	if err := ownership.check(ctx, saved, true); err != nil {
 		return nil, err
 	}
-	if p.save != nil && p.orderColumn != "" && p.position > 0 {
-		// tenantquery:allow model.Update: Only reorder the custom save's result after checking and locking it above.
-		if err := model.Update(ctx, saved, db.Values{p.orderColumn: p.position}); err != nil {
+	if p.save != nil {
+		// A custom saver can assign its own foreign key, even on create.
+		for column := range foreignKeys {
+			field, err := persistenceColumn[T](column)
+			if err != nil {
+				return nil, err
+			}
+			if !reflect.DeepEqual(field.Value(reflect.ValueOf(original)).Interface(), field.Value(reflect.ValueOf(saved).Elem()).Interface()) {
+				delete(foreignKeys, column)
+			}
+		}
+		if p.orderColumn != "" && p.position > 0 {
+			foreignKeys[p.orderColumn] = p.position
+		}
+	}
+	if p.save != nil && len(foreignKeys) > 0 {
+		// tenantquery:allow model.Update: Only update the custom save's result after checking and locking it above.
+		if err := model.Update(ctx, saved, foreignKeys); err != nil {
 			return nil, err
 		}
 		if err := ownership.check(ctx, saved, true); err != nil {
@@ -907,6 +934,21 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 	authorized := ctx.Context
 	ctx = recordContext(newContext(parent, values), saved)
 	ctx.Context = authorized
+	synced := false
+	for _, association := range p.associations {
+		if value, present := getPath(values, association.path); present && association.ForeignKey == "" {
+			if err := association.sync(ctx, saved, value); err != nil {
+				return nil, err
+			}
+			synced = true
+		}
+	}
+	if synced {
+		// A pivot row may itself be the link to the current tenant.
+		if err := ownership.check(ctx, saved, true); err != nil {
+			return nil, err
+		}
+	}
 	after := p.afterCreate
 	if record != nil {
 		after = p.afterUpdate
@@ -1651,6 +1693,12 @@ func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *Form
 	if record == nil {
 		return nil, false, nil
 	}
+	if association := associationOf(field.Field); association != nil {
+		here.subject = entry.owner
+		value, err := association.load(here)
+
+		return value, true, err
+	}
 	column := cmp.Or(field.attribute, field.name)
 	for _, attribute := range db.Fields(entry.owner.subjectType) {
 		if attribute.Column == column {
@@ -1770,7 +1818,25 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				settings := field.base()
 				path = join(container, settings.name)
 				relationship = settings.relationship
-				if relationship == nil {
+				if association := associationOf(field); association != nil {
+					absolute := join(base, path)
+					here := at(scoped, where{container: levels, path: absolute, entryScope: scoped.where.entryScope}, state)
+					if source != nil {
+						here = source
+					}
+					if loading && record != nil {
+						value, err := association.load(recordContext(here, record))
+						if err != nil {
+							return err
+						}
+						local.loaded.Set(path, value)
+						if _, present := getPath(state, absolute); !present || nativePaths[absolute] {
+							state.Set(absolute, value)
+						}
+					} else if edit := editing(ctx); edit == nil || !edit.preserved[absolute] {
+						local.associations = append(local.associations, persistedAssociation{association, path, here})
+					}
+				} else if relationship == nil {
 					attribute := persistenceAttribute{path: path, column: cmp.Or(settings.attribute, settings.name)}
 					if p.deleting || p.reconstruct {
 						fieldContainer := base
@@ -2029,6 +2095,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 	for pass := range resolveLimit {
 		before := state.values()
 		local.related = nil
+		local.associations = nil
 		local.attributes = slices.Clone(p.attributes)
 		if err := walk(ctx, &Schema{components: p.schema}, nil, "", fmt.Sprintf("%p/%s/persistence", ctx.subject, base), false, false); err != nil {
 			return nil, err

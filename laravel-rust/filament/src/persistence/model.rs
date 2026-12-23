@@ -4,7 +4,7 @@ use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use laravel::db::{self, Builder, IntoExpr};
 use laravel::model::{Column, CreateBuilder, Model, ModelNotFound, Relation, UpdateBuilder};
@@ -17,8 +17,8 @@ use super::PersistentForm;
 use super::edit::{EditSnapshot, StructureConflict, item, singular_path};
 use crate::context::PersistenceMode;
 use crate::forms::{
-    CallbackFuture, FormState, ItemPermissions, RESOLVE_LIMIT, get_path, join, set_path,
-    submitted_anyway,
+    Association, CallbackFuture, FormState, ItemPermissions, RESOLVE_LIMIT, get_path, join,
+    set_path, submitted_anyway,
 };
 use crate::infolists::EntryScope;
 use crate::models::TenantOwnership;
@@ -220,6 +220,7 @@ pub struct ModelPersistence<M: Model> {
     authorize: Option<Authorize>,
     generation: Option<Generation<M>>,
     attributes: Vec<Arc<dyn Attribute<M>>>,
+    associations: Vec<Link<M>>,
     related: Vec<Related<M>>,
     save: Option<Save<M>>,
     create: Option<Create<M>>,
@@ -254,6 +255,7 @@ impl<M: Model> ModelPersistence<M> {
             authorize: None,
             generation: None,
             attributes: Vec::new(),
+            associations: Vec::new(),
             related: Vec::new(),
             save: None,
             create: None,
@@ -995,6 +997,47 @@ impl<M: Model> ModelPersistence<M> {
         Ok(records)
     }
 
+    /// The enclosing action authorizes the operation. Its form has independent state and
+    /// must not participate in conflict resolution for the unsaved parent.
+    pub(crate) async fn persist_action_form(
+        context: &Context,
+        form: &ActionForm,
+        record: Option<M>,
+        data: Option<Map<String, Value>>,
+    ) -> laravel::Result<Value> {
+        let mut mapping = Self::new().authorize_using(|_, _| async { Ok(()) });
+        let mut context = context.at(&[]).with_state(Map::new());
+        context.edit = None;
+        context.persistence = PersistenceMode::Bound;
+        let Some(data) = data else {
+            let record = record.ok_or_else(|| laravel::abort(404))?;
+            let schema = form
+                .schema
+                .get()
+                .ok_or_else(|| laravel::Error::msg("missing action form schema"))?;
+            mapping.schema = RetainedSchema::fixed(schema.clone());
+            return Arc::new(mapping)
+                .load(context, record, String::new(), None)
+                .await
+                .map(Value::Object);
+        };
+        let (plan, source) = form
+            .submission
+            .get()
+            .ok_or_else(|| laravel::Error::msg("missing validated action form"))?;
+        mapping.plans.push(plan.clone());
+        mapping.source = Some(source.clone());
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "write associates the related record with its verified tenant"
+        )]
+        let create = CreateBuilder::new();
+        let saved = Arc::new(mapping)
+            .write(context, record, data, create)
+            .await?;
+        Ok(serde_json::to_value(M::META.key.get(&saved))?)
+    }
+
     async fn lock(&self, context: Context) -> laravel::Result<()> {
         let record = context.subject::<M>()?.expect("edit subject");
         let fresh = context
@@ -1285,6 +1328,23 @@ impl<M: Model> ModelPersistence<M> {
                 }
             }
 
+            for link in &mapping.associations {
+                let value = link
+                    .association
+                    .linked_value(&link.context(&context, None))
+                    .await?;
+                if let Some((edit, identity)) = &snapshot {
+                    edit.attribute(
+                        &owner,
+                        identity,
+                        &link.path,
+                        link.association.foreign().unwrap_or(&link.path),
+                        &value,
+                    );
+                }
+                set_path(&mut values, &link.path, value);
+            }
+
             for relation in &mapping.related {
                 let value = (relation.load)(
                     context.clone(),
@@ -1405,8 +1465,53 @@ impl<M: Model> ModelPersistence<M> {
                 }
             }
 
+            let mut foreign = Vec::new();
+            let mut pivots = Vec::new();
+            for link in &mapping.associations {
+                let Some(value) = get_path(&values, &link.path) else {
+                    continue;
+                };
+                let here = link.context(&context, mapping.source.as_ref());
+                let path = join(
+                    &here.container(),
+                    link.path.rsplit('.').next().unwrap_or_default(),
+                );
+                if context
+                    .edit
+                    .as_ref()
+                    .is_some_and(|edit| edit.preserves(&path))
+                {
+                    continue;
+                }
+                let Some(column) = &link.column else {
+                    pivots.push((link, value, path));
+                    continue;
+                };
+                if column.column() == M::META.key.name()
+                    || ownership
+                        .as_ref()
+                        .is_some_and(|owner| owner.column == column.column())
+                {
+                    return Err(laravel::Error::msg(
+                        "an association cannot change the primary key or tenant",
+                    ));
+                }
+                let mut keys = link.association.authorized(&here, &path, value).await?;
+                let original = record
+                    .as_ref()
+                    .map(|record| column.read(record))
+                    .transpose()?
+                    .flatten()
+                    .map_or_default(|(_, value)| value);
+                // An inaccessible link isn't a blank choice that may be replaced or cleared.
+                if !original.is_null() && link.association.linked_value(&here).await? != original {
+                    continue;
+                }
+                foreign.push((link, column, keys.pop().unwrap_or_default(), original));
+            }
+
             let mut record = if let Some(save) = &mapping.save {
-                let saved = save(context, Value::Object(values.clone())).await?;
+                let mut saved = save(context, Value::Object(values.clone())).await?;
                 if record
                     .as_ref()
                     .is_some_and(|previous| !laravel::model::__is(previous, &saved))
@@ -1414,6 +1519,28 @@ impl<M: Model> ModelPersistence<M> {
                     return Err(laravel::Error::msg(
                         "`save_using()` must return the record being edited",
                     ));
+                }
+                if !foreign.is_empty() {
+                    check_record_connection(&saved)?;
+                    if let Some(owner) = &ownership {
+                        owner.check(&saved, true).await?;
+                    }
+                }
+                for (_, column, value, original) in &foreign {
+                    if original != value
+                        && column
+                            .read(&saved)?
+                            .is_some_and(|(_, current)| &current == original)
+                    {
+                        #[expect(
+                            clippy::disallowed_methods,
+                            reason = "only update a checked custom save's unchanged foreign key"
+                        )]
+                        let write = Write::Update(UpdateBuilder::new(&mut saved));
+                        if let Write::Update(update) = column.apply(write, value.clone())? {
+                            update.await?;
+                        }
+                    }
                 }
                 saved
             } else {
@@ -1439,6 +1566,11 @@ impl<M: Model> ModelPersistence<M> {
                 };
                 // Trusted values run last, so browser input cannot replace them.
                 for server_only in [false, true] {
+                    if server_only {
+                        for (_, column, value, _) in &foreign {
+                            write = column.apply(write, value.clone())?;
+                        }
+                    }
                     for attribute in &mapping.attributes {
                         if attribute.server_only() == server_only
                             && !preserved(attribute.as_ref())
@@ -1496,6 +1628,29 @@ impl<M: Model> ModelPersistence<M> {
 
             let context =
                 mapping.record_context(&parent.with_state(values.clone()), Some(record.clone()));
+            // A custom owner key isn't exposed by the descriptor. Verify that the native
+            // relationship actually resolves to the authorized record before committing.
+            for (link, column, value, original) in foreign {
+                if !value.is_null()
+                    && value != original
+                    && column
+                        .read(&record)?
+                        .is_some_and(|(_, current)| current == value)
+                    && link
+                        .association
+                        .linked_value(&link.context(&context, mapping.source.as_ref()))
+                        .await?
+                        != value
+                {
+                    return Err(laravel::Error::msg(
+                        "a belongs_to select must reference the related primary key",
+                    ));
+                }
+            }
+            for (link, value, path) in pivots {
+                let here = link.context(&context, mapping.source.as_ref());
+                link.association.sync(&here, &path, value).await?;
+            }
             let after = match operation {
                 Operation::Create => &mapping.after_create,
                 _ => &mapping.after_update,
@@ -1607,11 +1762,8 @@ impl<M: Model> ModelPersistence<M> {
                 let here = tree.at(&context, index);
                 let native = field
                     .base()
-                    .attribute
-                    .as_ref()
-                    .map(|attribute| attribute.read(&tree.at_owner(&context, index)))
-                    .transpose()?
-                    .flatten();
+                    .read_attribute(&tree.at_owner(&context, index))
+                    .await?;
                 let normalize = native.is_some() || field.base().fill_using.is_some();
                 let value = match native {
                     Some(value) => value,
@@ -1755,6 +1907,28 @@ impl<M: Model> ModelPersistence<M> {
                 );
                 relation.condition = entry.condition;
                 mapping.related.push(relation);
+            } else if let Some(association) = entry.association {
+                association.check_connection()?;
+                let column = if let Some(foreign) = association.foreign() {
+                    let factory = entry
+                        .attribute
+                        .as_ref()
+                        .filter(|attribute| attribute.name() == foreign)
+                        .and_then(|attribute| attribute.0.downcast_ref::<AttributeFactory<M>>())
+                        .ok_or_else(|| {
+                            laravel::Error::msg(
+                                "a belongs_to field must map its typed foreign key column",
+                            )
+                        })?;
+                    Some(factory(entry.path.clone()))
+                } else {
+                    None
+                };
+                mapping.associations.push(Link {
+                    path: entry.path,
+                    association,
+                    column,
+                });
             } else if let Some(attribute) = entry.attribute {
                 let factory = attribute
                     .0
@@ -2131,6 +2305,47 @@ impl Source {
     }
 }
 
+/// Request-local handoff from the modal to its action. The submitted
+/// data may omit fields which determined the mapping, so never reconstruct it from that data.
+#[derive(Default)]
+pub(crate) struct ActionForm {
+    pub(crate) schema: OnceLock<Schema>,
+    submission: OnceLock<(Plan, Source)>,
+}
+
+impl fmt::Debug for ActionForm {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("ActionForm").finish_non_exhaustive()
+    }
+}
+
+impl ActionForm {
+    pub(crate) async fn retain_submission(
+        &self,
+        context: &Context,
+        tree: &Tree,
+        submitted: &HashSet<usize>,
+        conditions: &HashMap<usize, bool>,
+    ) -> laravel::Result<()> {
+        Plan::check_paths(tree)?;
+        let state = FormState::new(Arc::clone(&tree.values));
+        let hidden = tree.hidden_schemas(context, &state, false).await?;
+        let plan = Plan::from_tree(
+            tree,
+            &tree.roots,
+            "",
+            Some(submitted),
+            conditions,
+            &hidden,
+            false,
+        );
+        let source = Source::new(&context.sharing(&state));
+        self.submission
+            .set((plan, source))
+            .map_err(|_| laravel::Error::msg("action form already submitted"))
+    }
+}
+
 #[derive(Clone)]
 struct Plan {
     entries: Vec<Planned>,
@@ -2146,7 +2361,9 @@ impl Plan {
         for (index, entry) in tree.entries.iter().enumerate() {
             if !match entry.component.as_ref().map(|component| &*component.0) {
                 Some(Inner::Node(node)) => node.relationship.is_some(),
-                Some(Inner::Field(field)) => field.base().relationship.is_some(),
+                Some(Inner::Field(field)) => {
+                    field.base().relationship.is_some() || field.base().association.is_some()
+                }
                 _ => false,
             } {
                 continue;
@@ -2227,17 +2444,25 @@ impl Plan {
                     path: relative.to_owned(),
                     condition: conditions.get(index).copied().unwrap_or(true),
                     attribute: None,
+                    association: None,
                     relationship: Some((
                         Arc::clone(relationship),
                         RetainedSchema::from_entry(tree, *index, hidden, inherited_hidden),
                         children,
                     )),
                 });
-            } else if let Some(attribute) = attribute {
+            } else if attribute.is_some()
+                || entry
+                    .field()
+                    .is_some_and(|field| field.base().association.is_some())
+            {
                 planned.push(Planned {
                     path: relative.to_owned(),
                     condition: true,
-                    attribute: Some(attribute.clone()),
+                    attribute: attribute.cloned(),
+                    association: entry
+                        .field()
+                        .and_then(|field| field.base().association.clone()),
                     relationship: None,
                 });
             }
@@ -2316,7 +2541,27 @@ struct Planned {
     path: String,
     condition: bool,
     attribute: Option<ColumnBinding>,
+    association: Option<Association>,
     relationship: Option<(Arc<RelationshipSubject>, RetainedSchema, Vec<Plan>)>,
+}
+
+#[derive(Clone)]
+struct Link<M: Model> {
+    path: String,
+    association: Association,
+    column: Option<Arc<dyn Attribute<M>>>,
+}
+
+impl<M: Model> Link<M> {
+    fn context(&self, context: &Context, source: Option<&Source>) -> Context {
+        let context = source.map_or_else(|| context.clone(), |source| source.context(context));
+        let Some((prefix, _)) = self.path.rsplit_once('.') else {
+            return context;
+        };
+        let mut container = context.container_levels().to_vec();
+        container.extend(prefix.split('.').map(str::to_owned));
+        context.at(&container)
+    }
 }
 
 type ReadColumn = Arc<dyn Fn(&Context) -> laravel::Result<Option<Value>> + Send + Sync>;
