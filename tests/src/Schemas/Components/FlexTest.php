@@ -257,9 +257,11 @@ it('only validates a required child natively while it is visible', function (): 
         ->click('[data-testid=is-company]')
         ->assertVisible('[data-testid=vat-number]')
         ->click('[data-testid=save]')
+        ->assertPresent('[data-testid=vat-number]:focus')
         ->fill('[data-testid=vat-number]', 'FR123')
         ->click('[data-testid=save]')
         ->assertSee('Submissions: 2')
+        ->assertEnabled('[data-testid=vat-number]')
         ->assertNoSmoke()
         ->assertNoAccessibilityIssues();
 
