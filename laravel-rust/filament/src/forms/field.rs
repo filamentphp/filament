@@ -237,6 +237,32 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async move { Ok(field.required_error(value)) })
     }
 
+    /// The JSON Schema of the value an API or agent sends for this field, without its presence
+    /// or `null`, for a field that is `required` or not. Uses only fixed settings, so a setting
+    /// from a callback or expression leaves the value unrestricted. Describes nothing by
+    /// default. It never validates the value.
+    #[doc(hidden)]
+    fn json_schema(&self, required: bool) -> Value {
+        let _ = required;
+        json!({})
+    }
+
+    /// Whether a fixed setting other than `required()` rejects a missing value. None by default.
+    #[doc(hidden)]
+    fn requires_value(&self) -> bool {
+        false
+    }
+
+    /// Whether the field's default fills a missing value: a fixed default that isn't `null`,
+    /// empty text or an empty list, or a callback.
+    #[doc(hidden)]
+    fn has_default(&self) -> bool {
+        self.base()
+            .default
+            .as_deref()
+            .is_some_and(|default| default.value().is_none_or(fills))
+    }
+
     /// Whether to validate even a hidden or disabled field's protected server value when
     /// submitting it. Override this for values whose authorization can change after filling.
     fn validates_protected_state(&self) -> bool {
@@ -341,6 +367,45 @@ impl<F: Field> From<F> for Component {
         field.configure();
         Component(Arc::new(Inner::Field(Arc::new(field))))
     }
+}
+
+/// How the API describes a field's input, from its fixed settings.
+pub(crate) struct InputDescription {
+    pub(crate) schema: Value,
+    pub(crate) required: bool,
+    pub(crate) nullable: bool,
+}
+
+/// Describes the field's input from its fixed settings, or returns `None` when the API ignores
+/// its value. A field that rejects a missing value is required unless a default fills it, and
+/// never accepts `null`.
+pub(crate) fn describe_input(field: &dyn Field) -> Option<InputDescription> {
+    let base = field.base();
+    let submitted = base.submitted.value().copied();
+    let hidden = base.hidden.value().copied();
+    let disabled = base.disabled.value().copied();
+    if submitted == Some(false)
+        || (hidden == Some(true) && base.submitted_when_hidden.value() == Some(&false))
+        || (disabled == Some(true) && base.submitted_when_disabled.value() == Some(&false))
+    {
+        return None;
+    }
+
+    let rejects_missing = submitted == Some(true)
+        && hidden == Some(false)
+        && disabled == Some(false)
+        && (base.required.value() == Some(&true) || field.requires_value());
+    let has_default = base.fill_using.is_some() || field.has_default();
+    Some(InputDescription {
+        schema: field.json_schema(rejects_missing),
+        required: rejects_missing && !has_default,
+        nullable: !rejects_missing,
+    })
+}
+
+/// Whether a fixed default fills a missing value, unlike `null`, empty text or an empty list.
+pub(crate) fn fills(default: &Value) -> bool {
+    !(default.is_null() || default == "" || default.as_array().is_some_and(Vec::is_empty))
 }
 
 /// Checks a field's setup: its [`Field::validate`] and the relationship settings every field

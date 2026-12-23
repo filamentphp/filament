@@ -762,6 +762,10 @@ pub(super) struct Attempt<'a, A, M: Model> {
     pub(super) api: bool,
 }
 
+/// The JSON Schema pattern of a request ID that [`valid_id`] accepts, which also can't be `.`
+/// or `..`.
+pub(crate) const REQUEST_ID_PATTERN: &str = "^[A-Za-z0-9._:-]{1,255}$";
+
 pub(super) fn valid_id(request_id: &str) -> bool {
     !matches!(request_id, "." | "..")
         && (1..=255).contains(&request_id.len())

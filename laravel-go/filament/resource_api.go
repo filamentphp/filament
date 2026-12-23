@@ -59,6 +59,14 @@ type apiRoute struct {
 	path, operation, list string
 }
 
+// actionPath is the route template that runs the action name.
+func actionPath(base, name string) string { return base + "/{key}/actions/" + name }
+
+// actionResultsPath is the route template that reads a stored result of the action name.
+func actionResultsPath(base, name string) string {
+	return base + "/actions/" + name + "/results/{requestId}"
+}
+
 func (a resourceAPI) routes() []apiRoute {
 	path := "/" + a.resource.resourceSlug()
 	var routes []apiRoute
@@ -103,9 +111,9 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
 		for name, action := range api.actions {
 			router := protected(action.template.api.response)
 			path := "/" + api.resource.resourceSlug()
-			router.Post(path+"/{key}/actions/"+name, api.run(action))
+			router.Post(actionPath(path, name), api.run(action))
 			if action.receipts != nil {
-				router.Get(path+"/actions/"+name+"/results/{requestId}", api.result(action))
+				router.Get(actionResultsPath(path, name), api.result(action))
 			}
 		}
 		for _, endpoint := range api.routes() {

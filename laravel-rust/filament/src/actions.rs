@@ -20,7 +20,7 @@ pub use action_group::{ActionGroup, ActionGroupItem};
 #[cfg(feature = "database")]
 pub use api::{ActionApi, StaleRecord};
 #[cfg(feature = "database")]
-pub(crate) use api::{ActionResponse, Endpoint};
+pub(crate) use api::{ActionResponse, Description, Exposed};
 #[cfg(feature = "database")]
 pub use bulk::{ActionFailed, BulkResult, BulkStatus, RunBulk};
 #[cfg(feature = "database")]
@@ -38,6 +38,8 @@ pub use handle::{ActionHandle, Handler, RegisteredAction};
 pub(crate) use receipts::Pending;
 #[cfg(feature = "database")]
 pub use receipts::{ActionReceipt, ActionReceiptIdentity, ActionReceipts, ResultContext};
+#[cfg(feature = "database")]
+pub(crate) use receipts::REQUEST_ID_PATTERN;
 
 /// Adds the methods that choose how an action or an action group is drawn.
 macro_rules! trigger_methods {

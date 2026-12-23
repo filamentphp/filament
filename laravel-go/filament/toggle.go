@@ -32,6 +32,7 @@ func NewToggle(name string) *Toggle {
 	}
 	toggle.FieldBase = NewFieldBase(toggle, "toggle", name)
 	toggle.typeRule = booleanTypeRule
+	toggle.input = booleanInput
 
 	return toggle
 }

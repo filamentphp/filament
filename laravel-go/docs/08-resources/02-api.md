@@ -224,6 +224,153 @@ func configureRename[T any](api *filament.ActionAPI) *filament.ActionAPI {
 }
 ```
 
+### Describing inputs and results
+
+The [OpenAPI document](#generating-an-openapi-document) describes each exposed action. Filament infers `meta.input` from the fixed settings of the action's fields under their names in `Input()`, such as types, required fields, text lengths, number bounds and options. A setting from a callback or expression, such as options that depend on another field, leaves that part of the field unrestricted. Filament can't infer a custom field's value, so the document accepts any value for it unless you use `InputSchema()`.
+
+Use `InputSchema()` to describe input you validate with `InputUsing()`, and `ResultSchema()` to describe what `ResultUsing()` returns. Each takes a whole JSON Schema. For example, if the refund form collects a decimal amount such as `12.50`, the API can still accept integer cents:
+
+```go
+import (
+	"context"
+	"fmt"
+	"math"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/web"
+)
+
+type Order struct {
+	ID int64
+}
+
+type RefundInput struct {
+	Amount string `json:"amount"`
+}
+
+type Refund struct {
+	ID string
+}
+
+func Orders(refundOrder func(context.Context, *Order, RefundInput) (Refund, error)) *filament.Resource[Order] {
+	refund := actions.NewAction("refund").
+		Schema([]filament.Component{
+			forms.NewTextInput("amount").
+				Numeric().
+				MinValue(0.01).
+				Prefix("$").
+				Required(true),
+		}).
+		API(func(api *filament.ActionAPI) *filament.ActionAPI {
+			return api.InputUsing(func(ctx context.Context, record *Order, input map[string]any) (RefundInput, error) {
+				cents, ok := input["amount_cents"].(float64)
+				if !ok || cents < 1 || cents != math.Trunc(cents) {
+					invalid := &web.InputError{}
+					invalid.Fields.Add("amount_cents", "Enter a whole number of cents.")
+
+					return RefundInput{}, invalid
+				}
+
+				amount := int64(cents)
+
+				return RefundInput{Amount: fmt.Sprintf("%d.%02d", amount/100, amount%100)}, nil
+			}).
+				InputSchema(map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"amount_cents": map[string]any{
+							"type":        "integer",
+							"minimum":     1,
+							"description": "The amount to refund, in cents.",
+						},
+					},
+					"required": []string{"amount_cents"},
+				}).
+				ResultUsing(func(ctx *filament.Context, result Refund) (map[string]string, error) {
+					return map[string]string{"refund_id": result.ID}, nil
+				}).
+				ResultSchema(map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"refund_id": map[string]any{"type": "string"},
+					},
+					"required": []string{"refund_id"},
+				})
+		}).
+		Handler(refundOrder)
+
+	return filament.NewResource[Order]().
+		API(true).
+		Actions(refund)
+}
+```
+
+A description never validates a request or checks permissions. Filament still validates and maps the input, and your handler still authorizes the refund.
+
+To describe structured input, such as the line items a repeater collects, nest arrays and objects. For example, accept a list of products and quantities:
+
+```go
+import (
+	"context"
+	"math"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/web"
+)
+
+type LineItem struct {
+	ProductID, Quantity int64
+}
+
+func configureItems[T any](api *filament.ActionAPI) *filament.ActionAPI {
+	return api.InputUsing(func(ctx context.Context, record *T, input map[string]any) ([]LineItem, error) {
+		entries, _ := input["items"].([]any)
+		items := make([]LineItem, 0, len(entries))
+		for _, entry := range entries {
+			item, _ := entry.(map[string]any)
+			productID, hasProduct := item["product_id"].(float64)
+			quantity, hasQuantity := item["quantity"].(float64)
+			if !hasProduct || !hasQuantity || productID != math.Trunc(productID) || quantity < 1 || quantity != math.Trunc(quantity) {
+				break
+			}
+			items = append(items, LineItem{ProductID: int64(productID), Quantity: int64(quantity)})
+		}
+		if len(items) == 0 || len(items) != len(entries) {
+			invalid := &web.InputError{}
+			invalid.Fields.Add("items", "Add at least one product with a quantity of at least 1.")
+
+			return nil, invalid
+		}
+
+		return items, nil
+	}).
+		InputSchema(map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"items": map[string]any{
+					"type": "array",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"product_id": map[string]any{"type": "integer"},
+							"quantity":   map[string]any{"type": "integer", "minimum": 1},
+						},
+						"required": []string{"product_id", "quantity"},
+					},
+					"minItems": 1,
+				},
+			},
+			"required": []string{"items"},
+		})
+}
+```
+
+Without `InputSchema()`, input from `InputUsing()` is described as any object. Without `ResultUsing()`, the document describes no result. Use `WithoutInputSchema()` or `WithoutResultSchema()` to restore these defaults.
+
+Use `ResultSchema()` only with `ResultUsing()` on an action that isn't [retryable](#retrying-an-action-safely). A retryable action describes the record attributes that `ResultDataUsing()` may return. An action that can [accept background work](#checking-background-work) also documents the `202` response and the record attributes its results route may return.
+
 ### Rejecting stale records
 
 Use `ReadIdentifierUsing()` to choose which changes invalidate a read. Return a string or integer. For example, invalidate a refund when the amount already refunded changes:
@@ -311,8 +458,6 @@ Use `GET /api/staff/imports/actions/start/results/{requestId}` in the same panel
 
 ## Generating an OpenAPI document
 
-The generated document describes reads only.
-
 Add `OpenAPI(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
 
 ```go
@@ -333,7 +478,7 @@ func StaffPanel[T any](projects *filament.Resource[T], apiTokens func(*web.Reque
 }
 ```
 
-Pass `StaffProjects(projects)` to `StaffPanel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes. Enabling the document doesn't enable any reads.
+Pass `StaffProjects(projects)` to `StaffPanel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
 
 Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
 

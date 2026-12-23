@@ -572,6 +572,43 @@ class Select extends Field implements Association
         return [app(SelectValue::class, ['select' => $this, 'context' => $context])];
     }
 
+    /** A fixed multiple select with a fixed minimum number of items rejects a missing value. */
+    protected function requiresValue(): bool
+    {
+        return (static::fixedSetting($this->isMultiple) === true) && is_int($this->minItems) && ($this->minItems > 0);
+    }
+
+    /** Lists fixed options unless the server searches or labels them. A required multiple select needs at least one. */
+    public function getJsonSchema(bool $isRequired): array
+    {
+        $isMultiple = static::fixedSetting($this->isMultiple);
+
+        if (! is_bool($isMultiple)) {
+            return [];
+        }
+
+        $value = ['type' => 'string'];
+        $values = ($this->searchesServer() || $this->getOptionLabelsUsing !== null) ? null : $this->getFixedOptionValues();
+
+        if ($values !== null) {
+            $value['enum'] = $values;
+        }
+
+        if (! $isMultiple) {
+            return $value;
+        }
+
+        $minItems = max(is_int($this->minItems) ? $this->minItems : 0, $isRequired ? 1 : 0);
+
+        return array_filter([
+            'type' => 'array',
+            'items' => $value,
+            'uniqueItems' => true,
+            'minItems' => $minItems > 0 ? $minItems : null,
+            'maxItems' => is_int($this->maxItems) ? $this->maxItems : null,
+        ], static fn (mixed $setting): bool => $setting !== null);
+    }
+
     public function getMethods(): array
     {
         if (! $this->searchesServer()) {

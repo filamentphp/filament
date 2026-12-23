@@ -284,6 +284,13 @@ class Radio extends Field
         return [app(RadioValue::class, ['radio' => $this, 'context' => $context])];
     }
 
+    public function getJsonSchema(bool $isRequired): array
+    {
+        $values = $this->getFixedOptionValues();
+
+        return ['type' => 'string', ...($values === null ? [] : ['enum' => $values])];
+    }
+
     public function getProps(Context $context): array
     {
         if (! $this->hasDisabledOptions() && $this->options instanceof Expression) {

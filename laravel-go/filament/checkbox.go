@@ -31,6 +31,7 @@ func NewCheckbox(name string) *Checkbox {
 	checkbox := &Checkbox{inline: fixed(true)}
 	checkbox.FieldBase = NewFieldBase(checkbox, "checkbox", name)
 	checkbox.typeRule = booleanTypeRule
+	checkbox.input = booleanInput
 
 	return checkbox
 }
@@ -127,6 +128,12 @@ var booleanTypeRule = rule.Func(func(_ context.Context, field validation.Field) 
 
 	return nil
 })
+
+// booleanInput describes a checkbox or toggle, whose missing value is off.
+var booleanInput = inputHooks{
+	schema: func(bool) map[string]any { return map[string]any{"type": "boolean"} },
+	fills:  func() bool { return true },
+}
 
 // loadedBoolean reports whether a loaded value checks the box.
 func loadedBoolean(value any) bool {

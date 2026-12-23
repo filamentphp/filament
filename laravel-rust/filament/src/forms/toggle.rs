@@ -1,5 +1,5 @@
 use laravel::validation::Rule;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::checkbox::{
     Boolean, IndistinctStateFix, loaded_boolean, set_fix_indistinct_state, submitted_boolean,
@@ -186,5 +186,14 @@ impl Field for Toggle {
 
     fn submitted_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move { Ok(submitted_boolean(&value).map_or(value, Value::Bool)) })
+    }
+
+    /// A missing value is unchecked.
+    fn has_default(&self) -> bool {
+        true
+    }
+
+    fn json_schema(&self, _: bool) -> Value {
+        json!({"type": "boolean"})
     }
 }

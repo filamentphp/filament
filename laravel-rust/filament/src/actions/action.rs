@@ -25,10 +25,12 @@ use super::{ActionHandle, Actions, Handler, RegisteredAction};
 use crate::context::{ActionState, ActionStop, UNCOMMITTED};
 use crate::expression::Operand;
 use crate::forms::Form;
+#[cfg(feature = "database")]
+use crate::forms::{InputDescription, describe_input};
 use crate::notifications::Notification;
 use crate::props::{Prop, Props, default_label, non_empty};
 #[cfg(feature = "database")]
-use crate::schemas::Modal;
+use crate::schemas::{Inner, Modal};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
     RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers,
@@ -415,7 +417,7 @@ pub struct Action {
     pub(crate) tenant_menu_page: Option<&'static str>,
     component: CustomComponent,
     #[cfg(feature = "database")]
-    pub(super) retryable: bool,
+    pub(crate) retryable: bool,
     triggers: Box<Triggers>,
     settings: Box<ActionSettings>,
     feedback: BTreeMap<&'static str, Feedback>,
@@ -668,6 +670,57 @@ impl Action {
         self.replace_operation(Some(Operation::Unbound));
         self.requires_record_lock = requires_record_lock;
         self
+    }
+
+    /// The JSON Schema properties and required field names of the input inferred from the
+    /// fixed settings of the action's fields, keyed by field name, or `None` unless they're a
+    /// fixed, flat list. Every interface maps them to its own names and validates input
+    /// separately.
+    #[cfg(feature = "database")]
+    pub(crate) fn input_json_schema(&self) -> Option<(Map<String, Value>, Vec<String>)> {
+        let schema = match self.schema.as_ref().map(Prop::value) {
+            Some(None) => return None,
+            schema => schema.flatten(),
+        };
+        let mut properties = Map::new();
+        let mut required = Vec::new();
+        for component in schema.iter().flat_map(|schema| schema.components.iter()) {
+            let Inner::Field(field) = &*component.0 else {
+                return None;
+            };
+            let name = field.name();
+            if field.base().kind == "hidden" || field.item_schema().is_some() || name.contains('.')
+            {
+                return None;
+            }
+
+            // The API accepts and ignores values that the field doesn't submit.
+            let Some(InputDescription {
+                mut schema,
+                required: is_required,
+                nullable,
+            }) = describe_input(&**field)
+            else {
+                continue;
+            };
+            if is_required {
+                required.push(name.to_owned());
+            }
+            if nullable && let Some(kind) = schema.get_mut("type") {
+                let nullable = Value::from("null");
+                match kind {
+                    Value::Array(kinds) if !kinds.contains(&nullable) => kinds.push(nullable),
+                    Value::Array(_) => {}
+                    kind if *kind != nullable => *kind = Value::Array(vec![kind.take(), nullable]),
+                    _ => {}
+                }
+                if let Some(Value::Array(values)) = schema.get_mut("enum") {
+                    values.push(Value::Null);
+                }
+            }
+            properties.insert(name.to_owned(), schema);
+        }
+        Some((properties, required))
     }
 
     /// Suppresses the success notification, including a prebuilt action's default.

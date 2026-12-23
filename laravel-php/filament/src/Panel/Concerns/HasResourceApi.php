@@ -231,6 +231,16 @@ trait HasResourceApi
         return clone ($this->resourceApis[$slug] ?? abort(404));
     }
 
+    /**
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function getApiActionNames(string $slug): array
+    {
+        return array_map(strval(...), array_keys($this->apiActions[$slug] ?? []));
+    }
+
     /** @internal */
     public function getApiAction(string $slug, string $name): Action
     {

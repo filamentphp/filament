@@ -2,18 +2,23 @@ package filament_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/santhosh-tekuri/jsonschema/v6"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -22,6 +27,7 @@ import (
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/model"
 	"go.laravel.com/web"
+	"go.laravel.com/webtest"
 )
 
 func actionPost(t *testing.T, path string, meta map[string]any) *http.Request {
@@ -37,11 +43,52 @@ func actionPost(t *testing.T, path string, meta map[string]any) *http.Request {
 	return request
 }
 
+func requestSchema(operation map[string]any) map[string]any {
+	return openAPIObject(operation, "requestBody", "content", apiMediaType, "schema")
+}
+
+// responseSchemaFor returns the schema of the response with status, resolving
+// a reference to the document's components.
+func responseSchemaFor(document, operation map[string]any, status int) map[string]any {
+	schema := responseSchema(operation, strconv.Itoa(status))
+	if reference, ok := schema["$ref"].(string); ok {
+		return openAPIObject(document, "components", "schemas", path.Base(reference))
+	}
+
+	return schema
+}
+
+// matchesSchema reports whether value, as JSON, matches the JSON Schema,
+// including its formats.
+func matchesSchema(t *testing.T, schema map[string]any, value any) bool {
+	t.Helper()
+	compiler := jsonschema.NewCompiler()
+	compiler.AssertFormat()
+	if err := compiler.AddResource("schema.json", schema); err != nil {
+		t.Fatal(err)
+	}
+	compiled, err := compiler.Compile("schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	instance, err := jsonschema.UnmarshalJSON(bytes.NewReader(encoded))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return compiled.Validate(instance) == nil
+}
+
 func TestSharedActionAPIUsesTheSameScopedHandlerAndRejectsStaleModalAndDirectCalls(t *testing.T) {
 	var cases []struct {
 		Action, Identifier, Outcome, Pointer, Saved string
 		Status                                      int
 		Input, Result                               map[string]any
+		Described                                   *bool
 	}
 	fixture, err := os.ReadFile("../../conformance/api-actions.json")
 	if err != nil {
@@ -58,6 +105,8 @@ func TestSharedActionAPIUsesTheSameScopedHandlerAndRejectsStaleModalAndDirectCal
 		API(func(api *filament.ActionAPI) *filament.ActionAPI {
 			return api.Input(map[string]string{"display_name": "name"}).ResultUsing(func(_ *filament.Context, result *project) (map[string]string, error) {
 				return map[string]string{"name": result.Name}, nil
+			}).ResultSchema(map[string]any{
+				"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}, "required": []string{"name"},
 			})
 		}).Handler(func(ctx context.Context, record *project, input renameInput) (*project, error) {
 		if !db.InTransaction(ctx) {
@@ -77,7 +126,7 @@ func TestSharedActionAPIUsesTheSameScopedHandlerAndRejectsStaleModalAndDirectCal
 		record, err := model.Find[project](ctx, 42)
 		return &record, err
 	}))
-	client := newClient(t, filament.NewPanel("studio").Resources(projects).Pages(filament.NewPage("edit").Content([]filament.Component{button})))
+	client := newClient(t, filament.NewPanel("studio").OpenAPI(true).Resources(projects).Pages(filament.NewPage("edit").Content([]filament.Component{button})))
 	editor := client.ActingAs(&projectUser{ID: 10, OrganizationID: 7, Editor: true})
 	ctx := editor.Context()
 	for _, id := range []int64{42, 43} {
@@ -110,6 +159,25 @@ func TestSharedActionAPIUsesTheSameScopedHandlerAndRejectsStaleModalAndDirectCal
 	editor.Do(actionPost(t, url+"/actions/rename", map[string]any{"readIdentifier": original, "input": map[string]any{"name": "Private"}})).
 		AssertStatus(422).AssertJSONPath("meta.outcome", "rejected").AssertJSONMissingPath("errors.0.source")
 	saved := "Original"
+	document := editor.Get("/api/studio/openapi.json").AssertOK().JSON[map[string]any]()
+	var descriptions map[string]struct {
+		Meta          []string
+		Input, Result any
+	}
+	fixture, err = os.ReadFile("../../conformance/action-descriptions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(fixture, &descriptions); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range descriptions {
+		operation := openAPIObject(document, "paths", path, "post")
+		meta := openAPIObject(requestSchema(operation), "properties", "meta")
+		assertJSONEqual(t, meta["required"], want.Meta)
+		assertJSONEqual(t, openAPIObject(meta, "properties")["input"], want.Input)
+		assertJSONEqual(t, openAPIObject(responseSchema(operation, "200"), "properties", "meta", "properties")["result"], want.Result)
+	}
 	for _, test := range cases {
 		if test.Input == nil {
 			test.Input = map[string]any{}
@@ -125,6 +193,15 @@ func TestSharedActionAPIUsesTheSameScopedHandlerAndRejectsStaleModalAndDirectCal
 			meta["readIdentifier"] = test.Identifier
 		}
 		response := editor.Do(actionPost(t, url+"/actions/"+test.Action, meta)).AssertStatus(test.Status)
+		if operation, ok := openAPIObject(document, "paths")["/api/studio/projects/{key}/actions/"+test.Action].(map[string]any); ok {
+			operation = operation["post"].(map[string]any)
+			if described := test.Described == nil || *test.Described; matchesSchema(t, requestSchema(operation), map[string]any{"meta": meta}) != described {
+				t.Fatalf("got request %v described %v, want %v", meta, !described, described)
+			}
+			if !matchesSchema(t, responseSchemaFor(document, operation, test.Status), response.JSON[any]()) {
+				t.Fatalf("got %d response %s outside its schema", test.Status, response.Body)
+			}
+		}
 		if test.Outcome != "" {
 			response.AssertJSONPath("meta.outcome", test.Outcome).AssertJSONMissingPath("data")
 			if test.Result != nil {
@@ -468,5 +545,250 @@ func TestSharedActionAPIMapsIndependentInputAndNeverRetriesAnUnconfirmedWrite(t 
 	client.AssertDatabaseHas("projects", db.Values{"id": 42, "name": "Committed"})
 	if calls != 5 {
 		t.Fatalf("got %d calls, want 5", calls)
+	}
+}
+
+func TestActionAPIDescribesTheFixedSettingsOfEachKindOfFieldAndChecksTheDescriptionAgainstRealRequests(t *testing.T) {
+	var fixture struct {
+		Input                        map[string]any
+		Valid, Invalid, Unrestricted []map[string]any
+	}
+	contents, err := os.ReadFile("../../conformance/action-field-descriptions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(contents, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	configure := actions.NewAction("configure").Schema([]filament.Component{
+		forms.NewTextInput("seats").Integer().MinValue(1).MaxValue(50).Required(true),
+		forms.NewTextInput("rate").Numeric().MinValue(0),
+		forms.NewTextInput("contact").Email().MaxLength(120),
+		forms.NewTextInput("website").URL(),
+		forms.NewTextInput("code").Length(4).Required(true),
+		forms.NewTextInput("title").Required(true).Default("Untitled"),
+		forms.NewSelect("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}, {"archived", "Archived"}}).
+			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "archived", nil }).
+			Required(true),
+		forms.NewSelect("region").Options(func(*filament.Context) ([]forms.SelectOption, error) {
+			return []forms.SelectOption{forms.NewSelectOption("north", "North"), forms.NewSelectOption("south", "South")}, nil
+		}),
+		forms.NewSelect("tags").Options([][2]string{{"design", "Design"}, {"build", "Build"}}).Multiple(true),
+		forms.NewSelect("reviewers").Options([][2]string{{"ana", "Ana"}, {"ben", "Ben"}, {"cy", "Cy"}}).Multiple(true).MaxItems(2).Required(true),
+		forms.NewSelect("pair").Options([][2]string{{"x", "X"}, {"y", "Y"}, {"z", "Z"}}).Multiple(true).MinItems(2),
+		forms.NewSelect("layout").Options([][2]string{{"grid", "Grid"}, {"list", "List"}}).
+			Multiple(func(*filament.Context) (bool, error) { return false, nil }),
+		forms.NewRadio("priority").Options([][2]string{{"low", "Low"}, {"high", "High"}}),
+		forms.NewToggle("billable"),
+		forms.NewCheckbox("notify").Required(true),
+		forms.NewTextInput("nickname").Required(func(*filament.Context) (bool, error) { return true, nil }),
+		forms.NewTextInput("owner").Disabled(true),
+		forms.NewTextInput("notes").Submitted(false),
+		forms.NewTextInput("alias").Hidden(true).Required(true),
+		forms.NewTextInput("budget").Numeric().MaxValue(func(ctx *filament.Context) (*float64, error) {
+			record, err := ctx.Subject[project]()
+			if err != nil || record == nil {
+				return nil, cmp.Or(err, errors.New("the budget needs the record"))
+			}
+			budget := float64(record.ID)
+
+			return &budget, nil
+		}),
+	}).API(func(api *filament.ActionAPI) *filament.ActionAPI {
+		return api.ResultUsing(func(_ *filament.Context, result map[string]any) (map[string]any, error) { return result, nil })
+	}).Handler(func(_ context.Context, _ *project, input map[string]any) (map[string]any, error) { return input, nil })
+	projects := scopedProjects().AuthorizeRecordUsing(func(context.Context, *project) error { return nil }).API(true).Actions(configure)
+	client := newClient(t, filament.NewPanel("studio").Pages().OpenAPI(true).Resources(projects)).ActingAs(&projectUser{ID: 10, OrganizationID: 7, Editor: true})
+	if err := model.Create(client.Context(), &project{ID: 42, OrganizationID: 7, Name: "Original"}); err != nil {
+		t.Fatal(err)
+	}
+	document := client.Get("/api/studio/openapi.json").AssertOK().JSON[map[string]any]()
+	request := requestSchema(openAPIObject(document, "paths", "/api/studio/projects/{key}/actions/configure", "post"))
+	meta := openAPIObject(request, "properties", "meta")
+	assertJSONEqual(t, meta["required"], []string{"input"})
+	assertJSONEqual(t, openAPIObject(meta, "properties", "input"), fixture.Input)
+
+	post := func(input map[string]any) *webtest.Response {
+		return client.Do(actionPost(t, "/api/studio/projects/42/actions/configure", map[string]any{"input": input}))
+	}
+	describes := func(input map[string]any) bool {
+		return matchesSchema(t, request, map[string]any{"meta": map[string]any{"input": input}})
+	}
+	for _, input := range fixture.Valid {
+		post(input).AssertOK().AssertJSONPath("meta.outcome", "success").AssertJSONPath("meta.result.seats", input["seats"])
+		if !describes(input) {
+			t.Fatalf("got valid input %v outside the description", input)
+		}
+	}
+	for _, input := range fixture.Invalid {
+		post(input).AssertStatus(422).AssertJSONPath("meta.outcome", "rejected")
+		if describes(input) {
+			t.Fatalf("got invalid input %v inside the description", input)
+		}
+	}
+	for _, input := range fixture.Unrestricted {
+		post(input).AssertStatus(422)
+		if !describes(input) {
+			t.Fatalf("got input %v, which only a callback rejects, outside the description", input)
+		}
+	}
+}
+
+type refundInput struct {
+	Amount string `json:"amount"`
+}
+
+func TestActionAPIDescribesIndependentInputAndResultsThatDifferFromTheForm(t *testing.T) {
+	refundSchema := map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"amount_cents": map[string]any{"type": "integer", "minimum": 1, "description": "The refund in cents."},
+			"items": map[string]any{"type": "array", "items": map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"sku": map[string]any{"type": "string"}, "quantity": map[string]any{"type": "integer", "minimum": 1}},
+				"required":   []string{"sku", "quantity"},
+			}},
+		},
+		"required": []string{"amount_cents"},
+	}
+	refund := actions.NewAction("refund").Schema([]filament.Component{
+		forms.NewTextInput("amount").Numeric().MinValue(0.01).Prefix("$").Required(true),
+		forms.NewRepeater("items").Schema([]filament.Component{forms.NewTextInput("sku")}),
+	}).API(func(api *filament.ActionAPI) *filament.ActionAPI {
+		return api.InputUsing(func(_ context.Context, _ *project, input map[string]any) (refundInput, error) {
+			cents, ok := input["amount_cents"].(float64)
+			if !ok || cents < 1 || cents != math.Trunc(cents) {
+				invalid := &web.InputError{}
+				invalid.Fields.Add("amount_cents", "Enter a whole number of cents.")
+
+				return refundInput{}, invalid
+			}
+
+			items, _ := input["items"].([]any)
+			for _, entry := range items {
+				item, _ := entry.(map[string]any)
+				sku, _ := item["sku"].(string)
+				quantity, _ := item["quantity"].(float64)
+				if sku == "" || quantity < 1 || quantity != math.Trunc(quantity) {
+					invalid := &web.InputError{}
+					invalid.Fields.Add("items", "Enter a SKU and a quantity of at least 1 for each item.")
+
+					return refundInput{}, invalid
+				}
+			}
+
+			return refundInput{Amount: strconv.FormatFloat(cents/100, 'f', 2, 64)}, nil
+		}).InputSchema(refundSchema).ResultUsing(func(_ *filament.Context, result refundInput) (map[string]string, error) {
+			return map[string]string{"amount": result.Amount}, nil
+		}).ResultSchema(map[string]any{
+			"type": "object", "properties": map[string]any{"amount": map[string]any{"type": "string"}}, "required": []string{"amount"},
+		})
+	}).Handler(func(_ context.Context, _ *project, input refundInput) (refundInput, error) { return input, nil })
+	notify := actions.NewAction("notify").Schema(func(*filament.Context) ([]filament.Component, error) {
+		return []filament.Component{forms.NewTextInput("message")}, nil
+	}).API(func(api *filament.ActionAPI) *filament.ActionAPI {
+		return api.InputUsing(func(_ context.Context, _ *project, input map[string]any) (map[string]any, error) { return input, nil })
+	}).Handler(func(_ context.Context, _ *project, input map[string]any) (map[string]any, error) { return input, nil })
+	touch := actions.NewAction("touch").API(true).RecordHandler(func(context.Context, *project) (bool, error) { return true, nil })
+	sync := actions.NewAction("sync").API(func(api *filament.ActionAPI) *filament.ActionAPI {
+		return api.ResultUsing(func(*filament.Context, filament.ActionReceipt) (map[string]bool, error) {
+			return map[string]bool{"queued": true}, nil
+		}).ResultSchema(map[string]any{"type": "object", "properties": map[string]any{"queued": map[string]any{"type": "boolean"}}})
+	}).RecordHandler(func(ctx context.Context, _ *project) (filament.ActionReceipt, error) {
+		return filament.AcceptAction(ctx)
+	}).AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[struct{}]) error { return nil })
+	rename := actions.NewAction("rename").Retryable(true).Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).API(true).
+		Handler(renameProject).
+		AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[renameInput]) error { return nil }).
+		ResultDataUsing(func(result *project) map[string]any { return map[string]any{"name": result.Name} })
+	projects := scopedProjects().AuthorizeRecordUsing(func(context.Context, *project) error { return nil }).API(true).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name"), filament.NewAttribute("id")}).
+		Actions(refund, notify, touch, sync, rename)
+	client := newClient(t, filament.NewPanel("studio").Pages().OpenAPI(true).Resources(projects)).ActingAs(&projectUser{ID: 10, OrganizationID: 7, Editor: true})
+	if err := model.Create(client.Context(), &project{ID: 42, OrganizationID: 7, Name: "Original"}); err != nil {
+		t.Fatal(err)
+	}
+	document := client.Get("/api/studio/openapi.json").AssertOK().JSON[map[string]any]()
+	operation := func(path, method string) map[string]any {
+		return openAPIObject(document, "paths", "/api/studio/projects"+path, method)
+	}
+	input := func(operation map[string]any) any {
+		return openAPIObject(requestSchema(operation), "properties", "meta", "properties")["input"]
+	}
+	result := func(operation map[string]any) any {
+		return openAPIObject(responseSchema(operation, "200"), "properties", "meta", "properties")["result"]
+	}
+
+	refunds := operation("/{key}/actions/refund", "post")
+	assertJSONEqual(t, input(refunds), refundSchema)
+	assertJSONEqual(t, result(refunds), map[string]any{"type": "object", "properties": map[string]any{"amount": map[string]any{"type": "string"}}, "required": []string{"amount"}})
+	invalid := map[string]any{"meta": map[string]any{"input": map[string]any{"amount_cents": 2500, "items": []any{map[string]any{"sku": "mug", "quantity": 0}}}}}
+	client.Do(actionPost(t, "/api/studio/projects/42/actions/refund", invalid["meta"].(map[string]any))).AssertStatus(422)
+	if matchesSchema(t, requestSchema(refunds), invalid) {
+		t.Fatal("got an item without a quantity inside the refund description")
+	}
+	body := map[string]any{"meta": map[string]any{"input": map[string]any{"amount_cents": 2500, "items": []any{map[string]any{"sku": "mug", "quantity": 2}}}}}
+	response := client.Do(actionPost(t, "/api/studio/projects/42/actions/refund", body["meta"].(map[string]any))).AssertOK().AssertJSONPath("meta.result", map[string]any{"amount": "25.00"})
+	if !matchesSchema(t, requestSchema(refunds), body) || !matchesSchema(t, responseSchema(refunds, "200"), response.JSON[any]()) {
+		t.Fatal("got a refund outside its description")
+	}
+
+	assertJSONEqual(t, input(operation("/{key}/actions/notify", "post")), map[string]any{"type": "object"})
+	assertJSONEqual(t, result(operation("/{key}/actions/notify", "post")), nil)
+	assertJSONEqual(t, input(operation("/{key}/actions/touch", "post")), map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false})
+
+	renames := operation("/{key}/actions/rename", "post")
+	results := operation("/actions/rename/results/{requestId}", "get")
+	stored := map[string]any{"type": "object", "properties": map[string]any{"name": map[string]any{"type": "string"}}, "additionalProperties": false}
+	assertJSONEqual(t, openAPIObject(requestSchema(renames), "properties", "meta")["required"], []string{"input", "requestId"})
+	assertJSONEqual(t, result(renames), stored)
+	assertJSONEqual(t, result(results), stored)
+	assertJSONEqual(t, results["parameters"], []map[string]any{{
+		"name": "requestId", "in": "path", "required": true, "schema": map[string]any{"type": "string", "pattern": "^[A-Za-z0-9._:-]{1,255}$", "not": map[string]any{"enum": []string{".", ".."}}},
+	}})
+	body = map[string]any{"meta": map[string]any{"input": map[string]any{"name": "Autumn"}, "requestId": "rename-7"}}
+	response = client.Do(actionPost(t, "/api/studio/projects/42/actions/rename", body["meta"].(map[string]any))).AssertOK().AssertJSONPath("meta.result", map[string]any{"name": "Autumn"})
+	if !matchesSchema(t, requestSchema(renames), body) || !matchesSchema(t, responseSchema(renames, "200"), response.JSON[any]()) ||
+		!matchesSchema(t, responseSchema(results, "200"), client.Get("/api/studio/projects/actions/rename/results/rename-7").AssertOK().JSON[any]()) {
+		t.Fatal("got a retryable rename outside its description")
+	}
+
+	syncs := operation("/{key}/actions/sync", "post")
+	syncResults := operation("/actions/sync/results/{requestId}", "get")
+	assertJSONEqual(t, result(syncs), map[string]any{"type": "object", "properties": map[string]any{"queued": map[string]any{"type": "boolean"}}})
+	assertJSONEqual(t, result(syncResults), stored)
+	if _, documented := openAPIObject(refunds, "responses")["202"]; documented {
+		t.Fatal("got a 202 for an action without background work")
+	}
+	accepted := client.Do(actionPost(t, "/api/studio/projects/42/actions/sync", map[string]any{"input": map[string]any{}})).
+		AssertStatus(http.StatusAccepted).AssertJSONPath("meta.outcome", "accepted")
+	requestID := accepted.JSON[struct {
+		Meta struct {
+			RequestID string `json:"requestId"`
+		} `json:"meta"`
+	}]().Meta.RequestID
+	checked := client.Get("/api/studio/projects/actions/sync/results/"+requestID).AssertOK().AssertJSONPath("meta.outcome", "accepted")
+	if !matchesSchema(t, responseSchema(syncs, "202"), accepted.JSON[any]()) || !matchesSchema(t, responseSchema(syncResults, "200"), checked.JSON[any]()) {
+		t.Fatal("got accepted work outside its description")
+	}
+}
+
+func TestActionAPIRejectsAResultSchemaWithoutAResultUsingOrOnARetryableAction(t *testing.T) {
+	describe := func(api *filament.ActionAPI) *filament.ActionAPI {
+		return api.ResultSchema(map[string]any{"type": "object"})
+	}
+	projection := func(_ *filament.Context, result bool) (bool, error) { return result, nil }
+	for name, action := range map[string]filament.RegisteredAction{
+		"no projection": actions.NewAction("report").API(describe).
+			RecordHandler(func(context.Context, *project) (bool, error) { return true, nil }),
+		"retryable": actions.NewAction("report").Retryable(true).API(func(api *filament.ActionAPI) *filament.ActionAPI {
+			return describe(api.ResultUsing(projection))
+		}).RecordHandler(func(context.Context, *project) (bool, error) { return true, nil }).
+			AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[struct{}]) error { return nil }),
+	} {
+		err := startupError(filament.NewPanel("reports").Pages().Resources(scopedProjects().API(true).Actions(action)))
+		if err == nil || !strings.Contains(err.Error(), "`ResultSchema()`") {
+			t.Fatalf("got %v for %s, want a ResultSchema error", err, name)
+		}
 	}
 }

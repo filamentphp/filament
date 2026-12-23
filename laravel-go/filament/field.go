@@ -275,6 +275,7 @@ type fieldSettings struct {
 	relationship             *relationshipSetting
 	relationshipBinding      relationshipBinding
 	orderColumn              string
+	input                    inputHooks
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -393,6 +394,9 @@ func init() {
 		if !settings.hasLabel {
 			settings.label = fixed(defaultLabel(name))
 		}
+	}
+	fields.DescribeInputUsing = func(field any, schema func(bool) map[string]any, requiresValue, fills func() bool) {
+		field.(Field).base().input = inputHooks{schema: schema, requiresValue: requiresValue, fills: fills}
 	}
 }
 
@@ -933,6 +937,68 @@ func (f *FieldBase[Self]) MaxItemsForProcessing[V int | func(ctx *Context) (int,
 }
 
 func (f *FieldBase[Self]) base() *fieldSettings { return &f.fieldSettings }
+
+// inputHooks describe a built-in field's input from its fixed settings. A nil
+// hook describes nothing, requires nothing beyond Required, or fills only
+// with [FieldBase.Default].
+type inputHooks struct {
+	schema        func(required bool) map[string]any
+	requiresValue func() bool
+	fills         func() bool
+}
+
+// inputDescription is how the API describes a field's input. A required field
+// must be present; a nullable one accepts null because it doesn't reject a
+// missing value.
+type inputDescription struct {
+	schema             map[string]any
+	required, nullable bool
+}
+
+// describeInput describes the value an API or agent sends for the field from
+// its fixed settings, so a setting from a callback or expression leaves the
+// value unrestricted. It returns false when the API ignores the field's value.
+// A field that rejects a missing value is required unless a default fills it,
+// and never accepts null.
+func (f *fieldSettings) describeInput() (inputDescription, bool) {
+	submitted, submittedFixed := f.submitted.Value()
+	hidden, hiddenFixed := f.hidden.Value()
+	disabled, disabledFixed := f.disabled.Value()
+	if (submittedFixed && !submitted) ||
+		(hiddenFixed && hidden && isFixed(f.submittedHidden, false)) ||
+		(disabledFixed && disabled && isFixed(f.submittedDisabled, false)) {
+		return inputDescription{}, false
+	}
+
+	rejectsMissing := isFixed(f.submitted, true) && isFixed(f.hidden, false) && isFixed(f.disabled, false) &&
+		(isFixed(f.required, true) || (f.input.requiresValue != nil && f.input.requiresValue()))
+	schema := map[string]any{}
+	if f.input.schema != nil {
+		schema = f.input.schema(rejectsMissing)
+	}
+
+	return inputDescription{schema: schema, required: rejectsMissing && !f.fillsMissing(), nullable: !rejectsMissing}, true
+}
+
+// fillsMissing reports whether a fill callback or a default that isn't blank,
+// or that a callback or expression supplies, fills a missing value.
+func (f *fieldSettings) fillsMissing() bool {
+	if f.fillUsing != nil {
+		return true
+	}
+	if f.input.fills != nil {
+		return f.input.fills()
+	}
+	value, fixed := f.fieldDefault.Value()
+
+	return f.hasDefault && (!fixed || fields.Fills(value))
+}
+
+func isFixed(setting Prop[bool], want bool) bool {
+	value, fixed := setting.Value()
+
+	return fixed && value == want
+}
 
 func (f *fieldSettings) fieldKey() string { return cmp.Or(f.key, f.name) }
 

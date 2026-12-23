@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::option_disabling::{DisableOptionWhen, OptionDisabling};
-use super::select::{boolean_text, submitted_choice};
+use super::select::{boolean_text, fixed_values, submitted_choice};
 use super::{
     BoxFuture, Field, FieldBase, FieldName, ResolvedField, SelectOption, SelectOptionLabel, to_text,
 };
@@ -336,6 +336,17 @@ impl Field for Radio {
                 "The selected :attribute is invalid.",
             )))
         })
+    }
+
+    fn json_schema(&self, _: bool) -> Value {
+        let mut schema = json!({"type": "string"});
+        if let Some(values) = fixed_values(
+            self.options.value().map(Vec::as_slice),
+            self.boolean_labels.is_some(),
+        ) {
+            schema["enum"] = json!(values);
+        }
+        schema
     }
 
     fn validate(&self) -> Result<(), Vec<String>> {

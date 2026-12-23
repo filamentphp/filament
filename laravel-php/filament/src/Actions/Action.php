@@ -2,6 +2,7 @@
 
 namespace Filament\Actions;
 
+use ArrayObject;
 use Closure;
 use Filament\Actions\Concerns\HasActionReceipts;
 use Filament\Actions\Concerns\RunsActions;
@@ -632,8 +633,58 @@ class Action extends ActionTrigger
 
         if ($this->api !== null) {
             $this->api = clone $this->api;
-            $this->api->prepare($this->actionSchema);
+            $this->api->prepare($this->actionSchema, $this->isRetryable());
         }
+    }
+
+    /**
+     * The JSON Schema of the input inferred from the fixed settings of the action's fields, keyed by field name,
+     * or `null` unless they're a fixed, flat list. Every interface maps it to its own names and validates input separately.
+     *
+     * @return array{type: 'object', properties: array<string, mixed>, required: list<string>} | null
+     *
+     * @internal
+     */
+    public function getInputJsonSchema(): ?array
+    {
+        if ($this->actionSchema instanceof Closure) {
+            return null;
+        }
+
+        $properties = [];
+        $required = [];
+
+        foreach ($this->actionSchema?->getComponents() ?? [] as $field) {
+            if (! $field instanceof Field || $field->getType() === 'hidden' || $field->getItemSchema() !== null || str_contains($field->getName(), '.')) {
+                return null;
+            }
+
+            // The API accepts and ignores values that the field doesn't submit.
+            $input = $field->describeInput();
+
+            if ($input === null) {
+                continue;
+            }
+
+            $name = $field->getName();
+            $schema = $input['schema'];
+
+            if ($input['required']) {
+                $required[] = $name;
+            }
+
+            if ($input['nullable'] && isset($schema['type'])) {
+                $schema['type'] = in_array('null', (array) $schema['type'], true) ? $schema['type'] : [...(array) $schema['type'], 'null'];
+
+                if (is_array($schema['enum'] ?? null)) {
+                    $schema['enum'] = [...$schema['enum'], null];
+                }
+            }
+
+            $properties[$name] = ($schema === []) ? new ArrayObject : $schema;
+        }
+
+        return ['type' => 'object', 'properties' => $properties, 'required' => $required];
     }
 
     private function ensureRecordHandler(): void
@@ -872,6 +923,7 @@ class Action extends ActionTrigger
         $target = $record?->getKey();
         $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, &$accepted): ActionReceipt {
             $receipts = app(ActionReceipts::class);
+
             if ($receipt !== null) {
                 if (! $receipts->accept($receipt->id)) {
                     throw new LogicException('The action receipt was already resolved.');
@@ -898,6 +950,7 @@ class Action extends ActionTrigger
 
         try {
             $result = app()->call($handler, $arguments);
+
             if (($accepted !== null || ($result instanceof ActionReceipt && $result->outcome === 'accepted')) && $result !== $accepted) {
                 throw new LogicException('Return the receipt from `accept()` in the action handler.');
             }

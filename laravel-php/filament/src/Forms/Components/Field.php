@@ -656,6 +656,58 @@ abstract class Field extends Component implements RendersDisabledState
     }
 
     /**
+     * The JSON Schema of the value an API or agent sends for this field, without its presence or `null`. Uses only fixed settings,
+     * so a setting from a callback or expression leaves the value unrestricted. Describes nothing by default.
+     *
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function getJsonSchema(bool $isRequired): array
+    {
+        return [];
+    }
+
+    /**
+     * Describes the field's input from its fixed settings, or returns `null` when the API ignores its value.
+     * A field that rejects a missing value is required unless a default fills it, and never accepts `null`.
+     *
+     * @return array{schema: array<string, mixed>, required: bool, nullable: bool} | null
+     *
+     * @internal
+     */
+    public function describeInput(): ?array
+    {
+        $isSubmitted = static::fixedSetting($this->isSubmitted);
+        $isHidden = static::fixedSetting($this->isHidden);
+        $isDisabled = static::fixedSetting($this->isDisabled);
+
+        if (($isSubmitted === false)
+            || (($isHidden === true) && (static::fixedSetting($this->isSubmittedWhenHidden) === false))
+            || (($isDisabled === true) && (static::fixedSetting($this->isSubmittedWhenDisabled) === false))) {
+            return null;
+        }
+
+        $isRequired = ($isSubmitted === true) && ($isHidden === false) && ($isDisabled === false)
+            && ((static::fixedSetting($this->isRequired) === true) || $this->requiresValue());
+        $hasDefault = ($this->fillUsing !== null) || ! in_array($this->default, [null, '', []], true);
+
+        return ['schema' => $this->getJsonSchema($isRequired), 'required' => $isRequired && ! $hasDefault, 'nullable' => ! $isRequired];
+    }
+
+    /** Whether a fixed setting other than `required()` rejects a missing value. */
+    protected function requiresValue(): bool
+    {
+        return false;
+    }
+
+    /** Returns `null` for a setting that a callback or expression supplies. */
+    protected static function fixedSetting(mixed $setting): mixed
+    {
+        return ($setting instanceof Closure || $setting instanceof Expression) ? null : $setting;
+    }
+
+    /**
      * Checks that must also run for submitted server-protected values, such as reference authorization.
      * `$wireValue` preserves JSON objects for unchanged browser input and is `null` otherwise.
      *

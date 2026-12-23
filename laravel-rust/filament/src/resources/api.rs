@@ -20,7 +20,7 @@ use super::{
     AttributeName, IntoAttributeNames, InvalidSelection, Paginate, Record, RecordList, Resource,
     request_extension, request_user,
 };
-use crate::actions::Endpoint as ActionEndpoint;
+use crate::actions::Exposed;
 use crate::forms::BoxFuture;
 use crate::panel::Settings;
 use crate::tables::ResolveAccess;
@@ -289,6 +289,7 @@ type Describe<M, A> = for<'a> fn(
     &'a Resource<M, A>,
     &'a Context,
     &'a str,
+    String,
     Vec<(String, Endpoint)>,
 ) -> BoxFuture<'a, Map<String, Value>>;
 
@@ -330,10 +331,10 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                     resource.read(&user, context, endpoint).await
                 })
             },
-            |resource, context, panel, routes| {
+            |resource, context, panel, base, routes| {
                 Box::pin(async move {
                     let user = request_user(context.request()).await?;
-                    open_api::paths(resource, &user, context, panel, routes).await
+                    open_api::paths(resource, &user, context, panel, &base, routes).await
                 })
             },
         )
@@ -352,10 +353,10 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                     resource.read(access, context, endpoint).await
                 })
             },
-            |resource, context, panel, routes| {
+            |resource, context, panel, base, routes| {
                 Box::pin(async move {
                     let access = request_extension(context.request())?;
-                    open_api::paths(resource, access, context, panel, routes).await
+                    open_api::paths(resource, access, context, panel, &base, routes).await
                 })
             },
         )
@@ -525,8 +526,8 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
             let Some(endpoint) = &action.api else {
                 continue;
             };
-            let endpoint = Arc::clone(endpoint)
-                .downcast::<ActionEndpoint<M, A>>()
+            let exposed = Arc::clone(endpoint)
+                .downcast::<Exposed<M, A>>()
                 .expect("registered resource handler");
             let resource = Arc::clone(&self);
             let panel = Arc::clone(panel);
@@ -535,15 +536,12 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
             let access = api.access;
             let handle = move |request: Request| async move {
                 let context = Context::new(request, panel);
-                endpoint(&resource, &context, access, &action).await
+                (exposed.endpoint)(&resource, &context, access, &action).await
             };
             if has_results {
-                route.get(
-                    &format!("{base}/actions/{name}/results/{{requestId}}"),
-                    handle.clone(),
-                );
+                route.get(&action_results_path(&base, name), handle.clone());
             }
-            route.post(&format!("{base}/{{key}}/actions/{name}"), handle);
+            route.post(&action_path(&base, name), handle);
         }
         for (path, endpoint) in api.settings.routes(&base, self.list.is_some()) {
             let resource = Arc::clone(&self);
@@ -563,12 +561,22 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
         if let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) {
             let base = format!("{prefix}/{}", self.slug);
             let routes = api.settings.routes(&base, self.list.is_some());
-            if !routes.is_empty() {
-                return (api.describe)(self, context, panel, routes);
+            if !routes.is_empty() || self.actions.iter().any(|(_, action)| action.api.is_some()) {
+                return (api.describe)(self, context, panel, base, routes);
             }
         }
         Box::pin(async { Ok(Map::new()) })
     }
+}
+
+/// The route template that runs the action `name` on a record.
+fn action_path(base: &str, name: &str) -> String {
+    format!("{base}/{{key}}/actions/{name}")
+}
+
+/// The route template that reads a stored result of the action `name`.
+fn action_results_path(base: &str, name: &str) -> String {
+    format!("{base}/actions/{name}/results/{{requestId}}")
 }
 
 pub(crate) fn valid_segment(part: &str) -> bool {

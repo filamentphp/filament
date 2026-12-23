@@ -8,17 +8,18 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::ptr;
+use std::slice;
 use std::sync::Arc;
 use std::time::Duration;
 
 use laravel::validation::InvalidInput;
 use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::item_count::ItemCount;
 use super::option_disabling::OptionDisabling;
-use super::{Affixes, BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, to_text};
+use super::{Affixes, BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, fills, to_text};
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::Method;
@@ -1266,6 +1267,56 @@ impl Field for Select {
         })
     }
 
+    /// A fixed multiple select with a fixed minimum number of items rejects a missing value.
+    fn requires_value(&self) -> bool {
+        self.multiple.value() == Some(&true)
+            && self
+                .item_count
+                .min
+                .value()
+                .copied()
+                .flatten()
+                .is_some_and(|min| min > 0)
+    }
+
+    fn has_default(&self) -> bool {
+        self.default
+            .as_ref()
+            .is_some_and(|default| default.value().is_none_or(fills))
+    }
+
+    /// Lists fixed options unless the server searches or labels them. A required multiple
+    /// select needs at least one.
+    fn json_schema(&self, required: bool) -> Value {
+        let Some(&multiple) = self.multiple.value() else {
+            return json!({});
+        };
+        let mut value = json!({"type": "string"});
+        if self.search.is_none()
+            && self.get_option_labels.is_none()
+            && let Some(values) = fixed_values(
+                self.options.value().map(Vec::as_slice),
+                self.boolean_labels.is_some(),
+            )
+        {
+            value["enum"] = json!(values);
+        }
+        if !multiple {
+            return value;
+        }
+
+        let mut schema = json!({"type": "array", "items": value, "uniqueItems": true});
+        let min = self.item_count.min.value().copied().flatten().unwrap_or(0);
+        let min = min.max(u32::from(required));
+        if min > 0 {
+            schema["minItems"] = json!(min);
+        }
+        if let Some(max) = self.item_count.max.value().copied().flatten() {
+            schema["maxItems"] = json!(max);
+        }
+        schema
+    }
+
     /// Each chosen value becomes its enabled option's [`SelectOption::key`], or a bool for
     /// [`Select::boolean`]. It converts after validation, so rules compare the text the browser
     /// holds. A value that isn't an option's stays as it is.
@@ -1558,6 +1609,24 @@ fn enabled_labels(options: &[SelectOption]) -> HashMap<&str, &SelectOptionLabel>
     }
 
     labels
+}
+
+/// The distinct values of fixed options that aren't disabled, in order, or `None` when a callback
+/// or expression supplies them. Ignores `disable_option_when()` conditions, which may depend on
+/// the form.
+pub(super) fn fixed_values(options: Option<&[SelectOption]>, boolean: bool) -> Option<Vec<String>> {
+    if boolean {
+        return Some(vec!["1".to_owned(), "0".to_owned()]);
+    }
+    let mut seen = BTreeSet::new();
+    Some(
+        options?
+            .iter()
+            .flat_map(|option| option.options.as_deref().unwrap_or(slice::from_ref(option)))
+            .filter(|option| !option.disabled && seen.insert(option.value.as_str()))
+            .map(|option| option.value.clone())
+            .collect(),
+    )
 }
 
 /// The first [`MAX_LABELS`] distinct values, in order. The browser decides which values the

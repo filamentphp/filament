@@ -7,8 +7,12 @@ use laravel::model::Model;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{Endpoint, MEDIA_TYPE, is_json_api_attribute, is_json_api_member};
+use super::{
+    Endpoint, MEDIA_TYPE, action_path, action_results_path, is_json_api_attribute,
+    is_json_api_member,
+};
 use crate::Context;
+use crate::actions::{Action, Description, Exposed, REQUEST_ID_PATTERN};
 use crate::resources::filters::{BaseFilter, Filter, SelectFilter};
 use crate::resources::{Attributes, Registration, ResolvedList, Resource, SelectedField};
 
@@ -64,6 +68,29 @@ pub(crate) async fn document(
             }},
         }}},
     });
+    // Only actions use POST.
+    if paths.values().any(|item| item.get("post").is_some()) {
+        document["components"]["schemas"]["RejectedAction"] = json!({
+            "type": "object", "required": ["errors"],
+            "properties": {
+                "meta": {
+                    "type": "object", "required": ["outcome"],
+                    "properties": {"outcome": {"type": "string"}},
+                },
+                "errors": {
+                    "type": "array", "minItems": 1,
+                    "items": {
+                        "type": "object", "required": ["status"],
+                        "properties": {
+                            "status": {"type": "string"}, "code": {"type": "string"},
+                            "title": {"type": "string"}, "detail": {"type": "string"},
+                            "source": {"type": "object", "properties": {"pointer": {"type": "string"}}},
+                        },
+                    },
+                },
+            },
+        });
+    }
     document["paths"] = Value::Object(paths);
     // A tenant domain names the tenant in the host, so declare it as a server variable.
     if let Some(domain) = route.domain().or(tenant_domain) {
@@ -87,11 +114,12 @@ pub(crate) async fn document(
     Ok(document)
 }
 
-pub(super) async fn paths<M: Model + Serialize, A: Sync>(
+pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
     resource: &Resource<M, A>,
     access: &A,
     context: &Context,
     panel: &str,
+    base: &str,
     routes: Vec<(String, Endpoint)>,
 ) -> laravel::Result<Map<String, Value>> {
     let mut paths = Map::new();
@@ -101,17 +129,33 @@ pub(super) async fn paths<M: Model + Serialize, A: Sync>(
 
     let api = &resource.api.as_ref().expect("registered API").settings;
     let slug = &resource.slug;
+    let record_fields = || {
+        let only = api.record_fields::<M>()?;
+        let selected = Attributes::selected::<M>(
+            resource.readable_attributes(),
+            access,
+            only.as_deref(),
+            |_| false,
+        )?;
+        Ok::<_, laravel::Error>(selected.fields)
+    };
+    let properties = |fields: &[SelectedField<M>]| {
+        let mut properties = Map::new();
+        for field in fields {
+            let name = field.column.field;
+            if is_json_api_attribute(name) {
+                let schema = api.attribute_schemas.get(name).map_or_else(
+                    || inferred_schema(field.value_type),
+                    |(_, schema)| schema.clone(),
+                );
+                properties.insert(name.to_owned(), schema);
+            }
+        }
+        properties
+    };
     for (path, endpoint) in routes {
         let (operation, list, fields) = match endpoint {
-            Endpoint::Record => {
-                let selected = Attributes::selected::<M>(
-                    resource.readable_attributes(),
-                    access,
-                    api.record_fields::<M>()?.as_deref(),
-                    |_| false,
-                )?;
-                ("show".to_owned(), None, selected.fields)
-            }
+            Endpoint::Record => ("show".to_owned(), None, record_fields()?),
             Endpoint::List(name) => {
                 let mut query = resource.paginate(access).for_api(api);
                 let operation = if let Some(name) = name {
@@ -125,17 +169,7 @@ pub(super) async fn paths<M: Model + Serialize, A: Sync>(
                 (operation, Some(list), fields)
             }
         };
-        let mut properties = Map::new();
-        for field in &fields {
-            let name = field.column.field;
-            if is_json_api_attribute(name) {
-                let schema = api.attribute_schemas.get(name).map_or_else(
-                    || inferred_schema(field.value_type),
-                    |(_, schema)| schema.clone(),
-                );
-                properties.insert(name.to_owned(), schema);
-            }
-        }
+        let properties = properties(&fields);
         let is_list = list.is_some();
         let parameters =
             parameters(&path, slug, &properties, list, &fields, access, context).await?;
@@ -144,7 +178,134 @@ pub(super) async fn paths<M: Model + Serialize, A: Sync>(
         item["get"]["responses"] = responses(slug, &properties, is_list);
         paths.insert(path, item);
     }
+
+    for (name, action) in resource.actions.iter() {
+        let Some(exposed) = action
+            .api
+            .as_ref()
+            .and_then(|api| api.downcast_ref::<Exposed<M, A>>())
+        else {
+            continue;
+        };
+        let description = &exposed.description;
+        let stored = || {
+            let properties = properties(&record_fields()?);
+            Ok::<_, laravel::Error>(json!({
+                "type": "object", "properties": properties, "additionalProperties": false,
+            }))
+        };
+        let result = if action.retryable {
+            Some(stored()?)
+        } else {
+            action_result(description)
+        };
+        let accepts = action.result_guard.is_some();
+        let path = action_path(base, name);
+        let request = action_request(action, description, resource.version.is_some());
+        let mut item = json!({"post": {
+            "operationId": format!("{panel}.{slug}.actions.{name}"),
+            "parameters": path_parameters(&path),
+            "requestBody": {"required": true, "content": {(MEDIA_TYPE): {"schema": request}}},
+        }});
+        item["post"]["responses"] = action_responses(result.as_ref(), &["409", "422"], accepts);
+        paths.insert(path, item);
+
+        // Accepted work and retryable actions report the readable values they stored.
+        if accepts {
+            let path = action_results_path(base, name);
+            let mut parameters = path_parameters(&path);
+            parameters.last_mut().expect("request ID")["schema"] = request_id();
+            let mut item = json!({"get": {
+                "operationId": format!("{panel}.{slug}.results.{name}"),
+                "parameters": parameters,
+            }});
+            item["get"]["responses"] = action_responses(Some(&stored()?), &[], false);
+            paths.insert(path, item);
+        }
+    }
     Ok(paths)
+}
+
+/// Describes the `meta.result` of `result_using()`, or `None` without one.
+fn action_result(description: &Description) -> Option<Value> {
+    description.has_result_using.then(|| {
+        description
+            .result_schema
+            .clone()
+            .unwrap_or_else(|| json!({}))
+    })
+}
+
+fn request_id() -> Value {
+    json!({"type": "string", "pattern": REQUEST_ID_PATTERN, "not": {"enum": [".", ".."]}})
+}
+
+fn action_request(action: &Action, description: &Description, has_read_identifier: bool) -> Value {
+    let mut properties = json!({"input": description.input(action)});
+    let mut required = vec!["input"];
+    if has_read_identifier {
+        properties["readIdentifier"] = json!({"type": "string"});
+        if action.requires_read_identifier {
+            required.push("readIdentifier");
+        }
+    }
+    if action.retryable {
+        properties["requestId"] = request_id();
+        required.push("requestId");
+    }
+    json!({
+        "type": "object", "required": ["meta"], "additionalProperties": false,
+        "properties": {"meta": {
+            "type": "object", "required": required, "additionalProperties": false,
+            "properties": properties,
+        }},
+    })
+}
+
+fn action_responses(result: Option<&Value>, rejections: &[&str], accepts: bool) -> Value {
+    let mut meta = json!({"outcome": {"type": "string"}, "message": {"type": "string"}});
+    if let Some(result) = result {
+        meta["result"] = result.clone();
+    }
+    let schema = json!({
+        "type": "object", "required": ["meta"],
+        "properties": {"meta": {"type": "object", "required": ["outcome"], "properties": meta}},
+    });
+    let mut responses = json!({"200": {
+        "description": "Read meta.outcome before meta.result.",
+        "content": {(MEDIA_TYPE): {"schema": schema}},
+    }});
+    if accepts {
+        responses["202"] = json!({
+            "description": "Check the request ID for the outcome of background work.",
+            "content": {(MEDIA_TYPE): {"schema": {
+                "type": "object", "required": ["meta"],
+                "properties": {"meta": {
+                    "type": "object", "required": ["outcome", "requestId"],
+                    "properties": {
+                        "outcome": {"type": "string", "const": "accepted"},
+                        "requestId": request_id(),
+                    },
+                }},
+            }}},
+        });
+    }
+    let statuses = ["400", "401", "403", "404", "406"]
+        .iter()
+        .chain(rejections)
+        .chain(&["415", "500", "default"]);
+    for &status in statuses {
+        let component = if status == "500" || rejections.contains(&status) {
+            "RejectedAction"
+        } else {
+            "Errors"
+        };
+        responses[status] = json!({
+            "description": description(status),
+            "content": {(MEDIA_TYPE): {"schema": {"$ref": format!("#/components/schemas/{component}")}}},
+        });
+    }
+    responses
 }
 
 fn inferred_schema(value_type: Option<TypeId>) -> Value {
@@ -247,16 +408,7 @@ async fn parameters<M: Model, A>(
     access: &A,
     context: &Context,
 ) -> laravel::Result<Vec<Value>> {
-    let mut parameters = Vec::new();
-    for (name, _) in path
-        .split('{')
-        .skip(1)
-        .filter_map(|part| part.split_once('}'))
-    {
-        parameters.push(json!({
-            "name": name, "in": "path", "required": true, "schema": {"type": "string"},
-        }));
-    }
+    let mut parameters = path_parameters(path);
     if !properties.is_empty() {
         parameters.push(json!({
             "name": format!("fields[{slug}]"), "in": "query", "style": "form",
@@ -351,6 +503,16 @@ fn page_parameters(parameters: &mut Vec<Value>, options: &[u64], default_size: u
     }
 }
 
+fn path_parameters(path: &str) -> Vec<Value> {
+    path.split('{')
+        .skip(1)
+        .filter_map(|part| part.split_once('}'))
+        .map(|(name, _)| {
+            json!({"name": name, "in": "path", "required": true, "schema": {"type": "string"}})
+        })
+        .collect()
+}
+
 fn responses(slug: &str, properties: &Map<String, Value>, list: bool) -> Value {
     let record = json!({
         "type": "object", "required": ["type", "id", "attributes"],
@@ -380,15 +542,22 @@ fn responses(slug: &str, properties: &Map<String, Value>, list: bool) -> Value {
     let mut responses =
         json!({"200": {"description": "OK", "content": {(MEDIA_TYPE): {"schema": schema}}}});
     for status in ["400", "401", "403", "404", "406", "415", "default"] {
-        let description = status
-            .parse::<StatusCode>()
-            .ok()
-            .and_then(|status| status.canonical_reason())
-            .unwrap_or("Error");
         responses[status] = json!({
-            "description": description,
+            "description": description(status),
             "content": {(MEDIA_TYPE): {"schema": {"$ref": "#/components/schemas/Errors"}}},
         });
     }
     responses
+}
+
+fn description(status: &str) -> &'static str {
+    // Laravel PHP names 422 as RFC 9110 does.
+    if status == "422" {
+        return "Unprocessable Content";
+    }
+    status
+        .parse::<StatusCode>()
+        .ok()
+        .and_then(|status| status.canonical_reason())
+        .unwrap_or("Error")
 }

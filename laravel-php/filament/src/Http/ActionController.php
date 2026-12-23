@@ -80,7 +80,7 @@ class ActionController
                 abort(400);
             }
 
-            $input[$field] = $value;
+            $input[$field] = static::toArrays($value);
         }
 
         $context = app(Context::class, ['request' => $request]);
@@ -133,6 +133,12 @@ class ActionController
         } catch (Throwable $exception) {
             return $this->unknown($exception);
         }
+    }
+
+    /** Converts nested objects to arrays, as in Laravel's JSON requests, so validation rules can reach them. */
+    protected static function toArrays(mixed $value): mixed
+    {
+        return ($value instanceof stdClass || is_array($value)) ? array_map(static::toArrays(...), (array) $value) : $value;
     }
 
     /** @param list<string> | null $only */
