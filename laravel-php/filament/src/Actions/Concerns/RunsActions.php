@@ -244,6 +244,7 @@ trait RunsActions
         $run = static function (self $action) use ($context, $arguments, $parameters, $receipt, $target, &$started, &$handlerResult): mixed {
             $parameters['action'] = $action;
             $isShared = $action->handler !== null;
+
             if ($isShared && $action instanceof ResourceAction) {
                 $result = $handlerResult = $action->invokeHandler($target, $parameters['data'], $context, $receipt, $started);
             } else {

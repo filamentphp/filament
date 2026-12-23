@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Facades\DB;
+use LogicException;
 
 class Project extends Model
 {
@@ -136,7 +137,7 @@ it('checks the current version, permission and query before any hook', function 
         ->readIdentifierUsing(static fn (Project $record): string => $record->status)
         ->authorizeDeleteUsing(static fn (Project $record): bool => $record->status === 'open')
         ->modifyQueryUsing(static fn (Builder $query) => $query->where('status', '!=', 'private'))
-        ->getAction('delete')->before(static fn () => throw new \LogicException);
+        ->getAction('delete')->before(static fn () => throw new LogicException);
 
     Project::query()->update(['status' => 'closed']);
     expect(static fn () => $delete->run(1, readIdentifier: 'open'))->toThrow(StaleRecord::class)
