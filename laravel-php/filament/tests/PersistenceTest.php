@@ -639,18 +639,18 @@ it('compares numeric input after a browser round trip', function (): void {
     expect($post->fresh()->subtitle)->toBe('12.00')->and($post->fresh()->title)->toBe('Mine');
 });
 
-it('saves a key-value map as ordered rows and keeps concurrent changes to untouched rows', function (): void {
-    $post = PersistedPost::create(['title' => 'Original', 'notes' => ['size' => 'L', 'count' => 5]]);
+it('saves a key-value field as a map in row order and keeps concurrent changes to untouched rows', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'notes' => ['size' => 'L', 'og.count' => 5]]);
     registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
         TextInput::make('title'), KeyValue::make('notes'),
     ]));
     $form = loadPersistenceForm();
     $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'notes.0.value' => 'XL']])
         ->assertOk()->assertJsonStructure(['submitted']);
-    expect($post->fresh()->notes)->toBe([['key' => 'size', 'value' => 'XL'], ['key' => 'count', 'value' => 5]]);
+    expect($post->fresh()->notes)->toBe(['size' => 'XL', 'og.count' => 5]);
 
     $form = loadPersistenceForm();
-    $saved = [['key' => 'size', 'value' => 'S']];
+    $saved = ['size' => 'S'];
     $post->fresh()->update(['notes' => $saved]);
     $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'title' => 'Mine']])
         ->assertOk()->assertJsonStructure(['submitted']);

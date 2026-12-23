@@ -1857,6 +1857,7 @@ class Form extends Component
         $leftOut = [];
         $unvalidated = [];
         $itemPaths = [];
+        $mapPaths = [];
         $itemIdentities = [];
         $outsideItem = [];
 
@@ -2032,7 +2033,7 @@ class Form extends Component
             }
         }
 
-        // Components can share a state path. Project its keyed rows to a list only once, after all descendants.
+        // Components can share a state path. Project its keyed rows to a list or map only once, after all descendants.
         foreach (array_reverse($collections) as $entries) {
             $path = $entries[0]->path;
             /** @var Field $field */
@@ -2050,6 +2051,22 @@ class Form extends Component
             if (($name = $field->getSimpleItem()) !== null) {
                 $items = array_map(static fn (array $item): mixed => Arr::get($item, $name), $items);
             }
+            $namedPaths = [];
+
+            if (($mapItem = $field->getMapItem()) !== null) {
+                [$keyName, $valueName] = $mapItem;
+                $items = [];
+
+                foreach ($keyed as $itemKey => $item) {
+                    $mapKey = Arr::get($item, $keyName);
+
+                    // An unvalidated key can hold anything.
+                    if ((is_string($mapKey) && $mapKey !== '') || is_int($mapKey) || is_float($mapKey)) {
+                        $items[(string) $mapKey] = Arr::get($item, $valueName);
+                        $namedPaths[(string) $mapKey] = $itemKey . '.' . $valueName;
+                    }
+                }
+            }
             $transformed = $items;
             $canMap = true;
 
@@ -2057,7 +2074,7 @@ class Form extends Component
                 /** @var Field $field */
                 $field = $entry->component;
                 $transformed = $field->submitValue($entry->context($context, $state), $transformed);
-                $canMap = $canMap && $field->getSimpleItem() === $name && $transformed === $items;
+                $canMap = $canMap && $field->getSimpleItem() === $name && $field->getMapItem() === $mapItem && $transformed === $items;
             }
 
             if ($transformed !== $items && $context->editSnapshot?->changesCheckedItems($entries[0], $state, $items, $transformed)) {
@@ -2066,7 +2083,9 @@ class Form extends Component
             $values->set($path, $transformed);
 
             // A collection transform can reorder or replace items, even when the count stays the same.
-            if ($canMap) {
+            if ($canMap && $mapItem !== null) {
+                $mapPaths[$path] = $namedPaths;
+            } elseif ($canMap) {
                 $itemPaths[$path] = array_map(static fn (string | int $key): string => (string) $key . ($name === null ? '' : '.' . $name), array_keys($keyed));
             }
         }
@@ -2122,7 +2141,7 @@ class Form extends Component
                 throw $exception;
             }
 
-            return $this->validationErrors($exception, $itemPaths);
+            return $this->validationErrors($exception, $itemPaths, $mapPaths);
         }
 
         return [];
@@ -2130,9 +2149,10 @@ class Form extends Component
 
     /**
      * @param  array<string, list<string>>  $itemPaths
+     * @param  array<string, array<array-key, string>>  $mapPaths
      * @return array{errors?: object, formErrors?: list<string>}
      */
-    private function validationErrors(ValidationException $exception, array $itemPaths): array
+    private function validationErrors(ValidationException $exception, array $itemPaths = [], array $mapPaths = []): array
     {
         $messages = $exception->validator->errors();
 
@@ -2144,7 +2164,7 @@ class Form extends Component
         $formErrors = [];
 
         foreach ($messages->keys() as $path) {
-            $fieldPath = $this->submittedErrorPath((string) $path, $itemPaths);
+            $fieldPath = $this->submittedErrorPath((string) $path, $itemPaths, $mapPaths);
 
             if ($fieldPath === null) {
                 $formErrors[] = $messages->first($path);
@@ -2159,12 +2179,23 @@ class Form extends Component
         ];
     }
 
-    /** @param array<string, list<string>> $itemPaths */
-    private function submittedErrorPath(string $path, array $itemPaths): ?string
+    /**
+     * @param  array<string, list<string>>  $itemPaths
+     * @param  array<string, array<array-key, string>>  $mapPaths
+     */
+    private function submittedErrorPath(string $path, array $itemPaths, array $mapPaths): ?string
     {
         $resolved = '';
+        $segments = explode('.', $path);
 
-        foreach (explode('.', $path) as $segment) {
+        foreach ($segments as $position => $segment) {
+            if (isset($mapPaths[$resolved])) {
+                // The rest of the path is one key, which can contain dots.
+                $valuePath = $mapPaths[$resolved][implode('.', array_slice($segments, $position))] ?? null;
+
+                return $valuePath === null ? null : $resolved . '.' . $valuePath;
+            }
+
             if (isset($itemPaths[$resolved])) {
                 $index = (int) $segment;
 

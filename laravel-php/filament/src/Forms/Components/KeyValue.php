@@ -187,6 +187,11 @@ class KeyValue extends Field
         ]);
     }
 
+    public function getMapItem(): array
+    {
+        return ['key', 'value'];
+    }
+
     /** Fully blank rows, such as the one a new field starts with, aren't submitted. */
     public function shouldSubmitItem(array $item): bool
     {

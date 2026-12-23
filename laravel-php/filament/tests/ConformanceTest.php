@@ -1100,8 +1100,9 @@ class ConformanceFixture
             Form::make('rejected')->schema([
                 Repeater::make('products')->defaultItems(0)->schema([KeyValue::make('meta')]),
             ])->submitUsing(static fn (): never => throw ValidationException::withMessages([
-                'products.0.meta.1.key' => 'Reserved.',
-                'products.0.meta.2.key' => 'Unknown row.',
+                'products.0.meta.b' => 'Reserved.',
+                'products.0.meta.og.title' => 'Too long.',
+                'products.0.meta.1' => 'Unknown key.',
             ])),
             static::recordingForm('nested', [
                 Repeater::make('products')->schema([

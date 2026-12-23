@@ -122,7 +122,19 @@ abstract class Field extends Component implements RendersDisabledState
     }
 
     /**
-     * Whether one item belongs in the submitted list, for a field with an item schema. `$item` holds the values its fields
+     * The names of the two fields each item holds, its key and its value, for a field with an item schema that submits a
+     * map, such as a key-value field, or `null` for a list. The form leaves out items without a key, the last item with a
+     * key wins, and a handler's error for a key belongs to that item's value.
+     *
+     * @return array{string, string} | null
+     */
+    public function getMapItem(): ?array
+    {
+        return null;
+    }
+
+    /**
+     * Whether one item belongs in the submitted value, for a field with an item schema. `$item` holds the values its fields
      * submit. The form leaves out the others and still maps a handler's errors to the right items.
      *
      * @param  array<array-key, mixed>  $item

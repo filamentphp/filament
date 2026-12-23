@@ -272,7 +272,7 @@ class EditSnapshot
         return $path;
     }
 
-    /** @param list<mixed> $items */
+    /** @param array<array-key, mixed> $items */
     public function changesCheckedItems(ResolvedComponent $entry, FormState $state, array $items, mixed $transformed): bool
     {
         $path = self::canonical($entry, $state);
