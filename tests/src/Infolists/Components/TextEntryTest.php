@@ -16,6 +16,7 @@ use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Filament\Support\Contracts\HasLabel;
 use Filament\Support\Enums\TextSize;
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
@@ -166,6 +167,32 @@ it('keeps the decimal places of `numeric()` formatted state with custom separato
         ->and(TextEntry::make('cost')->numeric(thousandsSeparator: ' ', maxDecimalPlaces: 1)->container($container)->formatState('1234.56'))->toBe('1 234.6')
         ->and(TextEntry::make('cost')->numeric(decimalPlaces: 2, decimalSeparator: ',', thousandsSeparator: '.')->container($container)->formatState(1234.5))->toBe('1.234,50');
 });
+
+it('uses the default Filament timezone when displaying only the time of a timestamp', function (string $method, string $format): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->{$method}($format)->formatState('2025-01-15T01:30:45+00:00'))
+        ->toBe('20:30:45');
+})->with([
+    'PHP time format' => ['time', 'H:i:s'],
+    'ISO time format' => ['isoTime', 'HH:mm:ss'],
+]);
+
+it('keeps the app timezone when date formatting replaces time formatting', function (string $timeMethod, string $timeFormat, string $dateMethod, string $dateFormat): void {
+    config(['app.timezone' => 'UTC']);
+    FilamentTimezone::set('America/New_York');
+
+    $component = TextEntry::make('created_at')->container(Schema::make(Livewire::make())->record(new Post));
+
+    expect($component->{$timeMethod}($timeFormat)->{$dateMethod}($dateFormat)->formatState('2025-01-15T01:30:45+00:00'))
+        ->toBe('2025-01-15');
+})->with([
+    'PHP date format' => ['time', 'H:i:s', 'date', 'Y-m-d'],
+    'ISO date format' => ['isoTime', 'HH:mm:ss', 'isoDate', 'YYYY-MM-DD'],
+]);
 
 it('uses the displayed collapsed-list state for the clipboard', function (): void {
     $entry = TextEntry::make('items')
