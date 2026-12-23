@@ -259,7 +259,7 @@ Panel::new("account")
 
 Only add fields users may edit on their own account. Keep the email address and password unchanged during submission. The built-in profile operation rejects transformations of either value.
 
-To [replace the layout](#customizing-the-page-layout), include the `form` and `status` components in your `content()` schema.
+To [replace the layout](#customizing-the-page-layout), include the `form` component in your `content()` schema.
 
 ### Redirecting after a profile update
 
@@ -431,13 +431,13 @@ fn customize_password_reset(panel: Panel<User>) -> Panel<User> {
 
 Bind `dyn PasswordRecovery` to your implementation in Laravel's service container. Your handler receives validated form data and takes responsibility for the operation, including checking panel access before sending a link or signing a user in.
 
-Filament keeps the panel's routes and redirects and skips the built-in success message. Return an [`InvalidInput`](../forms/overview#returning-validation-errors-from-the-submit-handler) error to display errors. The handler's return value doesn't change the redirect.
+Filament keeps the panel's routes and redirects and skips the built-in success notification. Return an [`InvalidInput`](../forms/overview#returning-validation-errors-from-the-submit-handler) error to display errors. The handler's return value doesn't change the redirect.
 
 ### Customizing the page layout
 
 Authentication pages use the [simple page](pages#using-a-simple-page) layout. By default, a [centered schema](../schemas/layouts#centering-a-schema) limits the card to `Width::Medium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
 
-Return a schema from `form()` to choose the fields. Use `content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), form and status text. Include `status` to display messages such as the password reset confirmation. It stays hidden when there is no message.
+Return a schema from `form()` to choose the fields. Use `content()` to arrange the [header](../schemas/layouts#adding-a-simple-header) and form.
 
 This example puts the header above the [section](../schemas/sections) and leaves half the screen for a photo on larger screens:
 
@@ -461,7 +461,7 @@ Panel::new("projects")
                     .revealable(false),
             )
         })
-        .content(|header, form, status| {
+        .content(|header, form| {
             Schema::new([
                 Center::new()
                     .max_width(Width::Medium)
@@ -472,7 +472,6 @@ Panel::new("projects")
                             .schema((
                                 Text::new("Sign in to view your projects."),
                                 form.submit_action_label("Continue"),
-                                status,
                             )),
                     )),
             ])
@@ -493,7 +492,7 @@ Add the decorative photo to the second column in your [theme](themes):
 }
 ```
 
-To remove the card, place `form` directly in `Center`. The form uses your `form()` schema and keeps its original submission route.
+To remove the card, place `form` directly in `Center`. The form uses your `form()` schema and keeps its original submission route. Messages such as a successful password reset appear as [notifications](../notifications/overview), whatever the layout.
 
 Use `title()` to set the browser title. The heading defaults to the title, as does the submit label on login and registration pages. You may use `header()` and `submit_action_label()` without changing the layout.
 
@@ -520,7 +519,7 @@ use crate::models::User;
 
 fn customize_prompt(panel: Panel<User>) -> Panel<User> {
     panel.email_verification_page(|page| {
-        page.content(|header, resend, status| (header, resend.label("Send again"), status))
+        page.content(|header, resend| (header, resend.label("Send again")))
     })
 }
 ```

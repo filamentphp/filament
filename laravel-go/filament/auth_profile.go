@@ -118,7 +118,7 @@ func (a *PanelLogin[U]) buildProfilePage(brand string) authScreen {
 	}
 	if !a.simpleProfilePage {
 		profile.page.simple = false
-		profile.Section = NewSection("").Schema(NewSchema(profile.Form, profile.Status))
+		profile.Section = NewSection("").Schema(NewSchema(profile.Form))
 		profile.Content(NewSchema(profile.Section))
 	}
 	mapping := NewModelPersistence[U]().AuthorizeUsing(func(ctx *Context, operation PersistenceOperation) error {
@@ -429,7 +429,7 @@ func (a *PanelLogin[U]) afterProfileSave(ctx *Context) error {
 		}
 		ctx.Request().Session().DestroyOtherSessions(auth.ID(ctx))
 	}
-	status := "Saved"
+	notification := NewNotification().Title("Saved").Success()
 	if change := save.emailChange; change.Version != 0 {
 		// An outer transaction may commit after the HTTP request has ended.
 		committed, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
@@ -443,14 +443,15 @@ func (a *PanelLogin[U]) afterProfileSave(ctx *Context) error {
 			if err := a.sendEmailChange(committed, user, change); err != nil {
 				return err
 			}
-			status = "Check your new email address to confirm the change."
+			notification = NewNotification().
+				Title("Email address change request sent").
+				Body("A request to change your email address has been sent to " + change.NewEmail + ". Please check your email to verify the change.").
+				Success()
 		} else if a.verification {
 			if err := a.sendVerification(ctx.Request().WithContext(committed), user); err != nil {
 				return err
 			}
 		}
 	}
-	ctx.Request().Session().Flash(a.sessionKey("status"), status)
-
-	return nil
+	return notification.Send(ctx.Request())
 }

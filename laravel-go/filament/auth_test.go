@@ -169,7 +169,6 @@ func TestLogoutActionsRequireAURLWithoutSurfaces(t *testing.T) {
 const (
 	authHeader = "page.schema.0.schema.0.schema.0"
 	authForm   = "page.schema.0.schema.0.schema.1"
-	authStatus = "page.schema.0.schema.0.schema.2"
 )
 
 func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.T) {
@@ -193,7 +192,7 @@ func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.
 	}).EmailVerificationPage(func(page *filament.EmailVerificationPage) {
 		page.Header.Heading("Confirm your address")
 		page.ResendAction.Label("Send again")
-		page.Title("Verification").Content(filament.NewSchema(page.Header, page.ResendAction, page.Status))
+		page.Title("Verification").Content(filament.NewSchema(page.Header, page.ResendAction))
 	})
 	client := newClient(t, panel.Path("work")).WithoutRedirects()
 	emails := mailtest.New(client)
@@ -220,7 +219,7 @@ func TestAccountPagesInheritTitlesAndKeepExplicitLabelsInEitherOrder(t *testing.
 	client.Get("/work/email-verification/prompt").AssertProp("page.title", "Verification").
 		AssertProp("page.schema.0.props.heading", "Confirm your address").
 		AssertProp("page.schema.1.props.label", "Send again").
-		AssertProp("page.schema.2", map[string]any{"type": "text", "hidden": true, "props": map[string]any{}}).
+		AssertPropMissing("page.schema.2").
 		AssertProp("panel.actions.0.props.url", "/work/logout").AssertProp("panel.actions.0.props.postToUrl", true).
 		AssertProp("panel.actions.0.props.label", "Leave workspace").AssertProp("panel.actions.0.props.color", "danger")
 }
@@ -280,11 +279,11 @@ func TestAccountVerificationCanBeOptionalAndStillSendLinks(t *testing.T) {
 	client.Get("/required/dashboard").AssertRedirect("/required/email-verification/prompt")
 	client.Get("/staff/dashboard").AssertRedirect("/staff/email-verification/prompt")
 	resend := call("resend", "action", nil, nil)
-	client.PostJSON("/staff/email-verification/prompt", resend).AssertOK().AssertSessionMissing("filament.staff.status")
+	client.PostJSON("/staff/email-verification/prompt", resend).AssertOK().AssertSessionMissing("filament.notifications")
 	client.Get("/projects/email-verification/prompt").AssertOK().AssertProp(authForm+".key", "resend").
 		AssertProp(authForm+".props.action.method", "action").
 		AssertProp(authForm+".props.successNotificationTitle", "A new verification link has been sent.")
-	client.PostJSON("/projects/email-verification/prompt", resend).AssertOK().AssertSessionMissing("filament.projects.status")
+	client.PostJSON("/projects/email-verification/prompt", resend).AssertOK().AssertSessionMissing("filament.notifications")
 	emails.AssertQueuedTimes[auth.VerificationEmail](2)
 	link, err := url.Parse(emails.Queued[auth.VerificationEmail]()[0].Mailable.URL)
 	if err != nil {
@@ -577,9 +576,9 @@ func TestAccountResetHandlersReplaceBothOperationsWithoutFlashingSuccess(t *test
 		page.Form.Schema(filament.NewSchema(page.Email)).SubmitUsing(record)
 	})).WithoutRedirects()
 	client.Post("/projects/password-reset/request", url.Values{"email": {"asha@example.com"}}).
-		AssertRedirect("/projects/password-reset/request").AssertSessionMissing("filament.projects.status")
+		AssertRedirect("/projects/password-reset/request").AssertSessionMissing("filament.notifications")
 	client.Post("/projects/password-reset/reset", url.Values{"email": {"ben@example.com"}, "token": {"example"}}).
-		AssertRedirect("/projects/login").AssertSessionMissing("filament.projects.status").AssertGuest()
+		AssertRedirect("/projects/login").AssertSessionMissing("filament.notifications").AssertGuest()
 	assertJSONEqual(t, submissions, []map[string]any{{"email": "asha@example.com"}, {"email": "ben@example.com"}})
 }
 
@@ -686,15 +685,16 @@ func TestOnlyTheRequestingPanelCanApproveItsRegistrationVerificationAndReset(t *
 
 	request := url.Values{"email": form["email"]}
 	client.Post("/staff/password-reset/request", request).AssertRedirect("/staff/password-reset/request")
+	// A denied account sees the same popup as anyone else.
+	assertNotified(t, client, "/staff/password-reset/request", "success: We have emailed your password reset link.")
 	emails.AssertQueuedTimes[auth.ResetPasswordEmail](0)
-	client.Post("/account/password-reset/request", request).AssertRedirect("/account/password-reset/request").
-		AssertSessionHas("filament.account.status", "If your account exists, we’ve emailed you a password reset link.")
-	client.Get("/account/password-reset/request").AssertPropMissing("page.status").
-		AssertProp(authForm+".type", "form").
-		AssertProp(authStatus+".type", "text").AssertProp(authStatus+".props.extraAttributes.role", "status").
-		AssertProp(authStatus+".props.content", "If your account exists, we’ve emailed you a password reset link.")
+	client.Post("/account/password-reset/request", request).AssertRedirect("/account/password-reset/request")
 	client.Get("/account/password-reset/request").AssertProp(authForm+".type", "form").
-		AssertProp(authStatus, map[string]any{"type": "text", "hidden": true, "props": map[string]any{}})
+		AssertPropMissing("page.schema.0.schema.0.schema.2").AssertFlashMissing("filamentNotifications.1").
+		AssertFlash("filamentNotifications.0.title", "We have emailed your password reset link.").
+		AssertFlash("filamentNotifications.0.body", "If your account doesn't exist, you will not receive the email.").
+		AssertFlash("filamentNotifications.0.status", "success")
+	client.Get("/account/password-reset/request").AssertFlashMissing("filamentNotifications")
 	emails.AssertQueuedTimes[auth.ResetPasswordEmail](1)
 	link, err = url.Parse(emails.Queued[auth.ResetPasswordEmail]()[0].Mailable.URL)
 	if err != nil {
@@ -715,8 +715,8 @@ func TestOnlyTheRequestingPanelCanApproveItsRegistrationVerificationAndReset(t *
 	client.Post("/account/password-reset/reset?token="+url.QueryEscape(token), form).AssertInvalid("token").AssertGuest()
 	reset := url.Values{"email": form["email"], "token": {token}, "password": {"replacement password"}, "password_confirmation": {"replacement password"}}
 	client.Post("/staff/password-reset/reset", reset).AssertForbidden().AssertGuest()
-	client.Post("/account/password-reset/reset", reset).AssertRedirect("/account/login").AssertGuest().
-		AssertSessionHas("filament.account.status", "Your password has been reset.")
+	client.Post("/account/password-reset/reset", reset).AssertRedirect("/account/login").AssertGuest()
+	assertNotified(t, client, "/account/login", "success: Your password has been reset.")
 	client.Post("/account/password-reset/reset", reset).AssertInvalid("email")
 	client.Post("/account/login", form).AssertInvalid("email").AssertGuest()
 	client.Post("/account/login", reset).AssertAuthenticated()

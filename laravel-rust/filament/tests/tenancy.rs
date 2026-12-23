@@ -520,7 +520,9 @@ async fn profile_tabs_cannot_be_replayed_against_another_tenant_or_after_revocat
     .assert_not_found();
     post(&south, &member())
         .await
-        .assert_redirect_to("/app/changed/profile?tab=details&tag=a%20b");
+        .assert_redirect_to("/app/changed/profile?tab=details&tag=a%20b")
+        .assert_session_has("filament.notifications.0.title", "Saved")
+        .assert_session_has("filament.notifications.0.status", "success");
     app.assert_database_has("organizations", json!({"id":1,"handle":"north"}))
         .await;
     app.assert_database_has("organizations", json!({"id":2,"handle":"changed"}))

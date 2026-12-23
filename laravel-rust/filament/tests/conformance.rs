@@ -5432,7 +5432,7 @@ fn projects() -> Panel<User> {
                     Ok(())
                 })
             })
-            .content(|header, form, _| {
+            .content(|header, form| {
                 Schema::new((
                     header.heading("Welcome back"),
                     Section::new("").schema((

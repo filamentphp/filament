@@ -11,6 +11,7 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Persistence\Operation;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
@@ -65,7 +66,7 @@ class EditProfile extends AuthFormPage
         }
 
         return $schema->components([
-            Section::make()->schema([$this->getFormContentComponent(), $this->getStatusComponent()]),
+            Section::make()->schema([$this->getFormContentComponent()]),
         ]);
     }
 
@@ -202,7 +203,11 @@ class EditProfile extends AuthFormPage
                         }
 
                         if ($pendingEmail !== null) {
-                            $this->flashStatus('Check your new email address to confirm the change.');
+                            Notification::make()
+                                ->title('Email address change request sent')
+                                ->body("A request to change your email address has been sent to {$pendingEmail}. Please check your email to verify the change.")
+                                ->success()
+                                ->send();
 
                             return;
                         }
@@ -211,7 +216,7 @@ class EditProfile extends AuthFormPage
                             $this->sendEmailVerificationNotification($subject);
                         }
 
-                        $this->flashStatus('Saved');
+                        Notification::make()->title('Saved')->success()->send();
                     }),
             )
             ->submitAction(static fn (Action $action): Action => $action->keyBindings(['mod+s'])->resetFormAfterSubmit());

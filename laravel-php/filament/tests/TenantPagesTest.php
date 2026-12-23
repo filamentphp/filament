@@ -151,7 +151,7 @@ it('registers the first tenant and binds its profile separately from the persona
         ->assertJsonMissingPath('props.page.simple')
         ->assertJsonPath('props.page.schema.0.schema.0.props.state.name', 'North')
         ->json('props.page.methodsUrl');
-    $this->postJson($url, ['name' => 'New name', 'owner' => 99])->assertRedirect($path)->assertSessionHas('filament.app.status', 'Saved');
+    $this->postJson($url, ['name' => 'New name', 'owner' => 99])->assertRedirect($path)->assertNotified('Saved', 'success');
     $this->assertDatabaseHas('teams', ['name' => 'New name', 'owner' => 7]);
     $this->member->allowed = false;
     $this->get('/app')->assertNotFound();
@@ -212,7 +212,7 @@ it('runs application hooks before checking membership and redirecting with the s
     $this->postJson($url, ['name' => 'North'])->assertRedirect('/app/north/projects');
     $profile = $this->get('/app/north/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
     Team::updating(static fn (): bool => false);
-    $this->postJson($profile, ['name' => 'Changed'])->assertForbidden()->assertSessionMissing('filament.app.status');
+    $this->postJson($profile, ['name' => 'Changed'])->assertForbidden()->assertSessionMissing('filament.notifications');
     $this->assertDatabaseHas('teams', ['name' => 'North', 'owner' => 7]);
 });
 

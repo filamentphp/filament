@@ -23,6 +23,7 @@ use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -288,7 +289,7 @@ it('keeps the reset request redirect without sending a second link or showing th
     $this->post('/projects/password-reset/request', $this->credentials)
         ->assertRedirect('/projects/password-reset/request')
         ->assertSessionHas('recovery', ['email' => $this->credentials['email']])
-        ->assertSessionMissing('filament.projects.status');
+        ->assertSessionMissing('filament.notifications');
     Notification::assertNothingSent();
 });
 
@@ -407,6 +408,12 @@ it('uses the application password broker and checks panel access again on reset'
     $user = User::sole();
     $this->post('/account/logout');
     $this->post('/staff/password-reset/request', ['email' => $user->email])->assertRedirect('/staff/password-reset/request');
+    // A denied account sees the same popup as anyone else on the guest page.
+    expect(Arr::except($this->get('/staff/password-reset/request')->viewData('page')['flash']['filamentNotifications'][0], 'id'))->toBe([
+        'title' => 'We have emailed your password reset link.',
+        'body' => "If your account doesn't exist, you will not receive the email.",
+        'status' => 'success',
+    ]);
     $this->assertDatabaseCount('password_reset_tokens', 0);
     Notification::assertNotSentTo($user, ResetPassword::class);
     $this->post('/account/password-reset/request', ['email' => $user->email])->assertRedirect('/account/password-reset/request');
@@ -425,6 +432,8 @@ it('uses the application password broker and checks panel access again on reset'
         ->assertUnprocessable()->assertJsonValidationErrors('password');
     $this->post('/staff/password-reset/reset', $data)->assertForbidden();
     $this->post('/account/password-reset/reset', $data)->assertRedirect('/account/login');
+    expect(Arr::except($this->get('/account/login')->viewData('page')['flash']['filamentNotifications'][0], 'id'))
+        ->toBe(['title' => 'Your password has been reset.', 'status' => 'success']);
     expect(Hash::check($password, $user->refresh()->password))->toBeTrue();
     $this->post('/account/password-reset/reset', $data)->assertSessionHasErrors('email');
     $this->assertGuest();

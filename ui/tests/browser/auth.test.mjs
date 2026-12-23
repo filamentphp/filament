@@ -171,7 +171,7 @@ function account(
         ]),
     )
     if (address) state.email = address
-    const { token, status, schema, ...pageOptions } = options
+    const { token, notification, schema, ...pageOptions } = options
     if (token) {
         state.token = token
         fields.push(hidden('token'))
@@ -194,6 +194,13 @@ function account(
         component: 'filament/Page',
         url: `/admin/${route}`,
         version: null,
+        ...(notification && {
+            flash: {
+                filamentNotifications: [
+                    { id: notification, title: notification, status: 'success' },
+                ],
+            },
+        }),
         props: {
             panel: route === 'verifyEmail' ? authenticated : panel,
             page: {
@@ -217,17 +224,6 @@ function account(
                             ],
                         },
                     ]),
-                    ...(status
-                        ? [
-                              {
-                                  type: 'text',
-                                  props: {
-                                      content: status,
-                                      extraAttributes: { role: 'status' },
-                                  },
-                              },
-                          ]
-                        : []),
                 ],
                 methodsUrl: `/admin/${route}`,
                 ...pageOptions,
@@ -235,6 +231,12 @@ function account(
             errors,
         },
     }
+}
+
+function popup(page, title) {
+    return page
+        .getByRole('region', { name: 'Notifications' })
+        .getByRole('listitem', { name: title })
 }
 
 function documentResponse(page) {
@@ -837,12 +839,10 @@ test('direct submit actions reject method arguments and apply `resetFormAfterSub
         'button',
         'Add another',
         '/admin/register',
-        account('register', { ...options, status: 'Added.' }),
+        account('register', { ...options, notification: 'Added.' }),
         { name: 'Anonymous', passcode: password },
     )
-    await expect(page.getByRole('main').getByRole('status')).toHaveText(
-        'Added.',
-    )
+    await expect(popup(page, 'Added.')).toBeVisible()
     await expect(name).toHaveValue('Guest')
     await expect(address).toHaveValue(email)
     await expect(code).toHaveValue('')
@@ -855,12 +855,10 @@ test('direct submit actions reject method arguments and apply `resetFormAfterSub
         'button',
         'Add another',
         '/admin/register',
-        account('register', { ...options, status: 'Updated.' }),
+        account('register', { ...options, notification: 'Updated.' }),
         { email, name: 'Asha', passcode: password },
     )
-    await expect(page.getByRole('main').getByRole('status')).toHaveText(
-        'Updated.',
-    )
+    await expect(popup(page, 'Updated.')).toBeVisible()
     await expect(name).toHaveValue('Asha')
 })
 
@@ -1233,7 +1231,7 @@ test('a verification page without the resend form still offers sign-out', async 
     await expect(page.getByRole('heading')).toHaveText('Sign in')
 })
 
-test('the reset request submits only the email and announces the server status', async (context) => {
+test('the reset request submits only the email and announces the server notification', async (context) => {
     const passwordRequestUrl = '/admin/forgotPassword'
     const page = await start(context, account('login', { passwordRequestUrl }))
     await visit(
@@ -1249,10 +1247,13 @@ test('the reset request submits only the email and announces the server status',
         'button',
         'Send email',
         passwordRequestUrl,
-        account('forgotPassword', { status: 'Check your email.' }),
+        account('forgotPassword', { notification: 'Check your email.' }),
         { email },
     )
-    await expect(page.getByRole('status')).toHaveText('Check your email.')
+    await expect(popup(page, 'Check your email.')).toBeVisible()
+    await expect(page.locator('[aria-live="polite"]')).toContainText(
+        'Check your email.',
+    )
     await visit(page, 'link', 'Back to login', loginUrl, account('login'))
     await expect(page.getByRole('heading')).toHaveText('Sign in')
 })
@@ -1621,10 +1622,10 @@ test('account submit actions target their enclosing form or its key and respect 
             'button',
             name,
             loginUrl,
-            account('login', { ...options, status: name }),
+            account('login', { ...options, notification: name }),
             { email, password },
         )
-        await expect(page.getByRole('status')).toHaveText(name)
+        await expect(popup(page, name)).toBeVisible()
         await expect(secret).toHaveValue('')
     }
 })
@@ -1792,12 +1793,10 @@ test('confirming a login action submits the enclosing account form exactly once'
         'button',
         'Proceed',
         loginUrl,
-        account('login', { ...options, status: 'Submitted' }),
+        account('login', { ...options, notification: 'Submitted' }),
         { email, password, remember: false },
     )
-    await expect(page.getByRole('main').getByRole('status')).toHaveText(
-        'Submitted',
-    )
+    await expect(popup(page, 'Submitted')).toBeVisible()
     await expect(secret).toHaveValue('')
     expect(requests).toEqual([target, target])
 })
@@ -2007,7 +2006,7 @@ test('a sibling account action cannot resubmit while an Inertia response is pend
             headers: { 'X-Inertia': 'true' },
             json: account('forgotPassword', {
                 ...options,
-                status: `Sent ${requests.length}`,
+                notification: `Sent ${requests.length}`,
             }),
         })
     })
@@ -2018,11 +2017,11 @@ test('a sibling account action cannot resubmit while an Inertia response is pend
     await expect.poll(() => requests.length).toBe(1)
     await sibling.click()
     hold.resolve()
-    await expect(page.getByRole('status')).toHaveText('Sent 1')
+    await expect(popup(page, 'Sent 1')).toBeVisible()
     await expect(submit).toBeEnabled()
     expect(requests).toEqual([{ email }])
     await sibling.click()
-    await expect(page.getByRole('status')).toHaveText('Sent 2')
+    await expect(popup(page, 'Sent 2')).toBeVisible()
 })
 
 test('local account edits reconcile dynamic field types for expressions and native submission', async (context) => {
@@ -2104,7 +2103,7 @@ test('Enter follows the conditional account submit action without bypassing it',
         requests.push(route.request().postDataJSON())
         return route.fulfill({
             headers: { 'X-Inertia': 'true' },
-            json: account('login', { ...options, status: 'Submitted' }),
+            json: account('login', { ...options, notification: 'Submitted' }),
         })
     })
     const secret = page.getByLabel('Password')
@@ -2123,7 +2122,7 @@ test('Enter follows the conditional account submit action without bypassing it',
         }),
     )
     await secret.press('Enter')
-    await expect(page.getByRole('status')).toHaveText('Submitted')
+    await expect(popup(page, 'Submitted')).toBeVisible()
     await expect(submit).toHaveAttribute('data-clicked', 'yes')
     expect(requests).toEqual([{ email, password }])
 })
@@ -2158,11 +2157,11 @@ test('Enter activates a sibling account action targeting the form by key', async
     await page.route(`https://filament.test${loginUrl}`, (route) =>
         route.fulfill({
             headers: { 'X-Inertia': 'true' },
-            json: account('login', { ...options, status: 'Submitted' }),
+            json: account('login', { ...options, notification: 'Submitted' }),
         }),
     )
     await secret.press('Enter')
     await page.getByRole('button', { name: 'Proceed' }).click()
-    await expect(page.getByRole('status')).toHaveText('Submitted')
+    await expect(popup(page, 'Submitted')).toBeVisible()
     await expect(secret).toHaveValue('')
 })

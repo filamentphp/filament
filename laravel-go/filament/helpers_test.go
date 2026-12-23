@@ -3,6 +3,7 @@ package filament_test
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -193,4 +194,17 @@ func recordingForm(submitted *map[string]any) *forms.Form {
 
 		return nil
 	})
+}
+
+// assertNotified visits path and checks the popups it delivers, as "status: title".
+// The visit takes them from the session, so the next check sees only newer ones.
+func assertNotified(t testing.TB, client *laraveltest.Client, path string, want ...string) {
+	t.Helper()
+	var got []string
+	for _, popup := range client.Get(path).AssertOK().Flash[[]map[string]any]("filamentNotifications") {
+		got = append(got, fmt.Sprintf("%v: %v", popup["status"], popup["title"]))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("popups on %s = %q, want %q", path, got, want)
+	}
 }

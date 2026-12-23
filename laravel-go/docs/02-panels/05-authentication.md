@@ -235,7 +235,7 @@ Only add fields users may edit on their own account. Submit the profile email ad
 
 Use [`Unique[models.User]()`](../forms/validation#unique) on each additional field that must be unique. Filament reports a conflict on `email` only when another account has claimed that address.
 
-To [replace the layout](#customizing-the-page-layout), include `page.Form` and `page.Status` in `page.Content()`.
+To [replace the layout](#customizing-the-page-layout), include `page.Form` in `page.Content()`.
 
 ### Verifying a new email address
 
@@ -439,13 +439,13 @@ func Projects(recovery PasswordRecovery) *filament.Panel {
 
 Your handler receives validated form data and takes responsibility for the operation, including checking panel access before sending a link or signing a user in.
 
-Filament keeps the panel's routes and redirects and skips the built-in success message. Return a [`*web.InputError`](../forms/overview#returning-validation-errors-from-the-submit-handler) to display errors. Returning a result from `SubmitResultUsing()` doesn't change the redirect.
+Filament keeps the panel's routes and redirects and skips the built-in success notification. Return a [`*web.InputError`](../forms/overview#returning-validation-errors-from-the-submit-handler) to display errors. Returning a result from `SubmitResultUsing()` doesn't change the redirect.
 
 ### Customizing the page layout
 
 Authentication pages use the [simple page](pages#using-a-simple-page) layout by default. A [centered schema](../schemas/layouts#centering-a-schema) limits the card to `filament.WidthMedium`. You may [change the width across the panel](../../../ui/docs/08-themes.md#changing-the-width-of-authentication-cards) in your theme.
 
-Use `page.Content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form. Include `page.Status` to show password reset and profile messages.
+Use `page.Content()` to arrange the [header](../schemas/layouts#adding-a-simple-header), [section](../schemas/sections) and form.
 
 This example puts the header above the card and leaves half the screen for a photo on larger screens:
 
@@ -471,7 +471,6 @@ func login(page *filament.LoginPage) {
 							schemas.NewText("Sign in to view your projects."),
 							page.Form.
 								SubmitActionLabel("Continue"),
-							page.Status,
 						}),
 				}),
 		}))
@@ -489,7 +488,7 @@ Add the decorative photo to the second column in your [theme](themes):
 }
 ```
 
-To remove the card, place `page.Form` directly in `Center`. The form keeps its schema and original submission route.
+To remove the card, place `page.Form` directly in `Center`. The form keeps its schema and original submission route. Messages such as a successful password reset appear as [notifications](../notifications/overview), whatever the layout.
 
 `page.Title()` sets the browser title and default heading. On the login and registration pages, it also sets the default submit label. `page.Header.Heading()` and `page.Form.SubmitActionLabel()` override these defaults in either order.
 

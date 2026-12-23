@@ -14,13 +14,14 @@ use laravel::{OrAbort, inertia};
 use super::{HasTenants, Panel, Settings, continuation};
 use crate::actions::Action;
 use crate::forms::{BoxFuture, CallbackFuture, FieldName, Form, TextInput};
+use crate::notifications::Notification;
 use crate::panel::auth::AuthPage;
-use crate::panel::auth::pages::{fields, flash_status};
+use crate::panel::auth::pages::fields;
 use crate::panel::{Host, auth, dispatch, method_middleware, register_slug};
 use crate::persistence::{ModelPersistence, Operation};
 use crate::props::Prop;
 use crate::resources::valid_segment;
-use crate::schemas::{SimpleHeader, Text};
+use crate::schemas::SimpleHeader;
 use crate::{Context, Page, Schema, Subject};
 
 fields!(TenantFields { name: TextInput });
@@ -145,7 +146,7 @@ impl<T: Model, const REGISTER: bool> TenantFormPage<T, REGISTER> {
     #[must_use]
     pub fn content<S: Into<Schema>>(
         mut self,
-        configure: impl Fn(SimpleHeader, Form, Text) -> S + Send + Sync + 'static,
+        configure: impl Fn(SimpleHeader, Form) -> S + Send + Sync + 'static,
     ) -> Self {
         self.form = self.form.content(configure);
         self
@@ -523,7 +524,10 @@ async fn serve<User: HasTenants<T>, T: Model>(
     let mut location = url;
     if let Some(tenant) = saved.get() {
         if !handler.registration {
-            flash_status(&context, "Saved")?;
+            Notification::new()
+                .title("Saved")
+                .success()
+                .send(context.request())?;
         }
         location = match &handler.redirect {
             Some(redirect) => {

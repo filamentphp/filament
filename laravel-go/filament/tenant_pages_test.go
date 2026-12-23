@@ -88,7 +88,8 @@ func TestTenantProfileRechecksMembershipAndPolicyAcrossTabsAndAfterPageReplaceme
 	client.PostJSON(north, data).AssertNotFound()
 	client.PostJSON(north, call("form", "submit", nil, nil)).AssertNotFound()
 	client.Get("/app/north/dashboard").AssertOK().AssertPropMissing("panel.tenantMenu.before.0")
-	client.PostJSON(south, data).AssertRedirect("/app/changed/settings").AssertSessionHas("filament.app.status", "Saved")
+	client.PostJSON(south, data).AssertRedirect("/app/changed/settings")
+	assertNotified(t, client, "/app/changed/settings", "success: Saved")
 	client.AssertDatabaseHas("organizations", db.Values{"id": 1, "slug": "north"}).AssertDatabaseHas("organizations", db.Values{"id": 2, "slug": "changed"})
 	locked = false
 	client.PostJSON(north, map[string]any{"name": "renamed"}).AssertRedirect("/app/renamed/settings?tab=details")

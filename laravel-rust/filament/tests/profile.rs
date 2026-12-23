@@ -119,10 +119,9 @@ fn app() -> Application {
                                     })
                                 })
                         })
-                        .content(|_, form, status| {
+                        .content(|_, form| {
                             (
                                 form,
-                                status,
                                 Form::new("settings").schema([TextInput::new("language")]),
                             )
                         })
@@ -239,7 +238,7 @@ async fn profile_methods_preserve_the_application_query_for_secondary_forms_and_
                     .can_access_panel::<User>(true)
                     .profile((User::name, User::email, User::email_verified_at))
                     .profile_page(|page| {
-                        page.content(|_, form, status| {
+                        page.content(|_, form| {
                             let settings = Form::new("settings")
                                 .subject(Subject::of::<User>().resolve_using(
                                     |context| async move {
@@ -264,7 +263,7 @@ async fn profile_methods_preserve_the_application_query_for_secondary_forms_and_
                             .subject(json!({"id":1}))
                             .subject_key("summary.1")
                             .realtime(true);
-                            (form, settings, summary, status)
+                            (form, settings, summary)
                         })
                     }),
             );
@@ -363,8 +362,11 @@ async fn profiles_load_and_save_mapped_fields_and_keep_blank_passwords_unchanged
     data["timezone"] = "Asia/Tokyo".into();
     post(data.clone())
         .await
-        .assert_redirect_to("/staff/profile")
-        .assert_session_has("filament.staff.status", "Saved");
+        .assert_redirect_to("/staff/profile");
+    assert_eq!(
+        common::notified(&app, &login, "/staff/profile").await,
+        ["success: Saved"]
+    );
     data.as_object_mut().unwrap().remove("password");
     post(data).await.assert_redirect_to("/staff/profile");
     let user = saved(&app).await;
@@ -661,11 +663,11 @@ async fn change(app: &Application, login: &TestResponse, panel: &str, email: &st
         .with_cookies_from(login)
         .json(input(email))
         .await
-        .assert_redirect_to(format!("/{panel}/profile"))
-        .assert_session_has(
-            &format!("filament.{panel}.status"),
-            "Check your new email address to confirm the change.",
-        );
+        .assert_redirect_to(format!("/{panel}/profile"));
+    assert_eq!(
+        common::notified(app, login, &format!("/{panel}/profile")).await,
+        ["success: Email address change request sent"]
+    );
 }
 
 #[laravel::test]
@@ -676,8 +678,11 @@ async fn confirming_a_case_only_change_does_not_count_the_current_account_as_a_c
     change(&app, &login, "team", "Asha@example.com").await;
     app.get(&mail.queued::<VerifyEmailChange>()[0].mailable().url)
         .with_cookies_from(&login)
-        .await
-        .assert_session_has("filament.team.status", "Email address changed.");
+        .await;
+    assert_eq!(
+        common::notified(&app, &login, "/team/profile").await,
+        ["success: Email address changed"]
+    );
     assert_eq!(saved(&app).await.email, "Asha@example.com");
 }
 
@@ -698,9 +703,10 @@ async fn only_the_latest_request_across_panels_can_commit_once_and_dispatch_the_
     assert!(confirmations[1].has_to("next@example.com"));
     let get = |link: &str| app.get(link).with_cookies_from(&login);
     for stale in [&notices[0].mailable().url, &confirmations[0].mailable().url] {
-        get(stale).await.assert_session_has(
-            "filament.team.status",
-            "This email change is no longer pending.",
+        get(stale).await;
+        assert_eq!(
+            common::notified(&app, &login, "/team/profile").await,
+            ["danger: This email change is no longer pending."]
         );
     }
     let link = &confirmations[1].mailable().url;
@@ -709,14 +715,16 @@ async fn only_the_latest_request_across_panels_can_commit_once_and_dispatch_the_
     get(&format!("{link}&extra=1")).await.assert_forbidden();
     let other = member(&app, "Sam", "sam@example.com").await;
     app.get(link).acting_as(&other).await.assert_forbidden();
-    get(link)
-        .await
-        .assert_redirect_to("/account/profile")
-        .assert_session_has("filament.account.status", "Email address changed.");
+    get(link).await.assert_redirect_to("/account/profile");
+    assert_eq!(
+        common::notified(&app, &login, "/account/profile").await,
+        ["success: Email address changed"]
+    );
     for stale in [link, &notices[1].mailable().url] {
-        get(stale).await.assert_session_has(
-            "filament.account.status",
-            "This email change is no longer pending.",
+        get(stale).await;
+        assert_eq!(
+            common::notified(&app, &login, "/account/profile").await,
+            ["danger: This email change is no longer pending."]
         );
     }
     let user = saved(&app).await;
@@ -739,22 +747,28 @@ async fn blocking_expiring_or_taking_the_address_prevents_confirmation() {
     get(&mail.queued::<NoticeOfEmailChangeRequest>()[0]
         .mailable()
         .url)
-    .await
-    .assert_session_has("filament.team.status", "Email address change blocked.");
-    get(&mail.queued::<VerifyEmailChange>()[0].mailable().url)
-        .await
-        .assert_session_has(
-            "filament.team.status",
-            "This email change is no longer pending.",
-        );
+    .await;
+    assert_eq!(
+        common::popups(&app, &login, "/team/profile").await,
+        json!([{
+            "title": "Email address change blocked",
+            "body": "You have successfully blocked an email address change attempt to jo@example.com. If you did not make the original request, please contact us immediately.",
+            "status": "success",
+            "persistent": true,
+        }])
+    );
+    get(&mail.queued::<VerifyEmailChange>()[0].mailable().url).await;
+    assert_eq!(
+        common::notified(&app, &login, "/team/profile").await,
+        ["danger: This email change is no longer pending."]
+    );
     change(&app, &login, "team", "jo@example.com").await;
     member(&app, "Other", "jo@example.com").await;
-    get(&mail.queued::<VerifyEmailChange>()[1].mailable().url)
-        .await
-        .assert_session_has(
-            "filament.team.status",
-            "That email address is no longer available.",
-        );
+    get(&mail.queued::<VerifyEmailChange>()[1].mailable().url).await;
+    assert_eq!(
+        common::notified(&app, &login, "/team/profile").await,
+        ["danger: That email address is no longer available."]
+    );
     change(&app, &login, "team", "expired@example.com").await;
     app.travel(Duration::from_secs(3601));
     get(&mail.queued::<VerifyEmailChange>()[2].mailable().url)
@@ -806,13 +820,11 @@ async fn confirmation_checks_access_the_verification_policy_and_the_original_add
         .expect("change address");
     })
     .await;
-    app.get(link)
-        .with_cookies_from(&login)
-        .await
-        .assert_session_has(
-            "filament.team.status",
-            "This email change is no longer pending.",
-        );
+    app.get(link).with_cookies_from(&login).await;
+    assert_eq!(
+        common::notified(&app, &login, "/team/profile").await,
+        ["danger: This email change is no longer pending."]
+    );
     assert_eq!(saved(&app).await.email, "elsewhere@example.com");
     events.assert_dispatched_times::<EmailChangeVerified<User>>(0);
 }
@@ -833,11 +845,18 @@ async fn name_changes_preserve_pending_links_and_redirect_using_the_saved_profil
             .json(json!({"name":name,"email":"asha@example.com"}))
             .await
             .assert_redirect_to(destination);
+        assert_eq!(
+            common::notified(&app, &login, &format!("/{panel}/profile")).await,
+            ["success: Saved"]
+        );
     }
     app.get(&mail.queued::<VerifyEmailChange>()[0].mailable().url)
         .with_cookies_from(&login)
-        .await
-        .assert_session_has("filament.team.status", "Email address changed.");
+        .await;
+    assert_eq!(
+        common::notified(&app, &login, "/team/profile").await,
+        ["success: Email address changed"]
+    );
     assert_eq!(saved(&app).await.email, "pending@example.com");
 }
 
@@ -1047,6 +1066,10 @@ async fn a_direct_change_on_another_panel_permanently_supersedes_a_pending_chang
             .json(input(email))
             .await
             .assert_redirect_to("/staff/profile");
+        assert_eq!(
+            common::notified(&app, &login, "/staff/profile").await,
+            ["success: Saved"]
+        );
         let user = saved(&app).await;
         assert_eq!(user.email, email);
         assert!(user.email_verified_at.is_none());
@@ -1054,11 +1077,11 @@ async fn a_direct_change_on_another_panel_permanently_supersedes_a_pending_chang
     let verify = mail.queued::<VerifyEmailChange>();
     app.get(&verify[0].mailable().url)
         .with_cookies_from(&login)
-        .await
-        .assert_session_has(
-            "filament.team.status",
-            "This email change is no longer pending.",
-        );
+        .await;
+    assert_eq!(
+        common::notified(&app, &login, "/team/profile").await,
+        ["danger: This email change is no longer pending."]
+    );
     assert_eq!(saved(&app).await.email, "asha@example.com");
     events.assert_dispatched_times::<EmailChangeVerified<User>>(0);
 }

@@ -56,7 +56,9 @@ func (a *PanelLogin[U]) requestPasswordReset(ctx *Context, values map[string]any
 			return err
 		}
 	}
-	ctx.Request().Session().Flash(a.sessionKey("status"), "If your account exists, we’ve emailed you a password reset link.")
-
-	return nil
+	return NewNotification().
+		Title("We have emailed your password reset link.").
+		Body("If your account doesn't exist, you will not receive the email.").
+		Success().
+		Send(ctx.Request())
 }

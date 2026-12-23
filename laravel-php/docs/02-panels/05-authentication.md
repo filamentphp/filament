@@ -189,7 +189,7 @@ class EditProfile extends BaseEditProfile
 
 Only add fields users may edit on their own account. Submit the profile email address and password unchanged, without field transformations.
 
-To [replace the layout](#customizing-the-page-layout), include `getFormContentComponent()` and `getStatusComponent()` in your `configureContent()` schema.
+To [replace the layout](#customizing-the-page-layout), include `getFormContentComponent()` in your `configureContent()` schema.
 
 ### Verifying a new email address
 
@@ -439,7 +439,7 @@ class RequestPasswordReset extends BaseRequestPasswordReset
 
 Bind `PasswordRecovery` to your implementation in Laravel's service container. Your handler receives validated form data and takes responsibility for the operation, including checking panel access before sending a link or signing a user in.
 
-Filament keeps the panel's routes and redirects and skips the built-in success message. Throw a `ValidationException` to display errors. Returning a response from the handler doesn't change the redirect.
+Filament keeps the panel's routes and redirects and skips the built-in success notification. Throw a `ValidationException` to display errors. Returning a response from the handler doesn't change the redirect.
 
 ### Customizing the page layout
 
@@ -474,7 +474,6 @@ class Login extends BaseLogin
                                 Text::make('Sign in to view your projects.'),
                                 $this->getFormContentComponent()
                                     ->submitActionLabel('Continue'),
-                                $this->getStatusComponent(),
                             ]),
                     ]),
             ]);
@@ -493,7 +492,7 @@ Add the decorative photo to the second column in your [theme](themes):
 }
 ```
 
-To remove the card, place `getFormContentComponent()` directly in `Center`. Include `getStatusComponent()` to show messages such as a successful password reset.
+To remove the card, place `getFormContentComponent()` directly in `Center`. Messages such as a successful password reset appear as [notifications](../notifications/overview), whatever the layout.
 
 Use `title()` or override `getTitle()` to set the browser title. The heading defaults to the title, as does the submit label on login and registration pages. Override `getHeading()` or `getSubmitActionLabel()` to change either separately.
 

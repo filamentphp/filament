@@ -19,10 +19,10 @@ pub fn panel() -> Panel<User> {
         .password_reset()
         .email_verification()
         .email_verification_page(|page| {
-            page.content(|header, resend, status| {
+            page.content(|header, resend| {
                 [Center::new()
                     .max_width(Width::Medium)
-                    .schema((header, Section::new("").schema((resend, status))))]
+                    .schema((header, Section::new("").schema([resend])))]
             })
         })
 }

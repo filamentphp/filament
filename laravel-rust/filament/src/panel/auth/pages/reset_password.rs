@@ -9,9 +9,10 @@ use serde_json::{Map, Value};
 
 use super::{
     Accounts, AuthPage, Settings, account_request, check_new_password, credentials, email, fields,
-    flash_status, login_link, require,
+    login_link, require,
 };
 use crate::forms::{Hidden, TextInput};
+use crate::notifications::Notification;
 use crate::panel::auth::{RESET, ResetLink};
 use crate::props::Prop;
 use crate::{Context, Page, Schema};
@@ -86,7 +87,10 @@ async fn reset_password<User: Authenticatable>(
     passwords
         .reset(&input.email, &input.token, &input.password)
         .await?;
-    flash_status(&context, "Your password has been reset.")
+    Notification::new()
+        .title("Your password has been reset.")
+        .success()
+        .send(context.request())
 }
 
 #[derive(Deserialize)]

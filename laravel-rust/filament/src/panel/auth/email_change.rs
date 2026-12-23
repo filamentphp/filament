@@ -12,9 +12,48 @@ use laravel_http::routing::signed;
 
 use super::{PROFILE, Panel, PanelAccess, PanelAuth, ProfileColumns, digest};
 use crate::Context;
+use crate::notifications::Notification;
 
-const STALE: &str = "This email change is no longer pending.";
-const TAKEN: &str = "That email address is no longer available.";
+fn stale_notification() -> Notification {
+    Notification::new()
+        .title("This email change is no longer pending.")
+        .danger()
+}
+
+fn unavailable_notification() -> Notification {
+    Notification::new()
+        .title("That email address is no longer available.")
+        .body("It was claimed by another account while your verification link was outstanding.")
+        .danger()
+}
+
+pub(super) fn requested_notification(email: &str) -> Notification {
+    Notification::new()
+        .title("Email address change request sent")
+        .body(format!(
+            "A request to change your email address has been sent to {email}. Please check your email to verify the change."
+        ))
+        .success()
+}
+
+fn blocked_notification(email: &str) -> Notification {
+    Notification::new()
+        .title("Email address change blocked")
+        .body(format!(
+            "You have successfully blocked an email address change attempt to {email}. If you did not make the original request, please contact us immediately."
+        ))
+        .success()
+        .persistent(true)
+}
+
+fn changed_notification(email: &str) -> Notification {
+    Notification::new()
+        .title("Email address changed")
+        .body(format!(
+            "Your email address has been successfully changed to {email}."
+        ))
+        .success()
+}
 
 /// Dispatched after a confirmed email address change commits.
 #[derive(Clone, Debug)]
@@ -303,12 +342,12 @@ async fn fulfill<User: Authenticatable + Model>(
     let result = cache::lock(&format!("{key}:lock"), 60.seconds())?
         .get(async || {
             let Some((version, Some(pending))) = cache::get::<Pending>(&key).await? else {
-                return Ok(STALE);
+                return Ok(stale_notification());
             };
             let token = digest(&pending);
             let (panel, previous, email): (String, String, String) = crypt::decrypt(&pending)?;
             if panel != handler.panel.id || request.route("token") != Some(&token) {
-                return Ok(STALE);
+                return Ok(stale_notification());
             }
             cache::put(&key, (version, None::<String>), 60.minutes()).await?;
             let connection = User::META
@@ -329,13 +368,13 @@ async fn fulfill<User: Authenticatable + Model>(
                         return Err(laravel::abort(403));
                     }
                     if columns.email.get(&fresh) != &previous || previous == email {
-                        return Ok(STALE);
+                        return Ok(stale_notification());
                     }
                     if block {
-                        return Ok("Email address change blocked.");
+                        return Ok(blocked_notification(&email));
                     }
                     if taken(&fresh, columns.email, &email).await? {
-                        return Ok(TAKEN);
+                        return Ok(unavailable_notification());
                     }
                     #[expect(
                         clippy::disallowed_methods,
@@ -362,7 +401,7 @@ async fn fulfill<User: Authenticatable + Model>(
                     transaction
                         .after_commit(move || event::dispatch(event))
                         .await?;
-                    Ok("Email address changed.")
+                    Ok(changed_notification(&email))
                 })
                 .await;
             match result {
@@ -370,15 +409,13 @@ async fn fulfill<User: Authenticatable + Model>(
                     if db::is_unique_violation(&error)
                         && taken(&user, columns.email, &email).await? =>
                 {
-                    Ok(TAKEN)
+                    Ok(unavailable_notification())
                 }
                 result => result,
             }
         })
         .await?
-        .unwrap_or(STALE);
-    request
-        .session()?
-        .flash(&handler.session_key("status"), result);
+        .unwrap_or_else(stale_notification);
+    result.send(request)?;
     Ok(Redirect::to(handler.panel.route(PROFILE)))
 }
