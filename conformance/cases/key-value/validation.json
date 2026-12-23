@@ -1,5 +1,5 @@
 {
-    "description": "Every row that repeats a key gets an error on its key input. Keys compare as exact text, so 1 and 01 differ. A value needs a key, even when the value is 0 or false, and a key of only spaces, including Unicode ones, counts as blank. Values can't be nested. Inside a repeater, keys only need to be unique within their own field, and the errors a handler returns address the submitted rows, so a blank row before them doesn't shift them.",
+    "description": "Every row that repeats a key gets an error on its key input. Keys compare as exact text, so 1 and 01 differ. A value needs a key, even when the value is 0 or false, and a key of only spaces, including Unicode ones, counts as blank. Values can't be nested. Inside a repeater, keys only need to be unique within their own field, and an error a handler returns for a submitted key shows on that row's value.",
     "steps": [
         {
             "request": {
@@ -110,7 +110,7 @@
                         "products.p.meta": ["x", "y", "z"],
                         "products.p.meta.x.key": "",
                         "products.p.meta.x.value": "",
-                        "products.p.meta.y.key": "a",
+                        "products.p.meta.y.key": "og.title",
                         "products.p.meta.y.value": "A",
                         "products.p.meta.z.key": "b",
                         "products.p.meta.z.value": "B"
@@ -122,9 +122,10 @@
                 "json": {
                     "result": null,
                     "errors": {
-                        "products.p.meta.z.key": "Reserved."
+                        "products.p.meta.y.value": "Too long.",
+                        "products.p.meta.z.value": "Reserved."
                     },
-                    "formErrors": ["Unknown row."]
+                    "formErrors": ["Unknown key."]
                 }
             }
         }

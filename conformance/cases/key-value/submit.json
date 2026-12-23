@@ -1,5 +1,5 @@
 {
-    "description": "Submitting sends ordered rows. A row with a blank key and no value is left out, while 0 and false are values. An untouched scalar keeps its type and an emptied value is null. A read-only input still submits what the browser sends, since it only limits the interface. A required field needs a row with a key.",
+    "description": "Submitting sends a map of keys to values, whose keys can contain dots or look like numbers. A row with a blank key and no value is left out, while 0 and false are values. An untouched scalar keeps its type and an emptied value is null. A read-only input still submits what the browser sends, since it only limits the interface. A required field needs a row with a key.",
     "steps": [
         {
             "request": {
@@ -12,11 +12,11 @@
                         "meta": ["a", "b", "c", "d", "e"],
                         "meta.a.key": " ",
                         "meta.a.value": "",
-                        "meta.b.key": "size",
+                        "meta.b.key": "7",
                         "meta.b.value": "",
                         "meta.c.key": "n",
                         "meta.c.value": 5,
-                        "meta.d.key": "on",
+                        "meta.d.key": "og.title",
                         "meta.d.value": false,
                         "meta.e.key": "z",
                         "meta.e.value": "0"
@@ -35,7 +35,7 @@
                                 "type": "text",
                                 "key": "defaults.received",
                                 "props": {
-                                    "content": "meta.0.key: \"size\", meta.0.value: null, meta.1.key: \"n\", meta.1.value: 5, meta.2.key: \"on\", meta.2.value: false, meta.3.key: \"z\", meta.3.value: \"0\"",
+                                    "content": "meta.7: null, meta.n: 5, meta.og.title: false, meta.z: \"0\"",
                                     "color": "gray",
                                     "size": null,
                                     "weight": null,
@@ -75,7 +75,51 @@
                                 "type": "text",
                                 "key": "fixed.received",
                                 "props": {
-                                    "content": "meta.0.key: \"edited\", meta.0.value: \"A\"",
+                                    "content": "meta.edited: \"A\"",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "products",
+                    "method": "submit",
+                    "state": {
+                        "products": ["p", "q"],
+                        "products.p.meta": ["x", "y"],
+                        "products.p.meta.x.key": "a",
+                        "products.p.meta.x.value": "1",
+                        "products.p.meta.y.key": "b",
+                        "products.p.meta.y.value": "2",
+                        "products.q.meta": ["x"],
+                        "products.q.meta.x.key": "a",
+                        "products.q.meta.x.value": "3"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "products.received",
+                                "props": {
+                                    "content": "products.0.meta.a: \"1\", products.0.meta.b: \"2\", products.1.meta.a: \"3\"",
                                     "color": "gray",
                                     "size": null,
                                     "weight": null,
