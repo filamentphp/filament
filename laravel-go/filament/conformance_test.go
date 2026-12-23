@@ -1789,8 +1789,9 @@ func keyValueConformancePage() *filament.Page {
 			forms.NewRepeater("products").DefaultItems(0).Schema([]filament.Component{forms.NewKeyValue("meta")}),
 		}).SubmitUsing(func(*filament.Context, map[string]any) error {
 			var invalid validation.Errors
-			invalid.Add("products.0.meta.1.key", "Reserved.")
-			invalid.Add("products.0.meta.2.key", "Unknown row.")
+			invalid.Add("products.0.meta.b", "Reserved.")
+			invalid.Add("products.0.meta.og.title", "Too long.")
+			invalid.Add("products.0.meta.1", "Unknown key.")
 
 			return &web.InputError{Fields: invalid}
 		}),

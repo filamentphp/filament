@@ -98,7 +98,7 @@ type Field interface {
 	// them from a list or a map, sends the browser the item keys in order at
 	// the field's state path and each item's values under
 	// `<state path>.<item key>`, renders an item node for each, and
-	// submits them as a list; BrowserState and SubmittedState aren't
+	// submits them as a list, or as a map with MapItem; BrowserState and SubmittedState aren't
 	// called. A callback resolves inside each item with its subject and
 	// current values, and is skipped during startup checks.
 	ItemSchema() *Prop[*Schema]
@@ -120,8 +120,14 @@ type Field interface {
 	// field with an ItemSchema whose stored value has another shape. Unchanged
 	// by default.
 	FilledItems(value any) (any, error)
+	// MapItem returns the names of the two fields each item holds, its key
+	// and its value, for a field with an ItemSchema that submits a map, such
+	// as a key-value field, or "" twice for a list, as by default. The form
+	// leaves out items without a key, the last item with a key wins, and a
+	// handler's error for a key belongs to that item's value.
+	MapItem() (key, value string)
 	// ShouldSubmitItem reports whether an item belongs in the submitted
-	// list, for a field with an ItemSchema. item holds the values its fields
+	// value, for a field with an ItemSchema. item holds the values its fields
 	// submit. The form leaves out the others and still maps a handler's
 	// errors to the right items. True by default.
 	ShouldSubmitItem(item map[string]any) bool
@@ -889,6 +895,9 @@ func (f *FieldBase[Self]) ShouldRenderWithItem() bool { return false }
 
 // FilledItems returns value unchanged, as fields do by default.
 func (f *FieldBase[Self]) FilledItems(value any) (any, error) { return value, nil }
+
+// MapItem returns no names, as fields submit a list of their items by default.
+func (f *FieldBase[Self]) MapItem() (key, value string) { return "", "" }
 
 // ShouldSubmitItem submits every item by default.
 func (f *FieldBase[Self]) ShouldSubmitItem(map[string]any) bool { return true }

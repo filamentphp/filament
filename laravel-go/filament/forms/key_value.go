@@ -17,7 +17,7 @@ import (
 //
 // It fills from a map, in key order since Go maps have none, or from a list
 // of rows with "key" and "value", in their order. The submit handler receives
-// the list of rows, without the blank ones. A number, bool or nil the user
+// a map[string]any of keys to values, without the blank rows. A number, bool or nil the user
 // leaves alone keeps its type, an edited value is text, and an emptied one is
 // nil. Every row with a value needs a key, and no two rows can have the same
 // key.
@@ -304,6 +304,9 @@ func (k *KeyValue) FilledItems(value any) (any, error) {
 
 	return rows, nil
 }
+
+// MapItem submits the rows as a map of their keys to their values.
+func (k *KeyValue) MapItem() (key, value string) { return "key", "value" }
 
 // ShouldSubmitItem leaves out fully blank rows, such as the one a new field
 // starts with. 0, false and spaces are values.
