@@ -1330,7 +1330,7 @@ it('loads only requested relationships and aggregates for the whole page', funct
         ->and($loaded['projects'][0])->toHaveCount(2 + (int) $owners + (int) $tasks)
         ->and($loaded['organizations'] ?? [])->toBe($owners ? array_fill(0, 2, ['id', 'name']) : [])
         ->and($loaded['tasks'] ?? [])->toBeEmpty();
-})->with(array_map('array_values', json_decode(file_get_contents(__DIR__ . '/../../../conformance/schema-reads.json'), true, flags: JSON_THROW_ON_ERROR)['pages']));
+})->with(array_map(array_values(...), json_decode(file_get_contents(__DIR__ . '/../../../conformance/schema-reads.json'), true, flags: JSON_THROW_ON_ERROR)['pages']));
 
 it('shares one authorized record and one organization only when the detail is requested', function (bool $embedded): void {
     DB::statement('create table organizations (id integer primary key, name text, email text)');

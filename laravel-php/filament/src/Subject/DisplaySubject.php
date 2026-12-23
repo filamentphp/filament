@@ -21,7 +21,7 @@ class DisplaySubject
 
     /** @param Closure(list<string>|null): array<string, mixed> $read */
     public function __construct(
-        private Closure $read,
+        private readonly Closure $read,
     ) {}
 
     /** @param list<string> | null $paths */

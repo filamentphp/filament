@@ -408,7 +408,7 @@ class Resource
      */
     private function displayValues(Model $record, ?array $paths, array $preloaded): array
     {
-        $attributes = $this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, 'is_string')));
+        $attributes = $this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, is_string(...))));
         $columns = $this->getTableDefinition()->getColumns() ?? [];
         $relationships = null;
 

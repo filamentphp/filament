@@ -9,13 +9,43 @@
         { "id": 9, "project_id": 2 }
     ],
     "pages": [
-        { "size": 2, "organization": true, "tasks": true, "first": ["Oak", "North", 2] },
-        { "size": 2, "organization": false, "tasks": true, "first": ["Oak", 2] },
-        { "size": 2, "organization": true, "tasks": false, "first": ["Oak", "North"] },
+        {
+            "size": 2,
+            "organization": true,
+            "tasks": true,
+            "first": ["Oak", "North", 2]
+        },
+        {
+            "size": 2,
+            "organization": false,
+            "tasks": true,
+            "first": ["Oak", 2]
+        },
+        {
+            "size": 2,
+            "organization": true,
+            "tasks": false,
+            "first": ["Oak", "North"]
+        },
         { "size": 2, "organization": false, "tasks": false, "first": ["Oak"] },
-        { "size": 100, "organization": true, "tasks": true, "first": ["Oak", "North", 2] },
-        { "size": 100, "organization": false, "tasks": true, "first": ["Oak", 2] },
-        { "size": 100, "organization": true, "tasks": false, "first": ["Oak", "North"] },
+        {
+            "size": 100,
+            "organization": true,
+            "tasks": true,
+            "first": ["Oak", "North", 2]
+        },
+        {
+            "size": 100,
+            "organization": false,
+            "tasks": true,
+            "first": ["Oak", 2]
+        },
+        {
+            "size": 100,
+            "organization": true,
+            "tasks": false,
+            "first": ["Oak", "North"]
+        },
         { "size": 100, "organization": false, "tasks": false, "first": ["Oak"] }
     ]
 }
