@@ -58,6 +58,7 @@ class DateConstraint extends Constraint
             IsMonthOperator::class,
             IsYearOperator::class,
             IsFilledOperator::make()
+                ->castToString()
                 ->visible(fn (): bool => $this->isNullable()),
         ]);
     }

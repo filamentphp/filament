@@ -14,6 +14,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\Company;
@@ -40,6 +41,7 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Validation\ValidationException;
 use Livewire\Component;
+use LogicException;
 use RuntimeException;
 
 use function Filament\Tests\livewire;
@@ -1114,6 +1116,92 @@ describe('validation', function (): void {
 
         expect($form->getState())->toBe(['selection' => $state]);
     })->with([false, true])->with([false, true]);
+
+    it('can validate a `Select` configured with `enum()` without `options()`', function (bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data([
+            'selection' => $isMultiple ? ['one'] : 'one',
+        ]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->enum(StringBackedEnum::class)
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        expect($form->getState())->toBe([
+            'selection' => $isMultiple ? [StringBackedEnum::One] : StringBackedEnum::One,
+        ]);
+    })->with([false, true]);
+
+    it('can validate a `Select` configured with an integer `enum()` without `options()`', function (bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data([
+            'selection' => $isMultiple ? ['0'] : '0',
+        ]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->enum(IntegerBackedEnum::class)
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        expect($form->getState())->toBe([
+            'selection' => $isMultiple ? [IntegerBackedEnum::Zero] : IntegerBackedEnum::Zero,
+        ]);
+    })->with([false, true]);
+
+    it('can validate a `Select` configured with `enum()` as a `Closure` without `options()`', function (bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data([
+            'selection' => $isMultiple ? ['two'] : 'two',
+        ]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->enum(static fn (): string => StringBackedEnum::class)
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        expect($form->getState())->toBe([
+            'selection' => $isMultiple ? [StringBackedEnum::Two] : StringBackedEnum::Two,
+        ]);
+    })->with([false, true]);
+
+    it('rejects invalid and disabled values for a `Select` configured with `enum()` without `options()`', function (bool $isMultiple, mixed $value): void {
+        $form = Schema::make(Livewire::make()->data([
+            'selection' => $value,
+        ]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->enum(StringBackedEnum::class)
+                    ->disableOptionWhen(static fn (string $value): bool => $value === StringBackedEnum::Two->value)
+                    ->multiple($isMultiple)
+                    ->required(),
+            ]);
+
+        expect(fn (): array => $form->getState())->toThrow(ValidationException::class);
+    })->with([
+        'single invalid' => [false, 'invalid'],
+        'single disabled' => [false, 'two'],
+        'multiple invalid' => [true, ['invalid']],
+        'multiple disabled' => [true, ['one', 'two']],
+    ]);
+
+    it('throws a `LogicException` when `enum()` evaluates to `null` without `options()`', function (bool $isMultiple): void {
+        $form = Schema::make(Livewire::make()->data([
+            'selection' => $isMultiple ? ['one'] : 'one',
+        ]))
+            ->statePath('data')
+            ->components([
+                Select::make('selection')
+                    ->enum(static fn (): ?string => null)
+                    ->multiple($isMultiple),
+            ]);
+
+        expect(fn (): array => $form->getState())->toThrow(LogicException::class);
+    })->with([false, true]);
 
     it('preserves custom state casts through request validation and server-side `state()`', function (bool $isServerState): void {
         $form = Schema::make(Livewire::make()->data(['selection' => '0']))
