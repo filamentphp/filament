@@ -1332,12 +1332,13 @@ impl Form {
             set_path(&mut values, path, value);
         }
 
-        // Repeaters inside others become lists first, while the outer ones' items still have
-        // their keys.
+        // Collections inside others become lists or objects first, while the outer ones' items
+        // still have their keys.
         let mut lists = HashMap::new();
         for (field, path) in repeaters.into_iter().rev() {
             // A simple repeater's items each become the value of the one field they hold.
             let simple = field.simple_item();
+            let map_item = field.map_item();
             let collections: Vec<_> = tree
                 .fields_at(path)
                 .filter(|(index, _)| submitted.contains(index))
@@ -1345,12 +1346,27 @@ impl Form {
                 .collect();
             let mut keys = Vec::new();
             let mut items = Vec::new();
+            let mut named = HashMap::new();
+            let mut object = Map::new();
             if let Some(Value::Object(rows)) = get_path(&values, path) {
                 for (key, item) in rows {
                     if !collections
                         .iter()
                         .all(|field| field.should_submit_item(item))
                     {
+                        continue;
+                    }
+                    if let Some((key_name, value_name)) = map_item {
+                        let row = item.as_object();
+                        // An unvalidated key can hold anything.
+                        let name = match row.and_then(|row| get_path(row, key_name)) {
+                            Some(Value::String(name)) if !name.is_empty() => name.clone(),
+                            Some(Value::Number(name)) => name.to_string(),
+                            _ => continue,
+                        };
+                        let value = row.and_then(|row| get_path(row, value_name)).cloned();
+                        named.insert(name.clone(), join(key, value_name));
+                        object.insert(name, value.unwrap_or(Value::Null));
                         continue;
                     }
                     keys.push(key.clone());
@@ -1365,13 +1381,18 @@ impl Form {
                 }
             }
 
-            let mut value = Value::Array(items);
+            let mut value = if map_item.is_some() {
+                Value::Object(object)
+            } else {
+                Value::Array(items)
+            };
             for (index, field) in tree.fields_at(path) {
                 if !submitted.contains(&index) || field.item_schema().is_none() {
                     continue;
                 }
-                if field.simple_item() != simple {
+                if field.simple_item() != simple || field.map_item() != map_item {
                     keys.clear();
+                    named.clear();
                 }
                 if field.base().submit_using.is_none() {
                     continue;
@@ -1390,10 +1411,18 @@ impl Form {
                     }
                     // A transform may reorder, remove or replace rows without retaining identity.
                     keys.clear();
+                    named.clear();
                 }
                 value = transformed;
             }
-            lists.insert(path, SubmittedList { keys, simple });
+            lists.insert(
+                path,
+                SubmittedList {
+                    keys,
+                    simple,
+                    named: map_item.map(|_| named),
+                },
+            );
             set_path(&mut values, path, value);
         }
 
@@ -3021,14 +3050,26 @@ fn editable_input(error: &laravel::Error) -> Option<&InvalidInput> {
 struct SubmittedList<'a> {
     keys: Vec<String>,
     simple: Option<&'a str>,
+    /// The paths of an object's values inside the field, by key, or `None` for a list.
+    named: Option<HashMap<String, String>>,
 }
 
 /// Only handler errors use submitted positions. Each enclosing list must be translated
 /// before looking up the next one, whose path contains its parents' browser keys.
 fn handler_path(path: &str, lists: &HashMap<&str, SubmittedList<'_>>) -> Option<String> {
     let mut browser = String::new();
-    for part in path.split('.') {
+    let mut rest = Some(path);
+    while let Some(remaining) = rest {
+        let (part, after) = match remaining.split_once('.') {
+            Some((part, after)) => (part, Some(after)),
+            None => (remaining, None),
+        };
+        rest = after;
         if let Some(list) = lists.get(browser.as_str()) {
+            if let Some(named) = &list.named {
+                // The rest of the path is one key, which can contain dots.
+                return Some(join(&browser, named.get(remaining)?));
+            }
             let position = part.parse::<usize>().ok()?;
             if part != position.to_string() {
                 return None;

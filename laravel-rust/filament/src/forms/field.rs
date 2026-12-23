@@ -275,7 +275,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// by default. The form then holds the value as items keyed in order, fills them from a
     /// list or an object, sends the browser the item keys in order at the field's state path
     /// and each item's values under `<state path>.<item key>`, renders a [`Field::item_kind`] node
-    /// for each item, and submits them as a list. [`Field::browser_state`] and
+    /// for each item, and submits them as a list, or as an object with [`Field::map_item`].
+    /// [`Field::browser_state`] and
     /// [`Field::submitted_state`] aren't called, and [`Field::default_state`] returns the items
     /// the field starts with, none by default.
     /// Return `Some` even for an empty schema to keep collection semantics. Its columns and gap
@@ -331,7 +332,15 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Ok(value)
     }
 
-    /// Whether one item belongs in the submitted list, for a field with [`Field::item_schema`].
+    /// The names of the two fields each item holds, its key and its value, for a field with
+    /// [`Field::item_schema`] that submits an object, such as a [`KeyValue`](super::KeyValue), or
+    /// `None` for a list, as by default. The form leaves out items without a key, the last item
+    /// with a key wins, and a handler's error for a key belongs to that item's value.
+    fn map_item(&self) -> Option<(&str, &str)> {
+        None
+    }
+
+    /// Whether one item belongs in the submitted value, for a field with [`Field::item_schema`].
     /// `item` holds the values its fields submit. The form leaves out the others and still maps
     /// a handler's errors to the right items. `true` by default.
     fn should_submit_item(&self, item: &Value) -> bool {

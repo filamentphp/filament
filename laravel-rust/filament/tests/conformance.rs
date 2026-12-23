@@ -3578,8 +3578,9 @@ fn key_value() -> Page {
             .submit_using(|_, _: Value| async {
                 Err::<(), _>(
                     InvalidInput::new()
-                        .with("products.0.meta.1.key", "Reserved.")
-                        .with("products.0.meta.2.key", "Unknown row.")
+                        .with("products.0.meta.b", "Reserved.")
+                        .with("products.0.meta.og.title", "Too long.")
+                        .with("products.0.meta.1", "Unknown key.")
                         .into(),
                 )
             }),

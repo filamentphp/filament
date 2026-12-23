@@ -22,8 +22,8 @@ const REORDER_LABEL: &str = "Reorder row";
 ///
 /// It fills from a JSON object of keys to values or a list of `{"key": …, "value": …}` rows, in
 /// their order, so serialize a type with a stable order rather than a `HashMap`. The submit
-/// handler receives the list of rows, without the blank ones. A number, `bool` or `null` the
-/// user leaves alone keeps its type, an edited value is text, and an emptied one is `null`.
+/// handler receives an object of keys to values, without the blank rows. A number, `bool` or
+/// `null` the user leaves alone keeps its type, an edited value is text, and an emptied one is `null`.
 /// Every row with a value needs a key, and no two rows can have the same key.
 ///
 /// ```no_run
@@ -284,6 +284,10 @@ impl Field for KeyValue {
         } else {
             rows
         }))
+    }
+
+    fn map_item(&self) -> Option<(&str, &str)> {
+        Some(("key", "value"))
     }
 
     /// Leaves out fully blank rows, such as the one a new field starts with.
