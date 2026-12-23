@@ -13,6 +13,7 @@ use Filament\Resources\Pages\ViewRecord;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Contracts\HasTable;
+use Illuminate\Database\Eloquent\Model;
 use PhpParser\Modifiers;
 use PhpParser\Node;
 use PhpParser\Node\Expr\Variable;
@@ -137,7 +138,7 @@ class SimpleMethodChangesRector extends AbstractRector
                 'changes' => [
                     'getTableRecordKey' => function (ClassMethod $node): void {
                         $param = $node->getParams()[0];
-                        $param->type = new UnionType([new FullyQualified('Illuminate\\Database\\Eloquent\\Model'), new Identifier('array')]);
+                        $param->type = new UnionType([new FullyQualified(Model::class), new Identifier('array')]);
                     },
                 ],
             ],
