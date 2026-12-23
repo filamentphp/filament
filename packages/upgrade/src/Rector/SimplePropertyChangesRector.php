@@ -9,6 +9,7 @@ use Filament\Pages\Page;
 use Filament\Pages\SimplePage;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Resources\Resource;
+use Filament\Support\Enums\Width;
 use Filament\Widgets\ChartWidget;
 use Filament\Widgets\StatsOverviewWidget;
 use Filament\Widgets\Widget;
@@ -53,7 +54,7 @@ class SimplePropertyChangesRector extends AbstractRector
                 ],
                 'changes' => [
                     'maxWidth' => function (Property $node): void {
-                        $node->type = new UnionType([new FullyQualified('Filament\\Support\\Enums\\Width'), new Name('string'), new Name('null')]);
+                        $node->type = new UnionType([new FullyQualified(Width::class), new Name('string'), new Name('null')]);
                     },
                 ],
             ],
@@ -63,7 +64,7 @@ class SimplePropertyChangesRector extends AbstractRector
                 ],
                 'changes' => [
                     'maxContentWidth' => function (Property $node): void {
-                        $node->type = new UnionType([new FullyQualified('Filament\\Support\\Enums\\Width'), new Name('string'), new Name('null')]);
+                        $node->type = new UnionType([new FullyQualified(Width::class), new Name('string'), new Name('null')]);
                     },
                 ],
             ],

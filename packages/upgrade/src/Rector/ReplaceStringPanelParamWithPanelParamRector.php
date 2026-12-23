@@ -2,6 +2,7 @@
 
 namespace Filament\Upgrade\Rector;
 
+use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Filament\Resources\Resource;
 use PhpParser\Node;
@@ -95,7 +96,7 @@ class ReplaceStringPanelParamWithPanelParamRector extends AbstractRector
 
         // Wrap first argument into `Filament::getPanel(...)` static call...
         $getPanelStaticCall = new StaticCall(
-            new FullyQualified('Filament\Facades\Filament'),
+            new FullyQualified(Filament::class),
             'getPanel',
             [new Node\Arg($argument->value)],
         );

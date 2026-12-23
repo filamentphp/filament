@@ -2,6 +2,7 @@
 
 namespace Filament\Upgrade\Rector;
 
+use Filament\Facades\Filament;
 use Filament\Pages\Page;
 use Filament\Pages\Tenancy\RegisterTenant;
 use Filament\Panel;
@@ -127,7 +128,7 @@ class AddPanelParamToRouteMethodsRector extends AbstractRector
         if ($isPanelVariableDefinedInScope) {
             $panelArg = new Node\Arg(new Variable('panel'));
         } else {
-            $getCurrentOrDefaultPanelStaticCall = new StaticCall(new FullyQualified('Filament\Facades\Filament'), 'getCurrentOrDefaultPanel');
+            $getCurrentOrDefaultPanelStaticCall = new StaticCall(new FullyQualified(Filament::class), 'getCurrentOrDefaultPanel');
 
             $panelArg = new Node\Arg($getCurrentOrDefaultPanelStaticCall);
         }
