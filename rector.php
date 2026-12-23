@@ -82,8 +82,10 @@ return RectorConfig::configure()
         ClassPropertyAssignToConstructorPromotionRector::class => [
             __DIR__ . '/packages/forms/src/Components/RichEditor/MentionProvider.php',
         ],
-        // Getters in render methods mirror the other affix components.
-        RemoveUnusedVariableAssignRector::class,
+        // Mirrors compiled Blade, which restores `$loop` after a loop ends.
+        RemoveUnusedVariableAssignRector::class => [
+            __DIR__ . '/packages/tables/src/Table/Concerns/HasRecords.php',
+        ],
         // Preserve compatibility checks for supported Laravel versions and projects being upgraded.
         UnwrapFutureCompatibleIfPhpVersionRector::class,
         // Reference-captured values can change after a closure is created.
