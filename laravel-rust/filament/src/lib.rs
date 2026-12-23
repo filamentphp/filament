@@ -35,6 +35,8 @@ pub mod notifications;
 mod page;
 mod panel;
 pub mod persistence;
+#[cfg(feature = "database")]
+pub mod proposals;
 pub mod props;
 pub mod realtime;
 pub mod resources;

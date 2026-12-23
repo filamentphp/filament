@@ -3,6 +3,7 @@ package migrations
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/collaboration"
+	"github.com/filamentphp/filament-laravel-go/proposals"
 	"go.laravel.com/cache"
 	"go.laravel.com/db"
 	"go.laravel.com/queue"
@@ -25,4 +26,6 @@ var All = []db.Migration{
 	{Name: "2026_12_22_000001_add_organization_name", Run: addOrganizationName},
 	{Name: "2026_12_22_000001_create_filament_notifications_table", Run: filament.CreateNotificationsTable},
 	{Name: "2026_12_22_000002_add_project_follow_up", Run: addProjectFollowUp},
+	{Name: "2026_12_23_000000_create_filament_proposals", Run: proposals.CreateTable},
+	{Name: "2026_12_23_000001_create_products", Run: createProducts},
 }

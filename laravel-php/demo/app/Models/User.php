@@ -15,6 +15,7 @@ use Illuminate\Notifications\Notifiable;
  * @property int $id
  * @property string $name
  * @property bool $is_admin
+ * @property bool $manages_prices
  */
 class User extends Authenticatable implements HasTenants, MustVerifyEmail
 {
@@ -41,6 +42,6 @@ class User extends Authenticatable implements HasTenants, MustVerifyEmail
 
     protected function casts(): array
     {
-        return ['is_admin' => 'boolean'];
+        return ['is_admin' => 'boolean', 'manages_prices' => 'boolean'];
     }
 }

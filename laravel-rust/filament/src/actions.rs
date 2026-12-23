@@ -31,6 +31,8 @@ pub use create_action::{CreateAction, CreateData, PreservedData};
 pub(crate) use handle::Actions;
 #[cfg(feature = "database")]
 pub(crate) use handle::Placement;
+#[cfg(feature = "database")]
+pub(crate) use handle::UiHandler;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
 #[cfg(feature = "database")]
 pub(crate) use receipts::Pending;

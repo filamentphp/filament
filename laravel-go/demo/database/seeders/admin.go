@@ -69,6 +69,12 @@ func admin(ctx context.Context) error {
 			return err
 		}
 	}
+	if _, err := model.Query[models.User]().WhereEq("id", user.ID).Update(ctx, db.Values{"manages_prices": true}); err != nil {
+		return err
+	}
+	if _, _, err := model.FirstOrCreate[models.Product](ctx, db.Values{"name": "Oak desk lamp"}, db.Values{"price": 89, "stock": 24}); err != nil {
+		return err
+	}
 	for _, name := range []string{"Product launch", "Design review", "Team retreat"} {
 		if _, _, err := model.FirstOrCreate[models.ProjectTemplate](ctx, db.Values{"name": name}, nil); err != nil {
 			return err

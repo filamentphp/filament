@@ -57,10 +57,33 @@ func surfacesOf(component Component) (surfaceSet, error) {
 	case Field:
 		return owner.base().surfaces, nil
 	case baseComponent:
-		return owner.componentBase().surfaces, nil
+		return withProvidedSurfaces(component, owner.componentBase().surfaces)
 	}
 
 	return nil, nil
+}
+
+// A component such as a timeline may add surfaces its parts provide, under names of their own.
+func withProvidedSurfaces(component Component, surfaces surfaceSet) (surfaceSet, error) {
+	provider, ok := component.(interface {
+		ProvidedSurfaces() (map[string]Surface, error)
+	})
+	if !ok {
+		return surfaces, nil
+	}
+	provided, err := provider.ProvidedSurfaces()
+	if err != nil || len(provided) == 0 {
+		return surfaces, err
+	}
+	merged := maps.Clone(surfaces)
+	for name, modal := range provided {
+		if merged[name] != nil {
+			return nil, fmt.Errorf("filament: the surface %q is already registered", name)
+		}
+		merged.set(name, modal)
+	}
+
+	return merged, nil
 }
 
 func (s surfaceSet) render(ctx *Context) (map[string]modalDefinition, error) {

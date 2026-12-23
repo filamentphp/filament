@@ -61,6 +61,9 @@ class Form extends Component
 
     protected bool $shouldProtectAgainstConflicts = false;
 
+    /** @var array{array<string, mixed>, array<string, mixed>} | null */
+    protected ?array $openedFrom = null;
+
     protected bool $shouldSubmitDirectly = false;
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
@@ -142,6 +145,21 @@ class Form extends Component
     public function shouldProtectAgainstConflicts(): bool
     {
         return $this->shouldProtectAgainstConflicts;
+    }
+
+    /**
+     * Compare the next submission with stored values instead of the subject's values when it opens.
+     *
+     * @param  array<string, mixed>  $original
+     * @param  array<string, mixed>  $draft
+     *
+     * @internal
+     */
+    public function openFrom(array $original, array $draft): static
+    {
+        $this->openedFrom = [$original, $draft];
+
+        return $this;
     }
 
     public function validate(): void
@@ -405,7 +423,7 @@ class Form extends Component
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $snapshot = $this->shouldProtectAgainstConflicts() && $context->getSubject() !== null ? new EditSnapshot($context, $key) : null;
         $this->formHook?->__invoke('beforeFormFilled', $context);
-        $state = $this->initialState($context, $key, $snapshot);
+        $state = $this->initialState($context, $key, $snapshot, filled: $this->opensFromStoredValues($context, $key, $snapshot) ? $this->openedFrom[0] : null);
         $this->formHook?->__invoke('afterFormFilled', $context->at($state));
 
         if ($snapshot !== null && $context->editSnapshot !== null && $context->request->attributes->get('filament.savedForm') === $key && ! $context->editSnapshot->matchesOriginalSubject($snapshot)) {
@@ -456,6 +474,12 @@ class Form extends Component
         if ($snapshot !== null) {
             $snapshot->capture($context, $state, $tree);
             $props['editBaseline'] = $snapshot->seal($tree, $visible);
+
+            if ($this->opensFromStoredValues($context, $key, $snapshot)) {
+                $draft = $this->initialState($context, $key, filled: $this->openedFrom[1]);
+                $props['baselineState'] = $props['state'];
+                $props['state'] = (object) $this->tree($context, $draft, $key, $isDisabled)->flat($context, $draft);
+            }
 
             if ($this->isRealtime($context)) {
                 $props['realtime'] = app(Realtime::class)->subscription($context, $this, $key);
@@ -519,10 +543,18 @@ class Form extends Component
         return $notification?->popup();
     }
 
-    protected function initialState(Context $context, string $key, ?EditSnapshot $snapshot = null, ?FormState $shape = null): FormState
+    /** @phpstan-assert-if-true !null $this->openedFrom */
+    private function opensFromStoredValues(Context $context, string $key, ?EditSnapshot $snapshot): bool
+    {
+        // After a save, the form shows what it loads again.
+        return $this->openedFrom !== null && $snapshot !== null && $context->request->attributes->get('filament.savedForm') !== $key;
+    }
+
+    /** @param array<string, mixed> | null $filled */
+    protected function initialState(Context $context, string $key, ?EditSnapshot $snapshot = null, ?FormState $shape = null, ?array $filled = null): FormState
     {
         $persistence = $this->getPersistence($context);
-        $filled = $persistence?->load($context, $snapshot, $shape) ?? ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new FormState)) ?? []));
+        $filled ??= $persistence?->load($context, $snapshot, $shape) ?? ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new FormState)) ?? []));
         $state = new FormState;
 
         if ($snapshot !== null && $persistence === null) {

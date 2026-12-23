@@ -24,6 +24,10 @@ class FilamentServiceProvider extends ServiceProvider
             __DIR__ . '/../database/stubs/create_filament_discussions.php.stub' => database_path('migrations/2026_12_21_000000_create_filament_discussions.php'),
         ], 'filament-discussions-migrations');
 
+        $this->publishesMigrations([
+            __DIR__ . '/../database/stubs/create_filament_proposals.php.stub' => database_path('migrations/2026_12_23_000000_create_filament_proposals.php'),
+        ], 'filament-proposals-migrations');
+
         RateLimiter::for('filament-auth', static function (Request $request): Limit | array {
             /** @var string $action */
             $action = $request->route('screen');

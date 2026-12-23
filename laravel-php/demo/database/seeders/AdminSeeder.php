@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\Organization;
+use App\Models\Product;
 use App\Models\ProjectTemplate;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -53,6 +54,9 @@ class AdminSeeder extends Seeder
         foreach ($slugs as $slug) {
             $user->organizations()->firstOrCreate(['slug' => $slug], ['name' => ucfirst($slug)]);
         }
+
+        $user->forceFill(['manages_prices' => true])->save();
+        Product::firstOrCreate(['name' => 'Oak desk lamp'], ['price' => '89.00', 'stock' => 24]);
 
         foreach (['Product launch', 'Design review', 'Team retreat'] as $name) {
             ProjectTemplate::firstOrCreate(['name' => $name]);

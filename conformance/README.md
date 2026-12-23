@@ -50,6 +50,8 @@ Shared HTTP cases keep Filament's implementations aligned with each other and wi
 
 The native database tests use [shared action cases](shared-actions.json) to rename a project directly and through two modal forms with different limits. The handler trims the name and rejects a reserved name in either placement. The model returned to a direct caller stays out of the modal response.
 
+The [stored proposal cases](proposals.json) suggest a product price change through a registered action. Each host's native database tests store the suggestion without changing the product, save a later stock edit, apply the suggestion and check that only the suggested price changed. Submitting unchanged values fails with the `unchanged` message.
+
 The [delete action cases](delete-action.json) check the confirmation dialog, the current tenant's list URL and the remaining projects after each deletion.
 
 The [background action cases](accepted-actions.json) distinguish acceptance from the result reported by a native queue worker. Check the pending receipt before running the job, then check the outcome and permitted data without repeating the action. Revoking access must prevent later reads.

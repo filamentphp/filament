@@ -27,6 +27,8 @@ use crate::expression::Operand;
 use crate::forms::Form;
 use crate::notifications::Notification;
 use crate::props::{Prop, Props, default_label, non_empty};
+#[cfg(feature = "database")]
+use crate::schemas::Modal;
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
     RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers,
@@ -406,6 +408,10 @@ pub struct Action {
     pub(crate) requires_record_lock: bool,
     #[cfg(feature = "database")]
     pub(super) prebuilt: Option<Box<Prebuilt>>,
+    #[cfg(feature = "database")]
+    pub(crate) proposals: Option<crate::proposals::Erased>,
+    #[cfg(feature = "database")]
+    pub(super) suggestion: Option<crate::proposals::Suggestion>,
     pub(crate) tenant_menu_page: Option<&'static str>,
     component: CustomComponent,
     #[cfg(feature = "database")]
@@ -424,7 +430,7 @@ pub struct Action {
     operation: Option<Operation>,
     #[cfg(feature = "database")]
     submit_form: Option<Box<(Form, Option<Action>)>>,
-    pub(super) schema: Option<Prop<Schema>>,
+    pub(crate) schema: Option<Prop<Schema>>,
     #[cfg(feature = "database")]
     pub(crate) form_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
     fill: Option<Fill>,
@@ -508,6 +514,10 @@ impl Action {
             requires_record_lock: false,
             #[cfg(feature = "database")]
             prebuilt: None,
+            #[cfg(feature = "database")]
+            proposals: None,
+            #[cfg(feature = "database")]
+            suggestion: None,
             tenant_menu_page: None,
             label: default_label(&name).into(),
             #[cfg(feature = "database")]
@@ -574,8 +584,55 @@ impl Action {
             self.requires_read_identifier = false;
             self.requires_record_lock = false;
             self.prebuilt = None;
+            self.suggestion = None;
         }
         self.operation = operation;
+    }
+
+    /// Returns a copy that stores the submitted changes as a proposal for someone else to review,
+    /// instead of running the action. Its form holds the proposal attributes' fields and asks
+    /// the user to review saves made while it's open. Suggesting needs view access to the
+    /// record and the [`Suggest`](crate::proposals::Operation::Suggest) operation, never
+    /// permission to run the action. The copy's key ends in `Suggestion`, such as
+    /// `correctSuggestion`, so the action and its copy can share a schema.
+    ///
+    /// # Panics
+    /// Panics unless this is a placement of a registered action with proposals, from
+    /// [`for_subject()`](super::ActionHandle::for_subject).
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn suggest(mut self) -> Self {
+        let suggestion = self.suggestion.take().expect(
+            "call suggest() on a for_subject() placement of a registered action with proposals()",
+        );
+        (suggestion.0)(self)
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn into_suggestion(
+        mut self,
+        authorized: Prop<bool>,
+        modal: Modal,
+        redirect: Prop<String>,
+    ) -> Self {
+        // The action and its suggestion can share a schema.
+        let key = format!("{}Suggestion", self.name());
+        // The suggestion's own form replaces the action's form, fill and handler.
+        self.operation = None;
+        self.schema = None;
+        self.fill = None;
+        self.record = None;
+        self.prebuilt = None;
+        self.retryable = false;
+        self.requires_record_lock = false;
+        self.requires_read_identifier = false;
+        self.lifecycle.transaction = false;
+        self.lifecycle.before = None;
+        self.lifecycle.after = None;
+        self.lifecycle.receipts = None;
+        self.component.authorized = Some(Arc::new(authorized));
+        self.settings.success_redirect_url.get_or_insert(redirect);
+        self.key(key).label("Suggest changes").modal(modal)
     }
 
     /// Attaches a typed handler for application code. This doesn't expose a browser method.

@@ -15,9 +15,11 @@ import (
 // Action is the builder shared by actions.NewAction and account page links.
 type Action struct {
 	ActionBase[*Action]
-	registered bool
-	sort       Prop[int]
-	tenantPage func(*Panel) *tenantScreen
+	registered      bool
+	sort            Prop[int]
+	tenantPage      func(*Panel) *tenantScreen
+	proposals       *Proposals
+	proposalBinding *proposalBinding
 }
 
 // Retryable enables durable attempts for a registered handler with result authorization.

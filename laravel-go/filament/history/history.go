@@ -131,14 +131,17 @@ func ReportChange[T any](ctx context.Context, record *T, before, after db.Values
 		return nil
 	}
 
-	change, ok := ctx.Value(currentChange{}).(Change)
-	if !ok {
+	var change Change
+	switch current := store.CurrentChange(ctx).(type) {
+	case Change:
+		change = current
+	case store.Requested:
+		change = Change{source: current.Source, requester: actor(current.RequestedBy), actor: actor(current.PerformedBy)}
+	default:
 		change.source = "model"
 		if user, panel := store.PanelUser(ctx); panel {
 			change.source = "panel"
-			if user, ok := user.(auth.Authenticatable); ok {
-				change.actor = new(User(user))
-			}
+			change.actor = actor(user)
 		}
 	}
 	payload, err := json.Marshal(map[string]any{
@@ -172,4 +175,13 @@ func attributes[T any](record *T) db.Values {
 	}
 
 	return values
+}
+
+// actor identifies a user Filament passed in, or nobody.
+func actor(user any) *Actor {
+	if user, ok := user.(auth.Authenticatable); ok {
+		return new(User(user))
+	}
+
+	return nil
 }

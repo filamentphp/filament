@@ -15,6 +15,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/audience"
 	"github.com/filamentphp/filament-laravel-go/internal/collaboration"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 )
@@ -191,7 +192,7 @@ func (d *Discussion[U]) conversation(ctx *filament.Context) (*conversation[U], e
 	if err != nil || key == "" {
 		return nil, err
 	}
-	identity := collaboration.Identity(*auth.User[U](ctx))
+	identity := audience.Identity(*auth.User[U](ctx))
 	participant, err := collaboration.Participant(ctx, identity, d.authorize)
 	if err != nil || participant == nil {
 		return nil, err

@@ -41,6 +41,12 @@ namespace App\Models {
     class Category extends Model {}
 
     class Comment extends Model {}
+
+    /**
+     * @property int $price
+     * @property int $stock
+     */
+    class Product extends Model {}
 }
 
 namespace App\Actions {
@@ -50,6 +56,27 @@ namespace App\Actions {
     interface RefundOrder
     {
         public function __invoke(Order $record, array $data, User $user): array;
+    }
+
+    interface CorrectProduct
+    {
+        public function __invoke(\App\Models\Product $record, array $data, User $user): void;
+    }
+}
+
+namespace App\Filament\Resources\Products {
+    use Filament\Attribute;
+    use Filament\Contracts\HasAttribute;
+
+    enum ProductAttribute: string implements HasAttribute
+    {
+        case Price = 'price';
+        case Stock = 'stock';
+
+        public function getAttribute(): Attribute
+        {
+            return Attribute::make($this);
+        }
     }
 }
 

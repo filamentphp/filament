@@ -30,7 +30,11 @@ impl Surfaces {
     }
 
     pub(crate) fn has_modal(&self) -> bool {
-        self.0.contains_key("modal")
+        self.contains("modal")
+    }
+
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
     }
 
     pub(crate) fn take_modal(&mut self) -> Option<Modal> {

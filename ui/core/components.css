@@ -48,3 +48,4 @@
 @import './timeline.css' layer(filament.components);
 @import './unordered-list.css' layer(filament.components);
 @import './discussion.css' layer(filament.components);
+@import './proposals.css' layer(filament.components);

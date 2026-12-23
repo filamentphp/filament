@@ -986,6 +986,8 @@ export interface FormProps {
     state: Record<string, FormValue>
     /** Opaque proof of the state loaded for editing. Sent on queued writes and draft refreshes. */
     editBaseline?: string
+    /** The values `editBaseline` holds, when the form opens with a different draft in `state`. */
+    baselineState?: Record<string, FormValue>
     /** The form owns its subscription so a refresh cannot replace the editor. */
     realtime?: RealtimeSubscription
     submitActionLabel: string | null
@@ -1464,6 +1466,25 @@ export interface RepeaterItemProps extends CollectionItemProps {
     cloneable?: boolean
     /** The item's label from `itemLabel()`, or null when it has none. */
     label?: string | null
+}
+
+/** A stored suggestion after checking which fields the viewer can read. */
+export type ProposalEntry = {
+    proposer: string | null
+    status: 'open' | 'applied' | 'dismissed'
+    /** Each suggested change, with the value the proposer saw and the saved value now. */
+    fields: {
+        name: string
+        label: string
+        original: FormValue
+        suggested: FormValue
+        current: FormValue
+    }[]
+    /** Changes to fields the viewer can't read. */
+    hiddenFields: number
+    decidedBy?: string | null
+    canApply: boolean
+    canDismiss: boolean
 }
 
 /** Settings and viewer state for a discussion, including one with no messages. */

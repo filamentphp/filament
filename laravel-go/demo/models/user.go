@@ -17,6 +17,7 @@ type User struct {
 	Email           string     `json:"email"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at"`
 	IsAdmin         bool       `json:"is_admin" db:",default"`
+	ManagesPrices   bool       `json:"manages_prices" db:",default"`
 	Password        string     `json:"-"`
 	RememberToken   *string    `json:"-"`
 	CreatedAt       time.Time  `json:"created_at"`

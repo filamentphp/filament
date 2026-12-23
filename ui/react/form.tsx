@@ -479,6 +479,7 @@ export function Form({
     extraAttributes,
     state,
     editBaseline,
+    baselineState,
     realtime,
     localItems,
     submitActionLabel,
@@ -584,7 +585,7 @@ export function Form({
     // The form's values now, which every change sets through `setValues`.
     const latestValues = useRef(state)
     const currentValues = useCallback(() => latestValues.current, [])
-    const baseline = useRef(state)
+    const baseline = useRef(baselineState ?? state)
     const [childDrafts] = useState(() => new Set<() => boolean>())
     const latestSchema = useRef(initialSchema)
     const loadedSchemas = useRef(new Set(initialLoadedSchemas))
