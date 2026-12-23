@@ -44,6 +44,25 @@ registerTenantMenu('admin', WorkspaceMenu)
 
 `searchable` enables local filtering of the tenant list. `before` is a schema of URL actions above the list, and `groups` contains one schema per group below it. These actions have the same restrictions as panel actions.
 
+### Placing the database notifications trigger
+
+The panel layout shows the notification bell in the topbar. In a custom layout, render `DatabaseNotifications` where you want the trigger, using the current panel and page:
+
+```tsx
+import { DatabaseNotifications, type Panel, type Page } from '@filament-hq/ui/react'
+
+export function NotificationBell({ panel, page }: { panel: Panel; page: Page }) {
+    if (!panel.databaseNotifications) return null
+
+    return (
+        <DatabaseNotifications
+            {...panel.databaseNotifications}
+            methodsUrl={page.methodsUrl}
+        />
+    )
+}
+```
+
 ### Rendering page headers
 
 Filament renders `page.headerActions` beside the heading, or below it on narrow screens. Server actions call the page's `methodsUrl` with keys such as `headerActions.export`.

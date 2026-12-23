@@ -54,6 +54,7 @@ class FilamentServiceProvider extends ServiceProvider
 
         Panel::make('admin')
             ->brandName('Admin')
+            ->databaseNotifications()
             ->login(Login::class)
             ->profile()
             ->emailChangeVerification()

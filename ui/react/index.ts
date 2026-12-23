@@ -112,6 +112,8 @@ export {
 export { Icon, type IconProps, hasIcon, isIconAlias } from './icon'
 export type { IconAlias, IconAliases } from '../core/icon-aliases'
 export { Modal } from './modal'
+export { DatabaseNotifications } from './database-notifications'
+export type { DatabaseNotificationsProps, DatabaseNotificationList } from '../core/contract'
 export { Action } from './action'
 export { openAction } from './form-targets'
 export { ActionGroup } from './action-group'

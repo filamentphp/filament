@@ -17,15 +17,19 @@ export interface PageProps {
 
 /** Every panel page: the panel's layout around the page's schema. */
 export default function Page({ panel, page }: PageProps) {
+    const scope = panel.databaseNotifications?.scope
     // Inertia skips the flash event when restoring a page from history.
     useLayoutEffect(
         () =>
             router.on('flash', ({ detail }) => {
                 const messages = detail.flash.filamentNotifications as
                     Notification[] | undefined
-                messages?.forEach(sendNotification)
+                for (const message of messages ?? []) {
+                    const popup = { ...message, scope }
+                    sendNotification(popup)
+                }
             }),
-        [],
+        [scope],
     )
     const Layout = page.simple ? SimpleLayout : PanelLayout
     const content = (
@@ -37,7 +41,7 @@ export default function Page({ panel, page }: PageProps) {
     )
 
     return (
-        <Notifications {...panel.notifications}>
+        <Notifications {...panel.notifications} scope={scope}>
             <Layout panel={panel} page={page}>
                 <MethodsUrlContext.Provider
                     key={page.methodsUrl}

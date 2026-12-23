@@ -20,12 +20,29 @@ export interface NotificationSettings {
     verticalAlignment?: VerticalAlignment
 }
 
+export interface DatabaseNotificationsProps {
+    scope: string
+    unreadCount: number
+}
+
+export interface DatabaseNotificationList {
+    items: {
+        id: string
+        content: NotificationContentProps
+        createdAt: string
+        read: boolean
+    }[]
+    unreadCount: number
+    hasMore: boolean
+}
+
 /** The panel a page belongs to, sent as the `panel` prop. */
 export interface Panel {
     id: string
     path: string
     brandName: string
     notifications?: NotificationSettings
+    databaseNotifications?: DatabaseNotificationsProps
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]
     /** Absent without tenancy or when the panel hides the menu. */

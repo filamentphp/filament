@@ -35,7 +35,7 @@
 }
 
 .fi-topbar-end {
-    @apply ms-auto;
+    @apply gap-x-fi-action ms-auto flex items-center;
 }
 
 .fi-logo {

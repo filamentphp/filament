@@ -7,7 +7,7 @@ import { expect } from 'playwright/test'
 
 import { addTheme } from './fixtures/accessibility.mjs'
 
-async function renderPage(context, schema, notifications) {
+async function renderPage(context, schema, notifications, notificationScope) {
     const browser = await chromium.launch()
     context.after(() => browser.close())
     const page = await browser.newPage()
@@ -21,7 +21,7 @@ async function renderPage(context, schema, notifications) {
                 import { createElement } from 'react'
 
                 Object.assign(window, { sendNotification, closeNotification })
-                window.visit = url => router.visit(url, { preserveState: true })
+                window.visit = (url, preserveState = true) => router.visit(url, { preserveState })
                 window.reloadPage = () => router.reload({ only: ['page'] })
                 if (window.initialMessage) sendNotification(window.initialMessage)
                 const App = () => [1, 2].map(key => createElement(Schema, { key, methodsUrl: '/methods', schema: [] }))
@@ -82,6 +82,7 @@ async function renderPage(context, schema, notifications) {
                     path: '/',
                     brandName: 'Admin',
                     navigation: [],
+                    databaseNotifications: notificationScope?.(url),
                     notifications: notifications
                         ? {
                               duration: 350,
@@ -194,6 +195,23 @@ test('Back does not replay the initial flash from a cached document', async (con
     await page.evaluate(() => window.sendNotification({ title: 'Current' }))
     await expect(page.getByRole('listitem', { name: 'Current' })).toBeVisible()
     await expect(page.getByRole('listitem', { name: 'Saved' })).toHaveCount(0)
+})
+
+test('persistent panel pop-ups stay with their recipient and tenant', async (context) => {
+    const { page } = await renderPage(
+        context,
+        [],
+        [{ title: 'Private import', persistent: true }],
+        (url) => ({ scope: url === '?id=2' ? 'south' : 'north', unreadCount: 0 }),
+    )
+    const message = page.getByRole('listitem', { name: 'Private import' })
+    await expect(message).toBeVisible()
+    await page.evaluate(() => window.visit('/edit?id=4', false))
+    await expect(page.getByRole('heading')).toHaveText('Grace 2')
+    await expect(message).toBeVisible()
+    await page.evaluate(() => window.visit('/edit?id=2'))
+    await expect(page.getByRole('heading')).toHaveText('Grace 3')
+    await expect(message).toHaveCount(0)
 })
 
 test('success feedback survives a chain of redirects to a new document', async (context) => {

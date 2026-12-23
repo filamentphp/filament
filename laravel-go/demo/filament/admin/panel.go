@@ -21,6 +21,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Pa
 
 	return filament.NewPanel("admin").
 		BrandName("Admin").
+		DatabaseNotifications(true).
 		Login[models.User]().
 		CanAccessPanel(func(user *models.User) bool { return user.IsAdmin }).
 		Profile().

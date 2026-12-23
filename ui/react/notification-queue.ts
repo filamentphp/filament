@@ -36,9 +36,18 @@ export function closeNotification(id: string) {
     toaster.dismiss(id)
 }
 
+type PanelNotification = Notification & { scope?: string }
+
+export function dismissOtherPanelNotifications(scope?: string) {
+    for (const { id, data } of toaster.toasts()) {
+        const owner = (data as PanelNotification).scope
+        if (owner && owner !== scope) toaster.dismiss(id)
+    }
+}
+
 export function redirectWithNotifications(
     url: string,
-    flash: Notification[] = [],
+    flash: PanelNotification[] = [],
 ) {
     const messages = toaster
         .toasts()
@@ -70,7 +79,7 @@ export function redirectWithNotifications(
     window.location.assign(url)
 }
 
-export function restoreNotifications() {
+export function restoreNotifications(scope?: string) {
     try {
         const value = sessionStorage.getItem(storageKey)
         if (!value) return
@@ -85,6 +94,7 @@ export function restoreNotifications() {
         ) {
             const current = new Set(toaster.toasts().map(({ id }) => id))
             for (const message of pending.messages) {
+                if (message.scope && message.scope !== scope) continue
                 if (!current.has(message.id)) sendNotification(message)
             }
         }

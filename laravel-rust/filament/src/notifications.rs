@@ -1,4 +1,4 @@
-//! Popup messages for the current browser session.
+//! Popup and database notifications.
 
 use laravel::http::Request;
 use serde::{Serialize, Serializer};
@@ -6,6 +6,9 @@ use serde_json::Value;
 
 use crate::props::Prop;
 use crate::{Alignment, Color, HtmlString, VerticalAlignment};
+
+#[cfg(feature = "database")]
+pub use crate::database_notifications::{Destination, Recipients};
 
 const MAILBOX: &str = "filament.notifications";
 

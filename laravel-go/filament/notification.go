@@ -33,7 +33,11 @@ type popup struct {
 }
 
 // Notification describes a message independently of where it is delivered.
-type Notification struct{ message popup }
+type Notification struct {
+	message popup
+	panel   *Panel
+	tenant  any
+}
 
 func NewNotification() *Notification { return &Notification{} }
 

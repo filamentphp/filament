@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"github.com/filamentphp/filament-laravel-go"
 	"go.laravel.com/cache"
 	"go.laravel.com/db"
 	"go.laravel.com/queue"
@@ -20,4 +21,5 @@ var All = []db.Migration{
 	{Name: "2026_12_17_000003_add_organization_id_to_projects", Run: addOrganizationIDToProjects},
 	{Name: "2026_12_17_000004_create_project_templates_table", Run: createProjectTemplatesTable},
 	{Name: "2026_12_22_000001_add_organization_name", Run: addOrganizationName},
+	{Name: "2026_12_22_000001_create_filament_notifications_table", Run: filament.CreateNotificationsTable},
 }

@@ -298,7 +298,7 @@ impl Page {
         self.registers_navigation
     }
 
-    async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
+    pub(crate) async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
         let tree = tree::root(&self.schema, context).await?;
         tree.validate_refresh_targets(Some(context), None)?;
         Ok(tree)
@@ -495,7 +495,7 @@ impl Page {
 
     // An explicit form takes precedence over overlapping dotted keys. Otherwise prefer
     // an exact page component, then the longest matching form prefix.
-    fn target(tree: &Tree, component: &str, form: Option<&str>) -> Option<usize> {
+    pub(crate) fn target(tree: &Tree, component: &str, form: Option<&str>) -> Option<usize> {
         let matches = |key: &str| {
             component
                 .strip_prefix(key)

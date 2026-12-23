@@ -13,6 +13,7 @@ use Filament\Http\SchemaController;
 use Filament\Navigation\NavigationGroup;
 use Filament\Notifications\Notification;
 use Filament\Panel\Concerns\HasAuth;
+use Filament\Panel\Concerns\HasNotifications;
 use Filament\Panel\Concerns\HasProfile;
 use Filament\Panel\Concerns\HasResourceApi;
 use Filament\Panel\Concerns\HasTenancy;
@@ -33,6 +34,7 @@ class Panel
 {
     use HasActions;
     use HasAuth;
+    use HasNotifications;
     use HasProfile;
     use HasResourceApi;
     use HasTenancy;
@@ -474,15 +476,29 @@ class Panel
             $panel['notifications'] = $this->notifications;
         }
 
+        $context = app(Context::class, ['request' => $request]);
+        $props = $page->getProps($context, $url);
+        $database = $page->isSimple() ? null : $this->getDatabaseNotifications($context);
+
+        if ($database) {
+            $panel['databaseNotifications'] = ['scope' => $database->token(), 'unreadCount' => $database->unreadCount()];
+        }
+
         $response = Inertia::render('filament/Page', [
             'panel' => $panel,
-            'page' => $page->getProps(app(Context::class, ['request' => $request]), $url),
+            'page' => $props,
         ])->withViewData('filament', [
             'theme' => $this->viteTheme,
             'page' => 'node_modules/@filament-hq/ui/react/pages/page.tsx',
         ]);
 
-        if ($notifications = Notification::pull($request)) {
+        $notifications = Notification::pull($request);
+
+        if ($database && $request->isMethod('GET') && ! $request->prefetch() && ! $request->headers->has('X-Inertia-Partial-Component')) {
+            array_push($notifications, ...$database->pullPopups());
+        }
+
+        if ($notifications !== []) {
             $response->flash('filamentNotifications', $notifications);
         }
 

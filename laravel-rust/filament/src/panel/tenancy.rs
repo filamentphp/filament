@@ -363,7 +363,7 @@ pub(super) struct TenantRoutes {
 }
 
 impl TenantRoutes {
-    fn path(&self, panel: &Settings, key: &str) -> String {
+    pub(super) fn path(&self, panel: &Settings, key: &str) -> String {
         if self.domain.is_some() {
             return panel.path.clone();
         }

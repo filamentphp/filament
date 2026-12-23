@@ -133,6 +133,66 @@
             ],
             "description": "Where items sit vertically, such as a table column's cells or a flex row's children."
         },
+        "DatabaseNotificationsProps": {
+            "type": "object",
+            "properties": {
+                "scope": {
+                    "type": "string"
+                },
+                "unreadCount": {
+                    "type": "number"
+                }
+            },
+            "required": [
+                "scope",
+                "unreadCount"
+            ],
+            "additionalProperties": false
+        },
+        "DatabaseNotificationList": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "string"
+                            },
+                            "content": {
+                                "$ref": "#/definitions/NotificationContentProps"
+                            },
+                            "createdAt": {
+                                "type": "string"
+                            },
+                            "read": {
+                                "type": "boolean"
+                            }
+                        },
+                        "required": [
+                            "id",
+                            "content",
+                            "createdAt",
+                            "read"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "unreadCount": {
+                    "type": "number"
+                },
+                "hasMore": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "items",
+                "unreadCount",
+                "hasMore"
+            ],
+            "additionalProperties": false
+        },
         "Panel": {
             "type": "object",
             "properties": {
@@ -147,6 +207,9 @@
                 },
                 "notifications": {
                     "$ref": "#/definitions/NotificationSettings"
+                },
+                "databaseNotifications": {
+                    "$ref": "#/definitions/DatabaseNotificationsProps"
                 },
                 "actions": {
                     "type": "array",

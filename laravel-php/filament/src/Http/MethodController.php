@@ -160,6 +160,12 @@ class MethodController
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
         $context->wireRequest = $body;
 
+        if ($decoded['component'] === 'filament:databaseNotifications') {
+            $notifications = Panel::fromRequest($request)->getDatabaseNotifications($context) ?? abort(404);
+
+            return response()->json(['result' => $notifications->handle($decoded['method'], $decoded['arguments'])]);
+        }
+
         // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
         try {
             $response = $page->call($context, $decoded, $readOnly);

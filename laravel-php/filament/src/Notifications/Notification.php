@@ -6,7 +6,9 @@ use BackedEnum;
 use Filament\Color;
 use Filament\Html;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Notification as LaravelNotification;
 use Illuminate\Support\Str;
 use LogicException;
 
@@ -137,8 +139,43 @@ class Notification
         ];
     }
 
-    public function send(): static
+    /** @param Model | iterable<Model> $users */
+    public function sendToDatabase(Model | iterable $users, ?string $panel = null, ?Model $tenant = null): static
     {
+        foreach (is_iterable($users) ? $users : [$users] as $user) {
+            LaravelNotification::send($user, $this->toDatabase($panel, $tenant));
+        }
+
+        return $this;
+    }
+
+    public function toDatabase(?string $panel = null, ?Model $tenant = null): DatabaseNotification
+    {
+        return new DatabaseNotification($this->getDatabaseMessage($panel, $tenant));
+    }
+
+    /** @return array<string, mixed> */
+    public function getDatabaseMessage(?string $panel = null, ?Model $tenant = null): array
+    {
+        return [
+            'format' => 'filament',
+            'scope' => DatabaseNotifications::scope($panel, $tenant),
+            'content' => $this->toArray(),
+        ];
+    }
+
+    public function send(?Model $user = null, ?string $panel = null, ?Model $tenant = null): static
+    {
+        if ($user !== null) {
+            LaravelNotification::send($user, new DatabaseNotification([
+                'format' => 'filament-popup',
+                'scope' => DatabaseNotifications::scope($panel, $tenant),
+                'content' => $this->popup(),
+            ]));
+
+            return $this;
+        }
+
         session()->push('filament.notifications', $this->popup() + ['id' => (string) Str::uuid()]);
 
         return $this;

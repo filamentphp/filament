@@ -18,6 +18,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
     Panel::new("admin")
         .brand_name("Admin")
         .login::<User>()
+        .database_notifications(true)
         .can_access_panel(|user: &User| user.is_admin)
         .profile((User::name, User::email, User::email_verified_at))
         .email_change_verification(true)

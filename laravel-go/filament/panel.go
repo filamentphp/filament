@@ -41,6 +41,7 @@ type Panel struct {
 	path                     string
 	brandName                string
 	notifications            notificationSettings
+	databaseNotifications    Prop[bool]
 	viteTheme                string
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
@@ -352,10 +353,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 
 		for _, page := range p.pages {
 			url := pageURL(path, page)
-			pageName := name + ".pages." + page.slug
+			pageName := p.pageRouteName(page)
 			pageRoute := route
 			if page.resource != nil {
-				pageName = resourceRouteName(p.id, page.resource.resourceSlug(), page.name)
 				pageRoute = route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 					if err := page.resource.AuthorizeViewAny(p.withMemo(r, page)); err != nil {
 						return web.Fail(err)
@@ -466,6 +466,14 @@ func (p *Panel) url(page *Page) string {
 	return pageURL(p.path, page)
 }
 
+func (p *Panel) pageRouteName(page *Page) string {
+	if page.resource != nil {
+		return resourceRouteName(p.id, page.resource.resourceSlug(), page.name)
+	}
+
+	return "filament." + p.id + ".pages." + page.slug
+}
+
 func pageURL(path string, page *Page) string {
 	return strings.TrimSuffix(path, "/") + "/" + page.slug
 }
@@ -517,13 +525,14 @@ func methodsSignature(r *web.Request) (string, bool) {
 }
 
 type panelProps struct {
-	TenantMenu    *tenantMenuProps     `json:"tenantMenu,omitempty"`
-	ID            string               `json:"id"`
-	Path          string               `json:"path"`
-	BrandName     string               `json:"brandName"`
-	Notifications notificationSettings `json:"notifications,omitzero"`
-	Navigation    []navigationGroup    `json:"navigation"`
-	Actions       []wireNode           `json:"actions,omitempty"`
+	TenantMenu            *tenantMenuProps           `json:"tenantMenu,omitempty"`
+	ID                    string                     `json:"id"`
+	Path                  string                     `json:"path"`
+	BrandName             string                     `json:"brandName"`
+	Notifications         notificationSettings       `json:"notifications,omitzero"`
+	DatabaseNotifications *databaseNotificationProps `json:"databaseNotifications,omitempty"`
+	Navigation            []navigationGroup          `json:"navigation"`
+	Actions               []wireNode                 `json:"actions,omitempty"`
 }
 
 type navigationGroup struct {
@@ -583,7 +592,14 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		}
 	}
 
-	if messages := pullNotifications(r); len(messages) > 0 {
+	var pending []popup
+	if view.current != nil {
+		panel.DatabaseNotifications, pending, err = p.notificationProps(ctx, r)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+	if messages := append(pullNotifications(r), pending...); len(messages) > 0 {
 		inertia.Flash(r, "filamentNotifications", messages)
 	}
 	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props})
@@ -955,6 +971,10 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 		body.loadedSchemas, ok = parseLoadedSchemas(body.LoadedSchemas)
 		if !ok {
 			return web.Fail(wire.InvalidArguments("loadedSchemas", "The loaded schemas are invalid."))
+		}
+
+		if body.Component == "filament:databaseNotifications" {
+			return p.callDatabaseNotifications(p.withMemo(r, page), &body)
 		}
 
 		// A late hook, render or encoding failure must not invite a retry

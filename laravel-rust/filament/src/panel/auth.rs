@@ -398,6 +398,8 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
             self.remember(&request, "intended")?;
             return Ok(Redirect::to(self.panel.route(PROMPT)).into_response());
         }
+        #[cfg(feature = "database")]
+        crate::database_notifications::identify(&mut request, &user, &self.panel)?;
         request.extensions_mut().insert(PanelUser(user));
         Ok(next.run(request).await)
     }
@@ -472,7 +474,7 @@ struct AccountPost<User> {
     slug: String,
 }
 
-fn digest(value: impl AsRef<[u8]>) -> String {
+pub(crate) fn digest(value: impl AsRef<[u8]>) -> String {
     let mut digest = String::with_capacity(64);
     for byte in Sha256::digest(value) {
         write!(digest, "{byte:02x}").expect("writing to a string");

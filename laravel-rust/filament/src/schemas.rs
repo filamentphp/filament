@@ -815,6 +815,8 @@ pub(crate) enum Inner {
 #[derive(Clone, Debug)]
 pub struct CustomComponent {
     #[cfg(feature = "database")]
+    pub(crate) database_notification: Option<crate::database_notifications::Resolver>,
+    #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
     pub(crate) relationship_binding: crate::persistence::model::RelationshipBinding,
@@ -954,6 +956,8 @@ impl CustomComponent {
     #[must_use]
     pub fn new<Kind>(kind: impl Into<String>, props: impl Into<ComponentProps<Kind>>) -> Self {
         Self {
+            #[cfg(feature = "database")]
+            database_notification: None,
             #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]

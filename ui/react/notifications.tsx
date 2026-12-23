@@ -16,6 +16,7 @@ import { badgeColors } from './badge'
 import { useColor } from './colors'
 import { Icon } from './icon'
 import {
+    dismissOtherPanelNotifications,
     restoreNotifications,
     setNotificationDuration,
     toaster,
@@ -31,9 +32,11 @@ const iconColors: ColorMap = {
 /** Shared message content, independent of popup timing and dismissal. */
 export function NotificationContent({
     notification,
+    titleId,
     children,
 }: {
     notification: NotificationContentProps
+    titleId?: string
     children?: ReactNode
 }) {
     const { title, body, status, icon, iconColor, color } = notification
@@ -52,7 +55,7 @@ export function NotificationContent({
                 </span>
             )}
             <div className="fi-no-notification-main">
-                <div className="fi-no-notification-title">{heading.label}</div>
+                <div className="fi-no-notification-title" id={titleId}>{heading.label}</div>
                 {body && (
                     <div className="fi-no-notification-body">
                         {description.label}
@@ -71,10 +74,11 @@ const hosts = new Set<() => void>()
 
 export function Notifications({
     children,
+    scope,
     duration,
     alignment = 'end',
     verticalAlignment = 'start',
-}: NotificationSettings & { children?: ReactNode }) {
+}: NotificationSettings & { children?: ReactNode; scope?: string }) {
     const hosted = useContext(Hosted)
     const [active, setActive] = useState(false)
     useLayoutEffect(() => {
@@ -82,7 +86,8 @@ export function Notifications({
         let unsubscribe: (() => void) | undefined
         const claim = () => {
             setNotificationDuration(duration)
-            restoreNotifications()
+            dismissOtherPanelNotifications(scope)
+            restoreNotifications(scope)
             if (toaster.toasts().length) setActive(true)
             else unsubscribe = toaster.subscribe(() => setActive(true))
         }
@@ -101,7 +106,7 @@ export function Notifications({
             setNotificationDuration()
             hosts.values().next().value?.()
         }
-    }, [duration, hosted])
+    }, [duration, hosted, scope])
 
     if (hosted) return children
     return (

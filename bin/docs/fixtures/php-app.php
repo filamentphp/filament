@@ -10,6 +10,8 @@ namespace App\Models {
      */
     class User extends \Illuminate\Foundation\Auth\User
     {
+        use \Illuminate\Notifications\Notifiable;
+
         /** @return HasMany<Post, $this> */
         public function posts(): HasMany
         {

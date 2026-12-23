@@ -4,6 +4,7 @@ import { type ReactNode, useState } from 'react'
 
 import type { Page, Panel } from '../core/contract'
 import { ButtonScopeContext } from './action'
+import { DatabaseNotifications } from './database-notifications'
 import { Icon } from './icon'
 import { Schema } from './schema'
 import { TenantMenu, tenantMenus } from './tenant-menu'
@@ -208,7 +209,21 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                             )
                         })}
                     </ul>
-                    <PanelActions panel={panel} className="fi-topbar-end" />
+                    {(panel.databaseNotifications ||
+                        !!panel.actions?.length) && (
+                        <div className="fi-topbar-end">
+                            {panel.databaseNotifications && (
+                                <DatabaseNotifications
+                                    {...panel.databaseNotifications}
+                                    methodsUrl={page.methodsUrl}
+                                />
+                            )}
+                            <PanelActions
+                                panel={panel}
+                                className="fi-topbar-actions"
+                            />
+                        </div>
+                    )}
                 </nav>
             </div>
             <div className="fi-main-ctn">
