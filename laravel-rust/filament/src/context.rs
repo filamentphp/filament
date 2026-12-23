@@ -937,7 +937,10 @@ impl Context {
     /// [`Context::get`] reads it, or `None` when it's empty or not text.
     #[must_use]
     pub fn get_string(&self, path: &str) -> Option<String> {
-        self.state.get_string(&relative(&self.container, &[], path))
+        match self.get(path) {
+            Value::String(text) if !text.is_empty() => Some(text),
+            _ => None,
+        }
     }
 
     /// The upload [scope](crate::Upload::scope_using) in an
@@ -963,7 +966,14 @@ impl Context {
     /// Sets the value at the state path `path` relative to the component's container, as
     /// [`Context::get`] reads it.
     pub fn set(&self, path: &str, value: impl Into<Value>) {
-        self.state.set(relative(&self.container, &[], path), value);
+        let path = relative(&self.container, &[], path);
+        let value = value.into();
+        let value = match &self.converts_for {
+            Some(form) => self.memo.written_state(form, &path, value),
+            None => value,
+        };
+
+        self.state.set(path, value);
     }
 
     /// In an `after_state_updated()` hook, the field's value before the change: the value the

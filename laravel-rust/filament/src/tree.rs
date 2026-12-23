@@ -2915,15 +2915,33 @@ impl Memo {
     /// The value callbacks read for `value`, at the state path `path` of the form whose absolute
     /// key is `form`.
     pub(crate) fn callback_state(&self, form: &str, path: &str, value: Value) -> Value {
-        let component = lock(&self.collections)
-            .get(form)
-            .and_then(|fields| fields.get(path))
-            .cloned();
+        let component = self.collection(form, path);
 
         match component.as_ref().map(|component| &*component.0) {
             Some(Inner::Field(field)) => field.callback_state(value),
             _ => value,
         }
+    }
+
+    /// The value to store for `value`, which a callback sets at the state path `path` of the form
+    /// whose absolute key is `form`. A list of text would otherwise be read as item keys.
+    pub(crate) fn written_state(&self, form: &str, path: &str, value: Value) -> Value {
+        let is_text_list = value
+            .as_array()
+            .is_some_and(|list| !list.is_empty() && list.iter().all(Value::is_string));
+        if !is_text_list {
+            return value;
+        }
+        let component = self.collection(form, path);
+
+        match component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Field(field)) => field.filled_items(value.clone()).unwrap_or(value),
+            _ => value,
+        }
+    }
+
+    fn collection(&self, form: &str, path: &str) -> Option<Component> {
+        lock(&self.collections).get(form)?.get(path).cloned()
     }
 
     /// Lets a schema or visibility callback read a field with items that comes after it.
@@ -2950,7 +2968,7 @@ impl Memo {
         }
     }
 
-    /// Fields can share a path. The first one decides what callbacks read there.
+    /// Different types of field can share a path, where callbacks read the stored items.
     fn keep_collections(
         &self,
         form: &str,
@@ -2961,9 +2979,15 @@ impl Memo {
         let fields = collections.entry(form.to_owned()).or_default();
 
         for (path, indexes) in by_path {
-            let entry = &entries[indexes[0]];
-            match &entry.component {
-                Some(component) if entry.field().and_then(Field::item_schema).is_some() => {
+            let kind = |index: usize| {
+                let field = entries[index].field()?;
+                field.item_schema().map(|_| field.base().kind.as_str())
+            };
+            let first = indexes[0];
+            let converts =
+                kind(first).is_some() && indexes.iter().all(|index| kind(*index) == kind(first));
+            match &entries[first].component {
+                Some(component) if converts => {
                     fields.insert(path.clone(), component.clone());
                 }
                 _ => {

@@ -298,7 +298,7 @@ impl Field for KeyValue {
     }
 
     /// An object of keys to values, without rows that have a blank key. The last row with a key
-    /// wins.
+    /// wins. A value that isn't an object or a list stays as it is.
     fn callback_state(&self, value: Value) -> Value {
         let rows: Vec<Value> = match value {
             Value::Object(rows) if rows.values().all(Value::is_object) => {
@@ -315,7 +315,8 @@ impl Field for KeyValue {
                     .map(|(index, value)| (index.to_string(), value))
                     .collect();
             }
-            _ => Vec::new(),
+            Value::Null => Vec::new(),
+            value => return value,
         };
 
         rows.into_iter()
