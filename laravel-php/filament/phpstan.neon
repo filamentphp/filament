@@ -2,6 +2,7 @@ parameters:
     level: max
     paths:
         - src
+        - testing.php
     tmpDir: .phpstan.cache
     reportIgnoresWithoutComments: true
 

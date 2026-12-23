@@ -41,6 +41,7 @@ mod size;
 mod slide_over_position;
 mod subject;
 pub mod tables;
+pub mod testing;
 mod text_size;
 mod tree;
 mod upload;

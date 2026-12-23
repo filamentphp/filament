@@ -31,6 +31,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - An opt-in [resource API](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/08-resources/02-api.md) for individual records, lists and shared record actions, with an optional OpenAPI 3.1 document for reads
 - [Tables](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/09-tables/01-overview.md) for displaying resource lists, model queries or application-supplied records with text and custom columns
 - [Database notifications](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups
+- [Testing pages and forms](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/11-testing/01-overview.md) with Laravel's HTTP test client
 
 Model-backed sessions need a Laravel database driver such as `database-sqlite`. Model persistence, registration, profiles, tenancy, resources, table queries and model change observers also need Filament's `database` feature. Direct uploads to S3 need its `s3` feature.
 

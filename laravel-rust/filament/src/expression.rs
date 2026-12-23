@@ -405,20 +405,22 @@ impl Node {
     /// The expression's value for the form's state in `context`, reading state paths relative to
     /// its container.
     pub(crate) fn evaluate(&self, context: &Context) -> Value {
-        let holds = |node: &Self| node.evaluate(context) == Value::Bool(true);
-        let numbers = |left: &Self, right: &Self| {
-            number(&left.evaluate(context)).zip(number(&right.evaluate(context)))
-        };
+        self.evaluate_with(&|path| context.browser_value(path))
+    }
+
+    pub(crate) fn evaluate_with(&self, read: &impl Fn(&str) -> Value) -> Value {
+        let evaluate = |node: &Self| node.evaluate_with(read);
+        let holds = |node: &Self| evaluate(node) == Value::Bool(true);
+        let numbers =
+            |left: &Self, right: &Self| number(&evaluate(left)).zip(number(&evaluate(right)));
 
         match self {
-            Self::State(path) => context.browser_value(path),
+            Self::State(path) => read(path),
             Self::Value(value) => value.clone(),
-            Self::Eq(left, right) => {
-                Value::Bool(same(&left.evaluate(context), &right.evaluate(context)))
-            }
+            Self::Eq(left, right) => Value::Bool(same(&evaluate(left), &evaluate(right))),
             Self::In(value, options) => {
-                let value = value.evaluate(context);
-                let options = options.evaluate(context);
+                let value = evaluate(value);
+                let options = evaluate(options);
                 let held = match &value {
                     Value::Array(items) => items.as_slice(),
                     value => std::slice::from_ref(value),
@@ -436,15 +438,15 @@ impl Node {
             Self::Lt(left, right) => {
                 Value::Bool(numbers(left, right).is_some_and(|(left, right)| left < right))
             }
-            Self::Filled(node) => Value::Bool(!blank(&node.evaluate(context))),
+            Self::Filled(node) => Value::Bool(!blank(&evaluate(node))),
             Self::Not(node) => Value::Bool(!holds(node)),
             Self::All(nodes) => Value::Bool(nodes.iter().all(holds)),
             Self::Any(nodes) => Value::Bool(nodes.iter().any(holds)),
             Self::If(test, then, otherwise) => {
                 if holds(test) {
-                    then.evaluate(context)
+                    evaluate(then)
                 } else {
-                    otherwise.evaluate(context)
+                    evaluate(otherwise)
                 }
             }
             Self::Switch {
@@ -452,22 +454,19 @@ impl Node {
                 cases,
                 otherwise,
             } => {
-                let subject = subject.evaluate(context);
+                let subject = evaluate(subject);
 
                 cases
                     .iter()
                     .find(|(when, _)| same(&subject, when))
-                    .map_or_else(
-                        || otherwise.evaluate(context),
-                        |(_, then)| then.evaluate(context),
-                    )
+                    .map_or_else(|| evaluate(otherwise), |(_, then)| evaluate(then))
             }
         }
     }
 }
 
 /// Whether two JSON values are equal, comparing numbers by value, so `1` equals `1.0`.
-fn same(left: &Value, right: &Value) -> bool {
+pub(crate) fn same(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::Number(left), Value::Number(right)) => left.as_f64() == right.as_f64(),
         (Value::Array(left), Value::Array(right)) => {

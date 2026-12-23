@@ -850,7 +850,7 @@
             "dist": {
                 "type": "path",
                 "url": "../filament",
-                "reference": "604f55617bc9e0d239741ac881aa5155af634a9a"
+                "reference": "3a0fd51d4ad64e3c0145648f5269d1c5a4ea445c"
             },
             "require": {
                 "brick/math": "^1.0",
@@ -880,6 +880,9 @@
                 }
             },
             "autoload": {
+                "files": [
+                    "testing.php"
+                ],
                 "psr-4": {
                     "Filament\\": "src/"
                 }
