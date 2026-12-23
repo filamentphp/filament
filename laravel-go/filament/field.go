@@ -116,9 +116,10 @@ type Field interface {
 	// Filament always renders it with the item.
 	ShouldRenderWithItem() bool
 	// FilledItems converts a value the form filled, after FillUsing and
-	// decoded with `json.Number` for numbers, or one a callback set that isn't
-	// made of items, to a list or map of items, for a field with an ItemSchema
-	// whose stored value has another shape. Unchanged by default.
+	// decoded with `json.Number` for numbers, or a map or list a callback
+	// set with an entry that isn't a map, to a list or map of items, for a field
+	// with an ItemSchema whose stored value has another shape. Unchanged by
+	// default.
 	FilledItems(value any) (any, error)
 	// MapItem returns the names of the two fields each item holds, its key
 	// and its value, for a field with an ItemSchema that submits a map, such

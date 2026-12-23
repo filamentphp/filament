@@ -225,7 +225,7 @@ By default, [targeting an item](live-updates#rendering-only-some-components-agai
 
 If each item holds one field, return its name from `simple_item()`, and the collection fills from and submits a flat list of that field's values, as a [simple repeater](repeater#simple-repeaters-with-one-field) does.
 
-If the field fills from a value that isn't a list of items, convert it in `filled_items()`, which runs after `fill_using()` and when a hook sets such a value. To submit an object instead of a list, return the names of the two fields that hold each item's key and value from `map_item()`, such as `Some(("key", "value"))`.
+If the field fills from a value that isn't a list of items, convert it in `filled_items()`, which runs after `fill_using()` and when a hook sets an object or list with an entry that isn't an item. To submit an object instead of a list, return the names of the two fields that hold each item's key and value from `map_item()`, such as `Some(("key", "value"))`.
 
 To leave an item out of the submitted value, return `false` for it from `should_submit_item()`, as the [key-value field](key-value#key-value-validation) does for blank rows. It receives the values the item's fields submit.
 

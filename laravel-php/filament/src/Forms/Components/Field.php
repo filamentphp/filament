@@ -122,8 +122,8 @@ abstract class Field extends Component implements RendersDisabledState
     }
 
     /**
-     * The items for a filled value, after `fillUsing()`, or for a value a callback set that isn't made of items, for a
-     * field with an item schema. Override it when the field's stored value has another shape.
+     * The items for a filled value, after `fillUsing()`, or for a map or list a callback set with an entry that isn't an
+     * item, for a field with an item schema. Override it when the field's stored value has another shape.
      */
     public function getFilledItems(mixed $value): mixed
     {

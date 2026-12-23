@@ -14,7 +14,7 @@ forms.NewKeyValue("meta")
 
 You may fill it with a map, whose rows are in sorted key order, or with a slice of rows with `key` and `value`, which keep their order. It submits a map of keys to values, such as `map[string]any{"og:type": "website"}`.
 
-A [hook](live-updates#running-a-hook-when-a-field-changes) may set the field in the same shapes, such as `ctx.Set("meta", map[string]any{"og:type": "website"})`. `ctx.Get("meta")` returns the rows as `filament.Items`, not a map of keys to values.
+A [hook](live-updates#running-a-hook-when-a-field-changes) may set the field in the same shapes, such as `ctx.Set("meta", map[string]any{"og:type": "website"})`. `ctx.Get("meta")` returns the rows as `filament.Items`, not a map of keys to values. After `ctx.Set()`, it returns the value you set until the hook ends.
 
 A number, `bool` or `nil` that the user doesn't edit keeps its type, except that an integer beyond 9,007,199,254,740,991 becomes text, since browsers can't hold it exactly. An edited value is submitted as text, and an emptied value as `nil`. Values can't be nested maps or slices.
 

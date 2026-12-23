@@ -229,7 +229,7 @@ A custom field must enforce its own copying rules on the server, since neither a
 
 If each item holds one field, use `Simple()` on `CollectionBase` or return the field's name from `SimpleItem()`, and the collection fills from and submits a flat list of that field's values, as a [simple repeater](repeater#simple-repeaters-with-one-field) does. A flat list can't carry record identity or map a relationship.
 
-If the field fills from a value that isn't a list of items, convert it in `FilledItems()`, which runs after `FillUsing()` and when a hook sets such a value. To submit a map instead of a list, return the names of the two fields that hold each item's key and value from `MapItem() (key, value string)`.
+If the field fills from a value that isn't a list of items, convert it in `FilledItems()`, which runs after `FillUsing()` and when a hook sets a map or list with an entry that isn't an item. To submit a map instead of a list, return the names of the two fields that hold each item's key and value from `MapItem() (key, value string)`.
 
 To leave an item out of the submitted value, return `false` for it from `ShouldSubmitItem()`, as the [key-value field](key-value#key-value-validation) does for blank rows. It receives the values the item's fields submit.
 
