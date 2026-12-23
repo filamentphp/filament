@@ -37,3 +37,31 @@ it('can partially render specified fields and the current component after state 
         ->assertSeeIn('.post-reference', $postReference)
         ->assertNoSmoke();
 });
+
+it('can partially render the children of a `Flex`', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $isGrowable = "document.querySelector('#form\\\\.event_slug').closest('.fi-sc-flex > *').classList.contains('fi-growable')";
+
+    visit('/partial-rendering-browser-test')
+        ->assertScript($isGrowable)
+        ->assertDontSee('Event Venue')
+        ->fill('#form\.event_name', 'Summer fair')
+        ->assertSee('Slug of Summer fair')
+        ->assertScript($isGrowable)
+        ->assertSee('Event Venue')
+        ->assertNoSmoke();
+});
+
+it('can poll the children of a `Flex`', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/partial-rendering-browser-test');
+
+    $clock = $page->text('.event-clock');
+
+    $page
+        ->wait(2)
+        ->assertDontSeeIn('.event-clock', $clock)
+        ->assertNoSmoke();
+});
