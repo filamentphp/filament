@@ -14,6 +14,8 @@ KeyValue::make('meta');
 
 You may fill it with an array of keys and values, or with a list of rows with `key` and `value`. It submits an array of keys and values, such as `['og:type' => 'website']`.
 
+A [hook](live-updates#running-a-hook-when-a-field-changes) sets the field's value to a list of rows, such as `$set('meta', [['key' => 'og:type', 'value' => 'website']])`.
+
 A number, boolean or `null` that the user doesn't edit keeps its type, except that an integer beyond 9,007,199,254,740,991 becomes text, since browsers can't hold it exactly. An edited value is submitted as text, and an emptied value as `null`. Values can't be nested arrays or objects.
 
 Use a [key-value entry](../infolists/key-value-entry) to display the same rows without editing them.
