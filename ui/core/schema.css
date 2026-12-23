@@ -38,7 +38,7 @@
     }
 
     & .fi-sc-loading-error {
-        @apply text-fi-danger flex flex-wrap items-center justify-center gap-3;
+        @apply flex flex-wrap items-center justify-center gap-3;
     }
 
     &[data-alignment]:not([data-columns]) {

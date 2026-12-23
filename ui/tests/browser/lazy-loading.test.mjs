@@ -144,9 +144,11 @@ test('a failed lazy child can be retried with the keyboard without loading a hid
             }
         },
     )
-    await expect(page.getByRole('alert')).toHaveText(
-        'Could not load this content.',
-    )
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText('Could not load this content.')
     await checkAccessibility(page)
     const retry = page.getByRole('button', { name: 'Retry' })
     await retry.focus()

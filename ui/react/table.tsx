@@ -33,6 +33,7 @@ import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
 import { MethodError } from './method-error'
+import { sendNotification } from './notification-queue'
 import { denied } from './realtime'
 import {
     RefuseRefreshContext,
@@ -339,7 +340,6 @@ export function Table({
     const [loaded, setLoaded] = useState<TableProps | null>(null)
     const [filters, setFilters] = useState(emptyFilters)
     const [status, setStatus] = useState('')
-    const [error, setError] = useState('')
     const [stale, setStale] = useState<Selection>()
     const refuseRefresh = useContext(RefuseRefreshContext)
     const request = useRef<AbortController | null>(null)
@@ -377,7 +377,6 @@ export function Table({
         shownKey.current = componentKey
         setStale(undefined)
         setStatus('')
-        setError('')
 
         if (
             selection &&
@@ -427,7 +426,6 @@ export function Table({
             setStatus(
                 key === undefined ? 'Loading records…' : 'Opening record…',
             )
-        setError('')
 
         try {
             const response =
@@ -491,11 +489,13 @@ export function Table({
                 if (interrupted && previous) setStale(previous)
             }
             if (!reloading || !(rejected || refused(error)))
-                setError(
-                    key === undefined
-                        ? 'Could not load records. Try again.'
-                        : 'Could not open this record. Try again.',
-                )
+                sendNotification({
+                    title:
+                        key === undefined
+                            ? 'Could not load records. Try again.'
+                            : 'Could not open this record. Try again.',
+                    status: 'danger',
+                })
         } finally {
             finishSlotRead?.(slot)
             if (!signal.aborted) {
@@ -614,11 +614,6 @@ export function Table({
                 <div className="fi-ta-table-loading-ctn" role="status">
                     {status && <span className="fi-sr-only">{status}</span>}
                 </div>
-                {error && (
-                    <div className="fi-ta-error" role="alert">
-                        {error}
-                    </div>
-                )}
                 <div className="fi-ta-content-ctn" aria-busy={loading}>
                     <table className="fi-ta-table" aria-label={componentKey}>
                         <thead>

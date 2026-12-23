@@ -65,14 +65,10 @@
         }
     }
 
-    & > .fi-ta-error {
-        @apply px-fi-section py-fi-field text-fi-danger;
-    }
-
     & > .fi-ta-content-ctn {
         @apply min-w-0 overflow-x-auto;
 
-        &:not(.fi-ta-header-toolbar ~ *, .fi-ta-error ~ *) {
+        &:not(.fi-ta-header-toolbar ~ *) {
             border-start-start-radius: inherit;
             border-start-end-radius: inherit;
         }

@@ -100,9 +100,11 @@ test('two embedded tables with the same key and URL page independently', async (
         route.fulfill({ status: 403 }),
     )
     await page.getByRole('button', { name: 'Next' }).first().click()
-    await expect(page.locator('.fi-ta-error')).toHaveText(
-        'Could not load records. Try again.',
-    )
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText('Could not load records. Try again.')
     await expect(page.getByRole('table').last()).toContainText('Pine')
 })
 
@@ -531,7 +533,9 @@ test('`refreshForm()` reloads the table’s page and keeps draft filters, fallin
     await refresh.click()
     await expect.poll(() => reads).toEqual([2, 2, 2])
     await expect(page.getByText('Oak')).toBeVisible()
-    const error = page.locator('.fi-ta-error')
+    const error = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByRole('listitem')
     await expect(error).toHaveCount(0)
 
     accept = true
@@ -774,18 +778,21 @@ test('a failed read keeps the last page usable and unsafe record URLs never navi
     await expect(next).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Filters' })).toBeDisabled()
     await (await pending.promise).fulfill({ status: 422 })
-    await expect(page.getByRole('alert')).toContainText(
-        'Could not load records',
-    )
+    const notifications = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByRole('listitem')
+    await expect(notifications).toHaveText([
+        'Could not load records. Try again.',
+    ])
     await expect(next).toBeEnabled()
     await next.click()
     await expect(page.getByText('No matching projects')).toBeVisible()
-    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(notifications).toHaveCount(1)
     await page.getByRole('button', { name: 'Previous' }).click()
     await page.getByRole('row').filter({ hasText: 'Oak' }).click()
-    await expect(page.getByRole('alert')).toContainText(
-        'Could not open this record',
-    )
+    await expect(
+        notifications.filter({ hasText: 'Could not open this record' }),
+    ).toHaveCount(1)
     await expect(page).toHaveURL('http://filament.test/')
 })
 
