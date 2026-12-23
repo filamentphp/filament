@@ -122,6 +122,15 @@ abstract class Field extends Component implements RendersDisabledState
     }
 
     /**
+     * The items for a filled value, after `fillUsing()`, or for a value a callback set that isn't made of items, for a
+     * field with an item schema. Override it when the field's stored value has another shape.
+     */
+    public function getFilledItems(mixed $value): mixed
+    {
+        return $value;
+    }
+
+    /**
      * The names of the two fields each item holds, its key and its value, for a field with an item schema that submits a
      * map, such as a key-value field, or `null` for a list. The form leaves out items without a key, the last item with a
      * key wins, and a handler's error for a key belongs to that item's value.
@@ -432,6 +441,7 @@ abstract class Field extends Component implements RendersDisabledState
     public function fillValue(Context $context, mixed $value): mixed
     {
         $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value, 'rawState' => $value]);
+        $value = $this->getFilledItems($value);
 
         if (($name = $this->getSimpleItem()) !== null) {
             $value = $value instanceof stdClass ? (array) $value : $value;

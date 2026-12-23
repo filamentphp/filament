@@ -814,7 +814,7 @@ class Form extends Component
                 $inRevealedList = $revealed !== [] && $this->hasAncestorPath($revealed, $path);
                 $wasWritten = $values instanceof HookState && $values->wasWritten($path, $revealed);
 
-                $items = $values instanceof FormState && $field?->getItemSchema() !== null ? Items::normalize($values, $path) : null;
+                $items = $values instanceof FormState && $field?->getItemSchema() !== null ? Items::normalize($values, $path, $field) : null;
 
                 if (
                     $values instanceof HookState && $items !== null &&

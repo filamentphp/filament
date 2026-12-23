@@ -210,7 +210,7 @@ class KeyValue extends Field
 
     public function getDefault(Context $context): mixed
     {
-        $items = $this->fillValue($context, $this->evaluate($this->default, $context));
+        $items = Items::keyed($this->fillValue($context, $this->evaluate($this->default, $context)));
         $this->checkDefaultItems($context, count($items));
 
         return $items;
@@ -219,11 +219,10 @@ class KeyValue extends Field
     /**
      * Accepts a key-to-value map or a list of `key` and `value` rows, and starts an empty field with a blank row.
      *
-     * @return array<array-key, array<array-key, mixed>>
+     * @return list<array<string, mixed>>
      */
-    public function fillValue(Context $context, mixed $value): array
+    public function getFilledItems(mixed $value): array
     {
-        $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value, 'rawState' => $value]);
         $isMap = $value instanceof stdClass;
 
         if ($isMap) {

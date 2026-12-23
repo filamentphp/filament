@@ -265,7 +265,7 @@ class Tree
             }
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
-                $items = Items::normalize($state, $path);
+                $items = Items::normalize($state, $path, $component);
 
                 if (! isset($this->maxItemsForProcessingByPath[$path])) {
                     $this->itemCount += count($items);
