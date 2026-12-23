@@ -317,7 +317,8 @@ func (k *KeyValue) FilledItems(value any) (any, error) {
 }
 
 // CallbackState returns a map of keys to values, without rows that have a
-// blank key. The last row with a key wins.
+// blank key. The last row with a key wins. A value that isn't a map or a list
+// stays as it is.
 func (k *KeyValue) CallbackState(value any) any {
 	items, isItems := value.(filament.Items)
 	if !isItems {
@@ -352,6 +353,9 @@ func (k *KeyValue) CallbackState(value any) any {
 			for index, row := range rows {
 				items = append(items, filament.Item{Key: strconv.Itoa(index), Values: row.(map[string]any)})
 			}
+		case nil:
+		default:
+			return value
 		}
 	}
 

@@ -278,13 +278,19 @@ func (c *Context) Get(path string) any {
 // component's container, as [Context.Get] reads it, or "" when it's empty or
 // not text.
 func (c *Context) String(path string) string {
-	return c.State.String(relative(c.where.container, nil, path))
+	value, _ := c.Get(path).(string)
+
+	return value
 }
 
 // Set sets the value at the state path path relative to the component's
 // container, as [Context.Get] reads it.
 func (c *Context) Set(path string, value any) {
-	c.State.Set(relative(c.where.container, nil, path), value)
+	path = relative(c.where.container, nil, path)
+	if field := c.collections[path]; field != nil {
+		value = writtenTexts(field, value)
+	}
+	c.State.Set(path, value)
 }
 
 // newContext returns the context of a callback for the request ctx, with its

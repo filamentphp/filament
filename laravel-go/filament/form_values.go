@@ -553,6 +553,22 @@ func setItems(field Field, value any) (Items, bool, error) {
 	return keyedItems(value, ""), true, nil
 }
 
+// writtenTexts returns the items field fills from a list of text that a
+// callback sets, which would otherwise be read as item keys, or value.
+func writtenTexts(field Field, value any) any {
+	collection, err := writtenCollection(value)
+	list, isList := collection.([]any)
+	if err != nil || !isList || len(list) == 0 || slices.ContainsFunc(list, func(item any) bool { _, ok := item.(string); return !ok }) {
+		return value
+	}
+	filled, err := field.FilledItems(list)
+	if err != nil {
+		return value
+	}
+
+	return filled
+}
+
 // writtenCollection returns a map or slice of any type, such as
 // map[string]string, as map[string]any or []any, with its entries as JSON
 // decodes them. An entry that's already a map stays as it is, so [Items]

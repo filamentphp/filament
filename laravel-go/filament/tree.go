@@ -403,8 +403,8 @@ func (t *tree) index() {
 }
 
 // keepCollections lets callbacks read the fields with items through
-// [Field.CallbackState]. Fields can share a path. The first one decides what
-// callbacks read there.
+// [Field.CallbackState]. Different types of field can share a path, where
+// callbacks read the stored items.
 func (t *tree) keepCollections(ctx context.Context) {
 	here, ok := ctx.(*Context)
 	if !ok || here.collections == nil {
@@ -412,7 +412,11 @@ func (t *tree) keepCollections(ctx context.Context) {
 	}
 
 	for path, indexes := range t.byPath {
-		if field := t.entries[indexes[0]].field; field.ItemSchema() != nil {
+		field := t.entries[indexes[0]].field
+		differs := func(index int) bool {
+			return reflect.TypeOf(t.entries[index].field.Field) != reflect.TypeOf(field.Field)
+		}
+		if field.ItemSchema() != nil && !slices.ContainsFunc(indexes, differs) {
 			here.collections[path] = field.Field
 		} else {
 			delete(here.collections, path)

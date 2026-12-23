@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	gocmp "github.com/google/go-cmp/cmp"
+
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -132,7 +134,7 @@ func TestHooksReadAKeyValueMapAndTheSubmitHandlerReadsTheSubmittedList(t *testin
 		map[string]any{"a": "A"}, map[string]any{"b": "B"}, map[string]any{"c": "C"},
 		[]any{map[string]any{"key": "a", "value": "A"}},
 	}
-	if !reflect.DeepEqual(read, expected) {
-		t.Errorf("the callbacks read %#v, expected %#v", read, expected)
+	if diff := gocmp.Diff(expected, read); diff != "" {
+		t.Errorf("the callbacks read other values (-want +got):\n%s", diff)
 	}
 }
