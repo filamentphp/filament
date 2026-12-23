@@ -2069,12 +2069,16 @@ class Form extends Component
             }
             $transformed = $items;
             $canMap = true;
+            // Reordering a map keeps each value under its key.
+            $isUnchanged = static fn (mixed $transformed): bool => ($transformed === $items)
+                || (($mapItem !== null) && is_array($transformed) && (count($transformed) === count($items))
+                    && array_all($items, static fn (mixed $value, string | int $key): bool => array_key_exists($key, $transformed) && ($transformed[$key] === $value)));
 
             foreach (array_reverse($entries) as $entry) {
                 /** @var Field $field */
                 $field = $entry->component;
                 $transformed = $field->submitValue($entry->context($context, $state), $transformed);
-                $canMap = $canMap && $field->getSimpleItem() === $name && $field->getMapItem() === $mapItem && $transformed === $items;
+                $canMap = $canMap && $field->getSimpleItem() === $name && $field->getMapItem() === $mapItem && $isUnchanged($transformed);
             }
 
             if ($transformed !== $items && $context->editSnapshot?->changesCheckedItems($entries[0], $state, $items, $transformed)) {
@@ -2152,7 +2156,7 @@ class Form extends Component
      * @param  array<string, array<array-key, string>>  $mapPaths
      * @return array{errors?: object, formErrors?: list<string>}
      */
-    private function validationErrors(ValidationException $exception, array $itemPaths = [], array $mapPaths = []): array
+    private function validationErrors(ValidationException $exception, array $itemPaths, array $mapPaths = []): array
     {
         $messages = $exception->validator->errors();
 
