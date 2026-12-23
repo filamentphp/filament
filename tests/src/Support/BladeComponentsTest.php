@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\View\Concerns\CanGenerateBadgeHtml;
 use Filament\Support\View\Concerns\CanGenerateButtonHtml;
 use Filament\Support\View\Concerns\CanGenerateDropdownItemHtml;
@@ -7,6 +8,7 @@ use Filament\Support\View\Concerns\CanGenerateIconButtonHtml;
 use Filament\Support\View\Concerns\CanGenerateLinkHtml;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
@@ -94,6 +96,24 @@ it('keeps a re-enabled form button unavailable until all processing finishes', f
         ->assertSee('Submissions: 1')
         ->assertNoJavaScriptErrors();
 })->with(['embedded', 'blade']);
+
+it('does not follow a disabled link when pressing `Enter`', function (): void {
+    Artisan::call('filament:assets');
+
+    $this->actingAs(User::factory()->create());
+
+    FilamentView::registerRenderHook(PanelsRenderHook::PAGE_START, static fn (): string => Blade::render(<<<'BLADE'
+        <x-filament::link href="#previous" data-testid="previous">Previous</x-filament::link>
+        <x-filament::link href="#next" data-testid="next" disabled>Next</x-filament::link>
+        BLADE));
+
+    visit('/')
+        ->keys('[data-testid="previous"]', 'Enter')
+        ->assertFragmentIs('previous')
+        ->keys('[data-testid="next"]', 'Enter')
+        ->assertFragmentIs('previous')
+        ->assertNoJavaScriptErrors();
+});
 
 it('uses the `fi-disabled` class instead of the `disabled` attribute on loading Blade buttons', function (): void {
     $htmlOutputs = [
