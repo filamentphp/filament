@@ -1818,6 +1818,31 @@ func keyValueConformancePage() *filament.Page {
 					EditableValues(filament.State("mode").IsNot("locked")),
 			}),
 		),
+		recordingConformanceForm("hooks",
+			forms.NewTextInput("source").AfterStateUpdated(func(ctx *filament.Context) error {
+				switch ctx.String("source") {
+				case "map":
+					ctx.Set("meta", map[string]any{"og.title": "Title", "7": 5, "01": nil})
+				case "rows":
+					ctx.Set("meta", []map[string]any{{"key": "b", "value": "B"}, {"key": "a", "value": "A"}})
+				case "list":
+					ctx.Set("meta", []any{true, "B"})
+				default:
+					ctx.Set("meta", map[string]any{})
+				}
+
+				return nil
+			}),
+			forms.NewKeyValue("meta"),
+			forms.NewRepeater("products").DefaultItems(0).Schema([]filament.Component{
+				forms.NewTextInput("source").AfterStateUpdated(func(ctx *filament.Context) error {
+					ctx.Set("meta", map[string]string{"a": "A"})
+
+					return nil
+				}),
+				forms.NewKeyValue("meta"),
+			}),
+		),
 	))
 }
 

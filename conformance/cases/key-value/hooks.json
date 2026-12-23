@@ -1,0 +1,178 @@
+{
+    "description": "A hook sets a key-value field from a map of keys to values or from a list of rows, as filling does, and each new row gets its own item key. A list of plain values gets numeric keys, and an empty map removes every row. It works the same inside a repeater.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "hooks",
+                    "method": "afterStateUpdated",
+                    "updated": ["source"],
+                    "old": {
+                        "source": ""
+                    },
+                    "state": {
+                        "source": "map",
+                        "meta": ["x"],
+                        "meta.x.key": "x",
+                        "meta.x.value": "X",
+                        "products": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "meta": ["0", "1", "2"],
+                        "meta.0.key": "01",
+                        "meta.0.value": null,
+                        "meta.1.key": "7",
+                        "meta.1.value": 5,
+                        "meta.2.key": "og.title",
+                        "meta.2.value": "Title"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "hooks",
+                    "method": "afterStateUpdated",
+                    "updated": ["source"],
+                    "old": {
+                        "source": ""
+                    },
+                    "state": {
+                        "source": "rows",
+                        "meta": ["x"],
+                        "meta.x.key": "x",
+                        "meta.x.value": "X",
+                        "products": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "meta": ["0", "1"],
+                        "meta.0.key": "b",
+                        "meta.0.value": "B",
+                        "meta.1.key": "a",
+                        "meta.1.value": "A"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "hooks",
+                    "method": "afterStateUpdated",
+                    "updated": ["source"],
+                    "old": {
+                        "source": ""
+                    },
+                    "state": {
+                        "source": "list",
+                        "meta": ["x"],
+                        "meta.x.key": "x",
+                        "meta.x.value": "X",
+                        "products": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "meta": ["0", "1"],
+                        "meta.0.key": "0",
+                        "meta.0.value": true,
+                        "meta.1.key": "1",
+                        "meta.1.value": "B"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "hooks",
+                    "method": "afterStateUpdated",
+                    "updated": ["source"],
+                    "old": {
+                        "source": ""
+                    },
+                    "state": {
+                        "source": "empty",
+                        "meta": ["x"],
+                        "meta.x.key": "x",
+                        "meta.x.value": "X",
+                        "products": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "meta": []
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "hooks",
+                    "method": "afterStateUpdated",
+                    "updated": ["products.p.source"],
+                    "old": {
+                        "products.p.source": ""
+                    },
+                    "state": {
+                        "source": "",
+                        "meta": [],
+                        "products": ["p"],
+                        "products.p.source": "y",
+                        "products.p.meta": ["x"],
+                        "products.p.meta.x.key": "x",
+                        "products.p.meta.x.value": "X"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "products.p.meta": ["0"],
+                        "products.p.meta.0.key": "a",
+                        "products.p.meta.0.value": "A"
+                    },
+                    "schema": "$any"
+                }
+            }
+        }
+    ]
+}

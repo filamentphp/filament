@@ -3613,7 +3613,40 @@ fn key_value() -> Page {
         .fill_using(|_| async {
             Ok(json!({ "products": [{ "mode": "locked", "details": { "meta": { "a": "A" } } }] }))
         }),
+        recording("hooks", key_value_hooks()),
     ])
+}
+
+fn key_value_hooks() -> Vec<Component> {
+    vec![
+        TextInput::new("source")
+            .after_state_updated(|context: Context| async move {
+                context.set(
+                    "meta",
+                    match context.get_string("source").as_deref() {
+                        Some("map") => json!({ "01": null, "7": 5, "og.title": "Title" }),
+                        Some("rows") => {
+                            json!([{ "key": "b", "value": "B" }, { "key": "a", "value": "A" }])
+                        }
+                        Some("list") => json!([true, "B"]),
+                        _ => json!({}),
+                    },
+                );
+                Ok(())
+            })
+            .into(),
+        KeyValue::new("meta").into(),
+        Repeater::new("products")
+            .default_items(0)
+            .schema((
+                TextInput::new("source").after_state_updated(|context: Context| async move {
+                    context.set("meta", json!({ "a": "A" }));
+                    Ok(())
+                }),
+                KeyValue::new("meta"),
+            ))
+            .into(),
+    ]
 }
 
 fn rejected_key_value_list() -> Form {

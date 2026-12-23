@@ -1120,6 +1120,19 @@ class ConformanceFixture
                         ->editableValues(Expression::state('mode')->isNot('locked')),
                 ]),
             ])->fillUsing(static fn (): array => ['products' => [['mode' => 'locked', 'details' => ['meta' => ['a' => 'A']]]]]),
+            static::recordingForm('hooks', [
+                TextInput::make('source')->afterStateUpdated(static fn (Context $context) => $context->set('meta', match ($context->get('source')) {
+                    'map' => ['01' => null, '7' => 5, 'og.title' => 'Title'],
+                    'rows' => [['key' => 'b', 'value' => 'B'], ['key' => 'a', 'value' => 'A']],
+                    'list' => [true, 'B'],
+                    default => [],
+                })),
+                KeyValue::make('meta'),
+                Repeater::make('products')->defaultItems(0)->schema([
+                    TextInput::make('source')->afterStateUpdated(static fn (Context $context) => $context->set('meta', ['a' => 'A'])),
+                    KeyValue::make('meta'),
+                ]),
+            ]),
         ]);
     }
 
