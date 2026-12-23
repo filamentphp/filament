@@ -2,6 +2,7 @@
 
 mod badge;
 mod button;
+mod callout;
 mod center;
 mod display_items;
 mod dropdown;
@@ -51,6 +52,7 @@ use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
 pub use badge::Badge;
 pub use button::Button;
+pub use callout::Callout;
 pub use center::Center;
 pub use display_items::{DisplayItem, DisplayItems};
 pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};

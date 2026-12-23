@@ -246,6 +246,7 @@
 :where(
     .fi-action-group-menu,
     .fi-panel-menu,
+    .fi-callout,
     .fi-modal,
     .fi-simple-main,
     .fi-ta-ctn,
@@ -254,6 +255,14 @@
         > .fi-section-content-ctn
 ) {
     --fi-color-surface: var(--fi-surface-bg);
+}
+
+:where(.fi-callout.fi-color) {
+    --fi-color-surface: color-mix(
+        in oklab,
+        var(--fi-surface-bg) 90%,
+        var(--callout-color)
+    );
 }
 
 :where(

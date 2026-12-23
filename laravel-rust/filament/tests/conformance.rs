@@ -46,8 +46,9 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, EmptyState, Flex, HeadingLevel, Icon, Image,
-    Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text, Timeline, UnorderedList,
+    Breakpoint, Callout, Center, Component, CustomComponent, EmptyState, Flex, HeadingLevel, Icon,
+    Image, Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text, Timeline,
+    UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
@@ -525,6 +526,7 @@ fn fixture() -> Panel {
         section_collapse(),
         unordered_list(),
         text_presentation(),
+        callouts(),
         empty_states(),
         icons(),
         Page::new("repeater-simple-invalid").content([Form::new("form").schema([Section::new(
@@ -2990,6 +2992,57 @@ fn sections() -> Page {
                 .aside(|context: Context| async move {
                     Ok(context.get_string("layout").as_deref() == Some("aside"))
                 }),
+        )),
+    ))
+}
+
+fn callouts() -> Page {
+    Page::new("callouts").content((
+        Callout::new("Read this first"),
+        Callout::new("")
+            .description("Save your work.")
+            .warning()
+            .without_color(),
+        Callout::new("Trial ending")
+            .key("trial")
+            .info()
+            .actions([Action::new("upgrade")
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Upgraded") }))])
+            .footer_actions(|_| async { Ok([Action::new("compare").button().url("/plans")]) })
+            .footer_actions_alignment(|_| async { Ok(Alignment::End) })
+            .control_actions([Action::new("dismiss")
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Dismissed") }))])
+            .control_actions([Action::new("delete")
+                .authorize(false)
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Deleted") }))]),
+        Callout::new("Old")
+            .key("backup")
+            .danger()
+            .success()
+            .heading(HtmlString::new("Backup <strong>complete</strong>"))
+            .description(|_: Context| async { Ok(HtmlString::new("Saved <em>today</em>.")) })
+            .icon(Heroicon::Clock)
+            .icon_color(Color::Indigo)
+            .icon_size(IconSize::Small)
+            .color(Color::Primary)
+            .actions([Action::new("old")])
+            .footer(|_| async {
+                Ok(Schema::between((
+                    CustomComponent::new("help", ()),
+                    Action::new("view").url("/backups"),
+                )))
+            })
+            .controls(CustomComponent::new("details", ())),
+        Form::new("profile").schema((
+            TextInput::new("name").default("Ada"),
+            Callout::new(|context: Context| async move {
+                Ok(format!(
+                    "Name: {}",
+                    context.get_string("name").unwrap_or_default()
+                ))
+            })
+            .status(when(state("name").is_filled(), "success", "danger"))
+            .extra_attributes([("role", "status")]),
         )),
     ))
 }

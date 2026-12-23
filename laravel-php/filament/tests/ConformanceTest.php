@@ -42,6 +42,7 @@ use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Record;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
@@ -555,6 +556,7 @@ class ConformanceFixture
                 Repeater::make('rows')->defaultItems(0)->fillUsing(static fn (): never => throw new RuntimeException('cannot fill items')),
             ])]),
             static::subjectPage(), static::persistencePage(), static::manualEditPage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
+            static::calloutsPage(),
             static::emptyStatesPage(),
             Page::make('inbox')->content([
                 Inbox::make()->sources([
@@ -1957,6 +1959,33 @@ class ConformanceFixture
                 Section::make('Notes')->key('callback')
                     ->headingLevel(static fn (Context $context): HeadingLevel => $context->getString('layout') === 'aside' ? HeadingLevel::H5 : HeadingLevel::H2)
                     ->aside(static fn (Context $context): bool => $context->getString('layout') === 'aside'),
+            ]),
+        ]);
+    }
+
+    protected static function calloutsPage(): Page
+    {
+        return Page::make('callouts')->content([
+            Callout::make('Read this first'),
+            Callout::make()->description('Save your work.')->warning()->color(null),
+            Callout::make('Trial ending')->key('trial')->info()
+                ->actions([Action::make('upgrade')->action(static fn (): string => 'Upgraded')])
+                ->footerActions([static fn (): Action => Action::make('compare')->button()->url('/plans')])
+                ->footerActionsAlignment(Expression::when(Expression::all(), then: Alignment::Right, otherwise: Alignment::Center))
+                ->controlActions([Action::make('dismiss')->action(static fn (): string => 'Dismissed')])
+                ->controlActions([Action::make('delete')->authorize(false)->action(static fn (): string => 'Deleted')]),
+            Callout::make('Old')->key('backup')->danger()->success()
+                ->heading(new HtmlString('Backup <strong>complete</strong>'))
+                ->description(static fn (): HtmlString => new HtmlString('Saved <em>today</em>.'))
+                ->icon(Heroicon::Clock)->iconColor(Color::Indigo)->iconSize(IconSize::Small)->color(Color::Primary)
+                ->actions([Action::make('old')])
+                ->footer(static fn (): Schema => Schema::between([new ConformanceNode('help'), Action::make('view')->url('/backups')]))
+                ->controls(new ConformanceNode('details')),
+            Form::make('profile')->schema([
+                TextInput::make('name')->default('Ada'),
+                Callout::make(static fn (Get $get): string => 'Name: ' . $get('name'))
+                    ->status(Expression::when(Expression::state('name')->isFilled(), then: 'success', otherwise: 'danger'))
+                    ->extraAttributes(['role' => 'status']),
             ]),
         ]);
     }

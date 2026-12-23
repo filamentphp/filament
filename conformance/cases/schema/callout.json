@@ -1,0 +1,231 @@
+{
+    "description": "Callouts show instructions or live feedback, use ordinary aligned slots for actions, and let custom content replace either slot.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/callouts",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "callout",
+                                    "props": {
+                                        "heading": "Read this first",
+                                        "description": null
+                                    }
+                                },
+                                {
+                                    "type": "callout",
+                                    "props": {
+                                        "heading": null,
+                                        "description": "Save your work.",
+                                        "status": "warning",
+                                        "color": null
+                                    }
+                                },
+                                {
+                                    "type": "callout",
+                                    "key": "trial",
+                                    "props": {
+                                        "heading": "Trial ending",
+                                        "description": null,
+                                        "status": "info"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "trial.footer",
+                                            "props": { "slot": "footer" },
+                                            "schemaLayout": {
+                                                "alignment": "end"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "button",
+                                                    "key": "trial.footer.upgrade",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "link",
+                                                        "size": "sm"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "button",
+                                                    "key": "trial.footer.compare",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "button",
+                                                        "url": "/plans"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "slot",
+                                            "key": "trial.controls",
+                                            "props": { "slot": "controls" },
+                                            "schemaLayout": {
+                                                "alignment": "start"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "button",
+                                                    "key": "trial.controls.dismiss",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "button",
+                                                        "size": "sm"
+                                                    }
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "key": "trial.controls.delete",
+                                                    "hidden": true
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "callout",
+                                    "key": "backup",
+                                    "props": {
+                                        "heading": {
+                                            "html": "Backup <strong>complete</strong>",
+                                            "plain": "Backup complete"
+                                        },
+                                        "description": {
+                                            "html": "Saved <em>today</em>.",
+                                            "plain": "Saved today."
+                                        },
+                                        "status": "success",
+                                        "icon": "heroicon-clock",
+                                        "iconColor": "indigo",
+                                        "iconSize": "sm",
+                                        "color": "primary"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "backup.footer",
+                                            "props": { "slot": "footer" },
+                                            "schemaLayout": {
+                                                "alignment": "between"
+                                            },
+                                            "schema": [
+                                                { "type": "help", "props": {} },
+                                                {
+                                                    "$etc": true,
+                                                    "type": "button",
+                                                    "key": "backup.footer.view",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "link",
+                                                        "size": "sm"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "slot",
+                                            "key": "backup.controls",
+                                            "props": { "slot": "controls" },
+                                            "schema": [
+                                                {
+                                                    "type": "details",
+                                                    "props": {}
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "profile",
+                                    "schema": [
+                                        { "$etc": true },
+                                        {
+                                            "type": "callout",
+                                            "props": {
+                                                "heading": "Name: Ada",
+                                                "description": null,
+                                                "status": "success",
+                                                "extraAttributes": {
+                                                    "role": "status"
+                                                }
+                                            },
+                                            "expressions": {
+                                                "status": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "state": "name"
+                                                            }
+                                                        },
+                                                        { "value": "success" },
+                                                        { "value": "danger" }
+                                                    ]
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/callouts",
+                "json": {
+                    "component": "trial.footer.upgrade",
+                    "method": "action"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": "Upgraded" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/callouts",
+                "json": {
+                    "component": "trial.controls.dismiss",
+                    "method": "action"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": "Dismissed" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/callouts",
+                "json": {
+                    "component": "trial.controls.delete",
+                    "method": "action"
+                }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

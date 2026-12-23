@@ -239,6 +239,10 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `pagination.previous-button` | `heroicon-m-chevron-left` | Button to go to the previous page |
 | `panels::tenant-menu.toggle-button` | `heroicon-m-chevron-down` | Button to open the tenant menu |
 | `panels::topbar.group.toggle-button` | `heroicon-m-chevron-down` | Button to open a navigation group in the topbar |
+| `schema::components.callout.danger` | `heroicon-o-x-circle` | Danger callout |
+| `schema::components.callout.info` | `heroicon-o-information-circle` | Info callout |
+| `schema::components.callout.success` | `heroicon-o-check-circle` | Success callout |
+| `schema::components.callout.warning` | `heroicon-o-exclamation-circle` | Warning callout |
 | `section.collapse-button` | `heroicon-m-chevron-down` | Button to collapse a section |
 | `tables::actions.filter` | `heroicon-m-funnel` | Button to open table filters |
 | `tables::empty-state` | `heroicon-o-inbox` | Empty table |

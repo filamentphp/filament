@@ -29,6 +29,7 @@ import { Action } from './action'
 import { ActionGroup } from './action-group'
 import { Button } from './button'
 import { EmbeddedSchemaContext, MethodsUrlContext } from './call-method'
+import { Callout } from './callout'
 import { Center } from './center'
 import { CheckboxField } from './checkbox'
 import { useComponentTransport } from './component-methods'
@@ -129,6 +130,12 @@ export const builtInRenderers: {
             props: SchemaComponentProps['simple-header'],
             { children }: ComponentRendererContext,
         ) => <SimpleHeader {...props}>{children}</SimpleHeader>,
+        { layoutOnly: true },
+    ),
+    callout: Object.assign(
+        ((props, { slots }) => (
+            <Callout {...props} slots={slots} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['callout']>,
         { layoutOnly: true },
     ),
     'empty-state': Object.assign(

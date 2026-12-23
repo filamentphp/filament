@@ -20,6 +20,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Flex;
@@ -718,6 +719,33 @@ it('only accepts components in the footer of an empty state', function (): void 
         ->and(fn () => $state->schema(static fn (): never => throw new RuntimeException('Leaf schema evaluated')))->toThrow(LogicException::class)
         ->and(fn () => $state->slot('header', $fields))->toThrow(LogicException::class)
         ->and($state->slot('footer', $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+});
+
+it('isolates `Callout` footer alignment and action configuration callbacks from each other', function (): void {
+    $context = new Context(Request::create('/'), new FormState(['name' => 'Ada']));
+    $edit = static function (Get $get, Set $set): Action {
+        $name = $get('name');
+        $set('name', 'Grace');
+
+        return Action::make('edit')->label("Edit {$name}")->url('/edit');
+    };
+    $view = static fn (Get $get): Action => Action::make('view')->label("View {$get('name')}")->url('/view');
+
+    $nodes = Schema::render([
+        Callout::make('Profile')
+            ->footerActionsAlignment(static function (Set $set): Alignment {
+                $set('name', 'Ben');
+
+                return Alignment::End;
+            })
+            ->actions([$edit])
+            ->footerActions([$view])
+            ->controlActions([$edit, $view]),
+    ], $context);
+
+    expect(data_get($nodes, '0.schema.0.schemaLayout.alignment'))->toBe('end')
+        ->and(data_get($nodes, '0.schema.*.schema.*.props.label'))->toBe(['Edit Ada', 'View Ada', 'Edit Ada', 'View Ada'])
+        ->and($context->get('name'))->toBe('Ada');
 });
 
 it('renders action triggers and executes their own actions without a form', function (): void {

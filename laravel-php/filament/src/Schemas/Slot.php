@@ -7,6 +7,7 @@ use Filament\Actions\ActionGroup;
 use Filament\Actions\ActionTrigger;
 use Filament\Context;
 use Filament\Schema;
+use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\IconButton;
 use Filament\Schemas\Components\Link;
@@ -17,7 +18,7 @@ use LogicException;
 /** @internal */
 class Slot extends Component
 {
-    protected bool $hasSmallActionTriggers = false;
+    protected Button | IconButton | Link | null $smallActionTrigger = null;
 
     /** @var list<list<Component> | Closure(Context): list<Component> | Closure(mixed ...): (list<Component> | Component | Schema | null)> */
     protected array $additionalActions = [];
@@ -53,9 +54,11 @@ class Slot extends Component
         return is_array($components) ? $components : ($components === null ? [] : [$components]);
     }
 
-    public function smallActionTriggers(): static
+    public function smallActionTriggers(Button | IconButton | Link | null $action = null): static
     {
-        $this->hasSmallActionTriggers = true;
+        $this->smallActionTrigger = $action ?? (in_array($this->name, ['prefixActions', 'suffixActions'], true)
+            ? IconButton::make()
+            : Link::make());
 
         return $this;
     }
@@ -81,7 +84,7 @@ class Slot extends Component
     {
         $schema = parent::getSchema($context, $parameters);
 
-        if (! $this->hasSmallActionTriggers) {
+        if ($this->smallActionTrigger === null) {
             return $schema;
         }
 
@@ -93,7 +96,7 @@ class Slot extends Component
                     continue;
                 }
 
-                $actions = $this->evaluate($actions, $context->forComponent($this->owner), $parameters);
+                $actions = $this->evaluate($actions, $context->forComponent($this->owner)->inside(''), $parameters);
             }
 
             array_push($components, ...($actions instanceof Schema ? $actions->getComponents() : static::toContentComponents($actions)));
@@ -105,9 +108,7 @@ class Slot extends Component
             }
 
             // The same action can also appear outside this slot.
-            $trigger = ($component instanceof ActionGroup || in_array($this->name, ['prefixActions', 'suffixActions'], true))
-                ? IconButton::make()
-                : Link::make();
+            $trigger = $component instanceof ActionGroup ? IconButton::make() : clone $this->smallActionTrigger;
             $components[$index] = (clone $component)->defaultTrigger($trigger->size(Size::Small));
         }
 
