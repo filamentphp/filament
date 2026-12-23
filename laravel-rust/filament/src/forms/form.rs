@@ -446,6 +446,7 @@ impl Form {
             .with_subject(None)
             .with_entry_scope(&EntryScope::default());
         context.form_key = Some(Arc::from(key));
+        context.converts_for.clone_from(&context.form_key);
         context.edit = None;
         context.persistence = PersistenceMode::None;
 
@@ -1435,6 +1436,7 @@ impl Form {
                 ..
             }) => (dispatch, arguments, false),
         };
+        submission.converts_for = None;
         let writing = submission.with_state(values.clone()).writing();
         let result = async {
             let result = match (&self.persistence, &self.submit_using) {

@@ -1868,6 +1868,17 @@ impl<'a> Children<'a> {
         ))
     }
 
+    fn expect_collections(&self, container: &[String], mode: Mode<'_>) {
+        if let Mode::Live { context, .. } = mode
+            && let Some(form) = &context.converts_for
+        {
+            let components = &self.body.components;
+            context
+                .memo()
+                .expect_collections(form, components, container);
+        }
+    }
+
     async fn subjects(
         &self,
         entries: &mut [Entry],
@@ -2029,6 +2040,9 @@ pub(crate) async fn resolve<'a>(
 
     let (paths, hidden_by_closure) = match mode {
         Mode::Live { context, state, .. } => {
+            if let Some(form) = &context.converts_for {
+                context.memo().keep_collections(form, &entries, &by_path);
+            }
             browser_paths(&entries, &by_path, &items, context, state).await?
         }
         Mode::Static => Default::default(),
@@ -2229,6 +2243,7 @@ fn walk<'f>(
 ) -> WalkFuture<'f> {
     Box::pin(async move {
         children.bind_lazy_schema(entries, parent)?;
+        children.expect_collections(state, mode);
         let (inherited, body) = children
             .subjects(entries, parent, keys, state, mode)
             .await?;
@@ -2843,6 +2858,8 @@ pub(crate) struct Memo {
     fills: Mutex<HashMap<String, Arc<Map<String, Value>>>>,
     trees: Mutex<HashMap<String, Arc<Tree>>>,
     remembered: Mutex<HashMap<RememberKey, Remembered>>,
+    /// The fields with items of each form, by state path, which convert what callbacks read.
+    collections: Mutex<HashMap<String, HashMap<String, Component>>>,
 }
 
 impl Memo {
@@ -2893,6 +2910,67 @@ impl Memo {
         lock(&self.remembered).insert(key, (values, Arc::new(value.clone())));
 
         Ok(value)
+    }
+
+    /// The value callbacks read for `value`, at the state path `path` of the form whose absolute
+    /// key is `form`.
+    pub(crate) fn callback_state(&self, form: &str, path: &str, value: Value) -> Value {
+        let component = lock(&self.collections)
+            .get(form)
+            .and_then(|fields| fields.get(path))
+            .cloned();
+
+        match component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Field(field)) => field.callback_state(value),
+            _ => value,
+        }
+    }
+
+    /// Lets a schema or visibility callback read a field with items that comes after it.
+    fn expect_collections(&self, form: &str, components: &[Component], container: &[String]) {
+        for component in components {
+            match &*component.0 {
+                Inner::Field(field) if field.item_schema().is_some() => {
+                    lock(&self.collections)
+                        .entry(form.to_owned())
+                        .or_default()
+                        .entry(with(container, field.name()).join("."))
+                        .or_insert_with(|| component.clone());
+                }
+                Inner::Node(node) => {
+                    if let Some(schema) = node.schema.value() {
+                        let path = node.nested_state_path().filter(|path| !path.is_empty());
+                        let container =
+                            path.map_or_else(|| container.to_vec(), |path| with(container, path));
+                        self.expect_collections(form, &schema.components, &container);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Fields can share a path. The first one decides what callbacks read there.
+    fn keep_collections(
+        &self,
+        form: &str,
+        entries: &[Entry],
+        by_path: &HashMap<String, Vec<usize>>,
+    ) {
+        let mut collections = lock(&self.collections);
+        let fields = collections.entry(form.to_owned()).or_default();
+
+        for (path, indexes) in by_path {
+            let entry = &entries[indexes[0]];
+            match &entry.component {
+                Some(component) if entry.field().and_then(Field::item_schema).is_some() => {
+                    fields.insert(path.clone(), component.clone());
+                }
+                _ => {
+                    fields.remove(path);
+                }
+            }
+        }
     }
 
     /// Forgets everything, once a submit succeeded.

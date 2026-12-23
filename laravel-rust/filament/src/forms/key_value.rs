@@ -297,6 +297,41 @@ impl Field for KeyValue {
         }))
     }
 
+    /// An object of keys to values, without rows that have a blank key. The last row with a key
+    /// wins.
+    fn callback_state(&self, value: Value) -> Value {
+        let rows: Vec<Value> = match value {
+            Value::Object(rows) if rows.values().all(Value::is_object) => {
+                rows.into_iter().map(|(_, row)| row).collect()
+            }
+            Value::Array(rows) if rows.iter().all(Value::is_object) => rows,
+            // A callback just set these values by their keys, or these item keys.
+            Value::Object(_) => return value,
+            Value::Array(ref keys) if keys.iter().all(Value::is_string) => return value,
+            Value::Array(values) => {
+                return values
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, value)| (index.to_string(), value))
+                    .collect();
+            }
+            _ => Vec::new(),
+        };
+
+        rows.into_iter()
+            .filter(has_key)
+            .filter_map(|mut row| {
+                // An unvalidated key can hold anything.
+                let key = match &row["key"] {
+                    Value::String(key) => key.clone(),
+                    Value::Number(key) => key.to_string(),
+                    _ => return None,
+                };
+                Some((key, row["value"].take()))
+            })
+            .collect()
+    }
+
     fn map_item(&self) -> Option<(&str, &str)> {
         (!self.submits_as_list).then_some(("key", "value"))
     }

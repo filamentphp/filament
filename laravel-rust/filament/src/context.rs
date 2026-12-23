@@ -267,6 +267,9 @@ pub struct Context {
     container: Arc<[String]>,
     /// What the request worked out about its forms, which every context of the request shares.
     memo: Arc<Memo>,
+    /// The absolute key of the form whose fields with items convert what [`Context::get`] reads,
+    /// or `None` when the state holds values as the form submits them.
+    pub(crate) converts_for: Option<Arc<str>>,
     /// Whether a component around the form, outside it, is disabled, which disables the form's
     /// fields.
     disabled: bool,
@@ -358,6 +361,7 @@ impl Context {
             item_state: None,
             container: Arc::from([]),
             memo: Arc::default(),
+            converts_for: None,
             disabled: false,
             items: Arc::default(),
             paths: None,
@@ -901,7 +905,9 @@ impl Context {
     /// The value at the state path `path` relative to the component's container, such as a sibling
     /// field's name, or `null` when the form has none. Each leading `../` leaves one level of the
     /// container, such as a repeater item, and a leading `/` starts from the form. Outside
-    /// repeaters and components with a `state_path()`, it reads the same as [`Context::state`].
+    /// repeaters and components with a `state_path()`, it reads the same as [`Context::state`],
+    /// except that a field can convert its value, as a [`KeyValue`](crate::forms::KeyValue) reads
+    /// as an object of its keys to their values.
     ///
     /// ```no_run
     /// use filament::Context;
@@ -918,7 +924,13 @@ impl Context {
     /// ```
     #[must_use]
     pub fn get(&self, path: &str) -> Value {
-        self.state.get(&relative(&self.container, &[], path))
+        let path = relative(&self.container, &[], path);
+        let value = self.state.get(&path);
+
+        match &self.converts_for {
+            Some(form) => self.memo.callback_state(form, &path, value),
+            None => value,
+        }
     }
 
     /// The text value at the state path `path` relative to the component's container, as

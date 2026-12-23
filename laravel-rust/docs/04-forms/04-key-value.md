@@ -14,7 +14,7 @@ KeyValue::new("meta")
 
 You may fill it with a JSON object of keys and values, or with a list of rows with `key` and `value`. It submits an object of keys to values, such as `{ "og:type": "website" }`. A `HashMap` has no stable order, so use rows to choose one.
 
-A [hook](live-updates#running-a-hook-when-a-field-changes) may set the field in the same shapes, such as `context.set("meta", json!({ "og:type": "website" }))`. `context.get("meta")` returns an object of rows by item key, not of keys to values. After `context.set()`, it returns the value you set until the hook ends.
+A [hook](live-updates#running-a-hook-when-a-field-changes) may set the field in the same shapes, such as `context.set("meta", json!({ "og:type": "website" }))`. `context.get("meta")` returns an object of keys to values, without rows that have a blank key. `context.state().get("meta")` returns the rows by item key instead.
 
 A number, `bool` or `null` that the user doesn't edit keeps its type, except that an integer beyond 9,007,199,254,740,991 becomes text, since browsers can't hold it exactly. An edited value is submitted as text, and an emptied value as `null`. Values can't be nested objects or lists.
 

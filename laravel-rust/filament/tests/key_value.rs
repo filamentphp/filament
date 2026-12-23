@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::sync::{Arc, Mutex};
+
 use filament::actions::Action;
 use filament::forms::{Form, KeyValue, Repeater, TextInput};
 use filament::schemas::Modal;
@@ -128,6 +130,59 @@ async fn buttons_customize_like_other_actions() {
 
         assert_eq!(json!(received), json!(keys), "{component}");
     }
+}
+
+#[laravel::test]
+async fn hooks_read_a_map_and_the_submit_handler_reads_the_submitted_list() {
+    let read = Arc::<Mutex<Vec<Value>>>::default();
+    let (hooked, submitted) = (Arc::clone(&read), Arc::clone(&read));
+    let app = form_app(
+        Form::new("form")
+            .schema((
+                TextInput::new("source"),
+                KeyValue::new("meta").submit_as_list(true),
+            ))
+            .after_state_updated(move |context: Context| {
+                let read = Arc::clone(&hooked);
+                async move {
+                    read.lock().expect("lock").push(context.get("meta"));
+                    context.set("meta", json!([{ "key": "b", "value": 1 }]));
+                    read.lock().expect("lock").push(context.get("meta"));
+                    context.set("meta", json!([true]));
+                    read.lock().expect("lock").push(context.get("meta"));
+                    Ok(())
+                }
+            })
+            .submit_using(move |context: Context, _: Value| {
+                let read = Arc::clone(&submitted);
+                async move {
+                    read.lock().expect("lock").push(context.get("meta"));
+                    Ok(())
+                }
+            }),
+    );
+    let state = json!({
+        "source": "a", "meta": ["x", "y"], "meta.x.key": "a", "meta.x.value": "A",
+        "meta.y.key": "", "meta.y.value": "",
+    });
+    let mut hook = call("form", "afterStateUpdated", json!({}), state.clone());
+    hook["updated"] = json!(["source"]);
+
+    app.post(METHODS).json(hook).await.assert_ok();
+    app.post(METHODS)
+        .json(call("form", "submit", json!({}), state))
+        .await
+        .assert_ok();
+
+    assert_eq!(
+        *read.lock().expect("lock"),
+        [
+            json!({ "a": "A" }),
+            json!({ "b": 1 }),
+            json!({ "0": true }),
+            json!([{ "key": "a", "value": "A" }]),
+        ]
+    );
 }
 
 #[laravel::test]
