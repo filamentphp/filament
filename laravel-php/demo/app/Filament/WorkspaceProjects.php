@@ -32,7 +32,13 @@ class WorkspaceProjects extends Page
                 ->description('Only this organization can see the project and its brief.')
                 ->schema([
                     Form::make('project')
-                        ->subject(static fn (Context $context): Project | string => $context->newQuery(Project::class)->first() ?? Project::class)
+                        ->subject(static function (Context $context, #[CurrentUser] User $user): Project | string {
+                            $projects = $context->newQuery(Project::class);
+
+                            return $context->request->has('project')
+                                ? $projects->where('owner', (string) $user->id)->findOrFail($context->request->integer('project'))
+                                : ($projects->first() ?? Project::class);
+                        })
                         ->persistence(ModelPersistence::make()
                             ->authorizeUsing(static fn (#[CurrentUser] User $user, ?Project $subject): bool => $subject === null || $subject->owner === (string) $user->id)
                             ->value('owner', static fn (#[CurrentUser] User $user): string => (string) $user->id))

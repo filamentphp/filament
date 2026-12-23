@@ -44,7 +44,7 @@ use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
     Breakpoint, Center, Component, CustomComponent, EmptyState, Flex, HeadingLevel, Icon, Image,
-    Method, Modal, Section, Span, TableColumn, Text, UnorderedList,
+    Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
@@ -223,6 +223,25 @@ fn fixture() -> Panel {
         actions::page(),
         actions::notifications(),
         actions::outcomes(),
+        Page::new("inbox").content([Inbox::new().sources([
+            Prop::from(|_| async {
+                Ok(vec![
+                    InboxItem::new("call-42")
+                        .title("Call Acme")
+                        .assigned_to_group("7", "Sales", true)
+                        .actions([Action::new("complete")
+                            .action(Method::write(|_, _: IgnoredAny| async { Ok(42) }))]),
+                ])
+            }),
+            Prop::from(|_| async {
+                Ok(vec![
+                    InboxItem::new("visit-3")
+                        .title("Visit North")
+                        .assigned_to("7", "Sam", false),
+                    InboxItem::new("visit-4").title("Visit South"),
+                ])
+            }),
+        ])]),
         entries::page(),
         entries::text(),
         entries::repeatable(),

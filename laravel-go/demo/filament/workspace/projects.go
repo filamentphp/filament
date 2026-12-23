@@ -42,11 +42,19 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	var project models.Project
+	parameters := ctx.Request().URL.Query()
+	if parameters.Has("project") {
+		project, err = query.WhereEq("owner", auth.ID(ctx)).Find(ctx, parameters.Get("project"))
+	} else {
+		project, err = query.First(ctx)
+	}
+
 	subject := filament.NewSubject[models.Project]()
-	project, err := query.First(ctx)
 	if err == nil {
 		subject.ResolveUsing(func(*filament.Context) (*models.Project, error) { return &project, nil })
-	} else if !db.IsNotFound(err) {
+	} else if parameters.Has("project") || !db.IsNotFound(err) {
 		return nil, err
 	}
 	persistence := filament.NewModelPersistence[models.Project]().

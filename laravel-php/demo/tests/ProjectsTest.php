@@ -112,6 +112,28 @@ it('keeps the brief open in each organization while sharing the template catalog
     }
 });
 
+it('limits inbox follow-ups, destinations and writes to the current workspace and owner', function (): void {
+    $user = User::sole();
+    $project = Project::forceCreate(['owner' => $user->id, 'organization_id' => $user->organizations()->where('slug', 'north')->sole()->id, 'name' => 'Harbour']);
+    $inbox = '/workspace/north/inbox';
+    $method = static fn (string $name): array => ['component' => "inbox.call-{$project->id}.{$name}", 'method' => 'action'];
+    $south = $this->get('/workspace/south/inbox')->assertOk()->assertDontSee('Harbour')->viewData('page')['props']['page']['methodsUrl'];
+    $this->get("/workspace/south/projects?project={$project->id}")->assertNotFound();
+    $this->postJson($south, $method('complete'))->assertNotFound();
+    $north = $this->get($inbox)->assertOk()->assertSee('Follow up on Harbour')->viewData('page')['props']['page']['methodsUrl'];
+    $this->postJson($north, $method('assignToMe'))->assertOk();
+    expect($project->refresh()->follow_up)->toBe('owner');
+    $this->postJson($north, $method('assignToSales'))->assertOk();
+    expect($project->refresh()->follow_up)->toBe('sales');
+    $project->forceFill(['owner' => 'other'])->save();
+    $this->get($inbox)->assertOk()->assertDontSee('Harbour');
+    $this->postJson($north, $method('complete'))->assertNotFound();
+    $project->forceFill(['owner' => $user->id])->save();
+    $this->postJson($north, $method('complete'))->assertOk();
+    expect($project->refresh()->follow_up)->toBe('completed');
+    $this->get($inbox)->assertOk()->assertDontSee('Harbour');
+});
+
 it('creates a project with owned tasks and continues editing through a server session', function (): void {
     $this->withSession(['project-owner' => 'visitor']);
     $created = $this->postJson('/admin/projects', ['component' => 'project', 'method' => 'submit', 'state' => [

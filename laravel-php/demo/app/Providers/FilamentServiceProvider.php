@@ -10,6 +10,7 @@ use App\Filament\Contact;
 use App\Filament\Dashboard;
 use App\Filament\EmptyStates;
 use App\Filament\FileUploads;
+use App\Filament\FollowUpCalls;
 use App\Filament\Icons;
 use App\Filament\Posts;
 use App\Filament\ProjectResource;
@@ -37,6 +38,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Inbox;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -131,7 +133,10 @@ class FilamentServiceProvider extends ServiceProvider
                     ]),
                 $templates,
             ])
-            ->pages([app(WorkspaceProjects::class, ['templates' => $templates])])
+            ->pages([
+                app(WorkspaceProjects::class, ['templates' => $templates]),
+                Page::make('inbox')->content([Inbox::make()->sources([FollowUpCalls::items(...)])]),
+            ])
             ->register();
 
         Panel::make('account')

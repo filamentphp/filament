@@ -193,6 +193,8 @@ export interface SchemaComponentProps {
     flex: FlexProps
     fieldset: FieldsetProps
     section: SectionProps
+    inbox: InboxProps
+    'inbox-item': InboxItemProps
     'simple-header': SimpleHeaderProps
     'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
@@ -934,6 +936,21 @@ export interface TableProps {
 
 export interface TextColumnProps {
     state: string | number | boolean | null
+}
+
+export interface InboxProps {
+    extraAttributes?: ExtraAttributes
+}
+
+export interface InboxItemProps {
+    title: string
+    assignee: {
+        type: 'person' | 'group'
+        id: string
+        label: string
+        mine: boolean
+    } | null
+    extraAttributes?: ExtraAttributes
 }
 
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */

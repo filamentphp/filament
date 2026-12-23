@@ -27,6 +27,8 @@ export type {
     DisclosureProps,
     EmbeddedSchema,
     EmptyStateProps,
+    InboxItemProps,
+    InboxProps,
     EntryLabelProps,
     EntryProps,
     FieldProps,
@@ -134,6 +136,7 @@ export { RepeatableEntry } from './infolists/repeatable-entry'
 export { RepeatableTable, RepeatableTableCells } from './repeatable-table'
 export { TextEntry } from './infolists/text-entry'
 export { UnorderedList } from './unordered-list'
+export { Inbox, InboxItem } from './inbox'
 export { Button, type ButtonProps } from './button'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'

@@ -44,6 +44,7 @@ import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
 import { Fieldset } from './fieldset'
 import { Image } from './image'
+import { Inbox, InboxItem } from './inbox'
 import { Flex } from './flex'
 import { Form, FormContext, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
@@ -187,6 +188,12 @@ export const builtInRenderers: {
         { ownsSlots: true, [retryRefresh]: true },
     ),
     'text-column': (props) => <TextColumn {...props} />,
+    inbox: (props, { schema, layout }) => (
+        <Inbox {...props} schema={schema} layout={layout} />
+    ),
+    'inbox-item': (props, { children }) => (
+        <InboxItem {...props}>{children}</InboxItem>
+    ),
     'unordered-list': Object.assign(
         (
             props: SchemaComponentProps['unordered-list'],

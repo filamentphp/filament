@@ -34,6 +34,7 @@ pub struct Project {
     pub name: String,
     pub status: String,
     pub active: bool,
+    pub needs_call: bool,
     pub budget: i64,
     pub spent: i64,
     #[belongs_to]

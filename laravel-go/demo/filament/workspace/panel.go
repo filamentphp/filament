@@ -4,6 +4,7 @@ package workspace
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/str"
 	"go.laravel.com/urls"
@@ -58,5 +59,7 @@ func Panel() *filament.Panel {
 		TenantMenuItems(actions.NewAction("workspaces").Icon(filament.HeroiconSquares2x2).URL("/app/organizations").
 			Visible(func(ctx *filament.Context) (bool, error) { return models.CurrentUser(ctx).IsAdmin, nil })).
 		Resources(projectList, templates).
-		Pages(projects(templates))
+		Pages(projects(templates), filament.NewPage("inbox").Content([]filament.Component{
+			schemas.NewInbox().Sources(followUpCalls),
+		}))
 }

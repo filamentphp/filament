@@ -69,6 +69,12 @@ Filament renders `page.headerActions` beside the heading, or below it on narrow 
 
 The `page.header` schema and its optional `page.headerLayout` replace the visible heading, subheading and header actions. Filament keeps `page.heading` as a visually hidden level-one heading. Components in this schema use keys such as `header.export`.
 
+### Rendering an inbox
+
+An `inbox` contains `inbox-item` components. Each item's `InboxItemProps` supplies its `title` and an `assignee`, or `null` for unassigned work. The item's schema contains its actions.
+
+The browser filters the items by assignee type and ID. **Mine** includes people and groups with `mine: true`. Only send items the viewer may see, including items outside **Mine**.
+
 ### Rendering simple pages
 
 When `page.simple` is `true`, Filament renders the schema without the topbar or page header. Both submission modes work with either layout.

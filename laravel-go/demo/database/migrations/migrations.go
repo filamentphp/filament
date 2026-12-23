@@ -22,4 +22,5 @@ var All = []db.Migration{
 	{Name: "2026_12_17_000004_create_project_templates_table", Run: createProjectTemplatesTable},
 	{Name: "2026_12_22_000001_add_organization_name", Run: addOrganizationName},
 	{Name: "2026_12_22_000001_create_filament_notifications_table", Run: filament.CreateNotificationsTable},
+	{Name: "2026_12_22_000002_add_project_follow_up", Run: addProjectFollowUp},
 }

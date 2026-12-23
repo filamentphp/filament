@@ -13,6 +13,7 @@ use Illuminate\Notifications\Notifiable;
 
 /**
  * @property int $id
+ * @property string $name
  * @property bool $is_admin
  */
 class User extends Authenticatable implements HasTenants, MustVerifyEmail

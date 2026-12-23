@@ -1,11 +1,13 @@
+mod follow_up_calls;
 mod projects;
 
 use filament::actions::Action;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::resources::pages::ListRecords;
 use filament::resources::{Attribute, Resource};
+use filament::schemas::Inbox;
 use filament::tables::TextColumn;
-use filament::{Context, Heroicon, Panel};
+use filament::{Context, Heroicon, Page, Panel};
 use laravel::{OrAbort, str};
 
 use crate::models::{Organization, Project, ProjectTemplate, User};
@@ -71,7 +73,10 @@ pub fn panel() -> Panel<User, Organization> {
             }
         });
     panel
-        .pages([page])
+        .pages([
+            page,
+            Page::new("inbox").content([Inbox::new().sources([follow_up_calls::items])]),
+        ])
         .tenant_registration(register)
         .tenant_profile(EditTenantProfile::new(Organization::name).label("Workspace profile"))
         .searchable_tenant_menu(true)

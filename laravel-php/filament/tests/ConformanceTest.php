@@ -50,6 +50,8 @@ use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Icon;
 use Filament\Schemas\Components\Image;
+use Filament\Schemas\Components\Inbox;
+use Filament\Schemas\Components\InboxItem;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
@@ -508,6 +510,19 @@ class ConformanceFixture
             ])]),
             static::subjectPage(), static::persistencePage(), static::manualEditPage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
             static::emptyStatesPage(),
+            Page::make('inbox')->content([
+                Inbox::make()->sources([
+                    static fn (): array => [
+                        InboxItem::make('call-42')->title('Call Acme')->assignedToGroup('7', 'Sales', true)->actions([
+                            Action::make('complete')->action(static fn (): int => 42),
+                        ]),
+                    ],
+                    static fn (): array => [
+                        InboxItem::make('visit-3')->title('Visit North')->assignedTo('7', 'Sam', false),
+                        InboxItem::make('visit-4')->title('Visit South'),
+                    ],
+                ]),
+            ]),
             static::iconsPage(),
             static::schemaImagesPage(),
             Page::make('lock-resolution')->content([$lockResolution]),

@@ -21,6 +21,7 @@ Filament provides these components:
 
 - [Sections](sections) group components under a heading.
 - [Empty states](empty-states) explain why there's no content and what to do next.
+- [Inbox](inbox) shows outstanding work by person or group.
 - [Actions](../actions/overview) navigate, run server methods or open modal editors.
 - [Infolist entries](../infolists/overview) display labelled, read-only values.
 - [Text](primes) shows a paragraph.

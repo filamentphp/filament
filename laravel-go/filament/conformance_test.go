@@ -976,6 +976,23 @@ func conformanceFixture() *filament.Panel {
 			}}, nil
 		})}),
 		conformanceRegressionsPage(),
+		filament.NewPage("inbox").Content([]filament.Component{
+			schemas.NewInbox().Sources(
+				func(*filament.Context) ([]*schemas.InboxItem, error) {
+					return []*schemas.InboxItem{
+						schemas.NewInboxItem("call-42").Title("Call Acme").AssignedToGroup("7", "Sales", true).Actions(
+							actions.NewAction("complete").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (int, error) { return 42, nil })),
+						),
+					}, nil
+				},
+				func(*filament.Context) ([]*schemas.InboxItem, error) {
+					return []*schemas.InboxItem{
+						schemas.NewInboxItem("visit-3").Title("Visit North").AssignedTo("7", "Sam", false),
+						schemas.NewInboxItem("visit-4").Title("Visit South"),
+					}, nil
+				},
+			),
+		}),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
 		filament.NewPage("lazy-loading").Content([]filament.Component{

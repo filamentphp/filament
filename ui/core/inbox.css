@@ -1,0 +1,42 @@
+.fi-inbox {
+    @apply rounded-fi-surface bg-fi-surface text-fi-text min-w-0;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-surface-shadow);
+
+    & > .fi-sc {
+        @apply m-0 list-none gap-0 p-0;
+    }
+
+    & .fi-inbox-header,
+    & .fi-inbox-item {
+        @apply px-fi-section flex min-w-0 flex-wrap items-center justify-between gap-3 py-4;
+
+        overflow-wrap: anywhere;
+    }
+
+    & .fi-inbox-header {
+        @apply text-fi-tight font-semibold tabular-nums;
+
+        & .fi-input-wrp {
+            @apply w-52 max-w-full min-w-0 font-normal;
+        }
+    }
+
+    & .fi-inbox-item,
+    & > .fi-sc-empty-state {
+        border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    & .fi-inbox-item > :first-child {
+        @apply min-w-0 grow basis-56;
+    }
+
+    & .fi-inbox-item > .fi-sc {
+        @apply gap-fi-action flex w-auto flex-wrap items-center;
+    }
+
+    & .fi-inbox-assignee {
+        @apply text-fi-muted text-fi-tight;
+    }
+}
