@@ -1819,8 +1819,19 @@ func keyValueConformancePage() *filament.Page {
 			}),
 		),
 		recordingConformanceForm("hooks",
+			schemas.NewSection("Keys").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+				meta := ctx.Get("meta").(map[string]any)
+
+				return []filament.Component{schemas.NewText(strings.Join(slices.Sorted(maps.Keys(meta)), ", "))}, nil
+			}),
 			forms.NewTextInput("source").AfterStateUpdated(func(ctx *filament.Context) error {
 				switch ctx.String("source") {
+				case "append":
+					meta := ctx.Get("meta").(map[string]any)
+					meta["count"] = len(meta)
+					ctx.Set("meta", meta)
+				case "row":
+					ctx.Set("meta", map[string]any{"first": ctx.Get("meta.x.key")})
 				case "map":
 					ctx.Set("meta", map[string]any{"og.title": "Title", "7": 5, "01": nil})
 				case "rows":
@@ -1834,9 +1845,16 @@ func keyValueConformancePage() *filament.Page {
 				return nil
 			}),
 			forms.NewKeyValue("meta"),
+			forms.NewKeyValue("list").SubmitAsList(true).AfterStateUpdated(func(ctx *filament.Context) error {
+				ctx.Set("meta", ctx.Get("list"))
+
+				return nil
+			}),
 			forms.NewRepeater("products").DefaultItems(0).Schema([]filament.Component{
 				forms.NewTextInput("source").AfterStateUpdated(func(ctx *filament.Context) error {
-					ctx.Set("meta", map[string]string{"a": "A"})
+					meta := ctx.Get("meta").(map[string]any)
+					meta["z"] = "Z"
+					ctx.Set("meta", meta)
 
 					return nil
 				}),

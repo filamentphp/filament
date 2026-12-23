@@ -1121,15 +1121,21 @@ class ConformanceFixture
                 ]),
             ])->fillUsing(static fn (): array => ['products' => [['mode' => 'locked', 'details' => ['meta' => ['a' => 'A']]]]]),
             static::recordingForm('hooks', [
+                Section::make('Keys')->schema(static fn (Context $context): array => [
+                    Text::make(implode(', ', array_map(strval(...), array_keys($context->get('meta'))))),
+                ]),
                 TextInput::make('source')->afterStateUpdated(static fn (Context $context) => $context->set('meta', match ($context->get('source')) {
+                    'append' => $context->get('meta') + ['count' => count($context->get('meta'))],
+                    'row' => ['first' => $context->get('meta.x.key')],
                     'map' => ['01' => null, '7' => 5, 'og.title' => 'Title'],
                     'rows' => [['key' => 'b', 'value' => 'B'], ['key' => 'a', 'value' => 'A']],
                     'list' => [true, 'B'],
                     default => [],
                 })),
                 KeyValue::make('meta'),
+                KeyValue::make('list')->submitAsList()->afterStateUpdated(static fn (Context $context, array $state) => $context->set('meta', $state)),
                 Repeater::make('products')->defaultItems(0)->schema([
-                    TextInput::make('source')->afterStateUpdated(static fn (Context $context) => $context->set('meta', ['a' => 'A'])),
+                    TextInput::make('source')->afterStateUpdated(static fn (Context $context) => $context->set('meta', $context->get('meta') + ['z' => 'Z'])),
                     KeyValue::make('meta'),
                 ]),
             ]),

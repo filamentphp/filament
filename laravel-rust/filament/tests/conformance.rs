@@ -3619,11 +3619,25 @@ fn key_value() -> Page {
 
 fn key_value_hooks() -> Vec<Component> {
     vec![
+        Section::new("Keys")
+            .schema(|context: Context| async move {
+                let meta = context.get("meta");
+                let keys: Vec<_> = meta.as_object().expect("a map").keys().cloned().collect();
+                Ok(Schema::new([Text::new(keys.join(", "))]))
+            })
+            .into(),
         TextInput::new("source")
             .after_state_updated(|context: Context| async move {
                 context.set(
                     "meta",
                     match context.get_string("source").as_deref() {
+                        Some("append") => {
+                            let mut meta = context.get("meta");
+                            let count = meta.as_object().map(serde_json::Map::len);
+                            meta["count"] = json!(count);
+                            meta
+                        }
+                        Some("row") => json!({ "first": context.get("meta.x.key") }),
                         Some("map") => json!({ "01": null, "7": 5, "og.title": "Title" }),
                         Some("rows") => {
                             json!([{ "key": "b", "value": "B" }, { "key": "a", "value": "A" }])
@@ -3636,11 +3650,20 @@ fn key_value_hooks() -> Vec<Component> {
             })
             .into(),
         KeyValue::new("meta").into(),
+        KeyValue::new("list")
+            .submit_as_list(true)
+            .after_state_updated(|context: Context| async move {
+                context.set("meta", context.get("list"));
+                Ok(())
+            })
+            .into(),
         Repeater::new("products")
             .default_items(0)
             .schema((
                 TextInput::new("source").after_state_updated(|context: Context| async move {
-                    context.set("meta", json!({ "a": "A" }));
+                    let mut meta = context.get("meta");
+                    meta["z"] = json!("Z");
+                    context.set("meta", meta);
                     Ok(())
                 }),
                 KeyValue::new("meta"),
