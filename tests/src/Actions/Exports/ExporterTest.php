@@ -7,6 +7,10 @@ use Filament\Actions\Exports\Models\Export;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\File;
+use OpenSpout\Common\Entity\Style\Style;
+use OpenSpout\Writer\XLSX\Options;
+use OpenSpout\Writer\XLSX\Writer;
 
 uses(TestCase::class);
 
@@ -49,6 +53,71 @@ class TestPostWithHiddenColumnExporter extends Exporter
         return 'Export completed';
     }
 }
+
+describe('`makeXlsxRow()`', function (): void {
+    $writeXlsxRow = static function (?Style $style, ?Options $options = null): array {
+        $exporter = new TestPostExporter(Mockery::mock(Export::class), [], []);
+        $path = tempnam(sys_get_temp_dir(), 'xlsx');
+
+        try {
+            $writer = app(Writer::class, ['options' => $options]);
+            $writer->openToFile($path);
+            $writer->addRow($exporter->makeXlsxRow(['title' => 'Title', 'content' => 'Content'], $style));
+            $writer->close();
+
+            $archive = new ZipArchive;
+            $archive->open($path);
+            $sheet = $archive->getFromName('xl/worksheets/sheet1.xml');
+            $styles = $archive->getFromName('xl/styles.xml');
+            $archive->close();
+        } finally {
+            unlink($path);
+        }
+
+        return [$sheet, $styles];
+    };
+
+    it('writes cells without a style by default', function () use ($writeXlsxRow): void {
+        [$sheet, $styles] = $writeXlsxRow(null);
+
+        expect($sheet)->toContain('Title')->toContain('Content')
+            ->and($styles)->not->toContain('<b/>');
+    });
+
+    it('applies the style to every cell', function () use ($writeXlsxRow): void {
+        $style = method_exists(Style::class, 'setFontBold')
+            ? (new Style)->setFontBold()
+            : new Style(fontBold: true);
+
+        [$sheet, $styles] = $writeXlsxRow($style);
+
+        expect($sheet)->toContain('Title')->toContain('Content')
+            ->toMatch('/<c r="A1"[^>]* s="1"/')
+            ->toMatch('/<c r="B1"[^>]* s="1"/')
+            ->and($styles)->toContain('<b/>');
+    });
+
+    it('supports writer options with a custom temp folder', function () use ($writeXlsxRow): void {
+        $tempFolder = sys_get_temp_dir() . '/filament-xlsx-' . uniqid();
+        File::ensureDirectoryExists($tempFolder);
+
+        try {
+            if (method_exists(Options::class, 'setTempFolder')) {
+                $options = new Options;
+                $options->setTempFolder($tempFolder);
+            } else {
+                $options = new Options(tempFolder: $tempFolder);
+            }
+
+            [$sheet, $styles] = $writeXlsxRow(null, $options);
+        } finally {
+            File::deleteDirectory($tempFolder);
+        }
+
+        expect($sheet)->toContain('Title')->toContain('Content')
+            ->and($styles)->not->toContain('<b/>');
+    });
+});
 
 describe('`getModel()` logic', function (): void {
     it('auto-generates model class from exporter class name', function (): void {

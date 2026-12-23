@@ -686,6 +686,11 @@ Filament reads and writes CSV using doubled double quotes inside quoted fields, 
 
 ## Customizing XLSX files
 
+> [!WARNING]
+> Filament allows both OpenSpout v4 and v5 (`^4.23 || ^5.16.1`). The examples below use the OpenSpout v4 API. In OpenSpout v5, entities and reader/writer `Options` classes are `readonly` and configured via constructor arguments or `with*()` methods instead of mutable properties or setters, and row-level styles were removed (`Row::fromValues()` and `new Row()` take `float $height` as their second argument instead of `?Style`). See the [OpenSpout v5 upgrade guide](https://github.com/openspout/openspout/blob/5.x/UPGRADE.md#upgrading-from-4x-to-50).
+>
+> If your exporter customizes XLSX files directly, explicitly require the OpenSpout major version your code targets in your application's `composer.json` (for example, `openspout/openspout: ^5.16.1`).
+
 ### Styling XLSX rows
 
 If you want to style the cells of the XLSX file, you may override the `getXlsxCellStyle()` method on the exporter class, returning an [OpenSpout `Style` object](https://github.com/openspout/openspout/blob/4.x/docs/documentation.md#styling):
@@ -725,18 +730,26 @@ public function getXlsxHeaderCellStyle(): ?Style
 
 ### Styling XLSX columns
 
-The `makeXlsxRow()` and `makeXlsxHeaderRow()` methods on the exporter class allow you to customize the styling of individual cells within a row. By default, the methods are implemented like this:
+The `makeXlsxRow()` and `makeXlsxHeaderRow()` methods on the exporter class allow you to customize the styling of individual cells within a row. By default, `Exporter::makeXlsxRow()` applies `$style` to each cell via `Cell::fromValue()` so it works across both OpenSpout v4 and v5:
 
 ```php
+use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
 
 /**
- * @param array<mixed> $values
+ * @param  array<mixed>  $values
  */
 public function makeXlsxRow(array $values, ?Style $style = null): Row
 {
-    return Row::fromValues($values, $style);
+    if (! $style instanceof Style) {
+        return Row::fromValues(array_values($values));
+    }
+
+    return new Row(array_map(
+        static fn (mixed $value): Cell => Cell::fromValue($value, $style),
+        array_values($values),
+    ));
 }
 ```
 

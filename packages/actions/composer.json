@@ -15,7 +15,7 @@
         "filament/notifications": "self.version",
         "filament/support": "self.version",
         "league/csv": "^9.27",
-        "openspout/openspout": "^4.23"
+        "openspout/openspout": "^4.23 || ^5.16.1"
     },
     "autoload": {
         "psr-4": {
