@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
  * @property string $name
  * @property int | null $organization_id
  * @property string $owner
+ * @property string $follow_up
  */
 class Project extends Model
 {

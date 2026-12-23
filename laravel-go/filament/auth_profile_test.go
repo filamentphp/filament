@@ -106,7 +106,8 @@ func TestRegistrationAndProfileAcceptPointerEmailAndPasswordFields(t *testing.T)
 	client := registeredProfileMember(t, false)
 	endpoint := client.Get("/staff/profile").AssertOK().AssertProp(authForm+".props.state.email", "asha@example.com").
 		AssertProp(authForm+".props.state.password", nil).Prop[string]("page.methodsUrl")
-	client.PostJSON(endpoint, map[string]any{"name": "Sam", "email": "asha@example.com"}).AssertSessionHas("filament.staff.status", "Saved")
+	client.PostJSON(endpoint, map[string]any{"name": "Sam", "email": "asha@example.com"})
+	assertNotified(t, client, "/staff/profile", "success: Saved")
 	client.AssertDatabaseHas("profile_members", db.Values{"name": "Sam", "email": "asha@example.com"})
 	client.PostJSON(endpoint, map[string]any{
 		"name": "Sam", "email": "sam@example.com", "current_password": "old password",
@@ -150,7 +151,8 @@ func TestProfileUsesTheApplicationAccountAndSavesAdditionalFieldsWithoutUpdating
 	member.PostJSON("/staff/profile", form).AssertForbidden()
 	other := profileUser(t, client, "other@example.com")
 	client.ActingAs(&other).PostJSON(endpoint, form).AssertForbidden()
-	member.PostJSON(endpoint, form).AssertRedirect("/staff/profile").AssertSessionHas("filament.staff.status", "Saved")
+	member.PostJSON(endpoint, form).AssertRedirect("/staff/profile")
+	assertNotified(t, member, "/staff/profile", "success: Saved")
 	delete(form, "password")
 	form["timezone"] = "Europe/Paris"
 	member.PostJSON(endpoint, form).AssertRedirect("/staff/profile")
@@ -416,7 +418,8 @@ func requestEmailChange(t *testing.T, client *laraveltest.Client, emails *mailte
 	previous := page.Prop[string](authForm + ".props.state.email")
 	index := len(emails.Queued[filament.VerifyEmailChange]())
 	client.PostJSON(endpoint, map[string]any{"name": "Sam", "email": email, "current_password": "old password"}).
-		AssertRedirect(path).AssertSessionHas("filament."+panel+".status", "Check your new email address to confirm the change.")
+		AssertRedirect(path)
+	assertNotified(t, client, path, "success: Email address change request sent")
 	emails.AssertQueuedTimes[filament.VerifyEmailChange](index + 1)
 	emails.AssertQueuedTimes[filament.NoticeOfEmailChangeRequest](index + 1)
 	verify := emails.Queued[filament.VerifyEmailChange]()[index]
@@ -443,11 +446,27 @@ func TestEmailConfirmationUsesTheMappedKeyAndPreservesUnrelatedUniqueViolations(
 	if err := model.Create(client.Context(), &profileMember{Name: "Jo", Email: new("jo@example.com"), EmailVerified: true}); err != nil {
 		t.Fatal(err)
 	}
-	client.Get(verify).AssertSessionHas("filament.staff.status", "That email address is no longer available.")
+	client.Get(verify)
+	assertNotified(t, client, "/staff/profile", "danger: That email address is no longer available.")
 
 	verify, _ = requestEmailChange(t, client, emails, "staff", "free@example.com")
 	client.Get(verify).AssertInternalServerError().AssertErrorWhere(db.IsUniqueViolation)
 	client.AssertDatabaseHas("profile_members", db.Values{"email": "asha@example.com", "email_verified": false})
+}
+
+func TestEmailChangeLinksShareOneLimitPerAccountAndNetwork(t *testing.T) {
+	client := registeredProfileMember(t, true)
+	emails := mailtest.New(client)
+	verify, block := requestEmailChange(t, client, emails, "staff", "jo@example.com")
+	for _, link := range []string{verify, block, verify, block, verify, block} {
+		client.Get(link).AssertRedirect("/staff/profile")
+	}
+	client.Get(verify).AssertTooManyRequests()
+	other := profileMember{Name: "Ben", Email: new("ben@example.com")}
+	if err := model.Create(client.Context(), &other); err != nil {
+		t.Fatal(err)
+	}
+	client.ActingAs(&other).Get(verify).AssertForbidden()
 }
 
 func TestProfileDirectChangesSupersedePendingRequestsAcrossPanelsOnlyWhenTheAddressChanges(t *testing.T) {
@@ -463,15 +482,21 @@ func TestProfileDirectChangesSupersedePendingRequestsAcrossPanelsOnlyWhenTheAddr
 	endpoint := client.Get("/app/profile").AssertOK().Prop[string]("page.methodsUrl")
 	for _, email := range []string{"direct@example.com", user.Email} {
 		client.PostJSON(endpoint, map[string]any{"name": "Sam", "email": email, "current_password": "old password"}).AssertRedirect("/app/profile")
+		assertNotified(t, client, "/app/profile", "success: Saved")
 		client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "email": email})
 	}
-	client.Get(verify).AssertSessionHas("filament.staff.status", "This email change is no longer pending.")
-	client.Get(block).AssertSessionHas("filament.staff.status", "This email change is no longer pending.")
+	client.Get(verify)
+	assertNotified(t, client, "/staff/profile", "danger: This email change is no longer pending.")
+	client.Get(block)
+	assertNotified(t, client, "/staff/profile", "danger: This email change is no longer pending.")
 	events.AssertNotDispatched[filament.EmailChangeVerified[panelUser]]()
 	latest, _ := requestEmailChange(t, client, emails, "staff", "latest@example.com")
 	client.PostJSON(endpoint, map[string]any{"name": "Jo", "email": user.Email}).AssertRedirect("/app/profile")
-	client.Get(verify).AssertSessionHas("filament.staff.status", "This email change is no longer pending.")
-	client.Get(latest).AssertSessionHas("filament.staff.status", "Email address changed.")
+	assertNotified(t, client, "/app/profile", "success: Saved")
+	client.Get(verify)
+	assertNotified(t, client, "/staff/profile", "danger: This email change is no longer pending.")
+	client.Get(latest)
+	assertNotified(t, client, "/staff/profile", "success: Email address changed")
 	client.AssertDatabaseHas("panel_users", db.Values{"name": "Jo", "email": "latest@example.com"})
 	events.AssertDispatchedTimes[filament.EmailChangeVerified[panelUser]](1)
 }
@@ -505,8 +530,10 @@ func TestProfileDirectChangesDoNotCancelRequestsMadeAfterCommit(t *testing.T) {
 	if err := transaction.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	client.Get(first).AssertSessionHas("filament.staff.status", "This email change is no longer pending.")
-	client.Get(latest).AssertSessionHas("filament.staff.status", "Email address changed.")
+	client.Get(first)
+	assertNotified(t, client, "/staff/profile", "danger: This email change is no longer pending.")
+	client.Get(latest)
+	assertNotified(t, client, "/staff/profile", "success: Email address changed")
 	client.AssertDatabaseHas("panel_users", db.Values{"email": "latest@example.com"})
 	emails.AssertQueuedTimes[auth.VerificationEmail](0)
 }
@@ -554,7 +581,8 @@ func TestProfileSkipsObsoleteMailWhenAnEarlierLinkIsConfirmedBetweenCommitAndPub
 		t.Fatal(err)
 	}
 	if err := db.AfterCommit(transaction.Context(ctx), func(context.Context) error {
-		member.Get(first).AssertSessionHas("filament.staff.status", "Email address changed.")
+		member.Get(first)
+		assertNotified(t, member, "/staff/profile", "success: Email address changed")
 
 		return nil
 	}); err != nil {
@@ -599,9 +627,17 @@ func TestProfileDelayedEmailRequestsCannotReplaceLaterChangesOrReviveConsumedLin
 				latest, block = requestEmailChange(t, client, emails, "app", "latest@example.com")
 				switch outcome {
 				case "confirmed":
-					client.Get(latest).AssertSessionHas("filament.app.status", "Email address changed.")
+					client.Get(latest)
+					client.Get("/app/profile").AssertFlashMissing("filamentNotifications.1").
+						AssertFlash("filamentNotifications.0.title", "Email address changed").
+						AssertFlash("filamentNotifications.0.body", "Your email address has been successfully changed to latest@example.com.").
+						AssertFlash("filamentNotifications.0.status", "success").AssertFlashMissing("filamentNotifications.0.persistent")
 				case "blocked":
-					client.Get(block).AssertSessionHas("filament.app.status", "Email address change blocked.")
+					client.Get(block)
+					client.Get("/app/profile").AssertFlashMissing("filamentNotifications.1").
+						AssertFlash("filamentNotifications.0.title", "Email address change blocked").
+						AssertFlash("filamentNotifications.0.body", "You have successfully blocked an email address change attempt to latest@example.com. If you did not make the original request, please contact us immediately.").
+						AssertFlash("filamentNotifications.0.status", "success").AssertFlash("filamentNotifications.0.persistent", true)
 				}
 
 				return nil
@@ -618,9 +654,11 @@ func TestProfileDelayedEmailRequestsCannotReplaceLaterChangesOrReviveConsumedLin
 			case "direct":
 				queued = 0
 			case "pending":
-				client.Get(latest).AssertSessionHas("filament.app.status", "Email address changed.")
+				client.Get(latest)
+				assertNotified(t, client, "/app/profile", "success: Email address changed")
 			default:
-				client.Get(latest).AssertSessionHas("filament.app.status", "This email change is no longer pending.")
+				client.Get(latest)
+				assertNotified(t, client, "/app/profile", "danger: This email change is no longer pending.")
 			}
 			emails.AssertQueuedTimes[filament.VerifyEmailChange](queued)
 			emails.AssertQueuedTimes[filament.NoticeOfEmailChangeRequest](queued)
@@ -652,7 +690,8 @@ func TestProfileRollingBackAnEmailEditKeepsTheLastCommittedRequest(t *testing.T)
 	}
 	emails.AssertQueuedTimes[filament.VerifyEmailChange](1)
 	emails.AssertQueuedTimes[filament.NoticeOfEmailChangeRequest](1)
-	member.Get(verify).AssertSessionHas("filament.staff.status", "Email address changed.")
+	member.Get(verify)
+	assertNotified(t, member, "/staff/profile", "success: Email address changed")
 	client.AssertDatabaseHas("panel_users", db.Values{"email": "committed@example.com"})
 }
 
@@ -680,8 +719,10 @@ func TestProfileEmailChangeHonorsOnlyTheLatestRequestAcrossPanelsAndDispatchesOn
 	if !strings.HasPrefix(verify, "/app/address/confirm/") || strings.Contains(verify, "latest") {
 		t.Fatal("expected an opaque confirmation link on the customized route")
 	}
-	member.Get(first).AssertSessionHas("filament.staff.status", "This email change is no longer pending.")
-	member.Get(cancel).AssertSessionHas("filament.staff.status", "This email change is no longer pending.")
+	member.Get(first)
+	assertNotified(t, member, "/staff/profile", "danger: This email change is no longer pending.")
+	member.Get(cancel)
+	assertNotified(t, member, "/staff/profile", "danger: This email change is no longer pending.")
 	client.ActingAs(&other).Get(verify).AssertForbidden()
 	client.ActingAs(&other).Get(block).AssertForbidden()
 	member.Get(verify + "&changed=1").AssertForbidden()
@@ -692,13 +733,16 @@ func TestProfileEmailChangeHonorsOnlyTheLatestRequestAcrossPanelsAndDispatchesOn
 		t.Fatal(err)
 	}
 	within := member.WithContext(func(request context.Context) context.Context { return transaction.Context(request) })
-	within.Get(verify).AssertRedirect("/app/profile").AssertSessionHas("filament.app.status", "Email address changed.")
+	within.Get(verify).AssertRedirect("/app/profile")
+	assertNotified(t, within, "/app/profile", "success: Email address changed")
 	events.AssertNotDispatched[filament.EmailChangeVerified[panelUser]]()
 	if err := transaction.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	member.Get(verify).AssertSessionHas("filament.app.status", "This email change is no longer pending.")
-	member.Get(block).AssertSessionHas("filament.app.status", "This email change is no longer pending.")
+	member.Get(verify)
+	assertNotified(t, member, "/app/profile", "danger: This email change is no longer pending.")
+	member.Get(block)
+	assertNotified(t, member, "/app/profile", "danger: This email change is no longer pending.")
 	client.AssertDatabaseHas("panel_users", db.Values{"id": user.ID, "email": "latest@example.com"})
 	events.AssertDispatchedTimes[filament.EmailChangeVerified[panelUser]](1)
 	events.AssertDispatched(func(change filament.EmailChangeVerified[panelUser]) bool {
@@ -720,21 +764,26 @@ func TestProfileEmailChangeCannotProceedAfterBlockingExpiryConflictOrAccountChan
 			previous := user.Email
 			switch test {
 			case "blocked":
-				member.Get(block).AssertSessionHas("filament.staff.status", "Email address change blocked.")
-				member.Get(verify).AssertSessionHas("filament.staff.status", "This email change is no longer pending.")
+				member.Get(block)
+				assertNotified(t, member, "/staff/profile", "success: Email address change blocked")
+				member.Get(verify)
+				assertNotified(t, member, "/staff/profile", "danger: This email change is no longer pending.")
 			case "expired":
 				member.Travel(61 * time.Minute).Get(verify).AssertForbidden()
 				member.Get(block).AssertForbidden()
 			case "conflict":
 				profileUser(t, client, "jo@example.com")
-				member.Get(verify).AssertSessionHas("filament.staff.status", "That email address is no longer available.")
-				member.Get(verify).AssertSessionHas("filament.staff.status", "This email change is no longer pending.")
+				member.Get(verify)
+				assertNotified(t, member, "/staff/profile", "danger: That email address is no longer available.")
+				member.Get(verify)
+				assertNotified(t, member, "/staff/profile", "danger: This email change is no longer pending.")
 			case "stale":
 				previous = "changed@example.com"
 				if _, err := model.Query[panelUser]().Where("id", "=", user.ID).Update(client.Context(), db.Values{"email": previous}); err != nil {
 					t.Fatal(err)
 				}
-				member.Get(verify).AssertSessionHas("filament.staff.status", "This email change is no longer pending.")
+				member.Get(verify)
+				assertNotified(t, member, "/staff/profile", "danger: This email change is no longer pending.")
 			case "denied", "disabled":
 				if _, err := model.Query[panelUser]().Where("id", "=", user.ID).Update(client.Context(), db.Values{"membership": test}); err != nil {
 					t.Fatal(err)

@@ -271,7 +271,7 @@ func TestResourceReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 				}).Attributes(filament.NewAttribute("budget").Sortable(true)),
 		}).
 		List(filament.NewRecordList().Filters([]filament.ListFilter{
-			filters.NewFilter("budget"),
+			filters.NewTextFilter("budget"),
 			filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
 		})).
 		Lists(map[string]*filament.RecordList{
@@ -279,7 +279,7 @@ func TestResourceReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 			"active":  filament.NewRecordList().Where("active", true).Only("name", "status").DefaultSort("name").Paginated(2, 5),
 			"open": filament.NewRecordList().Where("status", "open").
 				Filters(func(_ context.Context, inherited []filament.ListFilter) ([]filament.ListFilter, error) {
-					return append(inherited, filters.NewFilter("cost").Attribute("budget")), nil
+					return append(inherited, filters.NewTextFilter("cost").Attribute("budget")), nil
 				}),
 		})
 	customer := filament.NewResource[project]().
@@ -352,7 +352,7 @@ func TestResourceReadsUseTheModelKeyForLookupAndOrderingAndCheckThePolicyIndepen
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("published"), filament.NewAttribute("summary")}).
 		AuthorizeRecordUsing(func(_ context.Context, record *projectBrief) error {
 			return auth.Allow(record.Published)
-		}).List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewFilter("published")}))
+		}).List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTextFilter("published")}))
 	panel := filament.NewPanel("staff").Resources(briefs)
 	ctx := newClient(t, panel).Context()
 	if err := schema.Create(ctx, "project_briefs", func(columns *schema.Blueprint) {
@@ -423,8 +423,8 @@ func TestResourceReadsNarrowButNeverExtendTheResourceScopeOrAttributes(t *testin
 		filament.NewAttribute("name"), filament.NewAttribute("organization_id").Sortable(true), filament.NewAttribute("active"),
 	}).WithoutList().Lists(map[string]*filament.RecordList{
 		"summary": filament.NewRecordList().Where("active", true).Only("name", "budget", "organization_id").
-			Filters([]filament.ListFilter{filters.NewFilter("active")}).Sorts("organization_id"),
-		"by-state": filament.NewRecordList().Filters([]filament.ListFilter{filters.NewFilter("active")}),
+			Filters([]filament.ListFilter{filters.NewTextFilter("active")}).Sorts("organization_id"),
+		"by-state": filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTextFilter("active")}),
 		"keys":     filament.NewRecordList().Only().DefaultSortDirection(db.Desc),
 	})
 	record, err = projects.Find(ctx, 1, "name", "budget", "organization_id")
@@ -522,7 +522,7 @@ func TestResourceListsInheritRestrictionsAndAmendOnlyTheirOwnFilters(t *testing.
 					return inherited, nil
 				}),
 			"plain":  filament.NewRecordList().WithoutDefaultSort().Filters([]filament.ListFilter{}).Sorts(),
-			"custom": filament.NewRecordList().Filters([]filament.ListFilter{filters.NewFilter("name")}),
+			"custom": filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTextFilter("name")}),
 		}).
 		List(filament.NewRecordList().Where("active", true).DefaultSort("name").Paginated(2).
 			Filters([]filament.ListFilter{filters.NewSelectFilter("match").Attribute("status").Options([][2]string{{"closed", "Closed"}})}))
@@ -591,7 +591,7 @@ func TestResourceListsResolveEachRestrictionForTheCurrentCallerAndResetFilterMap
 				return access.Tenant, nil
 			}).
 			Filters([]filament.ListFilter{
-				filters.NewFilter("name").Attribute("status").WithoutAttribute(),
+				filters.NewTextFilter("name").Attribute("status").WithoutAttribute(),
 				filters.NewSelectFilter("status").Attribute("name").WithoutAttribute().Options([][2]string{{"open", "Open"}}),
 			})).
 		Lists(map[string]*filament.RecordList{
@@ -918,7 +918,7 @@ func TestResourceAttributesCheckTheGroupAndEachMemberForEveryCaller(t *testing.T
 		t.Fatal("accepted a duplicate attribute in an unreadable group")
 	}
 	projects.Attributes([]filament.ResourceAttribute{}).List(filament.NewRecordList().Filters([]filament.ListFilter{
-		filters.NewFilter("same"), filters.NewSelectFilter("same"),
+		filters.NewTextFilter("same"), filters.NewSelectFilter("same"),
 	}))
 	if _, err := projects.Paginate(ctx); err == nil {
 		t.Fatal("accepted duplicate filters")
@@ -1105,7 +1105,7 @@ func TestResourcePaginationCountsMatchesAndLoadsOnlyTheRequestedPage(t *testing.
 		ModifyQueryUsing(func(_ context.Context, query *model.Builder[measuredProject]) *model.Builder[measuredProject] {
 			return query.WhereEq("organization_id", 1)
 		}).Attributes([]filament.ResourceAttribute{filament.NewAttribute("name").Sortable(true), filament.NewAttribute("status")}).
-		List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewFilter("status")})).
+		List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTextFilter("status")})).
 		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Where("active", true)})
 
 	queries, loadedNames = nil, 0
@@ -1127,6 +1127,10 @@ func TestResourcePaginationCountsMatchesAndLoadsOnlyTheRequestedPage(t *testing.
 	t.Logf("%d queries, %d loaded, %d matching: %v", len(queries), loadedNames, page.Total(), queries)
 	if len(queries) != 2 || loadedNames != 25 || page.Total() != 3333 {
 		t.Fatal("want two queries, 25 models loaded and 3333 matching records")
+	}
+	columns, _, _ := strings.Cut(queries[1], " from ")
+	if strings.Contains(columns, "organization_id") || strings.Contains(columns, "active") || !strings.Contains(columns, "status") {
+		t.Fatalf("got %s, want only project_id, name and status", columns)
 	}
 	var want, got []int64
 	for key := int64(10000); key > 0; key-- {

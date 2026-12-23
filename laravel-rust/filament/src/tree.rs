@@ -178,7 +178,12 @@ impl Entry {
     ) -> laravel::Result<()> {
         let (setting, own_key) = match &*component.0 {
             Inner::Node(node) => (
-                node.subject_binding(),
+                node.subject_binding().or_else(|| {
+                    if inherited.is_some() {
+                        return None;
+                    }
+                    node.action.as_ref()?.default_subject.as_ref()
+                }),
                 node.key.as_deref().unwrap_or_default(),
             ),
             Inner::Field(field) => (field.base().subject.as_ref(), field.key()),
@@ -425,24 +430,47 @@ pub(crate) struct Tree {
 }
 
 impl Tree {
+    pub(crate) fn definition_key(&self, index: usize) -> Option<String> {
+        let mut key = self.entries[index].key.clone()?;
+        // Browser item keys don't distinguish definitions. Replace them from the
+        // inside out so earlier offsets stay valid.
+        for ancestor in self.ancestors(index) {
+            let ancestor = &self.entries[ancestor];
+            if let (Some(item), Some(path)) = (&ancestor.item, &ancestor.key) {
+                key.replace_range(path.len() - item.len()..path.len(), "*");
+            }
+        }
+        Some(key)
+    }
+
     /// The context for the component at `index`, inside its container, which reads the values
     /// of fields with items, and those the browser doesn't get, as expressions do.
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
         let entry = &self.entries[index];
         let mut context = self.root(&entry.context(context));
+        #[cfg(feature = "database")]
+        {
+            // A later request cannot reconstruct a mounted surface or browser item keys.
+            context.component_key = match entry.component.as_ref().map(|component| &*component.0) {
+                Some(Inner::Node(node))
+                    if node.database_notification.is_some()
+                        && !context.is_mounted()
+                        && entry.item_scope.is_none() =>
+                {
+                    entry
+                        .key
+                        .as_deref()
+                        .filter(|key| !key.contains('*'))
+                        .map(Arc::from)
+                }
+                _ => None,
+            };
+        }
         if entry
             .surfaces()
             .is_some_and(|surfaces| !surfaces.is_empty())
-            && let Some(mut key) = entry.key.clone()
+            && let Some(key) = self.definition_key(index)
         {
-            // Browser item keys don't distinguish surface definitions. Replace them
-            // from the inside out so earlier offsets stay valid.
-            for ancestor in self.ancestors(index) {
-                let ancestor = &self.entries[ancestor];
-                if let (Some(item), Some(path)) = (&ancestor.item, &ancestor.key) {
-                    key.replace_range(path.len() - item.len()..path.len(), "*");
-                }
-            }
             context.surface_owner_key = Some(Arc::from(key));
         }
         if entry.upload_policy().is_some()
@@ -475,7 +503,7 @@ impl Tree {
             Some((action, group)) => context.with_default_triggers(action.clone(), group.clone()),
             None => context.without_default_triggers(),
         };
-        context.in_menu(self.in_menu(index))
+        context.in_menu((entry.parent.is_none() && context.in_menu) || self.in_menu(index))
     }
 
     /// Whether the action or action group `index` is drawn in a dropdown menu: its group draws
@@ -1416,7 +1444,7 @@ impl Tree {
                     match panic::catch(self.refresh_node(component, context, state)).await {
                         Ok(node) => (200, json!(node)),
                         Err(error) => {
-                            // Laravel 0.4 exposes status mappings, but not its configured response renderer.
+                            // Laravel exposes status mappings, but not its configured response renderer.
                             let status = handler.reporter().status_of(&error).0;
                             laravel::report(error);
                             (status.as_u16(), Value::Null)
@@ -1531,11 +1559,25 @@ impl Tree {
         if !condition.resolve(at).await? {
             return Ok(None);
         }
+        #[cfg(feature = "database")]
+        let list_channel = if let Some(list) = &node.list_subscription {
+            list.authorize.resolve(at).await?;
+            if node.subject_key.is_none() {
+                Some(list.channel.resolve(at).await?)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        #[cfg(not(feature = "database"))]
+        let list_channel = None;
         Realtime::subscription(
             at,
             entry.key.as_deref().expect("real-time target"),
             entry.kind(),
             node.subject_key.as_deref(),
+            list_channel,
         )
         .await
         .map(Some)
@@ -1629,7 +1671,18 @@ impl Tree {
                     props = props.insert("extraAttributes", attributes);
                 }
 
-                if node.is_action {
+                #[cfg(feature = "database")]
+                if let Some(presence) = &node.presence
+                    && !own.hidden
+                    && !inherited.hidden
+                    && let Some(key) = self.definition_key(index)
+                    && let Some(subscription) =
+                        presence.subscription(&at.sharing(state), &key).await?
+                {
+                    props = props.insert("subscription", subscription);
+                }
+
+                if node.renders_disabled_state {
                     props = props.insert("disabled", own.disabled || inherited.disabled);
                     if let Some(expression) = inherited.disabled_expression(&own) {
                         props.expressions.insert("disabled".to_owned(), expression);
@@ -1646,24 +1699,33 @@ impl Tree {
                     ..result
                 })
             }),
-            Inner::Form(form) => Box::pin(async move {
-                let own = self.own(index, context, state).await?;
-                let inherited = self.inherited(index, context, state).await?;
-                if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
-                    return Ok(entry.hidden_node());
-                }
-                let mut node = form
-                    .render(
-                        &context.disabled_around(inherited.disabled || own.disabled),
-                        entry.key.as_deref().unwrap_or_default(),
-                    )
-                    .await?;
-                node.hidden_when = own.hidden_when;
-                node.with_growth(form.grow.as_ref(), &self.at(context, index), state)
-                    .await
-            }),
+            Inner::Form(form) => Box::pin(self.render_form(index, form, context, state)),
             Inner::Field(field) => Box::pin(self.render_field(index, &**field, context, state)),
         }
+    }
+
+    async fn render_form(
+        &self,
+        index: usize,
+        form: &Form,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Node> {
+        let entry = &self.entries[index];
+        let own = self.own(index, context, state).await?;
+        let inherited = self.inherited(index, context, state).await?;
+        if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
+            return Ok(entry.hidden_node());
+        }
+        let mut node = form
+            .render(
+                &context.disabled_around(inherited.disabled || own.disabled),
+                entry.key.as_deref().unwrap_or_default(),
+            )
+            .await?;
+        node.hidden_when = own.hidden_when;
+        node.with_growth(form.grow.as_ref(), &self.at(context, index), state)
+            .await
     }
 
     async fn render_field(
@@ -2372,7 +2434,9 @@ fn check_relationship(
 ) -> laravel::Result<()> {
     if match &*component.0 {
         Inner::Node(node) => node.relationship.is_some(),
-        Inner::Field(field) => field.base().relationship.is_some(),
+        Inner::Field(field) => {
+            field.base().relationship.is_some() || field.base().association.is_some()
+        }
         Inner::Form(_) => false,
     } {
         match &*component.0 {
@@ -2381,7 +2445,9 @@ fn check_relationship(
                     "a singular relationship requires a state path",
                 ));
             }
-            Inner::Field(field) if field.item_schema().is_none() => {
+            Inner::Field(field)
+                if field.base().relationship.is_some() && field.item_schema().is_none() =>
+            {
                 return Err(laravel::Error::msg(
                     "a collection relationship requires an item field",
                 ));
@@ -2603,11 +2669,17 @@ async fn walk_field(
         ..
     } = mode
         && context.persistence == PersistenceMode::Loading
-        && let Some(attribute) = &field.base().attribute
+        && field.base().has_attribute()
         && let Some(path) = &entries[index].path
         && get_path(&values.snapshot(), path).is_none()
-        && let Some(value) =
-            attribute.read(&context.with_subject(entries[index].owner(entries, context)))?
+        && let Some(value) = field
+            .base()
+            .read_attribute(
+                &context
+                    .at(container)
+                    .with_subject(entries[index].owner(entries, context)),
+            )
+            .await?
     {
         values.set(path, value);
     }

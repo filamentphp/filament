@@ -10,18 +10,70 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 Every panel page renders the Inertia page `filament/Page` with these props:
 
-- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
+- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
 
 Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
 
 Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.
 
+### Replacing the tenant menu
+
+When the server sends `panel.tenantMenu`, Filament displays the current tenant beside the logo in the topbar. To replace the menu for one panel, call `registerTenantMenu()` with the panel ID and a React component before `createInertiaApp()`:
+
+```tsx
+import {
+    registerTenantMenu,
+    TenantMenu,
+    type TenantMenuComponentProps,
+} from '@filament-hq/ui/react'
+
+function WorkspaceMenu(props: TenantMenuComponentProps) {
+    return (
+        <TenantMenu
+            {...props}
+            current={{ ...props.current, label: 'Workspace' }}
+        />
+    )
+}
+
+registerTenantMenu('admin', WorkspaceMenu)
+```
+
+`current` has a plain-text `name` and optional `label` and `avatarUrl`. The default menu uses initials when an avatar is unavailable. `tenants` contains only the other tenants, each with a `name`, `url` and optional `avatarUrl`. Use ordinary links for tenant URLs, which may point to another domain.
+
+`searchable` enables local filtering of the tenant list. `before` is a schema of URL actions above the list, and `groups` contains one schema per group below it. These actions have the same restrictions as panel actions.
+
+### Placing the database notifications trigger
+
+The panel layout shows the notification bell in the topbar. In a custom layout, render `DatabaseNotifications` where you want the trigger, using the current panel and page:
+
+```tsx
+import { DatabaseNotifications, type Panel, type Page } from '@filament-hq/ui/react'
+
+export function NotificationBell({ panel, page }: { panel: Panel; page: Page }) {
+    if (!panel.databaseNotifications) return null
+
+    return (
+        <DatabaseNotifications
+            {...panel.databaseNotifications}
+            methodsUrl={page.methodsUrl}
+        />
+    )
+}
+```
+
 ### Rendering page headers
 
 Filament renders `page.headerActions` beside the heading, or below it on narrow screens. Server actions call the page's `methodsUrl` with keys such as `headerActions.export`.
 
 The `page.header` schema and its optional `page.headerLayout` replace the visible heading, subheading and header actions. Filament keeps `page.heading` as a visually hidden level-one heading. Components in this schema use keys such as `header.export`.
+
+### Rendering an inbox
+
+An `inbox` contains `inbox-item` components. Each item's `InboxItemProps` supplies its `title` and an `assignee`, or `null` for unassigned work. The item's schema contains its actions.
+
+The browser filters the items by assignee type and ID. **Mine** includes people and groups with `mine: true`. Only send items the viewer may see, including items outside **Mine**.
 
 ### Rendering simple pages
 
@@ -37,7 +89,9 @@ A form renders a customized submit button from its `submitAction` slot through t
 
 Pressing Enter uses the primary action, including any confirmation. Hiding or disabling it prevents Enter from triggering an alternate action. Removing it lets Enter use the first action in schema order that submits the form.
 
-`successMessage` sets the form's inline success feedback. The backend supplies its default; omitting the prop shows no success text. `failureMessage` adds validation feedback and supplies the fallback for a failure without a reason. Omitting it keeps the field errors and the default failure reason.
+A form reports its submission result with [popup notifications](notifications), and closes that popup when it submits again. `successNotification` is the popup after a successful submission, with the success status unless it sets one. The backend supplies its default; omitting the prop shows no popup. `failureNotification` is the popup when validation fails and the fallback for a failure without a reason, with the danger status unless it sets one. A failure's reason shows in a danger popup. Inside a modal, the action reports the submission's outcome with its own notifications.
+
+Field errors stay at their fields. Errors without a visible field and connection errors stay beside the form's actions, which also repeat the field errors unless a `failureNotification` popup appeared.
 
 A conflict, partial success or unknown outcome keeps its own feedback and recovery controls.
 
@@ -101,6 +155,8 @@ By default, `reverb()` uses the current hostname and HTTPS on port 443. Set `VIT
 
 Without a client or a Reverb app key, components with real-time updates enabled still refresh when they mount and when you return to the tab. They won't receive change signals.
 
+Read-only components show a warning when the connection drops or a refresh fails. You can retry the read while disconnected. The warning clears after the connection recovers and the component refreshes. If you lose access, Filament removes the content.
+
 For an editable form, put the subscription in `FormProps.realtime` instead of the outer component's `realtime`. This keeps the mounted draft and [refreshes untouched fields](04-custom-fields.md#refreshing-untouched-fields) instead of replacing the form.
 
 For a custom connection, pass a function that receives `channelAuthorization` and returns a new Pusher client. Filament shares the client across listening components and disconnects it when the last one unmounts.
@@ -130,6 +186,10 @@ const resolve = createPageResolver(
 
 Enable real-time updates on the server for [Laravel PHP](../../laravel-php/docs/03-schemas/07-realtime.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/07-realtime.md) or [Laravel Go](../../laravel-go/docs/03-schemas/07-realtime.md).
 
+## Showing who is present
+
+Configure presence in [Laravel PHP](../../laravel-php/docs/03-schemas/09-presence.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/09-presence.md) or [Laravel Go](../../laravel-go/docs/03-schemas/09-presence.md). The `presence` component uses its own `props.subscription` to receive updates without refreshing a form. Eligible fields using `FieldWrapper` with their full `name` show who's focused on them automatically.
+
 ## Refreshing data at an interval
 
 Configure polling on the server for [Laravel PHP](../../laravel-php/docs/03-schemas/08-polling.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/08-polling.md) or [Laravel Go](../../laravel-go/docs/03-schemas/08-polling.md). Built-in and custom components use the same setting and need no polling code in their renderers.
@@ -137,6 +197,16 @@ Configure polling on the server for [Laravel PHP](../../laravel-php/docs/03-sche
 Polling pauses while offline, in a hidden tab or inside hidden content. It refreshes only its read-only target, leaving sibling input and form values unchanged. When combined with real-time updates, both triggers share the target's refresh queue.
 
 Components due together share a request within their page, form or mounted modal. Each target keeps its own result and access checks.
+
+## Rendering a timeline
+
+`TimelineProps.sources` contains one `TimelineSourcePage` per visible source. Each page supplies a `key`, renderer `type`, source `props`, `entries` and a `nextCursor` or `null`. An entry's `id` is unique within its source. The `text` renderer displays `entry.data.text` as plain text.
+
+The `history` renderer shows the source, requester, actor, group, reason and changed fields. When the server omits both `before` and `after`, the renderer shows only that the field changed. A single omitted side is unavailable, while `null` and an empty string are distinct values.
+
+For sources that can change records or permissions between pages, set `props.scope` to a stable string identifying the current scope. When the scope changes during pagination, the timeline drops previous results and requests the first page again.
+
+The timeline sorts entries by `occurredAt` (newest first), then source key and entry ID. To link to an entry on a page, use a URL fragment such as `#timeline=timeline&source=projects&entry=opened` with the absolute component key, source key and entry ID. The mounted timeline requests the entry from its source and focuses it only if the server returns it.
 
 ## Rendering schemas
 

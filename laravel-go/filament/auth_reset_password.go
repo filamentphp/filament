@@ -81,7 +81,5 @@ func (a *PanelLogin[U]) resetPassword(ctx *Context, values map[string]any) error
 	if _, err := auth.ResetPassword[U](request, email, token, password); err != nil {
 		return err
 	}
-	request.Session().Flash(a.sessionKey("status"), "Your password has been reset.")
-
-	return nil
+	return NewNotification().Title("Your password has been reset.").Success().Send(request)
 }

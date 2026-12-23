@@ -6,12 +6,14 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Concerns\CanBeValidated;
+use Filament\Persistence\Association;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\CanLimitItemsForProcessing;
 use Filament\Schemas\Concerns\HasContentSlots;
 use Filament\Schemas\Concerns\HasHint;
 use Filament\Schemas\Concerns\HasName;
+use Filament\Schemas\Contracts\RendersDisabledState;
 use Filament\Schemas\Slot;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Arr;
@@ -19,7 +21,7 @@ use Illuminate\Support\Str;
 use LogicException;
 use stdClass;
 
-abstract class Field extends Component
+abstract class Field extends Component implements RendersDisabledState
 {
     use CanBeValidated;
     use CanLimitItemsForProcessing;
@@ -30,6 +32,11 @@ abstract class Field extends Component
     public const DEFAULT_MAX_ITEMS_FOR_PROCESSING = 100;
 
     protected ?string $attribute = null;
+
+    public function getAssociation(): ?Association
+    {
+        return null;
+    }
 
     /** @var bool | Closure(mixed ...): bool */
     protected bool | Closure $isTrimmed = false;
@@ -53,6 +60,11 @@ abstract class Field extends Component
     public function showsConflictValues(Context $context): bool
     {
         return false;
+    }
+
+    public function canPreserveValue(Context $context): bool
+    {
+        return true;
     }
 
     /**

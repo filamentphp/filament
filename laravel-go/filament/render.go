@@ -83,6 +83,9 @@ func (t *tree) renderRoots(ctx context.Context, state *FormState) ([]wireNode, e
 }
 
 func (t *tree) renderAll(ctx context.Context, indexes []int, state *FormState) ([]wireNode, error) {
+	if err := t.requestDisplayAttributes(ctx, indexes, state); err != nil {
+		return nil, err
+	}
 	nodes := make([]wireNode, 0, len(indexes))
 
 	for _, index := range indexes {
@@ -232,6 +235,15 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 		}
 
 		hiddenWhen = flags.hiddenWhen
+		if source, ok := here.subjectInstance().(*displaySubject); ok {
+			if reader, ok := component.(displayReader); ok {
+				values, err := source.read(here, entry, reader)
+				if err != nil {
+					return wireNode{}, err
+				}
+				here.subject = &subjectScope{subjectType: reflect.TypeFor[map[string]any](), instance: &values, parent: here.subject.parent}
+			}
+		}
 		var itemsFrom string
 		if display, ok := component.(DisplayItemComponent); ok {
 			if err := validateFixedItemSchema(display, &display.componentBase().schema); err != nil {
@@ -270,7 +282,8 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 		if node.Props, err = withProp(node.Props, "extraAttributes", attributes); err != nil {
 			return wireNode{}, err
 		}
-		if _, action := component.(ActionGroupItem); action {
+		switch component.(type) {
+		case ActionGroupItem, interface{ InheritsDisabledState() }:
 			if props, ok := node.Props.(map[string]any); ok && props["disabled"] != nil {
 				// A custom Node can return the same props on every request.
 				props = maps.Clone(props)
@@ -362,6 +375,15 @@ func (n *wireNode) resolveGrowth(ctx *Context, setting *Prop[bool]) error {
 // by its value and its [Expression] sent to the browser, or the node its Node
 // returns.
 func renderNode(component Component, ctx *Context) (wireNode, error) {
+	if participant, ok := component.(presenceComponent); ok {
+		session, err := presenceFor(ctx, participant.PresenceAudience())
+		props := map[string]any{}
+		if session != nil && session.identity != "" {
+			props["subscription"] = session.subscription
+		}
+
+		return wireNode{Type: component.Node().Type, Props: props}, err
+	}
 	renderer, ok := component.(Renderer)
 	if !ok {
 		node := component.Node()

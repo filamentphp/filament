@@ -12,6 +12,8 @@ use crate::forms::BoxFuture;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::resources::pages::Kind;
+#[cfg(feature = "database")]
+use crate::schemas::presence;
 use crate::schemas::{
     Component, Dispatch, Flex, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
 };
@@ -298,7 +300,7 @@ impl Page {
         self.registers_navigation
     }
 
-    async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
+    pub(crate) async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
         let tree = tree::root(&self.schema, context).await?;
         tree.validate_refresh_targets(Some(context), None)?;
         Ok(tree)
@@ -490,12 +492,12 @@ impl Page {
         if !tree.usable(index, context, context.state(), true).await? {
             return Err(laravel::abort(404));
         }
-        form.submit_once(context, key, input).await
+        form.submit_once(context, key, input).await.map(drop)
     }
 
     // An explicit form takes precedence over overlapping dotted keys. Otherwise prefer
     // an exact page component, then the longest matching form prefix.
-    fn target(tree: &Tree, component: &str, form: Option<&str>) -> Option<usize> {
+    pub(crate) fn target(tree: &Tree, component: &str, form: Option<&str>) -> Option<usize> {
         let matches = |key: &str| {
             component
                 .strip_prefix(key)
@@ -656,6 +658,13 @@ impl Page {
     ) -> laravel::Result<Option<Value>> {
         let empty = context.state();
         let component = request.component.as_str();
+        #[cfg(feature = "database")]
+        if request.method == "filament:presence" {
+            dispatch.target(None)?;
+            dispatch.check(MethodMode::Read)?;
+            let result = presence::handle(tree, context, request).await?;
+            return Ok(Some(json!({ "result": result })));
+        }
         // A removed page target must not move its batch into a same-prefix form.
         let automatic_read = matches!(
             request.method.as_str(),

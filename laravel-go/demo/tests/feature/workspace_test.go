@@ -37,12 +37,50 @@ func TestResourceListsShareTemplatesAndOnlyShowAdministratorsTheirOwnWorkspaces(
 	}).AssertOK().AssertJSONPath("result", page.Request.Root()+"/workspace/south/projects/list")
 }
 
+func TestWorkspaceRegistrationOpensTheProjectListAndRenamingKeepsTheURL(t *testing.T) {
+	client := tests.New(t)
+	user := client.Create(factories.User)
+	member := client.ActingAs(&user)
+	member.Get("/workspace").AssertRedirect("/workspace/new")
+	page := member.Get("/workspace/new").AssertOK().
+		AssertProp("page.title", "Create workspace").
+		AssertProp("panel.actions.0.key", "logout")
+	response := member.PostJSON(page.Prop[string]("page.methodsUrl"), map[string]any{"name": "Harbour", "slug": "forged", "user_id": 0})
+	organization, err := model.Query[models.Organization]().WhereBelongsTo(&user, "user").Sole(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(organization.Slug) != 26 {
+		t.Fatalf("got slug %q, want a ULID", organization.Slug)
+	}
+
+	path := "/workspace/" + organization.Slug
+	response.AssertRedirect(path + "/projects/list")
+	profile := member.Get(path+"/profile").AssertOK().
+		AssertProp("page.title", "Workspace profile").
+		AssertProp("panel.tenantMenu.current.label", "Workspace").
+		AssertProp("panel.tenantMenu.current.name", "Harbour").
+		AssertPropMissing("panel.tenantMenu.tenants.0").
+		AssertProp("panel.tenantMenu.groups.0.0.key", "profile").
+		AssertProp("panel.tenantMenu.groups.0.1.key", "register").
+		AssertPropMissing("panel.tenantMenu.groups.0.2")
+	member.PostJSON(profile.Prop[string]("page.methodsUrl"), map[string]any{"name": "Port", "slug": "forged"}).AssertRedirect(path + "/profile")
+	member.Get(path+"/projects/list").AssertOK().AssertProp("panel.tenantMenu.current.name", "Port")
+}
+
 func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) {
 	client := tests.New(t)
 	client.Seed("admin").Seed("admin")
 	client.Get("/workspace").AssertRedirect("/workspace/login")
 	client.Post("/workspace/login", url.Values{"email": {"admin@example.com"}, "password": {"password"}}).AssertAuthenticated()
 	client.Get("/workspace").AssertRedirect("/workspace/north/projects")
+	client.Get("/workspace/north/projects/list").AssertOK().
+		AssertProp("panel.tenantMenu.current.name", "North").
+		AssertProp("panel.tenantMenu.tenants.0.url", "/workspace/south/projects/list").
+		AssertProp("panel.tenantMenu.searchable", true).
+		AssertProp("panel.tenantMenu.before.0.props.label", "Workspace profile").
+		AssertProp("panel.tenantMenu.groups.0.0.props.url", "/app/organizations").
+		AssertProp("panel.tenantMenu.groups.0.1.props.label", "Create workspace")
 	const templates = "Product launch · Design review · Team retreat"
 	north := client.Get("/workspace/north/projects").AssertOK().AssertProp("page.schema.1.schema.0.props.content", templates).Prop[string]("page.methodsUrl")
 	south := client.Get("/workspace/south/projects").AssertOK().AssertProp("page.schema.1.schema.0.props.content", templates).Prop[string]("page.methodsUrl")
@@ -61,10 +99,30 @@ func TestWorkspaceSharesTemplatesButKeepsProjectsAndBriefsPrivate(t *testing.T) 
 		}
 		client.AssertDatabaseHas("project_briefs", db.Values{"project_id": project.ID, "summary": summary})
 		client.Get("/workspace/"+slug+"/projects").AssertOK().AssertProp("page.schema.0.schema.0.props.state.name", project.Name)
-		client.Get("/workspace/"+slug+"/projects/list").AssertOK().
+		path := "/workspace/" + slug + "/projects/list"
+		methods := client.Get(path).AssertOK().
 			AssertProp("page.schema.0.props.total", 1).
 			AssertProp("page.schema.0.props.records.0.cells.0.props.state", project.Name).
-			AssertProp("page.headerActions.0.key", "headerActions.openEditor")
+			AssertProp("page.headerActions.0.key", "headerActions.create").
+			AssertProp("page.headerActions.1.key", "headerActions.openEditor").
+			Prop[string]("page.methodsUrl")
+
+		client.PostJSON(methods, map[string]any{
+			"component": "headerActions.create", "method": "prepareSurface",
+			"arguments": map[string]any{"surface": "modal"},
+		}).AssertOK().AssertJSONPath("result.schema.0.key", "form")
+		client.PostJSON(methods, map[string]any{
+			"component": "headerActions.create", "method": "applySurface",
+			"arguments": map[string]any{"surface": "modal", "key": "modal", "request": map[string]any{
+				"component": "form", "method": "submit", "arguments": map[string]any{},
+				"state": map[string]any{"name": "New " + slug, "brief.summary": "New brief", "owner": "forged", "organization_id": 99},
+			}},
+		}).AssertOK().AssertJSONPath("result.actionSuccess.redirectUrl", path)
+		created, err := model.Query[models.Project]().WhereBelongsTo(&organization, "organization").WhereEq("name", "New "+slug).Sole(client.Context())
+		if err != nil || created.Owner != project.Owner {
+			t.Fatalf("got %+v, %v, want a new project owned by %s", created, err, project.Owner)
+		}
+		client.AssertDatabaseHas("project_briefs", db.Values{"project_id": created.ID, "summary": "New brief"})
 	}
 	other := client.Create(factories.Organization)
 	client.Get("/workspace/" + other.Slug + "/projects").AssertNotFound()

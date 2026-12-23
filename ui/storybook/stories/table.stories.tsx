@@ -9,6 +9,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import {
     actionGroup,
     button,
+    checkbox,
     component,
     emptyState,
     options,
@@ -229,6 +230,78 @@ export const Embedded: Story = {
             </div>
         )
     },
+}
+
+function filteredPage(selection: Selection): TableProps {
+    const { active, tasks } = selection.filters
+    const { from, until } = (tasks ?? {}) as Record<string, number>
+    const matches = projects.filter(
+        (project) =>
+            (!active || project.status === 'active') &&
+            (from == null || project.tasks >= from) &&
+            (until == null || project.tasks <= until),
+    )
+    const indicators: NonNullable<TableProps['filterIndicators']> = []
+    if (active)
+        indicators.push({
+            filter: 'active',
+            label: 'Active only',
+            removable: true,
+            removeField: null,
+            color: 'success',
+        })
+    if (from != null)
+        indicators.push({
+            filter: 'tasks',
+            label: `At least ${from} tasks`,
+            removable: true,
+            removeField: 'from',
+            color: null,
+        })
+    if (until != null)
+        indicators.push({
+            filter: 'tasks',
+            label: `Up to ${until} tasks`,
+            removable: false,
+            removeField: 'until',
+            color: null,
+        })
+    return {
+        ...page(selection, matches),
+        filters: [checkbox('active', 'Active only')],
+        filterForms: {
+            tasks: [
+                textInput('from', 'Minimum tasks', { type: 'integer' }),
+                textInput('until', 'Maximum tasks', { type: 'integer' }),
+            ],
+        },
+        appliedFilters: selection.filters,
+        filterIndicators: indicators,
+    }
+}
+
+export const CustomFilters: Story = {
+    parameters: {
+        server: ((request) => ({
+            result: filteredPage(request.arguments as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(
+                    filteredPage({
+                        ...firstPage,
+                        filters: {
+                            active: true,
+                            tasks: { from: 10, until: 80 },
+                        },
+                    }),
+                ),
+            ]}
+        />
+    ),
 }
 
 export const InSection: Story = {

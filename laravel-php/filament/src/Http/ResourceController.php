@@ -105,7 +105,7 @@ class ResourceController
         ];
     }
 
-    /** @return array{array<string, true> | null, array{filters: array<string, string>, sort?: string, direction?: string, page?: int, perPage?: int}} */
+    /** @return array{array<string, true> | null, array{filters: array<string, string | array<string, string | list<string>>>, sort?: string, direction?: string, page?: int, perPage?: int}} */
     private function selection(string $query, string $slug, bool $lookup): array
     {
         // PHP's parsed query has already collapsed duplicates and normalized parameter names.
@@ -124,7 +124,7 @@ class ResourceController
                 throw new InvalidSelection('query');
             }
 
-            if (isset($seen[$field])) {
+            if (isset($seen[$field]) && ! str_ends_with($field, '[]')) {
                 throw new InvalidSelection($field);
             }
 
@@ -148,8 +148,35 @@ class ResourceController
                 throw new InvalidSelection($field);
             }
 
-            if (preg_match('/\Afilter\[(.+)\]\z/', $field, $matches) && JsonApi::isMember($matches[1])) {
-                $options['filters'][$matches[1]] = $value;
+            if (preg_match('/\Afilter\[([^\]]+)\](?:\[([^\]]+)\](\[\])?)?\z/', $field, $matches) && JsonApi::isMember($matches[1])) {
+                $name = $matches[1];
+                if (isset($matches[2])) {
+                    $data = $options['filters'][$name] ?? [];
+                    if (! JsonApi::isMember($matches[2]) || is_string($data)) {
+                        throw new InvalidSelection($field);
+                    }
+
+                    $key = $matches[2];
+                    if (isset($matches[3])) {
+                        $items = $data[$key] ?? [];
+                        if (is_string($items)) {
+                            throw new InvalidSelection($field);
+                        }
+
+                        $items[] = $value;
+                        $data[$key] = $items;
+                    } elseif (isset($data[$key])) {
+                        throw new InvalidSelection($field);
+                    } else {
+                        $data[$key] = $value;
+                    }
+
+                    $options['filters'][$name] = $data;
+                } elseif (isset($options['filters'][$name])) {
+                    throw new InvalidSelection($field);
+                } else {
+                    $options['filters'][$name] = $value;
+                }
             } elseif (in_array($field, ['page[number]', 'page[size]'], true)) {
                 $number = (int) $value;
 

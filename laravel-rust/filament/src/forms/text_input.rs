@@ -395,6 +395,10 @@ impl Field for TextInput {
     }
 
     fn shows_conflict_values<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, bool> {
+        self.can_preserve_value(context)
+    }
+
+    fn can_preserve_value<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, bool> {
         Box::pin(async move { Ok(self.input_type.resolve(context).await? != InputType::Password) })
     }
 

@@ -10,6 +10,8 @@ namespace App\Models {
      */
     class User extends \Illuminate\Foundation\Auth\User
     {
+        use \Illuminate\Notifications\Notifiable;
+
         /** @return HasMany<Post, $this> */
         public function posts(): HasMany
         {
@@ -33,6 +35,8 @@ namespace App\Models {
     class Order extends Model {}
 
     class Task extends Model {}
+
+    class Tag extends Model {}
 
     class Category extends Model {}
 

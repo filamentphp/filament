@@ -1,10 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(feature = "database")]
+use std::sync::{LazyLock, Weak};
 
 use laravel::http::Request;
+#[cfg(feature = "database")]
+use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
 use serde_json::{Map, Value, json};
 
+#[cfg(feature = "database")]
+use crate::Panel;
+#[cfg(feature = "database")]
+use crate::actions::Pending;
 use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
 use crate::panel::Settings;
@@ -17,9 +25,23 @@ use crate::upload::UploadTarget;
 #[cfg(feature = "database")]
 #[derive(Debug, Default)]
 pub(crate) struct ReceiptState {
+    pub(crate) pending: Option<Arc<Pending>>,
     pub(crate) target: Option<Value>,
     pub(crate) handler_started: bool,
     pub(crate) data: Map<String, Value>,
+}
+
+/// The request and panel of the first context a panel request creates. The reference is weak
+/// so that request-local state never keeps the request alive.
+#[cfg(feature = "database")]
+#[derive(Default)]
+struct CurrentRequest(OnceLock<(Weak<Request>, Arc<Settings>)>);
+
+#[cfg(feature = "database")]
+impl CurrentRequest {
+    fn slot() -> Option<Arc<Self>> {
+        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+    }
 }
 
 #[derive(Debug, Default)]
@@ -29,9 +51,17 @@ pub(crate) struct ActionState {
     pub(crate) serialization_error: Option<serde_json::Error>,
 }
 
+pub(crate) const UNCOMMITTED: &str =
+    "The transaction has not committed yet. Check the result before continuing.";
+
 #[derive(Clone, Debug)]
 pub(crate) enum ActionStop {
-    Halt,
+    #[cfg(feature = "database")]
+    Accepted(String),
+    /// Accepted work whose enclosing transaction hasn't committed yet.
+    #[cfg(feature = "database")]
+    Uncommitted(String),
+    Halt(String),
     Cancel,
     Failure(String),
     PartialSuccess(String),
@@ -40,12 +70,16 @@ pub(crate) enum ActionStop {
 
 impl ActionStop {
     pub(crate) fn is_terminal(&self) -> bool {
-        matches!(self, Self::PartialSuccess(_) | Self::Unknown(_))
+        !matches!(self, Self::Halt(_) | Self::Cancel | Self::Failure(_))
     }
 
     pub(crate) fn feedback(&self) -> (&'static str, &str) {
         match self {
-            Self::Halt => ("halt", ""),
+            #[cfg(feature = "database")]
+            Self::Accepted(_) => ("accepted", ""),
+            #[cfg(feature = "database")]
+            Self::Uncommitted(_) => ("unknown", UNCOMMITTED),
+            Self::Halt(message) => ("halt", message),
             Self::Cancel => ("cancel", ""),
             Self::Failure(message) => ("failure", message),
             Self::PartialSuccess(message) => ("partialSuccess", message),
@@ -56,6 +90,10 @@ impl ActionStop {
     pub(crate) fn write_to(&self, response: &mut Value) {
         let (outcome, message) = self.feedback();
         response["outcome"] = Value::from(outcome);
+        #[cfg(feature = "database")]
+        if let Self::Accepted(id) | Self::Uncommitted(id) = self {
+            response["requestId"] = Value::from(id.clone());
+        }
         if !message.is_empty() {
             response["message"] = Value::from(message);
         }
@@ -184,6 +222,8 @@ impl ItemSelector {
 #[derive(Clone, Debug)]
 pub struct Context {
     pub(crate) panel: Arc<Settings>,
+    #[cfg(feature = "database")]
+    pub(crate) component_key: Option<Arc<str>>,
     pub(crate) form_key: Option<Arc<str>>,
     pub(crate) upload_target: Option<Arc<UploadTarget>>,
     pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
@@ -239,9 +279,48 @@ pub struct Context {
 }
 
 impl Context {
+    pub(crate) fn for_filters(&self) -> Self {
+        // Filter forms have their own state and memo, even inside another form or table.
+        Self::detached(Arc::clone(&self.request), Arc::clone(&self.panel))
+    }
+
     pub(crate) fn new(request: impl Into<Arc<Request>>, panel: Arc<Settings>) -> Self {
+        let context = Self::detached(request.into(), panel);
+        #[cfg(feature = "database")]
+        if let Some(current) = CurrentRequest::slot() {
+            current
+                .0
+                .get_or_init(|| (Arc::downgrade(&context.request), Arc::clone(&context.panel)));
+        }
+        context
+    }
+
+    /// The first panel context of the current HTTP request, otherwise one with an empty
+    /// request and default panel settings, for reads from application code.
+    #[cfg(feature = "database")]
+    pub(crate) fn current() -> Self {
+        static DEFAULT_PANEL: LazyLock<Arc<Settings>> =
+            LazyLock::new(|| Arc::new(Panel::new("filament").settings));
+
+        if let Some(current) = CurrentRequest::slot()
+            && let Some((request, panel)) = current.0.get()
+            && let Some(request) = request.upgrade()
+        {
+            return Self::detached(request, Arc::clone(panel));
+        }
+        #[expect(
+            clippy::default_trait_access,
+            reason = "Laravel doesn't re-export the underlying HTTP request type"
+        )]
+        let request = Request::from_http(Default::default());
+        Self::detached(Arc::new(request), Arc::clone(&DEFAULT_PANEL))
+    }
+
+    fn detached(request: Arc<Request>, panel: Arc<Settings>) -> Self {
         Self {
             panel,
+            #[cfg(feature = "database")]
+            component_key: None,
             form_key: None,
             upload_target: None,
             form_uploads: None,
@@ -258,7 +337,7 @@ impl Context {
             entry_state: None,
             requires_read_only: false,
             upload_scope: None,
-            request: request.into(),
+            request,
             arguments: Arc::default(),
             submit_result: None,
             surface_owner_key: None,
@@ -293,7 +372,12 @@ impl Context {
 
     /// Returns an error that stops this action without closing its dialog.
     pub fn halt(&self) -> laravel::Error {
-        ActionStop::Halt.into()
+        self.halt_with_message("")
+    }
+
+    /// Stops the action and keeps its draft open with a message.
+    pub fn halt_with_message(&self, message: impl Into<String>) -> laravel::Error {
+        ActionStop::Halt(message.into()).into()
     }
 
     /// Returns an error that stops this action and dismisses its dialog.

@@ -48,6 +48,10 @@ export async function writeAction(
 
     let message: string
     switch (receipt.outcome) {
+        case 'accepted': {
+            const accepted = {result: null, outcome: 'accepted', requestId} as const
+            return modal ? { ...response, result: accepted } : accepted
+        }
         case 'success':
             message =
                 'The action completed. Reload the page to see the changes.'

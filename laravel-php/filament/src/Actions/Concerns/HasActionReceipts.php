@@ -26,6 +26,19 @@ trait HasActionReceipts
 
     private ?string $registeredName = null;
 
+    /** @var (Closure(): ActionReceipt) | null */
+    private ?Closure $acceptWork = null;
+
+    private bool $isBulk = false;
+
+    public function accept(): ActionReceipt
+    {
+        $accept = $this->acceptWork ?? throw new LogicException('Call `accept()` once inside a registered action handler.');
+        $this->acceptWork = null;
+
+        return $accept();
+    }
+
     public function retryable(bool $condition = true): static
     {
         $this->ensureReceiptConfigurable();
@@ -107,7 +120,7 @@ trait HasActionReceipts
             };
 
             try {
-                $result = $this->requiresReadIdentifier || $readIdentifier !== null
+                $result = $this->requiresRecordLock || $this->requiresReadIdentifier || $readIdentifier !== null
                     ? $this->withCurrentRecord($key, null, $readIdentifier, $run)
                     : $run($this);
             } catch (StaleRecord $exception) {
@@ -150,6 +163,10 @@ trait HasActionReceipts
 
     private function finishReceipt(ActionReceipt $receipt, mixed $result, string $outcome = 'success'): bool
     {
+        if ($result instanceof ActionReceipt && $result->outcome === 'accepted' && $result->id === $receipt->id) {
+            return true;
+        }
+
         if (in_array($outcome, ['halt', 'cancel'], true)) {
             return app(ActionReceipts::class)->settle($receipt->id, $outcome);
         }

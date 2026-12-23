@@ -35,7 +35,7 @@ type EmailChangeVerified[U any] struct {
 type VerifyEmailChange struct{ URL string }
 
 // Build renders the confirmation link as plain text.
-func (m VerifyEmailChange) Build() mail.Message {
+func (m VerifyEmailChange) Build(context.Context) mail.Message {
 	return mail.Message{Subject: "Confirm your new email address", Text: "Confirm your email address change within 60 minutes:\n\n" + m.URL}
 }
 
@@ -43,7 +43,7 @@ func (m VerifyEmailChange) Build() mail.Message {
 type NoticeOfEmailChangeRequest struct{ NewEmail, URL string }
 
 // Build renders the proposed address and cancellation link as plain text.
-func (m NoticeOfEmailChangeRequest) Build() mail.Message {
+func (m NoticeOfEmailChangeRequest) Build(context.Context) mail.Message {
 	return mail.Message{Subject: "Email address change requested", Text: "A change to " + m.NewEmail + " was requested. To block the change, follow this link within 60 minutes:\n\n" + m.URL}
 }
 
@@ -195,10 +195,16 @@ func (a *PanelLogin[U]) sendEmailChange(ctx context.Context, user *U, pending pe
 	return mail.To(mail.Addr(pending.NewEmail, previous.Name)).Queue(ctx, VerifyEmailChange{URL: verify})
 }
 
-const (
-	emailChangeStale = "This email change is no longer pending."
-	emailChangeTaken = "That email address is no longer available."
-)
+func emailChangeStaleNotification() *Notification {
+	return NewNotification().Title("This email change is no longer pending.").Danger()
+}
+
+func emailChangeUnavailableNotification() *Notification {
+	return NewNotification().
+		Title("That email address is no longer available.").
+		Body("It was claimed by another account while your verification link was outstanding.").
+		Danger()
+}
 
 var errEmailChangeRejected = errors.New("filament: the requested address was not saved")
 
@@ -231,7 +237,7 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 		return web.Abort(http.StatusForbidden)
 	}
 	key := emailChangeKey(auth.User[U](r))
-	status := emailChangeStale
+	notification := emailChangeStaleNotification()
 	_, err := cache.Lock(key+":lock", time.Minute).Run(a.withMemo(r, nil), func(ctx context.Context) error {
 		pending, found, err := cache.Get[pendingEmailChange](ctx, key)
 		if err != nil || !found || pending.Token != r.PathValue("token") {
@@ -258,7 +264,11 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 				return nil
 			}
 			if block {
-				status = "Email address change blocked."
+				notification = NewNotification().
+					Title("Email address change blocked").
+					Body("You have successfully blocked an email address change attempt to " + pending.NewEmail + ". If you did not make the original request, please contact us immediately.").
+					Success().
+					Persistent(true)
 
 				return nil
 			}
@@ -267,7 +277,7 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 				return err
 			}
 			if taken {
-				status = emailChangeTaken
+				notification = emailChangeUnavailableNotification()
 
 				return nil
 			}
@@ -286,14 +296,17 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 			if accountString(&updated, "Email") != pending.NewEmail || supported && !verified {
 				return errEmailChangeRejected
 			}
-			status = "Email address changed."
+			notification = NewNotification().
+				Title("Email address changed").
+				Body("Your email address has been successfully changed to " + pending.NewEmail + ".").
+				Success()
 
 			return db.AfterCommit(ctx, func(ctx context.Context) error {
 				return event.Dispatch(ctx, EmailChangeVerified[U]{User: updated, PreviousEmail: pending.PreviousEmail})
 			})
 		})
 		if isEmailConflict[U](ctx, pending.NewEmail, err) {
-			status = emailChangeTaken
+			notification = emailChangeUnavailableNotification()
 
 			return nil
 		}
@@ -302,11 +315,16 @@ func (a *PanelLogin[U]) resolveEmailChange(r *web.Request, block bool) *web.Resp
 	})
 	switch {
 	case errors.Is(err, errEmailChangeRejected):
-		status = "Email address could not be changed."
+		notification = NewNotification().
+			Title("Email address could not be changed").
+			Body("The email change could not be completed. Please try changing your email address again.").
+			Danger()
 	case err != nil:
 		return web.Fail(err)
 	}
-	r.Session().Flash(a.sessionKey("status"), status)
+	if err := notification.Send(r); err != nil {
+		return web.Fail(err)
+	}
 
 	return web.Redirect(a.authURL("profile"))
 }

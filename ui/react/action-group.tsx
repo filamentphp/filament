@@ -34,7 +34,7 @@ interface ActionMenu {
     tooltips: HTMLElement | null
 }
 
-const ActionMenuContext = createContext<ActionMenu | null>(null)
+export const ActionMenuContext = createContext<ActionMenu | null>(null)
 
 export function useActionGroup() {
     const menu = useContext(ActionMenuContext)
@@ -44,7 +44,7 @@ export function useActionGroup() {
     return menu?.activity === activity ? menu : null
 }
 
-function wrap(trigger: ReactElement, link: boolean) {
+export function wrapMenuItem(trigger: ReactElement, link: boolean) {
     const button = trigger as ReactElement<ButtonProps>
     return (
         <MenuItem
@@ -255,7 +255,7 @@ export function ActionGroup({
                     value={{
                         activity,
                         trigger: () => trigger.current,
-                        wrap,
+                        wrap: wrapMenuItem,
                         tooltips,
                     }}
                 >

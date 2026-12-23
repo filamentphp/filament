@@ -1,11 +1,16 @@
 use filament::forms::{Form, TextInput};
 use filament::persistence::ModelPersistence;
 use filament::schemas::{Component, Section, Text};
-use filament::{Context, Page, Panel, Subject};
+use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::OrAbort;
 use laravel::str::Str;
 
 use crate::models::{Organization, Project, ProjectBrief, ProjectTemplate, User};
+
+#[laravel::query]
+struct Selection {
+    project: Option<String>,
+}
 
 pub fn page(panel: Panel<User, Organization>) -> Page {
     Page::new("projects").content([
@@ -43,8 +48,18 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
         .or_abort(401)?
         .id
         .to_string();
+    let projects = context.new_query::<Project>()?;
+    let project = match context.request().query::<Selection>().await?.project {
+        Some(id) => Some(
+            projects
+                .filter(Project::owner.eq(owner.clone()))
+                .find_or_fail(id.parse::<u64>().ok().or_abort(404)?)
+                .await?,
+        ),
+        None => projects.first().await?,
+    };
     let mut subject = Subject::of::<Project>();
-    if let Some(project) = context.new_query::<Project>()?.first().await? {
+    if let Some(project) = project {
         subject = subject.resolve_using(move |_| {
             let project = project.clone();
             async move { Ok(project) }
@@ -70,20 +85,24 @@ async fn project_form(context: Context) -> laravel::Result<Vec<Component>> {
             .subject(subject)
             .persistence(persistence)
             .submit_action_label("Save project")
-            .schema((
-                TextInput::new(Project::name)
-                    .label("Project name")
-                    .required(true)
-                    .max_length(100),
-                Section::new("")
-                    .state_path("brief")
-                    .relationship(Project::brief)
-                    .contained(false)
-                    .schema([TextInput::new(ProjectBrief::summary)
-                        .label("Brief summary")
-                        .required(true)
-                        .max_length(255)]),
-            ))
+            .schema(context.resource::<Project, User>("projects")?.get_form())
             .into(),
     ])
+}
+
+pub(super) fn schema() -> Schema {
+    Schema::new((
+        TextInput::new(Project::name)
+            .label("Project name")
+            .required(true)
+            .max_length(100),
+        Section::new("")
+            .state_path("brief")
+            .relationship(Project::brief)
+            .contained(false)
+            .schema([TextInput::new(ProjectBrief::summary)
+                .label("Brief summary")
+                .required(true)
+                .max_length(255)]),
+    ))
 }

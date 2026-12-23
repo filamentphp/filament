@@ -8,6 +8,7 @@ use Filament\Actions\Concerns\RunsActions;
 use Filament\Actions\Concerns\RunsBulkActions;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Notifications\Notification;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -34,6 +35,8 @@ class Action extends ActionTrigger
     use HasActionReceipts;
     use RunsActions;
     use RunsBulkActions;
+
+    protected int | Closure | null $sort = null;
 
     /** @var Schema | Closure(mixed ...): (list<Component | string | Htmlable> | Schema) | null */
     protected Schema | Closure | null $actionSchema = null;
@@ -79,7 +82,9 @@ class Action extends ActionTrigger
 
     protected bool $requiresReadIdentifier = false;
 
-    private ?Model $checkedRecord = null;
+    protected bool $requiresRecordLock = false;
+
+    protected ?Model $checkedRecord = null;
 
     protected ?string $repeaterOperation = null;
 
@@ -101,6 +106,20 @@ class Action extends ActionTrigger
         }
 
         return $copy;
+    }
+
+    public function sort(int | Closure | null $sort): static
+    {
+        $this->sort = $sort;
+
+        return $this;
+    }
+
+    public function getSort(): int
+    {
+        $sort = app(Context::class)->evaluate($this->sort, $this) ?? 0;
+
+        return is_int($sort) ? $sort : throw new LogicException('An action sort must be an integer.');
     }
 
     public function requiresEnabledOwner(bool $condition = true): static
@@ -158,13 +177,31 @@ class Action extends ActionTrigger
         return $this;
     }
 
+    public function successNotification(Notification | Closure | null $notification): static
+    {
+        unset($this->options['successNotificationTitle']);
+
+        return $this->option('successNotification', $notification);
+    }
+
     public function successNotificationTitle(string | Expression | Closure | null $title): static
     {
+        unset($this->options['successNotification']);
+
         return $this->option('successNotificationTitle', $title);
+    }
+
+    public function failureNotification(Notification | Closure | null $notification): static
+    {
+        unset($this->options['failureNotificationTitle']);
+
+        return $this->option('failureNotification', $notification);
     }
 
     public function failureNotificationTitle(string | Expression | Closure | null $title): static
     {
+        unset($this->options['failureNotification']);
+
         return $this->option('failureNotificationTitle', $title);
     }
 
@@ -520,7 +557,9 @@ class Action extends ActionTrigger
                 return $result;
             }
 
-            $this->finishReceipt($receipt, $result, $this->apiResult($context, $result)['outcome']);
+            if (! ($result instanceof ActionReceipt && $result->outcome === 'accepted')) {
+                $this->finishReceipt($receipt, $result, $this->apiResult($context, $result)['outcome']);
+            }
         } catch (Throwable $exception) {
             if ($receipt === null) {
                 throw $exception;
@@ -575,7 +614,7 @@ class Action extends ActionTrigger
     {
         $this->ensureRegistered?->__invoke(null);
 
-        if (! $this->requiresReadIdentifier && $readIdentifier === null) {
+        if (! $this->requiresRecordLock && ! $this->requiresReadIdentifier && $readIdentifier === null) {
             $action = clone $this;
             $action->checkedRecord = null;
 
@@ -593,7 +632,7 @@ class Action extends ActionTrigger
 
         $result = $this->runInTransaction(function () use ($resource, $query, $key, $context, $identifier, $run, $selection): mixed {
             $check = $this->requiresReadIdentifier || $identifier !== null;
-            $record = $this->resolveHandlerRecord($key, $context, $query, $check || $selection !== null);
+            $record = $this->resolveHandlerRecord($key, $context, $query, $this->requiresRecordLock || $check || $selection !== null);
 
             if ($check && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier))) {
                 throw new StaleRecord('Refresh the record and review your changes before continuing.');
@@ -627,7 +666,7 @@ class Action extends ActionTrigger
         return $type !== null && is_a($this->resource->getModel(), $type, true);
     }
 
-    private function invokeHandler(int | string | null $key, mixed $data, ?Context $context, ?ActionReceipt $receipt = null): mixed
+    protected function invokeHandler(int | string | null $key, mixed $data, ?Context $context, ?ActionReceipt $receipt = null): mixed
     {
         if ($this->handler === null) {
             throw new LogicException("Action [{$this->key}] needs a handler class to run outside a page.");
@@ -651,6 +690,12 @@ class Action extends ActionTrigger
 
         foreach (new ReflectionMethod($handler, '__invoke')->getParameters() as $parameter) {
             $name = $parameter->getName();
+
+            if (Reflector::getParameterClassName($parameter) === self::class) {
+                $arguments[$name] = $this;
+
+                continue;
+            }
 
             if (array_key_exists($name, $named)) {
                 $arguments[$name] = $named[$name];
@@ -693,7 +738,50 @@ class Action extends ActionTrigger
             throw new LogicException("Action [{$this->key}] does not take a record.");
         }
 
-        return app()->call($handler, $arguments);
+        $accepted = null;
+        $target = $record?->getKey();
+        $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, &$accepted): ActionReceipt {
+            $receipts = app(ActionReceipts::class);
+            if ($receipt !== null) {
+                if (! $receipts->accept($receipt->id)) {
+                    throw new LogicException('The action receipt was already resolved.');
+                }
+
+                return $accepted = new ActionReceipt($receipt->id, 'accepted');
+            }
+
+            if ($this->isRetryable()) {
+                throw new LogicException('Use `attempt()` to accept retryable work.');
+            }
+
+            $resource = $this->receiptResource();
+            $identity = $this->receiptIdentity($resource);
+            $identity['target'] = match (true) {
+                $record === null => null,
+                is_string($target), is_int($target) => (string) $target,
+                default => throw new LogicException('Accepting work requires a saved record.'),
+            };
+            [$accepted] = $receipts->claim($identity, [], accepted: true);
+
+            return $accepted;
+        };
+
+        try {
+            $result = app()->call($handler, $arguments);
+            if (($accepted !== null || ($result instanceof ActionReceipt && $result->outcome === 'accepted')) && $result !== $accepted) {
+                throw new LogicException('Return the receipt from `accept()` in the action handler.');
+            }
+
+            return $result;
+        } catch (Throwable $exception) {
+            if ($accepted !== null) {
+                app(ActionReceipts::class)->unknown($accepted->id);
+            }
+
+            throw $exception;
+        } finally {
+            $this->acceptWork = null;
+        }
     }
 
     /** @param Builder<Model> | null $query */
@@ -818,6 +906,12 @@ class Action extends ActionTrigger
 
         if ($this->handler !== null && $this->requiresReadIdentifier && $this->resource !== null && ($subject = $context->getSubject()) instanceof Model) {
             $props['arguments'] = (object) [...(array) ($props['arguments'] ?? []), 'readIdentifier' => $this->resource->getReadIdentifier($subject)];
+        }
+
+        foreach (['successNotification', 'failureNotification'] as $name) {
+            if (($props[$name] ?? null) instanceof Notification) {
+                $props[$name] = $props[$name]->popup();
+            }
         }
 
         if ($props['trigger'] === 'iconButton' && ! isset($props['icon'])) {

@@ -1,8 +1,12 @@
 # Filament conformance cases
 
+The [presence cases](presence.json) use two signed-in sessions on one page. Ada (1) and Ben (2) each keep one tab open. Every request returns only other participants and their visible focused fields. Native HTTP tests resolve each participant's own subscription before replaying the steps.
+
 The [record attributes](attributes.json) describe an order independently of any resource. Each host lists the fields in declaration order and checks their settings, accumulated rule count, inferred nullability and enum choices.
 
 The [tenancy cases](tenancy.json) use a member of North and South visiting a tenant panel by slug. Three resources for the same project model show owned projects, sponsored projects and a shared catalogue. Each host checks membership, list keys, totals and individual lookups over HTTP. A query from the page context returns the owned projects regardless of the other resources' settings.
+
+The [tenant menu cases](tenant-menu.json) use the same memberships. The current tenant stays out of the switcher. The other tenant's link opens its home from the dashboard or its project index from a list. Search is explicitly enabled. The menu sorts settings before the switcher, hides an item, sorts help before terms and puts the POST action in its own group.
 
 `eagerLoads` groups projects by their owning organization in ID order, but scopes projects by sponsor. The same parent organizations appear on every request. Only the shared panel loads all three projects.
 
@@ -10,9 +14,11 @@ The [tenancy cases](tenancy.json) use a member of North and South visiting a ten
 
 The database tests in all three packages share [resource read cases](reads.json) separately from HTTP. Staff see their tenant's projects, with budgets and closed project details reserved for managers. Blocked staff cannot access the resource. `only` narrows a lookup. The default list filters by budget and status (open or closed) and sorts by name or budget. The `active` list limits the selection to name and status, defaults to name order and offers page sizes 2 and 5. The `summary` list offers sizes 10 and 2 and defaults to 2. The `open` list adds a `cost` filter mapped to budget. Customers see only names of open projects in their tenant. Invalid list requests use non-manager staff access in tenant 7.
 
+The [schema read cases](schema-reads.json) vary the organization name and task count on pages of 2 and 100 projects. Each host checks the first row, query count, records loaded and columns fetched with each combination.
+
 The [resource page cases](resource-pages.json) use the [tenancy fixtures](tenancy.json). On the staff panel, blocked callers can still see the catalogue but cannot open project pages or call their components. On the app panel, the same list page shows each tenant's own projects and a shared catalogue. Send `getRecords` to the methods URL returned by the page.
 
-The [standalone query table cases](query-table.json) use the same projects with no registered resource. The query selects organization 7. The table displays name and status, sorts by name by default, filters by status and offers page sizes 2 and 5. Each case calls `getRecords` and checks the page of keys and filtered total or the error status.
+The [standalone query table cases](query-table.json) use the same projects with no registered resource. The query selects organization 7. The table displays name and status, sorts by name by default and offers page sizes 2 and 5. The status filter matches exactly, `activeOnly` restricts the base query and `cost` accepts inclusive integer budget bounds. Each case calls `getRecords` and checks the page of keys and filtered total or the error status.
 
 The [resource API cases](api-reads.json) use the same projects over HTTP. Unless specified, the caller is a manager in tenant 7. The `office` panel exposes the record and default list. The `staff` panel also exposes `active`, limiting project reads to name and status. Both default lists map `cost` to budget. The panel rejects outsiders and the projects resource rejects blocked callers. The `directory` resource infers name, budget, a default budget sort and a page size of two from its table. Its API allows only name, so the list falls back to primary key order. Each host's database tests run these requests against its API routes.
 
@@ -21,6 +27,8 @@ The `staff` panel's `catalog` resource permits name, status and budget. Its tabl
 The API cases send `Accept: application/vnd.api+json` unless `accept` overrides it. `contentType` sets the request's `Content-Type`. Matched routes return JSON:API documents with `Vary: Accept`. `json` specifies the exact document and `field` identifies the invalid query parameter in `errors[0].source.parameter`. Cases marked `unmatched` assert only the host router's status.
 
 The [OpenAPI cases](openapi.json) request `/api/{panel}/openapi.json` on the same panels with OpenAPI enabled. Each successful case lists all documented paths, response attributes and selections for that caller. A `null` filter has no enumerated choices. Missing filters or sorts mean none are available.
+
+The [create action cases](create-action.json) register a create action on a projects resource whose form requires `name`, and place it in the header of the resource list. Each host checks the button label, dialog heading and submit labels, then submits each case in order and compares the outcome and project count. `Paused` halts in `before()` with its message, `Rollback` fails in `after()` and leaves no record, and `another` repeats the dialog without redirecting. When the resource's create policy denies the caller, opening the dialog and submitting it both return `denied`, and no project is written.
 
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
 
@@ -42,9 +50,15 @@ Shared HTTP cases keep Filament's implementations aligned with each other and wi
 
 The native database tests use [shared action cases](shared-actions.json) to rename a project directly and through two modal forms with different limits. The handler trims the name and rejects a reserved name in either placement. The model returned to a direct caller stays out of the modal response.
 
+The [delete action cases](delete-action.json) check the confirmation dialog, the current tenant's list URL and the remaining projects after each deletion.
+
+The [background action cases](accepted-actions.json) distinguish acceptance from the result reported by a native queue worker. Check the pending receipt before running the job, then check the outcome and permitted data without repeating the action. Revoking access must prevent later reads.
+
 The [bulk action cases](bulk-actions.json) select open projects across two-row pages by key or by exclusion. For the mixed run, project 3 leaves the filter and 9 enters it after selection. The handler denies 4, writes then reports a confirmed failure for 5 and loses an external response for 7. Continue after failure but stop on uncertainty. Check the committed writes as well as each result.
 
 The [action API cases](api-actions.json) run in order against the same project. Post `meta.input` and, when specified, `meta.readIdentifier` to the named record action. `current` uses the latest read and `original` uses the first. The `rename` action requires an identifier and maps `display_name` to `name`. The `optional` action infers `name` and returns no application data. Check the stored name after each request, including rejections.
+
+The [relationship select cases](relationship-select.json) use a post with one author and many tags. Both selects authorize `allowed` records. Authors start without options, search name and email and display `name (email)`. Tags query only active records in descending name order and preload pages of `limit` choices: `preload` is the first page and `preloadNextPage` the second and last. `create`, `edit` and `clear` are browser states. Save the selected tags with `pivotData`. Before editing, attach `protectedTags` with role `reader`: these links fall outside authorization or the query and must survive edits and clears unchanged. Excluded fields leave all links alone. Each `invalid` submission must fail without changing the post or its links.
 
 ## A case
 

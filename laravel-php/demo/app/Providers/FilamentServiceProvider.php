@@ -8,13 +8,16 @@ use App\Filament\Auth\Register;
 use App\Filament\Billing;
 use App\Filament\Contact;
 use App\Filament\Dashboard;
+use App\Filament\Discussions;
 use App\Filament\EmptyStates;
 use App\Filament\FileUploads;
+use App\Filament\FollowUpCalls;
 use App\Filament\Icons;
 use App\Filament\Posts;
 use App\Filament\ProjectResource;
 use App\Filament\Projects;
 use App\Filament\Publishing;
+use App\Filament\RegisterOrganization;
 use App\Filament\Sections;
 use App\Filament\Settings;
 use App\Filament\Site;
@@ -26,17 +29,26 @@ use App\Models\Project;
 use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
+use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
+use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
+use Filament\History\Tracking;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
+use Filament\Pages\Tenancy\EditTenantProfile;
 use Filament\Panel;
 use Filament\Resources\Attribute;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
+use Filament\Schema;
+use Filament\Schemas\Components\Inbox;
+use Filament\Schemas\Components\Section;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\ServiceProvider;
@@ -45,12 +57,17 @@ class FilamentServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        FilamentHistory::observe(Project::class, Tracking::make()
+            ->fields(['name'])
+            ->when(static fn (Project $record): bool => $record->organization_id === null));
+
         if (config('app.shared_project')) {
             FilamentRealtime::observe(Project::class);
         }
 
         Panel::make('admin')
             ->brandName('Admin')
+            ->databaseNotifications()
             ->login(Login::class)
             ->profile()
             ->emailChangeVerification()
@@ -67,6 +84,7 @@ class FilamentServiceProvider extends ServiceProvider
                 Publishing::class,
                 Teams::class,
                 Projects::class,
+                Discussions::class,
                 Tables::class,
                 FileUploads::class,
                 Site::make()->navigationGroup('Settings'),
@@ -101,25 +119,51 @@ class FilamentServiceProvider extends ServiceProvider
             ->scopeToTenant(false)
             ->attributes([Attribute::make('name')]);
 
+        $projects = Resource::make(Project::class)
+            ->form(Schema::make()->components([
+                TextInput::make('name')->label('Project name')->required()->maxLength(100),
+                Section::make()->relationship('brief')->contained(false)->schema([
+                    TextInput::make('summary')->label('Brief summary')->required()->maxLength(255),
+                ]),
+            ]))
+            ->actions([
+                CreateAction::make()
+                    ->mutateDataUsing(static fn (array $data, User $user): array => [...$data, 'owner' => (string) $user->id])
+                    ->preserveFormDataWhenCreatingAnother(['brief.summary']),
+            ]);
+
         $workspace->brandName('Workspace')
             ->login(Login::class)
             ->canAccessPanel(true)
             ->tenant(Organization::class, slugAttribute: 'slug')
+            ->tenantRegistration(RegisterOrganization::make()
+                ->redirectUrl(static fn (Organization $tenant): string => $workspace->getResource('projects')->getUrl(tenant: $tenant)))
+            ->tenantProfile(EditTenantProfile::make()->label('Workspace profile'))
+            ->searchableTenantMenu()
+            ->tenantMenuItems([
+                Action::make('workspaces')->icon(Heroicon::Squares2x2)->url('/app/organizations')
+                    ->visible(static fn (#[CurrentUser] User $user): bool => $user->is_admin),
+            ])
             ->resources([
-                Resource::make(Project::class)
+                $projects
                     ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->emptyStateHeading('No projects'))
                     ->pages([
                         'index' => ListRecords::route('/list')
                             ->title('Project list')
                             ->navigationLabel('Project list')
                             ->headerActions([
+                                $projects->getAction('create')->successRedirectUrl(static fn (): string => $projects->getUrl()),
                                 Action::make('openEditor')->label('Open project editor')
+                                    ->color('gray')
                                     ->url(static fn (#[RouteParameter] Organization $tenant): string => route('filament.workspace.pages.projects', ['tenant' => $tenant->slug])),
                             ]),
                     ]),
                 $templates,
             ])
-            ->pages([app(WorkspaceProjects::class, ['templates' => $templates])])
+            ->pages([
+                app(WorkspaceProjects::class, ['templates' => $templates, 'projects' => $projects]),
+                Page::make('inbox')->content([Inbox::make()->sources([FollowUpCalls::items(...)])]),
+            ])
             ->register();
 
         Panel::make('account')

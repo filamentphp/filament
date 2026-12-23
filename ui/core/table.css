@@ -14,6 +14,12 @@
     outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
     box-shadow: var(--fi-surface-shadow);
 
+    & > .fi-sc-refresh-notice {
+        @apply px-fi-section py-fi-action;
+
+        border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
     & > .fi-ta-header-toolbar,
     & > .fi-pagination {
         @apply gap-fi-action px-fi-section py-fi-action flex min-w-0 flex-wrap items-center;
@@ -59,14 +65,10 @@
         }
     }
 
-    & > .fi-ta-error {
-        @apply px-fi-section py-fi-field text-fi-danger;
-    }
-
     & > .fi-ta-content-ctn {
         @apply min-w-0 overflow-x-auto;
 
-        &:not(.fi-ta-header-toolbar ~ *, .fi-ta-error ~ *) {
+        &:not(.fi-ta-header-toolbar ~ *) {
             border-start-start-radius: inherit;
             border-start-end-radius: inherit;
         }
@@ -372,6 +374,7 @@ button.fi-ta-col,
 }
 
 @container fi-table (width < 40rem) {
+    .fi-ta-ctn > .fi-sc-refresh-notice,
     .fi-ta-ctn > .fi-ta-header-toolbar,
     .fi-ta-ctn > .fi-pagination {
         @apply px-fi-group;

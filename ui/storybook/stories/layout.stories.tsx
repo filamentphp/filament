@@ -1,3 +1,4 @@
+import { TenantMenu } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { MethodsUrlContext } from '../node_modules/@filament-hq/ui/react/call-method'
@@ -21,6 +22,46 @@ const meta = {
 
 export default meta
 type Story = StoryObj<typeof meta>
+
+export const TenantSwitcher: Story = {
+    render: () => (
+        <div className="fi-topbar">
+            <div className="fi-topbar-start">
+                <span className="fi-logo">Admin</span>
+                <TenantMenu
+                    current={{ name: 'Northwind Studio', label: 'Workspace' }}
+                    tenants={[
+                        { name: 'Café Blue', url: '#blue' },
+                        { name: 'Green House', url: '#green' },
+                    ]}
+                    searchable
+                    before={[
+                        button('Settings', {
+                            icon: 'heroicon-m-cog',
+                            url: '#settings',
+                        }),
+                    ]}
+                    groups={[
+                        [
+                            button(
+                                'Create workspace',
+                                { url: '#create' },
+                                { key: 'create' },
+                            ),
+                        ],
+                        [
+                            button(
+                                'Leave workspace',
+                                { color: 'danger', url: '#leave' },
+                                { key: 'leave' },
+                            ),
+                        ],
+                    ]}
+                />
+            </div>
+        </div>
+    ),
+}
 
 export const LazyLoading: Story = {
     parameters: {

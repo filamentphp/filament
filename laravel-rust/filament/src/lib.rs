@@ -5,8 +5,12 @@
 pub mod actions;
 mod alignment;
 mod attribute;
+#[cfg(feature = "database")]
+pub mod collaboration;
 mod color;
 mod context;
+#[cfg(feature = "database")]
+mod database_notifications;
 pub mod expression;
 mod font_family;
 mod font_weight;
@@ -18,6 +22,8 @@ mod has_label;
     reason = "the generated icon key lookup matches every Heroicon variant"
 )]
 mod heroicon;
+#[cfg(feature = "database")]
+pub mod history;
 mod html_string;
 mod icon_position;
 mod icon_size;
@@ -25,6 +31,7 @@ pub mod infolists;
 #[cfg(feature = "database")]
 mod models;
 pub mod navigation;
+pub mod notifications;
 mod page;
 mod panel;
 pub mod persistence;
@@ -36,6 +43,7 @@ mod size;
 mod slide_over_position;
 mod subject;
 pub mod tables;
+pub mod testing;
 mod text_size;
 mod tree;
 mod upload;
@@ -52,6 +60,8 @@ pub use font_weight::FontWeight;
 pub use grid_direction::GridDirection;
 pub use has_label::HasLabel;
 pub use heroicon::Heroicon;
+#[cfg(feature = "database")]
+pub use history::{Actor, History};
 pub use html_string::HtmlString;
 pub use icon_position::IconPosition;
 pub use icon_size::IconSize;
@@ -59,7 +69,12 @@ pub use icon_size::IconSize;
 pub use models::associate_with_tenant;
 pub use page::Page;
 #[cfg(feature = "database")]
-pub use panel::tenancy::HasTenants;
+pub use panel::tenancy::{HasTenants, TenantMenuItems};
+/// Built-in panel pages.
+#[cfg(feature = "database")]
+pub mod pages {
+    pub use crate::panel::tenancy::pages as tenancy;
+}
 pub use panel::{Panel, auth};
 pub use realtime::Realtime;
 pub use schemas::Schema;

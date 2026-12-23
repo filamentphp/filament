@@ -74,6 +74,72 @@ export const LostResponse: Story = {
     },
 }
 
+export const Notifications: Story = {
+    render: () => (
+        <SchemaStory
+            layout={inline}
+            schema={[
+                methodButton('Publish', 'publish', {
+                    successNotification: {
+                        title: 'Published',
+                        body: 'Your post is live.',
+                    },
+                }),
+                methodButton('Import', 'import', {
+                    color: 'gray',
+                    successNotification: {
+                        id: 'import',
+                        title: 'Three rows skipped',
+                        body: {
+                            html: '<a href="#results">Review the results</a> before trying again.',
+                            plain: 'Review the results before trying again.',
+                        },
+                        status: 'warning',
+                        color: 'warning',
+                        persistent: true,
+                    },
+                }),
+            ]}
+        />
+    ),
+}
+
+/**
+ * A failure shows the handler's message. Partial success and an unknown
+ * outcome stay open and keep the action blocked until the page reloads.
+ */
+export const Outcomes: Story = {
+    render: () => (
+        <SchemaStory
+            layout={inline}
+            schema={[
+                methodButton('Place order', 'refuse'),
+                methodButton('Send receipt', 'partial', { color: 'gray' }),
+                confirmedButton('Deliver', 'deliver', {
+                    heading: 'Deliver order?',
+                    submitActionLabel: 'Deliver',
+                }),
+            ]}
+        />
+    ),
+    parameters: {
+        server: async ({ component }: MethodRequest) =>
+            component === 'actions.refuse'
+                ? { result: null, outcome: 'failure', message: 'Order not saved.' }
+                : component === 'actions.partial'
+                  ? {
+                        result: null,
+                        outcome: 'partialSuccess',
+                        message: 'Order saved. Receipt not sent.',
+                    }
+                  : {
+                        result: null,
+                        outcome: 'unknown',
+                        message: 'Order saved. Receipt delivery unknown.',
+                    },
+    },
+}
+
 /** The same action drawn as each `trigger`. */
 export const Triggers: Story = {
     render: () => (
@@ -240,6 +306,22 @@ export const Pending: Story = {
     play: async ({ canvas, userEvent }) => {
         await userEvent.click(canvas.getByRole('button', { name: 'Sync now' }))
     },
+}
+
+export const BackgroundWork: Story = {
+    parameters: {
+        server: async ({ method }: MethodRequest) => {
+            await delay()
+            return method === 'actionResult'
+                ? { result: { id: 'sync-1', outcome: 'success' } }
+                : { result: null, outcome: 'accepted', requestId: 'sync-1' }
+        },
+    },
+    render: () => (
+        <SchemaStory layout={inline} schema={[methodButton('Sync projects', 'sync', {
+            action: { method: 'action', writing: true },
+        })]} />
+    ),
 }
 
 /** `requiresConfirmation` opens a modal before running the method. */

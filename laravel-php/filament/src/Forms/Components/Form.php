@@ -15,7 +15,9 @@ use Filament\Forms\Items;
 use Filament\Forms\LocalItems;
 use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Submission;
+use Filament\History\Change;
 use Filament\Http\UploadRequest;
+use Filament\Notifications\Notification;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\EditConflict;
 use Filament\Persistence\EditSnapshot;
@@ -51,6 +53,10 @@ class Form extends Component
     /** @var Closure(mixed ...): mixed | null */
     protected ?Closure $submitUsing = null;
 
+    protected ?Closure $submitActionUsing = null;
+
+    protected ?Closure $formHook = null;
+
     protected ?ModelPersistence $persistence = null;
 
     protected bool $shouldProtectAgainstConflicts = false;
@@ -64,11 +70,11 @@ class Form extends Component
 
     protected ?Action $configuredSubmitAction = null;
 
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $successMessage = null;
+    /** @var array{notification: Notification | Closure | null} | array{title: string | Expression<string> | Closure | null} | null */
+    protected ?array $successNotification = null;
 
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $failureMessage = null;
+    /** @var array{notification: Notification | Closure | null} | array{title: string | Expression<string> | Closure | null} | null */
+    protected ?array $failureNotification = null;
 
     public function __construct(string $key)
     {
@@ -264,6 +270,15 @@ class Form extends Component
         return $this;
     }
 
+    /** @internal */
+    public function submitActionUsing(Closure $callback, ?Closure $formHook = null): static
+    {
+        $this->submitActionUsing = $callback;
+        $this->formHook = $formHook ?? $this->formHook;
+
+        return $this;
+    }
+
     /**
      * Submit without refreshing the draft.
      *
@@ -271,7 +286,7 @@ class Form extends Component
      *
      * @param  array<string, mixed>  $input
      */
-    public function submitOnce(Context $context, string $key, array $input): void
+    public function submitOnce(Context $context, string $key, array $input): mixed
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $initial = null;
@@ -284,6 +299,8 @@ class Form extends Component
                 ...isset($errors['formErrors']) ? [$key => $errors['formErrors']] : [],
             ]);
         }
+
+        return $result;
     }
 
     /** @param string | Expression<string> | Closure | null $label */
@@ -303,18 +320,32 @@ class Form extends Component
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $message */
-    public function successMessage(string | Expression | Closure | null $message): static
+    public function successNotification(Notification | Closure | null $notification): static
     {
-        $this->successMessage = $message;
+        $this->successNotification = ['notification' => $notification];
 
         return $this;
     }
 
-    /** @param string | Expression<string> | Closure | null $message */
-    public function failureMessage(string | Expression | Closure | null $message): static
+    /** @param string | Expression<string> | Closure | null $title */
+    public function successNotificationTitle(string | Expression | Closure | null $title): static
     {
-        $this->failureMessage = $message;
+        $this->successNotification = ['title' => $title];
+
+        return $this;
+    }
+
+    public function failureNotification(Notification | Closure | null $notification): static
+    {
+        $this->failureNotification = ['notification' => $notification];
+
+        return $this;
+    }
+
+    /** @param string | Expression<string> | Closure | null $title */
+    public function failureNotificationTitle(string | Expression | Closure | null $title): static
+    {
+        $this->failureNotification = ['title' => $title];
 
         return $this;
     }
@@ -339,7 +370,8 @@ class Form extends Component
         return $schema->components([...$schema->getComponents(), $slot]);
     }
 
-    protected function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
+    /** @internal */
+    public function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
     {
         $tree = new Tree($this->getSchemaWithActions(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
 
@@ -366,13 +398,15 @@ class Form extends Component
 
     /**
      * @param  list<string>  $fillPaths  Internal surface opening targets, validated against this preparation.
-     * @return array{props: array{state: object, editBaseline?: string, realtime?: array{channel: string, scope: string}, submitActionLabel: string | null, successMessage?: string, failureMessage?: string, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
+     * @return array{props: array{state: object, editBaseline?: string, realtime?: array{channel: string, scope: string}, submitActionLabel: string | null, successNotification?: array<string, mixed>, failureNotification?: array<string, mixed>, submitDirectly?: true, localItems?: array<string, mixed>}, schema: list<array<string, mixed>>, surfaces?: object, schemaLayout?: array{columns?: array<string, int>, gap?: string, alignment?: string}}
      */
     public function render(Context $context, string $key, bool $isDisabled = false, array $fillPaths = [], bool $withLocalItems = true): array
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $snapshot = $this->shouldProtectAgainstConflicts() && $context->getSubject() !== null ? new EditSnapshot($context, $key) : null;
+        $this->formHook?->__invoke('beforeFormFilled', $context);
         $state = $this->initialState($context, $key, $snapshot);
+        $this->formHook?->__invoke('afterFormFilled', $context->at($state));
 
         if ($snapshot !== null && $context->editSnapshot !== null && $context->request->attributes->get('filament.savedForm') === $key && ! $context->editSnapshot->matchesOriginalSubject($snapshot)) {
             throw new AfterSaveException("Form [{$key}] resolved a different subject after saving.");
@@ -408,9 +442,14 @@ class Form extends Component
         $visible = $tree->flat($context, $state);
         $props = ['state' => (object) $visible, 'submitActionLabel' => $label];
 
-        foreach (['successMessage' => $this->successMessage, 'failureMessage' => $this->failureMessage] as $name => $message) {
-            if ($message !== null && filled($text = $this->evaluate($message, $settings->at(clone $state)))) {
-                $props[$name] = $text;
+        $notifications = [
+            'successNotification' => $this->successNotification ?? ($this->shouldSubmitDirectly() ? null : ['title' => 'Saved']),
+            'failureNotification' => $this->failureNotification,
+        ];
+
+        foreach ($notifications as $name => $notification) {
+            if ($notification !== null && ($popup = $this->resolveNotification($notification, $settings->at(clone $state))) !== null) {
+                $props[$name] = $popup;
             }
         }
 
@@ -425,8 +464,6 @@ class Form extends Component
 
         if ($this->shouldSubmitDirectly()) {
             $props['submitDirectly'] = true;
-        } elseif ($this->successMessage === null) {
-            $props['successMessage'] = 'Saved.';
         }
 
         if (($attributes = $this->getExtraAttributes($context->at(clone $state))) !== []) {
@@ -446,6 +483,40 @@ class Form extends Component
             ...($surfaces === [] ? [] : ['surfaces' => (object) $surfaces]),
             ...$this->getSchema()->getLayoutProps(),
         ];
+    }
+
+    /**
+     * @internal
+     *
+     * @return array{Context, FormState, Tree}
+     */
+    public function resolveForPresence(Context $context, string $key): array
+    {
+        $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
+        $state = $this->initialState($context, $key);
+
+        return [$context, $state, $this->tree($context, $state, $key)];
+    }
+
+    /**
+     * @param  array{notification: Notification | Closure | null} | array{title: string | Expression<string> | Closure | null}  $setting
+     * @return array<string, mixed> | null
+     */
+    protected function resolveNotification(array $setting, Context $context): ?array
+    {
+        if (array_key_exists('title', $setting)) {
+            $title = $this->evaluate($setting['title'], $context);
+
+            return filled($title) ? ['title' => $title] : null;
+        }
+
+        $notification = $this->evaluate($setting['notification'], $context);
+
+        if ($notification !== null && ! $notification instanceof Notification) {
+            throw new LogicException('A form notification callback must return a notification or null.');
+        }
+
+        return $notification?->popup();
     }
 
     protected function initialState(Context $context, string $key, ?EditSnapshot $snapshot = null, ?FormState $shape = null): FormState
@@ -1459,7 +1530,7 @@ class Form extends Component
             }
 
             if ($errors === []) {
-                if ($isMounted) {
+                if ($isMounted || $this->submitActionUsing !== null) {
                     $response = [...$response, ...ActionResult::response($result)];
                 }
 
@@ -1767,6 +1838,10 @@ class Form extends Component
     protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true, ?PendingUploadMoves $moves = null, ?Closure &$handoff = null): array
     {
         $wireState = (array) ($context->wireRequest->state ?? $input);
+        if ($validateOnly === null) {
+            $this->formHook?->__invoke('beforeFormValidated', $context->at($state));
+        }
+
         $tree = $this->tree($context, $state, $key);
 
         if ($context->editSnapshot?->changesMapping($state, $tree)) {
@@ -1934,10 +2009,10 @@ class Form extends Component
 
         $collections = [];
         $submittedLocations = [];
-        $isSubmitting = $validateOnly === null && ($this->submitUsing !== null || $this->persistence !== null);
+        $isSubmitting = $validateOnly === null && ($this->submitUsing !== null || $this->submitActionUsing !== null || $this->persistence !== null);
 
         foreach ($submitted as [$entry, $value]) {
-            if ($this->persistence !== null) {
+            if ($this->persistence !== null || $this->submitActionUsing !== null || $afterSubmit !== null) {
                 foreach ([...$entry->ancestors, $entry] as $owner) {
                     $submittedLocations[$owner->location] = true;
                 }
@@ -2007,16 +2082,22 @@ class Form extends Component
                 $writing = $context->withFormUploads($tree, $state)->at($values)->writingSubjects();
 
                 if ($this->persistence !== null) {
-                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations);
+                    // The signed-in user submitted this form.
+                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations, Change::make('panel')->performedBy(Context::currentUser()));
+                } elseif ($this->submitActionUsing !== null) {
+                    $this->formHook?->__invoke('afterFormValidated', $writing);
+                    $submittedResult = ($this->submitActionUsing)($writing->withArguments($arguments, merge: true), $state, $tree, $submittedLocations);
                 } else {
                     $submittedResult = $this->evaluate($this->submitUsing, $writing->withArguments($arguments, merge: true), ['data' => $values->all()]);
                 }
                 $context->request->attributes->set('filament.savedForm', $key);
             }
 
-            $handoff = static function () use ($afterSubmit, &$result, $values, $submittedResult, $context, $key, $writing): void {
+            $handoff = static function () use ($afterSubmit, &$result, $values, $submittedResult, $context, $key, $writing, $tree, $state, $submittedLocations): void {
                 if ($afterSubmit !== null) {
-                    $result = $afterSubmit($values->all(), $submittedResult);
+                    // An action that persists this form needs the same resolved fields that passed validation.
+                    $save = static fn (ModelPersistence $persistence, Context $target) => $persistence->save($target->at($values), $state, $tree, $submittedLocations);
+                    $result = $afterSubmit($values->all(), $submittedResult, $save);
                     $context->request->attributes->set('filament.appliedForm', $key);
                 } else {
                     $result = $submittedResult;

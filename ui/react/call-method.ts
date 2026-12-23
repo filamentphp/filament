@@ -4,6 +4,7 @@ import type { FormValue, MethodResponse } from '../core/contract'
 import { xsrfToken } from '../core/xsrf'
 import type { WriteRequest } from './form-updates'
 import { isMethodResponse, MethodError } from './method-error'
+import { sendNotification } from './notification-queue'
 
 /** The page's `methodsUrl`, which runs its components' methods. */
 export const MethodsUrlContext = createContext<string | null>(null)
@@ -38,10 +39,13 @@ export async function callMethod<Result>(
         'filament:refreshForm',
         'filament:refresh',
         'filament:load',
+        'getRecords',
+        'getTimeline',
         'readSurface',
     ].includes(body.method)
         ? 'manual'
         : 'follow',
+    { keepalive = false }: Pick<RequestInit, 'keepalive'> = {},
 ): Promise<MethodResponse<Result>> {
     if (methodsUrl === null) {
         throw new Error('Filament components with methods must be on a page.')
@@ -53,6 +57,7 @@ export async function callMethod<Result>(
     const token = xsrfToken()
     const response = await fetch(methodsUrl, {
         method: 'POST',
+        keepalive,
         signal,
         redirect,
         headers: {
@@ -66,10 +71,15 @@ export async function callMethod<Result>(
     })
 
     if (!response.ok) {
+        const validation =
+            response.status === 422
+                ? await response.json().catch(() => null)
+                : null
         throw new MethodError(
             `Filament couldn't run the method \`${body.method}\`: ${response.status}`,
             response.status,
             {
+                errors: validation?.errors,
                 csrfTokenMismatch:
                     response.status === 403 &&
                     response.headers.get('X-CSRF-Error') === 'token-mismatch',
@@ -88,5 +98,6 @@ export async function callMethod<Result>(
     }
 
     signal?.throwIfAborted()
+    data.notifications?.forEach(sendNotification)
     return data as MethodResponse<Result>
 }

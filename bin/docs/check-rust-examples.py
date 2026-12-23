@@ -27,7 +27,7 @@ edition = "2024"
 
 [dependencies]
 filament-laravel = {{ path = "{repository / "laravel-rust/filament"}", features = ["database"] }}
-laravel = {{ version = "0.4", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite"] }}
+laravel = {{ version = "0.5", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite"] }}
 serde = {{ version = "1", features = ["derive"] }}
 serde_json = "1"
 ''')
@@ -76,6 +76,18 @@ for path in files(["laravel-rust"]):
                 f"{example.location}: unsupported guide fence {example.tag!r}; add explicit validation"
             )
         source = example.source
+        for name in ("SyncProject",):
+            if re.search(rf"\b{name}\b", source) and not re.search(rf"^struct {name}\b", source, re.M):
+                source = named_example(path, "rust", f"struct {name}").source + "\n" + source
+                # Both examples may import the same names.
+                seen = set()
+                lines = []
+                for line in source.splitlines():
+                    if line.startswith("use ") and line in seen:
+                        continue
+                    seen.add(line)
+                    lines.append(line)
+                source = "\n".join(lines)
         if source.startswith("impl Rating {"):
             source = custom_field.source + "\n" + source
             contextual.append(example)

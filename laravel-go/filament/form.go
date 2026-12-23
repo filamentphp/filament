@@ -67,9 +67,8 @@ type formSettings struct {
 	submitAction            func(*Action) *Action
 	submitActionRemoved     bool
 	submitActionSlot        func() *slot
-	successMessage          Prop[string]
-	successMessageSet       bool
-	failureMessage          Prop[string]
+	successNotification     formNotification
+	failureNotification     formNotification
 	submitDirectly          bool
 	fillUsing               func(ctx *Context) (any, error)
 	submitUsing             func(ctx *Context) (any, error)
@@ -77,6 +76,8 @@ type formSettings struct {
 	subject                 subjectSetting
 	subjectKey              *Prop[string]
 	persistence             *persistentForm
+	createAction            *Action
+	createRecord            func(any)
 	protectAgainstConflicts bool
 	realtime                Prop[bool]
 	hidden                  Prop[bool]
@@ -387,25 +388,82 @@ func (f *FormBase[Self]) SubmitAction[V func(*Action) *Action | bool](action V) 
 	return f.self
 }
 
-// SuccessMessage sets the text shown after a successful submission. Callbacks
-// and expressions read the initial form state. Unset messages default to "Saved."
-// for ordinary forms and no message for direct submissions. Blank text leaves
-// the message out in either case.
-func (f *FormBase[Self]) SuccessMessage[V textSetting](message V) Self {
-	f.successMessage = OrIfBlank(NewProp[string](message), "")
-	f.successMessageSet = true
+// SuccessNotification shows a popup after a successful submission, replacing
+// any title-only setting. Callbacks read the initial form state.
+func (f *FormBase[Self]) SuccessNotification[V notificationSetting](notification V) Self {
+	f.successNotification = newFormNotification(notificationProp(notification))
 
 	return f.self
 }
 
-// FailureMessage sets validation feedback or the message for a submission that
-// reports failure without a reason. An explicit reason from [Context.Failure]
-// takes precedence. It accepts the same settings as [FormBase.SuccessMessage],
-// and blank text leaves the message out.
-func (f *FormBase[Self]) FailureMessage[V textSetting](message V) Self {
-	f.failureMessage = OrIfBlank(NewProp[string](message), "")
+// SuccessNotificationTitle shows just this title after a successful
+// submission, replacing the default "Saved" of ordinary forms. Callbacks and
+// expressions read the initial form state. Blank text shows no popup.
+func (f *FormBase[Self]) SuccessNotificationTitle[V textSetting](title V) Self {
+	f.successNotification = newFormNotification(titleNotification(NewProp[string](title)))
 
 	return f.self
+}
+
+// WithoutSuccessNotification shows no popup after a successful submission.
+func (f *FormBase[Self]) WithoutSuccessNotification() Self {
+	f.successNotification = formNotification{set: true}
+
+	return f.self
+}
+
+// FailureNotification shows a popup when validation fails or a failure has no
+// reason, replacing any title-only setting. An explicit reason from
+// [Context.Failure] takes precedence.
+func (f *FormBase[Self]) FailureNotification[V notificationSetting](notification V) Self {
+	f.failureNotification = newFormNotification(notificationProp(notification))
+
+	return f.self
+}
+
+// FailureNotificationTitle shows just this title when validation fails or a
+// failure has no reason. Blank text shows no popup.
+func (f *FormBase[Self]) FailureNotificationTitle[V textSetting](title V) Self {
+	f.failureNotification = newFormNotification(titleNotification(NewProp[string](title)))
+
+	return f.self
+}
+
+// formNotification is a form's popup for one submission outcome. An unset
+// one shows the outcome's default, and a set one without a prop shows none.
+type formNotification struct {
+	prop *Prop[popup]
+	set  bool
+}
+
+func newFormNotification(prop Prop[popup]) formNotification {
+	return formNotification{prop: &prop, set: true}
+}
+
+func titleNotification(title Prop[string]) Prop[popup] {
+	return NewProp[popup](func(ctx *Context) (popup, error) {
+		text, err := title.Resolve(ctx)
+		if err != nil || strings.TrimSpace(text) == "" {
+			return popup{}, err
+		}
+
+		return popup{notificationContent: notificationContent{Title: text}}, nil
+	})
+}
+
+func (n formNotification) resolve(ctx *Context, defaultTitle string) (*popup, error) {
+	if !n.set {
+		n = newFormNotification(titleNotification(NewProp[string](defaultTitle)))
+	}
+	if n.prop == nil {
+		return nil, nil
+	}
+	value, err := n.prop.Resolve(ctx)
+	if err != nil || value.Title == nil {
+		return nil, err
+	}
+
+	return &value, nil
 }
 
 // SubmitDirectly posts a page form's fields only on submission, without
@@ -479,15 +537,15 @@ func (f *FormBase[Self]) Node() Node {
 // formProps are the props of a form, as `FormProps` in `ui/core/contract.ts`
 // types them.
 type formProps struct {
-	ExtraAttributes   map[string]any        `json:"extraAttributes,omitempty"`
-	State             map[string]any        `json:"state"`
-	EditBaseline      string                `json:"editBaseline,omitempty"`
-	Realtime          *realtimeSubscription `json:"realtime,omitempty"`
-	SubmitActionLabel any                   `json:"submitActionLabel"`
-	SuccessMessage    string                `json:"successMessage,omitempty"`
-	FailureMessage    string                `json:"failureMessage,omitempty"`
-	SubmitDirectly    bool                  `json:"submitDirectly,omitzero"`
-	LocalItems        *localItems           `json:"localItems,omitempty"`
+	ExtraAttributes     map[string]any        `json:"extraAttributes,omitempty"`
+	State               map[string]any        `json:"state"`
+	EditBaseline        string                `json:"editBaseline,omitempty"`
+	Realtime            *realtimeSubscription `json:"realtime,omitempty"`
+	SubmitActionLabel   any                   `json:"submitActionLabel"`
+	SuccessNotification *popup                `json:"successNotification,omitempty"`
+	FailureNotification *popup                `json:"failureNotification,omitempty"`
+	SubmitDirectly      bool                  `json:"submitDirectly,omitzero"`
+	LocalItems          *localItems           `json:"localItems,omitempty"`
 }
 
 func (f *formSettings) prepareSubmitAction() {
@@ -557,9 +615,19 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	}
 	ctx = bound
 
+	if f.createAction != nil && f.createAction.create.beforeFill != nil {
+		if err := f.createAction.create.beforeFill(newContext(ctx, nil)); err != nil {
+			return wireNode{}, err
+		}
+	}
 	state, err := f.initialState(ctx, key)
 	if err != nil {
 		return wireNode{}, err
+	}
+	if f.createAction != nil && f.createAction.create.afterFill != nil {
+		if err := f.createAction.create.afterFill(at(ctx, whereOf(ctx), state)); err != nil {
+			return wireNode{}, err
+		}
 	}
 
 	resolved, err := f.tree(ctx, key, state)
@@ -587,14 +655,15 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 			return wireNode{}, err
 		}
 	}
-	successMessage, err := f.successMessage.Resolve(settings)
+	successTitle := "Saved"
+	if f.submitDirectly {
+		successTitle = ""
+	}
+	successNotification, err := f.successNotification.resolve(settings, successTitle)
 	if err != nil {
 		return wireNode{}, err
 	}
-	if !f.submitDirectly && !f.successMessageSet {
-		successMessage = "Saved."
-	}
-	failureMessage, err := f.failureMessage.Resolve(settings)
+	failureNotification, err := f.failureNotification.resolve(settings, "")
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -622,7 +691,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		Props: formProps{
 			ExtraAttributes: attributes, State: held, EditBaseline: baseline, Realtime: updates,
 			SubmitActionLabel: wire.TextOrNull(submitActionLabel), SubmitDirectly: f.submitDirectly,
-			SuccessMessage: successMessage, FailureMessage: failureMessage,
+			SuccessNotification: successNotification, FailureNotification: failureNotification,
 			LocalItems: f.localItems(ctx, resolved, children),
 		},
 		Schema:       children,
@@ -655,6 +724,17 @@ func (f *formSettings) submitOnce(ctx context.Context, key string, input map[str
 // With only, it collects just the fields under one item's path, and skips
 // their rules unless only.validate is set.
 func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse, only *itemScope) (*submissionErrors, error) {
+	if f.createAction != nil && f.createAction.create.beforeValidate != nil && (response != nil || f.submitDirectly) && only == nil {
+		if err := f.createAction.create.beforeValidate(at(ctx, whereOf(ctx), state)); err != nil {
+			if response == nil {
+				return nil, err
+			}
+			result, err := resolveActionOutcome(nil, err)
+			response.setResult(result, request.Method)
+
+			return nil, err
+		}
+	}
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return nil, err
@@ -915,7 +995,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	}
 
 	var declared []Component
-	if submitting && f.persistence != nil {
+	if submitting && (f.persistence != nil || surface != nil && surface.applying && surface.modal.persistsForm) {
 		if err := resolved.checkRelationshipPaths(0); err != nil {
 			return nil, err
 		}
@@ -1005,6 +1085,18 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	var result any
 	writing := newContext(ctx, values).writing()
 	writing.where.tree = resolved
+	if f.createAction != nil {
+		err = f.submitCreate(writing, state, declared, request, response)
+		if response != nil {
+			if request.saved {
+				request.applied = surface != nil && surface.applying
+			} else if failure := paths.validationErrors(err); failure != nil {
+				return failure, nil
+			}
+		}
+
+		return nil, err
+	}
 	if f.persistence != nil {
 		err = f.persistence.save(writing, declared, f.submitDirectly)
 	} else if f.submitUsing != nil {
@@ -1029,6 +1121,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	// A failed handoff cannot undo a completed submission.
 	request.saved = err == nil && saving && editing(ctx) == nil
 	if err == nil && surface != nil && surface.applying {
+		surface.owner.actionFields = declared
 		result, err = surface.modal.apply(surface.owner, values, result)
 		if err != nil {
 			if request.saved {
@@ -1095,6 +1188,9 @@ func (s submittedLists) validationErrors(err error) *submissionErrors {
 	inputError, ok := errors.AsType[*web.InputError](err)
 	if !ok || len(inputError.Fields) == 0 || web.StatusOf(err) != http.StatusUnprocessableEntity {
 		return nil
+	}
+	if _, resolved := errors.AsType[associationInputError](err); resolved {
+		s = nil
 	}
 
 	failure := &submissionErrors{}
@@ -1197,7 +1293,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 				return response, false, nil
 			}
 			if _, scoped := request.Arguments["scope"]; joining || scoped {
-				updates, err := subscription(bound, key, "form", f.realtime, f.subjectKey)
+				updates, err := subscription(bound, key, "form", f.realtime, f.subjectKey, nil)
 				if err != nil || !updates.matches(request) {
 					return response, false, err
 				}

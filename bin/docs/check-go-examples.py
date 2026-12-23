@@ -101,6 +101,10 @@ for path in files(["laravel-go"]):
             if re.search(rf"(?<![\w.]){name}\(", source) and f"func {name}(" not in source:
                 source = named_example(path, "go", f"func {name}").source + "\n" + source
                 is_contextual = True
+        for name in ("SyncProject",):
+            if re.search(rf"(?<![\w.]){name}\{{", source) and f"type {name} " not in source:
+                source = named_example(path, "go", f"type {name}").source + "\n" + source
+                is_contextual = True
         (contextual if is_contextual else standalone).append(example)
         name = f"example{len(standalone) + len(contextual):03d}"
         write(f"{name}/example.go", package(source, name, example.location), example)

@@ -3,11 +3,15 @@ mod embedding;
 #[cfg(feature = "database")]
 mod json_api;
 #[cfg(feature = "database")]
+pub(crate) mod origin;
+#[cfg(feature = "database")]
 pub(crate) mod tenancy;
 
 #[cfg(feature = "database")]
 use std::any::Any;
-use std::collections::BTreeSet;
+use std::any::TypeId;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, BTreeSet};
 #[cfg(feature = "database")]
 use std::fmt;
 use std::marker::PhantomData;
@@ -42,8 +46,12 @@ use url::form_urlencoded;
 
 use self::auth::{Accounts, PanelAccess};
 use crate::actions::{Action, Actions, RegisteredAction};
+#[cfg(feature = "database")]
+use crate::database_notifications::{self, Mailbox};
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, ResourcePage, filled};
+#[cfg(feature = "database")]
+use crate::realtime::Realtime;
 #[cfg(feature = "database")]
 use crate::resources::{RegisteredResource, Registration, Resource, open_api, valid_segment};
 use crate::schemas::{Dispatch, Node};
@@ -116,6 +124,11 @@ impl Panel {
                 path: normalize_path(&id),
                 id,
                 brand_name: None,
+                notifications: None,
+                #[cfg(feature = "database")]
+                database_notifications: None,
+                #[cfg(feature = "database")]
+                origin_routes: OnceLock::new(),
                 vite_theme: None,
                 middleware_group: None,
                 middleware: MiddlewareGroup::new(),
@@ -182,6 +195,53 @@ impl<User, Tenant> Panel<User, Tenant> {
     #[must_use]
     pub fn brand_name(mut self, brand_name: impl Into<String>) -> Self {
         self.settings.brand_name = filled(brand_name.into());
+        self
+    }
+
+    /// Sets the default popup duration in milliseconds.
+    #[must_use]
+    pub fn notification_duration(mut self, milliseconds: u32) -> Self {
+        self.settings.notifications.get_or_insert_default().duration = Some(milliseconds);
+        self
+    }
+
+    /// Shows the signed-in user's database notifications on panel pages.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn database_notifications(
+        mut self,
+        condition: impl Into<crate::props::Prop<bool>>,
+    ) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "database notifications do not support form expressions"
+        );
+        self.settings.database_notifications =
+            (condition.value() != Some(&false)).then_some(condition);
+        self
+    }
+
+    /// Places popups horizontally, by default at the end of the reading direction.
+    #[must_use]
+    pub fn notifications_alignment(mut self, alignment: crate::Alignment) -> Self {
+        self.settings
+            .notifications
+            .get_or_insert_default()
+            .alignment = Some(alignment);
+        self
+    }
+
+    /// Places popups vertically, by default at the top.
+    #[must_use]
+    pub fn notifications_vertical_alignment(mut self, alignment: crate::VerticalAlignment) -> Self {
+        self.settings
+            .notifications
+            .get_or_insert_default()
+            .vertical_alignment = Some(alignment);
         self
     }
 
@@ -355,6 +415,11 @@ pub(crate) struct Settings {
     pub(crate) id: String,
     pub(crate) path: String,
     brand_name: Option<String>,
+    notifications: Option<crate::notifications::Settings>,
+    #[cfg(feature = "database")]
+    pub(crate) database_notifications: Option<crate::props::Prop<bool>>,
+    #[cfg(feature = "database")]
+    origin_routes: OnceLock<laravel::axum::Router>,
     vite_theme: Option<String>,
     middleware_group: Option<MiddlewareGroup>,
     middleware: MiddlewareGroup,
@@ -410,7 +475,7 @@ impl Settings {
         false
     }
 
-    fn current_path<'a>(&'a self, request: &'a Request) -> &'a str {
+    pub(crate) fn current_path<'a>(&'a self, request: &'a Request) -> &'a str {
         if !self.has_tenancy() {
             return &self.path;
         }
@@ -420,7 +485,7 @@ impl Settings {
     }
 
     fn home(self: &Arc<Self>, route: &mut Router, path: &str) {
-        if !self.pages.is_empty() {
+        if !self.pages.is_empty() || self.has_tenancy() {
             let panel = Arc::clone(self);
             route.get(path, move |request: Request| async move {
                 let context = Context::new(request, Arc::clone(&panel));
@@ -440,6 +505,12 @@ impl Settings {
                             break;
                         }
                     }
+                }
+                #[cfg(feature = "database")]
+                if first.is_none()
+                    && let Some(tenancy) = &panel.tenancy
+                {
+                    first = tenancy.pages.home(&context).await?;
                 }
                 let slug = first.or_abort(403)?.slug();
                 let request = context.request();
@@ -572,10 +643,9 @@ impl Settings {
         current: Option<&Page>,
         protected: bool,
     ) -> laravel::Result<Response> {
-        let profile = self
-            .profile_action
-            .get()
-            .filter(|_| current.is_some_and(|page| page.slug() != auth::PROFILE));
+        let profile = self.profile_action.get().filter(|_| {
+            current.is_some_and(|page| page.slug() != auth::PROFILE || self.has_tenancy())
+        });
         let mut actions = Vec::new();
         for schema in [profile, self.actions.get()]
             .into_iter()
@@ -589,18 +659,48 @@ impl Settings {
             );
         }
         let path = self.current_path(context.request());
+        #[cfg(feature = "database")]
+        let mailbox = Mailbox::current(context).await?;
         let panel = PanelProps {
             id: self.id.clone(),
             path: path.to_owned(),
             brand_name: self.brand_name(),
+            notifications: self.notifications,
+            #[cfg(feature = "database")]
+            database_notifications: match &mailbox {
+                Some(mailbox) => Some(mailbox.props().await?),
+                None => None,
+            },
             navigation: match current {
                 Some(page) => self.navigation_props(page, path, context).await?,
                 None => Vec::new(),
             },
             actions: (!actions.is_empty()).then_some(actions),
+            #[cfg(feature = "database")]
+            tenant_menu: match &self.tenancy {
+                Some(tenancy) if context.tenant_viewer().is_some() => {
+                    (tenancy.render_menu)(context).await?
+                }
+                _ => None,
+            },
         };
         let mut response = inertia::render("filament/Page", props! { panel, page })
             .with_view_data("filament", self.view_data());
+        let request = context.request();
+        if request.method() == "GET"
+            && !request.prefetch()
+            && request.header("x-inertia-partial-component").is_none()
+        {
+            let messages = crate::notifications::pull(request);
+            #[cfg(feature = "database")]
+            let messages = match mailbox {
+                Some(mailbox) => mailbox.drain(messages).await?,
+                None => messages,
+            };
+            if let Some(messages) = messages {
+                response = response.flash("filamentNotifications", messages);
+            }
+        }
         if protected {
             response = response.encrypt_history(true);
         }
@@ -628,6 +728,20 @@ impl Settings {
     ) -> laravel::Result<Vec<String>> {
         let panel = format!("panel \"{}\"", self.id);
         let mut problems = Vec::new();
+        if let Some(settings) = self.notifications {
+            if matches!(
+                settings.alignment,
+                Some(crate::Alignment::Justify | crate::Alignment::Between)
+            ) {
+                problems.push(format!("{panel}: invalid notification alignment"));
+            }
+            if settings
+                .duration
+                .is_some_and(|duration| !(1..=2_147_483_647).contains(&duration))
+            {
+                problems.push(format!("{panel}: invalid notification duration"));
+            }
+        }
         let mut slugs = BTreeSet::new();
         if accounts.is_some_and(|accounts| accounts.login) {
             slugs.insert("logout");
@@ -679,6 +793,15 @@ impl Settings {
             for problem in page.problems(filesystems).await? {
                 problems.push(format!("{location}{problem}"));
             }
+        }
+
+        #[cfg(feature = "database")]
+        if let Some(tenancy) = &self.tenancy {
+            tenancy
+                .pages
+                .validate(self, filesystems, &mut slugs, &mut problems)
+                .await?;
+            tenancy.menu.validate(self, &mut problems).await?;
         }
 
         let mut seen = BTreeSet::new();
@@ -774,15 +897,16 @@ fn register_resources<User>(
                         route.get(
                             &format!("{prefix}/openapi.json"),
                             move |request: Request| async move {
+                                let context = Context::new(request, Arc::clone(&panel));
                                 let mut document = open_api::document(
-                                    &request,
+                                    &context,
                                     &panel.id,
                                     &panel.resources,
                                     panel.tenant_routes.domain(),
                                 )
                                 .await?;
                                 if let Some(modify) = &panel.modify_open_api {
-                                    document = (modify.0)(&request, document);
+                                    document = (modify.0)(context.request(), document);
                                 }
                                 Ok::<_, laravel::Error>(Json(document))
                             },
@@ -868,6 +992,21 @@ impl Context {
         panel: Arc<Settings>,
         page: &Page,
     ) -> laravel::Result<Self> {
+        #[cfg(feature = "database")]
+        if panel.database_notifications.is_some()
+            && panel
+                .pages
+                .iter()
+                .any(|registered| std::ptr::eq(registered.as_ref(), page))
+        {
+            origin::remember(&mut request, page);
+        }
+        #[cfg(feature = "database")]
+        request
+            .extensions_mut()
+            .insert(crate::collaboration::audience::PageSlug(
+                page.slug().to_owned(),
+            ));
         if let Some(resource) = &page.resource {
             request.extensions_mut().insert(resource.clone());
         }
@@ -1038,11 +1177,18 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
 
         async move {
             let ids = app.resolve::<PanelIds>().await?;
-            if !ids
+            if ids
                 .0
                 .lock()
                 .expect("panel IDs lock")
-                .insert(panel.id.clone())
+                .insert(
+                    panel.id.clone(),
+                    PanelTypes {
+                        user: TypeId::of::<User>(),
+                        tenant: panel.has_tenancy().then(TypeId::of::<Tenant>),
+                    },
+                )
+                .is_some()
             {
                 return Err(laravel::Error::msg(format!(
                     "panel \"{}\": another panel has the same ID",
@@ -1050,6 +1196,12 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
                 )));
             }
 
+            #[cfg(feature = "database")]
+            if let Ok(realtime) = app.resolve::<Realtime>().await {
+                for resource in &panel.resources {
+                    (resource.register_list)(&realtime, &panel, &resource.slug);
+                }
+            }
             let problems = panel
                 .problems(&app.config().filesystems, accounts.as_ref())
                 .await?;
@@ -1083,9 +1235,15 @@ fn index_position(index: usize) -> i64 {
     i64::try_from(index).unwrap_or(i64::MAX)
 }
 
-/// The IDs of the app's panels that have booted.
+/// Registered panel IDs and their user and tenant types.
 #[derive(Default)]
-struct PanelIds(Mutex<BTreeSet<String>>);
+pub(crate) struct PanelIds(pub(crate) Mutex<BTreeMap<String, PanelTypes>>);
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct PanelTypes {
+    pub(crate) user: TypeId,
+    pub(crate) tenant: Option<TypeId>,
+}
 
 fn register_slug<'a>(slugs: &mut BTreeSet<&'a str>, slug: &'a str) -> Result<(), String> {
     if !slugs.insert(slug) {
@@ -1117,6 +1275,22 @@ enum Host<'a> {
     Embedded,
 }
 
+fn form_header(request: &Request) -> laravel::Result<Option<Cow<'_, str>>> {
+    let mut headers = request.headers().get_all("x-filament-form").iter();
+    let Some(header) = headers.next() else {
+        return Ok(None);
+    };
+    if headers.next().is_some() {
+        return Err(laravel::abort(404));
+    }
+    let key = header.to_str().ok().or_abort(404)?;
+    let key = percent_decode_str(key).decode_utf8().ok().or_abort(404)?;
+    if key.is_empty() || key.len() > MAX_ADDRESS_BYTES {
+        return Err(laravel::abort(404));
+    }
+    Ok(Some(key))
+}
+
 /// Returns `None` for a successful direct submission so the route can choose its redirect.
 async fn dispatch(
     page: &Page,
@@ -1138,20 +1312,7 @@ async fn dispatch(
     if let Some(upload) = request.extension::<Arc<PendingUpload>>() {
         return upload.handle().await.map(Some);
     }
-    let mut headers = request.headers().get_all("x-filament-form").iter();
-    let form = if let Some(header) = headers.next() {
-        if headers.next().is_some() {
-            return Err(laravel::abort(404));
-        }
-        let key = header.to_str().ok().or_abort(404)?;
-        let key = percent_decode_str(key).decode_utf8().ok().or_abort(404)?;
-        if key.is_empty() || key.len() > MAX_ADDRESS_BYTES {
-            return Err(laravel::abort(404));
-        }
-        Some(key)
-    } else {
-        None
-    };
+    let form = form_header(request)?;
 
     let input = request.parse()?;
     limit_body(&input)?;
@@ -1222,7 +1383,18 @@ async fn dispatch(
     }
     let input: MethodRequest = request.parse()?;
     input.require()?;
-    let response = page.call(context, input, dispatch).await?.or_abort(404)?;
+    #[cfg(feature = "database")]
+    if input.component == database_notifications::COMPONENT {
+        // Embedded schemas never expose the recipient's notifications.
+        if !matches!(dispatch, Dispatch::Page) {
+            return Err(laravel::abort(404));
+        }
+        return Mailbox::respond(context, input).await.map(Some);
+    }
+    let mut response = page.call(context, input, dispatch).await?.or_abort(404)?;
+    if let Some(messages) = crate::notifications::pull(request) {
+        response["notifications"] = Value::Array(messages);
+    }
     Ok(Some(Json(response).into_response()))
 }
 
@@ -1293,9 +1465,17 @@ struct PanelProps {
     id: String,
     path: String,
     brand_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notifications: Option<crate::notifications::Settings>,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    database_notifications: Option<Value>,
     navigation: Vec<NavigationGroupProps>,
     #[serde(skip_serializing_if = "Option::is_none")]
     actions: Option<Vec<Node>>,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tenant_menu: Option<tenancy::MenuProps>,
 }
 
 #[derive(Serialize)]

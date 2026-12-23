@@ -7,6 +7,7 @@ export class MethodError extends Error {
     /** The operation was refused, but the edited record is still available. */
     readonly operationRefused: boolean
     readonly redirected: boolean
+    readonly errors?: MethodResponse['errors']
 
     constructor(
         message: string,
@@ -15,6 +16,7 @@ export class MethodError extends Error {
             csrfTokenMismatch?: boolean
             operationRefused?: boolean
             redirected?: boolean
+            errors?: MethodResponse['errors']
         } = {},
     ) {
         super(message)
@@ -23,6 +25,7 @@ export class MethodError extends Error {
             status === 419 || (options.csrfTokenMismatch ?? false)
         this.operationRefused = options.operationRefused ?? false
         this.redirected = options.redirected ?? false
+        this.errors = options.errors
     }
 }
 
@@ -31,6 +34,8 @@ export function isMethodResponse(
     response: MethodResponse | null,
 ): response is MethodResponse {
     if (!response || !Object.hasOwn(response, 'result')) return false
+    if (response.outcome === 'accepted')
+        return typeof response.requestId === 'string' && !!response.requestId.trim()
     return (
         response.outcome === undefined ||
         ['halt', 'cancel', 'failure', 'partialSuccess', 'unknown'].includes(

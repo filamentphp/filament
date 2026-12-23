@@ -165,9 +165,9 @@ The browser can change or omit any argument. Validate them separately from form 
 
 ### Sending notifications and redirecting
 
-Use `SuccessNotificationTitle()` or `FailureNotificationTitle()` to display a notification after the action runs.
+Use `SuccessNotificationTitle()` or `FailureNotificationTitle()` to display a notification after the action runs. To add a body or change its appearance, [pass a notification](../notifications/overview#customizing-action-feedback).
 
-To redirect instead, pass a trusted URL to `SuccessRedirectURL()` or `FailureRedirectURL()`. Validation errors leave the form open for corrections.
+To redirect with or without a notification, pass a trusted URL to `SuccessRedirectURL()` or `FailureRedirectURL()`. Validation errors leave the form open for corrections.
 
 <DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle() SuccessRedirectURL() FailureRedirectURL()" expressions="browser" />
 
@@ -197,7 +197,7 @@ actions.NewAction("validateDraft").
 
 ### Rate limiting actions
 
-Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per user or guest IP address, shared by all its repeater items.
+Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per user or guest IP address, shared by all its repeater items. An IPv6 `/64` network counts as one address, as in Laravel's own rate limits.
 
 ### Running code before or after an action
 
@@ -285,7 +285,7 @@ Report outcomes in the action handler or its `Before()` or `After()` hook. Calli
 
 Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `Before()`, the handler and `After()`. Call `ctx.Success()` to clear an earlier report.
 
-If a callback returns an error, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
+If a callback returns an error, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message in a [notification](../notifications/overview) and skips draft changes, configured notifications, redirects and action replacements.
 
 If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 
@@ -607,7 +607,7 @@ var archive = actions.NewAction("archive").
 var projects = filament.NewResource[Project]().
 	Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
 	List(filament.NewRecordList().
-		Filters([]filament.ListFilter{filters.NewFilter("status")})).
+		Filters([]filament.ListFilter{filters.NewTextFilter("status")})).
 	Actions(archive)
 
 func ArchiveProjects(ctx context.Context) ([]filament.BulkActionResult, error) {
@@ -788,6 +788,113 @@ For an operation that accepts input but no record, use `InputHandler()` and call
 For a panel action, look up the button on the panel that serves the page. A button from another panel can't run the shared handler here.
 
 To build the list separately, collect the actions in a `[]filament.RegisteredAction` slice and pass it to `panel.Actions(registered...)` or `projects.Actions(registered...)`.
+
+## Starting background work
+
+Use `filament.AcceptAction(ctx)` inside a registered resource handler to return a receipt while a Laravel Go job finishes the work. Run the [action receipt migration](#retrying-an-action-safely), register your job in `laravel.Options.Jobs`, configure an asynchronous queue connection and start a worker. Bulk actions can't accept work, so `RunBulk()` reports a record whose handler calls `AcceptAction()` as `unknown`.
+
+```go
+import (
+	"context"
+
+	"app/models"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"go.laravel.com/auth"
+	"go.laravel.com/queue"
+)
+
+func startProjectSync(ctx context.Context, project *models.Project) (filament.ActionReceipt, error) {
+	if err := auth.Allow(auth.User[models.User](ctx).IsAdmin); err != nil {
+		return filament.ActionReceipt{}, err
+	}
+
+	receipt, err := filament.AcceptAction(ctx)
+	if err != nil {
+		return receipt, err
+	}
+	_, err = queue.Dispatch(ctx, SyncProject{ReceiptID: receipt.ID})
+
+	return receipt, err
+}
+
+var syncProject = actions.NewAction("sync").
+	RecordHandler(startProjectSync).
+	AuthorizeResultUsing(func(ctx context.Context, project *models.Project, _ filament.ActionRequest[struct{}]) error {
+		return auth.Allow(project != nil && auth.User[models.User](ctx).IsAdmin)
+	})
+```
+
+A popup says the work was accepted, instead of running success notifications or redirects. **Check status** reads the receipt without submitting the action again and shows the outcome in a popup. `queue.Dispatch()` uses the handler's context to defer dispatch until the outer transaction commits. Accepting work doesn't enable retries.
+
+### Reporting the result from a job
+
+Call `AcceptedActionIdentity()` with the job's receipt ID. It returns `nil, nil` once the work is no longer accepted. Reload the requester and check their current access before processing records. This example serves the `staff` panel without tenancy. For a tenant-aware panel, verify membership and scope the project lookup to `TenantType` and `TenantID`.
+
+```go
+import (
+	"context"
+
+	"app/models"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/model"
+)
+
+type SyncProject struct{ ReceiptID string }
+
+func (job SyncProject) Handle(ctx context.Context) error {
+	identity, err := filament.AcceptedActionIdentity(ctx, job.ReceiptID)
+	if err != nil || identity == nil {
+		return err
+	}
+	if identity.Panel != "staff" || identity.TenantID != "" ||
+		identity.RequesterType != "users" || identity.Target == "" {
+		_, err = filament.FailActionReceipt(ctx, job.ReceiptID, nil)
+
+		return err
+	}
+	user, err := model.Find[models.User](ctx, identity.RequesterID)
+	if err != nil || !user.IsAdmin {
+		_, err = filament.FailActionReceipt(ctx, job.ReceiptID, nil)
+
+		return err
+	}
+	project, err := model.Find[models.Project](ctx, identity.Target)
+	if err != nil {
+		_, err = filament.FailActionReceipt(ctx, job.ReceiptID, nil)
+
+		return err
+	}
+
+	// Synchronize the project here.
+
+	_, err = filament.CompleteActionReceipt(ctx, job.ReceiptID, map[string]any{"name": project.Name})
+
+	return err
+}
+
+func (job SyncProject) Failed(ctx context.Context, _ error) error {
+	_, err := filament.MarkActionReceiptUnknown(ctx, job.ReceiptID)
+
+	return err
+}
+```
+
+Use `PartialSuccessActionReceipt()` when some work committed and some failed. Pass a map of result values, or `nil` for the outcome alone. For large imports, store counts and a reference to a private report instead of every row. Check access again before serving the file.
+
+Only the first update to an accepted receipt returns `true`, which protects the result but not the job's side effects. Don't repeat uncertain work unless the operation itself is safe to retry. If you record history, identify the process separately from the person who requested the work.
+
+To tell the requester when the work finishes, [send a database notification](../notifications/database-notifications#sending-notifications-from-a-background-job) after an update returns `true`.
+
+### Checking background work
+
+Page actions return `outcome: "accepted"`, `requestId` and `result: null`. The built-in **Check status** button calls `actionResult` with that `requestId` without resubmitting the action.
+
+From Go, keep the ID returned by `syncProject.Run(ctx, projects, projectID)`. For a [retryable action](#retrying-an-action-safely), call `syncProject.Attempt(ctx, projects, projectID, requestID)` instead. Repeating the same request doesn't dispatch a second job. The caller keeps its original request ID, while the job receives the server-issued ID from `AcceptAction()`.
+
+Call `syncProject.Result(ctx, projects, requestID)` in the original requester's scope. Each read checks `AuthorizeResultUsing()` and current attribute access. [API callers](../resources/api#checking-background-work) can check the same receipt over HTTP.
 
 ## Opening another action after success
 

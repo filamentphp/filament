@@ -262,6 +262,125 @@ test('tabbing into a loaded section keeps focus when the previous field finishes
     ])
 })
 
+test('a repeat submit keeps retained and preserved fields when a loaded section becomes lazy again', async (context) => {
+    const field = (name, label) => ({
+        type: 'text-input',
+        key: `${details.key}.${name}`,
+        props: { name: `brief.${name}`, label, type: 'text' },
+    })
+    const section = {
+        ...details,
+        schema: [
+            field('summary', 'Summary'),
+            {
+                ...field('code', 'Code'),
+                expressions: { type: { state: 'mode' } },
+            },
+            {
+                ...field('private', 'Private'),
+                hiddenWhen: { eq: [{ state: 'mode' }, { value: 'text' }] },
+            },
+        ],
+    }
+    const initial = {
+        mode: 'text',
+        members: [],
+        'brief.summary': '',
+        'brief.code': '',
+        'brief.private': '',
+    }
+    const schema = [
+        {
+            type: 'text-input',
+            key: 'settings.mode',
+            props: { name: 'mode', label: 'Mode', type: 'text' },
+        },
+        {
+            ...details,
+            lazyLoaded: {
+                target: 'schema',
+                fields: [
+                    'brief.summary',
+                    'brief.code',
+                    'brief.private',
+                    'members',
+                ],
+            },
+        },
+        {
+            type: 'button',
+            key: 'settings.repeat',
+            props: {
+                label: 'Repeat',
+                submit: true,
+                resetFormAfterSubmit: ['brief', 'members'],
+            },
+        },
+    ]
+    const loads = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const request = route.request().postDataJSON()
+            if (request.method === 'filament:load') {
+                loads.push(request.state)
+                const members = repeater(request.state.members, {
+                    root: details.key,
+                })
+                return route.fulfill({
+                    json: {
+                        result: {
+                            ...section,
+                            schema: [...section.schema, members],
+                        },
+                    },
+                })
+            }
+            if (request.method === 'add') {
+                const members = repeater(['a'], { root: details.key })
+                return route.fulfill({
+                    json: {
+                        result: null,
+                        state: { members: ['a'], 'members.a.name': '' },
+                        nodes: { [members.key]: members },
+                    },
+                })
+            }
+            return route.fulfill({
+                json: {
+                    result: null,
+                    submitted: { state: initial, schema },
+                    actionSuccess: { preserve: { 'brief.private': 'hidden' } },
+                },
+            })
+        },
+        { component: schema, state: initial },
+    )
+
+    const summary = page.getByLabel('Summary')
+    await summary.fill('Retain this')
+    await page.getByRole('button', { name: 'Add member' }).click()
+    const member = page.getByLabel('Member name')
+    await member.fill('Ada')
+    await page.getByLabel('Mode').fill('password')
+    await expect(page.getByLabel('Code')).toHaveAttribute('type', 'password')
+    await expect(page.getByLabel('Private')).toBeVisible()
+    await page.getByLabel('Code').fill('secret')
+    await page.getByRole('button', { name: 'Repeat', exact: true }).click()
+    await expect.poll(() => loads.length).toBe(2)
+    expect(loads[1]).toEqual({
+        ...initial,
+        'brief.summary': 'Retain this',
+        'brief.code': 'secret',
+        'brief.private': 'hidden',
+        members: ['a'],
+        'members.a.name': 'Ada',
+    })
+    await expect(member).toHaveValue('Ada')
+    await expect(summary).toHaveValue('Retain this')
+    await expect(page.getByLabel('Code')).toHaveValue('secret')
+})
+
 test('a mounted form sends only its own loaded schemas on writes', async (context) => {
     const owner = { ...details, key: 'editor.details' }
     const requests = []

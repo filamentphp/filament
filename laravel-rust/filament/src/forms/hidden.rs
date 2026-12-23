@@ -29,6 +29,10 @@ impl Field for Hidden {
         &mut self.field
     }
 
+    fn can_preserve_value<'a>(&'a self, _: &'a Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { Ok(false) })
+    }
+
     fn supports_local_items(&self) -> bool {
         true
     }

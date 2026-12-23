@@ -27,6 +27,7 @@ import { evaluate } from '../core/expression'
 import { ownValue, validationMessages } from '../core/object'
 import { Action } from './action'
 import { ActionGroup } from './action-group'
+import { Button } from './button'
 import { EmbeddedSchemaContext, MethodsUrlContext } from './call-method'
 import { Center } from './center'
 import { CheckboxField } from './checkbox'
@@ -36,17 +37,20 @@ import {
     type ComponentRendererContext,
     components,
     registerBuiltIns,
+    retryRefresh,
     visibleWhenEmbedded,
 } from './components'
 import { EmptyState } from './empty-state'
 import { FileUpload } from './file-upload'
 import { Fieldset } from './fieldset'
 import { Image } from './image'
+import { Inbox, InboxItem } from './inbox'
 import { Flex } from './flex'
 import { Form, FormContext, LocalFieldContext, useFieldState } from './form'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import { HiddenField } from './hidden'
+import { Icon } from './icon'
 import { withAttributes } from './input-attributes'
 import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
@@ -59,6 +63,7 @@ import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { SchemaIcon } from './schema-icon'
+import { Presence, PresenceScope } from './presence'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
@@ -67,6 +72,7 @@ import { MethodTransportContext, RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
+import { Timeline } from './timeline'
 import { ToggleField } from './toggle'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
@@ -133,6 +139,13 @@ export const builtInRenderers: {
         { layoutOnly: true },
     ),
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
+    timeline: (props: SchemaComponentProps['timeline'], { key }) => (
+        <Timeline {...props} component={key} />
+    ),
+    presence: (
+        props: SchemaComponentProps['presence'],
+        { key }: ComponentRendererContext,
+    ) => <Presence {...props} componentKey={key} />,
     icon: (props: SchemaComponentProps['icon']) => <SchemaIcon {...props} />,
     image: (props: SchemaComponentProps['image']) => <Image {...props} />,
     'footer-action': (props: SchemaComponentProps['footer-action']) => (
@@ -173,12 +186,23 @@ export const builtInRenderers: {
         </KeyValueEntry>
     ),
     table: Object.assign(
-        ((props, { key, schema }) => (
-            <Table initial={props} componentKey={key} schema={schema} />
+        ((props, { key, schema, [retryRefresh]: retry }) => (
+            <Table
+                initial={props}
+                componentKey={key}
+                schema={schema}
+                retry={retry}
+            />
         )) satisfies ComponentRenderer<SchemaComponentProps['table']>,
-        { ownsSlots: true },
+        { ownsSlots: true, [retryRefresh]: true },
     ),
     'text-column': (props) => <TextColumn {...props} />,
+    inbox: (props, { schema, layout }) => (
+        <Inbox {...props} schema={schema} layout={layout} />
+    ),
+    'inbox-item': (props, { children }) => (
+        <InboxItem {...props}>{children}</InboxItem>
+    ),
     'unordered-list': Object.assign(
         (
             props: SchemaComponentProps['unordered-list'],
@@ -295,16 +319,61 @@ const noValues: Record<string, FormValue> = {}
 const noSurfaces: Record<string, ModalSurfaceDefinition> = {}
 
 const unavailableSubject = Symbol('unavailableSubject')
+export const RefuseRefreshContext = createContext<
+    ((key: string) => void) | null
+>(null)
 const loading = Symbol('loading')
 type Node = Exclude<SchemaComponent, { hidden: true }> & {
     [unavailableSubject]?: true
+    [retryRefresh]?: () => Promise<void>
     [loading]?: ReactNode
 }
 
 interface SubjectView {
     node: Node | null
-    definition: SchemaComponent
+    definition?: SchemaComponent
     sequence: number
+}
+
+function markStale(
+    setViews: Dispatch<SetStateAction<Map<string, SubjectView>>>,
+    component: string,
+    definition: SchemaComponent,
+    retry: () => Promise<void>,
+    sequence: number,
+) {
+    setViews((views) => {
+        const view = views.get(component)
+        if (view && (view.sequence > sequence || !view.node)) return views
+        const node = view?.definition === definition ? view.node : definition
+        if (!node || node.hidden || node.lazyLoaded) return views
+        return new Map(views).set(component, {
+            definition,
+            // A notice is not a new snapshot. Keep newer child reads and pending denials.
+            sequence: view?.definition === definition ? view.sequence : 0,
+            node: { ...node, [retryRefresh]: retry },
+        })
+    })
+}
+
+export function RefreshNotice({ retry }: { retry: () => Promise<void> }) {
+    return (
+        <div className="fi-sc-refresh-notice">
+            <p role="status">
+                <Icon alias="schemas::refresh-notice" size="sm" />
+                This content may be out of date.
+            </p>
+            <Button
+                type="button"
+                color="gray"
+                variant="outlined"
+                size="sm"
+                onClick={retry}
+            >
+                Try again
+            </Button>
+        </div>
+    )
 }
 
 const IdScope = createContext(new Map<string, string>())
@@ -545,7 +614,9 @@ export function Schema(props: SchemaProps) {
         )
     return (
         <FormTargets schema={props.schema}>
-            <PageSchema {...props} />
+            <PresenceScope>
+                <PageSchema {...props} />
+            </PresenceScope>
         </FormTargets>
     )
 }
@@ -621,7 +692,8 @@ function PageSchema(props: SchemaProps) {
                 const view =
                     snapshot &&
                     (snapshot.node === null || snapshot.definition === node) &&
-                    snapshot.sequence > parentSequence
+                    (snapshot.sequence > parentSequence ||
+                        snapshot.node?.[retryRefresh])
                         ? snapshot
                         : undefined
                 if (view?.node === null) {
@@ -633,7 +705,7 @@ function PageSchema(props: SchemaProps) {
                     }
                 } else if (view) {
                     current = view.node
-                    sequence = view.sequence
+                    sequence = Math.max(parentSequence, view.sequence)
                 }
                 if (current.lazyLoaded) {
                     const component = node.key
@@ -751,11 +823,19 @@ function PageSchema(props: SchemaProps) {
         return resolved ?? nodes
     }
     const schema = resolve(props.schema)
+    function refuseRefresh(component: string) {
+        const sequence = nextRefreshSequence()
+        setViews((views) =>
+            new Map(views).set(component, { node: null, sequence }),
+        )
+    }
     return (
         <RefreshScopeContext.Provider value={form?.componentKey ?? ''}>
             <RefreshAnchorsContext.Provider value={anchors}>
                 {subscriptions}
-                <SchemaContent {...props} schema={schema} />
+                <RefuseRefreshContext.Provider value={refuseRefresh}>
+                    <SchemaContent {...props} schema={schema} />
+                </RefuseRefreshContext.Provider>
             </RefreshAnchorsContext.Provider>
         </RefreshScopeContext.Provider>
     )
@@ -921,7 +1001,9 @@ function SchemaContent({
                 }
             }
 
+            const retry = (component as Node)[retryRefresh]
             const content = render(scopeIds(props, ids), {
+                [retryRefresh]: retry,
                 children: (render.hideWhenEmpty || body.some(isVisible)) && (
                     <Schema schema={body} layout={component.schemaLayout} />
                 ),
@@ -956,7 +1038,14 @@ function SchemaContent({
             ) : (
                 owned
             )
-            return wrap(scoped)
+            return wrap(
+                <>
+                    {retry && !render[retryRefresh] && (
+                        <RefreshNotice retry={retry} />
+                    )}
+                    {scoped}
+                </>,
+            )
         },
     )
 
@@ -1097,6 +1186,9 @@ function SubjectSubscription({
                     })
                 }),
             setRefusal,
+            (retry, sequence) =>
+                markStale(setViews, component, definition, retry, sequence),
+            !definition.hidden && !!definition.lazyLoaded,
             interval
                 ? {
                       interval,
@@ -1161,7 +1253,20 @@ function PollingSubscription({
                     controller.signal,
                 )
             } catch (error) {
-                if (!denied(error)) return
+                if (!denied(error)) {
+                    if (
+                        !controller.signal.aborted &&
+                        latest.current.form?.currentValues() === sent
+                    )
+                        markStale(
+                            setViews,
+                            component,
+                            definition,
+                            retry,
+                            sequence,
+                        )
+                    return
+                }
                 node = null
             }
             if (
@@ -1181,7 +1286,7 @@ function PollingSubscription({
                 })
             })
         }
-        poll(
+        const retry = poll(
             interval,
             refresh,
             () => latest.current.visible(),

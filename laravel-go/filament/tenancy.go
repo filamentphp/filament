@@ -36,7 +36,13 @@ type HasDefaultTenant[T any] interface {
 }
 
 type panelTenancy struct {
+	menu                               tenantMenuSettings
+	menuProps                          func(*Context, *Page, *identifiedTenant) (*tenantMenuProps, error)
+	registration, profile              *tenantScreen
+	createPolicy, updatePolicy         func(*Context) error
+	updateModel                        reflect.Type
 	model                              reflect.Type
+	keyColumn                          string
 	slug, prefix, domain, relationship string
 	scopedModels                       map[reflect.Type]string
 	middleware                         []web.Middleware
@@ -50,9 +56,12 @@ type identifiedTenant struct {
 	key                     any
 	column, path, signature string
 	update                  func(context.Context, db.Values) error
+	allows                  func(context.Context, any) (bool, error)
 }
 
 type tenantKey struct{}
+
+var errNoTenants = errors.New("filament: no tenants offered")
 
 var tenantParameter = regexp.MustCompile(`\{tenant(?::(\w+))?\}`)
 
@@ -68,7 +77,11 @@ func tenantSignature(ctx context.Context) string {
 // Tenant enables tenancy using the application's authenticated user and T's route key.
 func (p *Panel) Tenant[T any]() *Panel {
 	p.tenancy.model = reflect.TypeFor[T]()
+	if key, err := model.KeyField(p.tenancy.model); err == nil {
+		p.tenancy.keyColumn = keyColumn[T](key)
+	}
 	p.tenancy.identify = identifyTenant[T]
+	p.tenancy.menuProps = tenantMenu[T]
 	p.tenancy.slug = ""
 	p.tenancy.relationship = ""
 
@@ -78,6 +91,7 @@ func (p *Panel) Tenant[T any]() *Panel {
 // WithoutTenant disables tenancy and clears the tenant's column and relationship overrides.
 func (p *Panel) WithoutTenant() *Panel {
 	p.tenancy.model = nil
+	p.tenancy.keyColumn = ""
 	p.tenancy.identify = nil
 	p.tenancy.slug = ""
 	p.tenancy.relationship = ""
@@ -214,6 +228,14 @@ func (t *panelTenancy) scopeModel(record reflect.Type, relationship string) {
 }
 
 func (p *Panel) bootTenancy() error {
+	for _, screen := range []*tenantScreen{p.tenancy.registration, p.tenancy.profile} {
+		if screen != nil && (screen.model != p.tenancy.model || !apiSegment.MatchString(screen.page.slug)) {
+			return errors.New("tenant pages require the panel's tenant model and a valid slug")
+		}
+	}
+	if p.tenancy.updateModel != nil && p.tenancy.updateModel != p.tenancy.model {
+		return errors.New("AuthorizeTenantUpdateUsing requires the panel's tenant model")
+	}
 	if !p.HasTenancy() {
 		return nil
 	}
@@ -301,36 +323,54 @@ func (p *Panel) identifyTenant(r *web.Request, next web.Next) *web.Response {
 	}
 	user := p.auth.currentUser(r)
 	tenant, err := p.tenancy.identify(r, p, user, key)
-	if err != nil {
-		if db.IsNotFound(err) {
-			return web.Abort(http.StatusNotFound)
+	if errors.Is(err, errNoTenants) {
+		if p.HasTenantRegistration() {
+			allowed, err := resourceAllowed(p.tenancy.registration.authorize(newContext(p.withMemo(r, nil), nil)))
+			if err != nil {
+				return web.Fail(err)
+			}
+			if allowed {
+				return web.Redirect(p.TenantRegistrationURL())
+			}
 		}
 
+		return web.Abort(http.StatusNotFound)
+	}
+	if err != nil && !db.IsNotFound(err) {
 		return web.Fail(err)
 	}
 	if tenant == nil {
 		return web.Abort(http.StatusNotFound)
 	}
-	if r.RouteIs("filament."+p.id+".pages.*", "filament."+p.id+".resources.*", "filament."+p.id+".schemas.*") {
+	if r.RouteIs("filament."+p.id+".pages.*", "filament."+p.id+".resources.*", "filament."+p.id+".schemas.*", "filament."+p.id+".tenant.profile*") {
 		// Keep each tab bound to the original caller, tenant and query, even
 		// if the slug changes hands or someone signs into another account.
-		submitted, ok := methodsSignature(r)
-		if !ok {
-			return web.Abort(http.StatusNotFound)
-		}
-		encrypter, err := crypt.From(r)
+		tenant.signature, err = p.tenantScope(r, user, tenant.record, tenant.key)
 		if err != nil {
 			return web.Fail(err)
-		}
-		mac := hmac.New(sha256.New, encrypter.Keys()[0])
-		_, _ = fmt.Fprintf(mac, "%q:%q:%T:%q:%T:%q:%q:%q", p.id, r.Route().URI, user, auth.ID(r), tenant.record, fmt.Sprint(tenant.key), r.PathValue("record"), r.URL.RawQuery)
-		tenant.signature = hex.EncodeToString(mac.Sum(nil))
-		if r.Method == http.MethodPost && !hmac.Equal([]byte(tenant.signature), []byte(submitted)) {
-			return web.Abort(http.StatusNotFound)
 		}
 	}
 
 	return next(r.WithContext(context.WithValue(r.Context(), tenantKey{}, tenant)))
+}
+
+func (p *Panel) tenantScope(r *web.Request, user, record, key any) (string, error) {
+	submitted, ok := methodsSignature(r)
+	if !ok {
+		return "", auth.DenyAsNotFound()
+	}
+	encrypter, err := crypt.From(r)
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha256.New, encrypter.Keys()[0])
+	_, _ = fmt.Fprintf(mac, "%q:%q:%T:%q:%T:%q:%q:%q", p.id, r.Route().URI, user, auth.ID(r), record, fmt.Sprint(key), r.PathValue("record"), r.URL.RawQuery)
+	signature := hex.EncodeToString(mac.Sum(nil))
+	if r.Method == http.MethodPost && !hmac.Equal([]byte(signature), []byte(submitted)) {
+		return "", auth.DenyAsNotFound()
+	}
+
+	return signature, nil
 }
 
 func tenantIdentity[T any](record *T) (any, string, error) {
@@ -362,8 +402,11 @@ func identifyTenant[T any](r *web.Request, panel *Panel, user any, key string) (
 		}
 		if err == nil && record == nil {
 			tenants, err := member.GetTenants(r, panel)
-			if err != nil || len(tenants) == 0 {
+			if err != nil {
 				return nil, err
+			}
+			if len(tenants) == 0 {
+				return nil, errNoTenants
 			}
 			record = &tenants[0]
 		}
@@ -399,6 +442,15 @@ func identifyTenant[T any](r *web.Request, panel *Panel, user any, key string) (
 		return nil, err
 	}
 	tenant := &identifiedTenant{panel: panel, record: record, key: id, column: keyColumn, path: panel.path}
+	tenant.allows = func(ctx context.Context, user any) (bool, error) {
+		member, ok := user.(HasTenants[T])
+		if !ok {
+			return false, nil
+		}
+		candidate := *record
+
+		return member.CanAccessTenant(ctx, &candidate)
+	}
 	tenant.update = func(ctx context.Context, values db.Values) error {
 		current := *record
 

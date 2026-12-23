@@ -119,13 +119,16 @@ func (r *Resource[T]) RegisterNavigation(condition bool) *Resource[T] {
 	return r
 }
 
+func (r *Resource[T]) singularLabel() string {
+	return cmp.Or(r.modelLabel, strings.ReplaceAll(str.Kebab(reflect.TypeFor[T]().Name()), "-", " "))
+}
+
 func (r *Resource[T]) resourcePages() ([]*Page, error) {
 	if len(r.pages) == 0 {
 		return nil, nil
 	}
 
-	label := cmp.Or(r.modelLabel, strings.ReplaceAll(str.Kebab(reflect.TypeFor[T]().Name()), "-", " "))
-	plural := cmp.Or(r.pluralModelLabel, str.Plural(label))
+	plural := cmp.Or(r.pluralModelLabel, str.Plural(r.singularLabel()))
 	if r.titleCaseModelLabel {
 		plural = str.Title(plural)
 	}

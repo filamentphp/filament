@@ -5,6 +5,7 @@ namespace Filament\Http;
 use Closure;
 use Filament\Context;
 use Filament\Forms\Components\Form;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\AfterSaveException;
@@ -159,9 +160,20 @@ class MethodController
         // Associative decoding loses the distinction between an empty object and an explicit empty list.
         $context->wireRequest = $body;
 
+        if ($decoded['component'] === 'filament:databaseNotifications') {
+            $notifications = Panel::fromRequest($request)->getDatabaseNotifications($context) ?? abort(404);
+
+            return response()->json(['result' => $notifications->handle($decoded['method'], $decoded['arguments'])]);
+        }
+
         // A hook, rendering or JSON encoding can fail after a successful write. Never imply the caller should retry it.
         try {
-            return response()->json($page->call($context, $decoded, $readOnly));
+            $response = $page->call($context, $decoded, $readOnly);
+            if ($notifications = Notification::pull($request)) {
+                $response['notifications'] = $notifications;
+            }
+
+            return response()->json($response);
         } catch (Throwable $exception) {
             $completed = $request->attributes->get('filament.savedForm') ?? $request->attributes->get('filament.appliedForm');
 
@@ -178,6 +190,11 @@ class MethodController
             // Return the outcome to the initiating component, not its enclosing drafts.
             while ($depth-- > 0) {
                 $response = ['result' => $response];
+            }
+
+            $notifications ??= Notification::pull($request);
+            if ($notifications) {
+                $response['notifications'] = $notifications;
             }
 
             return response()->json($response);

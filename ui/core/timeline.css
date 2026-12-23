@@ -1,0 +1,97 @@
+.fi-sc-timeline {
+    @apply gap-fi-group text-fi-body text-fi-text grid min-w-0 grid-cols-1;
+
+    & > p {
+        @apply text-fi-muted m-0;
+    }
+
+    & > button {
+        @apply justify-self-start;
+    }
+
+    & > [data-slot='timeline'] > [data-slot='timeline-item'] {
+        @apply relative grid min-w-0 grid-cols-1 gap-1 ps-6 wrap-anywhere;
+
+        &:not(:last-child) {
+            @apply mb-fi-section;
+
+            &::before {
+                @apply absolute start-1 top-3;
+
+                content: '';
+                height: calc(100% + var(--fi-section-padding));
+                border-inline-start: var(--fi-border-width) solid
+                    var(--fi-surface-ring-color);
+            }
+        }
+
+        &::after {
+            @apply bg-fi-muted absolute start-0 top-1.5 size-2 rounded-full;
+
+            content: '';
+            outline: var(--fi-border-width) solid var(--fi-surface-bg);
+        }
+
+        &:focus {
+            @apply rounded-fi-surface;
+
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: calc(var(--fi-focus-offset) * 2);
+        }
+
+        & > [data-slot='timeline-time'] {
+            @apply text-fi-caption text-fi-muted justify-self-start tabular-nums;
+        }
+    }
+}
+
+.fi-sc-history-entry {
+    @apply grid min-w-0 grid-cols-1 gap-1;
+
+    & > div {
+        @apply m-0 flex flex-wrap items-center gap-2;
+    }
+
+    & p {
+        @apply m-0 whitespace-pre-wrap;
+    }
+
+    & dl {
+        @apply rounded-fi-surface bg-fi-surface m-0 mt-1 grid min-w-0 grid-cols-1;
+
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+
+        & > div {
+            @apply grid grid-cols-1 gap-x-3 gap-y-1 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,3fr)];
+
+            & + div {
+                border-block-start: var(--fi-border-width) solid
+                    var(--fi-divider-color);
+            }
+        }
+    }
+
+    & dt {
+        @apply font-medium first-letter:uppercase;
+    }
+
+    & dd {
+        @apply m-0 flex min-w-0 items-center gap-2;
+    }
+
+    & dd > span {
+        @apply min-w-0 whitespace-pre-wrap;
+
+        &[aria-hidden] {
+            @apply text-fi-muted shrink-0 rtl:rotate-180;
+        }
+    }
+
+    & em {
+        @apply text-fi-muted;
+    }
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+}

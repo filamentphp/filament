@@ -43,7 +43,9 @@ public function configureApi(Api $api): Api
 }
 ```
 
-By default, new readable attributes appear automatically, subject to each list's selection. `only()` narrows the result, sorts and filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
+By default, new readable attributes appear automatically, subject to each list's selection. `only()` narrows the result, sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
+
+`only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
 
 Only named lists you pass to `lists()` get routes. Use `record(false)` to disable lookups and `defaultList(false)` to disable the default list independently.
 
@@ -88,6 +90,8 @@ public function configureApi(Api $api): Api
 `modifyListUsing()` changes a named route without publishing it. Each route starts from the resource's own list, so changing the default API list leaves named lists, tables and direct calls to `paginate()` unchanged.
 
 You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `only()` still apply. If you remove a configured default page size, choose another with `defaultPaginationPageOption()`.
+
+If you redeclare a named condition from an explicit list on an API route, Filament keeps the list's original form and query. Omit the condition from the route's `filters()` to exclude it.
 
 Modify the supplied `RecordList` in each callback. You may request the current `$user` and container services. Use `recordOnly(null)`, `defaultList(true)` or `modifyListUsing('active', null)` to restore the corresponding defaults.
 
@@ -229,7 +233,18 @@ If you lose the response, call `GET /api/staff/orders/actions/refund/results/ref
 
 Repeating the same POST returns the receipt without running the handler again. Include the original `meta.readIdentifier` if you sent one. Filament checks freshness only for a new write. Changing the record, input or read identifier with the same request ID returns `409`.
 
-For retryable actions, both responses use `resultDataUsing()` for `meta.result`, restricted to attributes still readable through the API. `resultUsing()` can set the outcome, but its message and return value aren't saved. A stale read or invalid input rejected before the handler starts leaves a `failure` receipt. An exception once the handler starts leaves the outcome `unknown`, even if the database transaction rolls back.
+For synchronous retryable actions, both responses use `resultDataUsing()` for `meta.result`, restricted to attributes still readable through the API. `resultUsing()` can set the outcome, but its message and return value aren't saved. A stale read or invalid input rejected before the handler starts leaves a `failure` receipt. An exception once the handler starts leaves the outcome `unknown`, even if the database transaction rolls back.
+
+## Checking background work
+
+When an action [accepts background work](../actions/overview#starting-background-work), HTTP `202` means the job hasn't reported its result yet. Keep `meta.requestId` from the response. For a retryable action, this is the ID you sent, separate from the job's server-issued ID.
+
+```http
+GET /api/staff/projects/actions/sync/results/{requestId}
+Accept: application/vnd.api+json
+```
+
+Use the same panel, tenant and user as the original request. Each read checks current permissions. `meta.outcome` stays `accepted` until the job reports `success`, `failure`, `partialSuccess` or `unknown`. `meta.result` contains only the values the job supplied that you can still read through the API.
 
 ## Generating an OpenAPI document
 

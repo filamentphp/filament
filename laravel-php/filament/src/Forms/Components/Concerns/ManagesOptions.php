@@ -4,12 +4,18 @@ namespace Filament\Forms\Components\Concerns;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Auth\ModelAuthorization;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Slot;
+use Filament\Subject\SubjectScope;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use LogicException;
 
 trait ManagesOptions
@@ -201,6 +207,10 @@ trait ManagesOptions
             return null;
         }
 
+        if ($this->hasRelationship() && ModelAuthorization::inspect('create', $this->getOptionRelationship($context, $this->optionParent($context))->getRelated()::class, null)->denied()) {
+            return null;
+        }
+
         $modal = Modal::make()->heading($this->getCreateOptionModalHeading($context) ?? 'Create')->submitActionLabel('Create');
 
         if ($this->isMultiple($context)) {
@@ -220,13 +230,14 @@ trait ManagesOptions
         $action = Action::make($this->getCreateOptionActionName())
             ->label('Create')->color('gray')->icon('forms::components.select.actions.create-option')
             ->modal($modal)
-            ->schema(function (Context $context) use (&$schema): Schema {
-                return $schema = $this->getCreateOptionActionForm($context->forComponent($this), Schema::make());
-            })
-            ->action(function (Context $context, array $data) use (&$schema): void {
-                $callback = $this->getCreateOptionUsing() ?? throw new LogicException('Set createOptionUsing() to create a select option.');
+            ->schema(fn (Context $context): Schema => $this->getCreateOptionActionForm($context->forComponent($this), Schema::make()))
+            ->action(function (Context $context, array $data): void {
+                $schema = $context->actionForm['schema'] ?? null;
                 $scope = $context->forComponent($this);
-                $key = $this->evaluate($callback, $scope, ['data' => $data, 'schema' => $schema, 'form' => $schema]);
+                $callback = $this->getCreateOptionUsing();
+                $key = $callback === null
+                    ? $this->saveRelationshipOption($scope)
+                    : $this->evaluate($callback, $scope, ['data' => $data, 'schema' => $schema, 'form' => $schema]);
 
                 if ((! is_int($key) && ! is_string($key)) || $key === '') {
                     throw new LogicException('createOptionUsing() must return a non-empty string or integer key.');
@@ -257,20 +268,103 @@ trait ManagesOptions
             return null;
         }
 
+        $record = null;
+
+        if ($this->hasRelationship()) {
+            $record = $this->editableOption($context, $value);
+
+            if ($record === null || ModelAuthorization::inspect('update', $record, null)->denied()) {
+                return null;
+            }
+        }
+
         $action = Action::make($this->getEditOptionActionName())
             ->label('Edit')->color('gray')->icon('forms::components.select.actions.edit-option')
             ->modal(Modal::make()->heading($this->getEditOptionModalHeading($context) ?? 'Edit')->submitActionLabel('Save'))
-            ->schema(function (Context $context) use (&$schema): Schema {
-                return $schema = $this->getEditOptionActionForm($context->forComponent($this), Schema::make());
+            ->schema(fn (Context $context): Schema => $this->getEditOptionActionForm($context->forComponent($this), Schema::make()))
+            ->fillForm(function (Context $context, Schema $schema) use ($record): array {
+                $scope = $context->forComponent($this);
+
+                if ($record === null || $this->fillEditOptionActionFormUsing !== null) {
+                    return $this->getEditOptionActionFormData($scope) ?? [];
+                }
+
+                return $this->optionPersistence($record)->withSchema($schema)
+                    ->load($scope->withSubjectScope(new SubjectScope($record::class, $record)));
             })
-            ->fillForm(fn (Context $context): array => $this->getEditOptionActionFormData($context->forComponent($this)) ?? [])
-            ->action(function (Context $context, array $data) use ($value, &$schema): void {
-                $callback = $this->getUpdateOptionUsing() ?? throw new LogicException('Set updateOptionUsing() to edit a select option.');
+            ->action(function (Context $context, array $data) use ($value): void {
+                if (($callback = $this->getUpdateOptionUsing()) === null) {
+                    $this->saveRelationshipOption($context->forComponent($this), $value);
+
+                    return;
+                }
+                $schema = $context->actionForm['schema'] ?? null;
                 $this->evaluate($callback, $context->forComponent($this), ['value' => $value, 'data' => $data, 'schema' => $schema, 'form' => $schema]);
             });
 
         return $this->configureOptionAction($context, $action, $this->modifyEditOptionActionUsing, $value)
             ->modal(static fn (Modal $modal): Modal => $modal->key('editOption:' . $value));
+    }
+
+    private function editableOption(Context $context, string $value, bool $lock = false): ?Model
+    {
+        $relationship = $this->getOptionRelationship($context, $this->optionParent($context));
+
+        if (! $relationship instanceof BelongsTo) {
+            return null;
+        }
+
+        $key = $relationship->getOwnerKeyName();
+        $query = $this->getRelationshipOptionsQuery($context, $relationship, forLookup: true);
+        $query->withGlobalScope('filament_edit', static fn (Builder $query) => $query->where($query->qualifyColumn($key), $value));
+        $query->addSelect($query->qualifyColumn('*'));
+
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+
+        $record = $query->first();
+        $id = $record?->getRawOriginal($key);
+
+        return $record !== null && (is_string($id) || is_int($id)) && (string) $id === $value && $this->canUseOption($context, $record) ? $record : null;
+    }
+
+    private function optionPersistence(Model $record): ModelPersistence
+    {
+        return ModelPersistence::make()->withModel($record::class)
+            ->authorizeUsing(static fn () => $record->exists ? ModelAuthorization::inspect('update', $record, null) : ModelAuthorization::inspect('create', $record::class, null));
+    }
+
+    private function saveRelationshipOption(Context $context, ?string $value = null): string | int
+    {
+        if (! $this->hasRelationship()) {
+            throw new LogicException($value === null ? 'Set createOptionUsing() to create a select option.' : 'Set updateOptionUsing() to edit a select option.');
+        }
+
+        $relationship = $this->getOptionRelationship($context, $this->optionParent($context));
+        $related = $relationship->getRelated();
+        $key = $relationship instanceof BelongsTo ? $relationship->getOwnerKeyName() : $relationship->getRelatedKeyName();
+
+        if ($related->getConnection() !== app($related::class)->getConnection()) {
+            throw new LogicException('Automatic option writes require the related model’s own database connection.');
+        }
+
+        return $related->getConnection()->transaction(function () use ($context, $value, $related, $key, $relationship): string | int {
+            $record = $value === null ? $related : ($this->editableOption($context, $value, lock: true) ?? abort(404));
+            $target = $context->withSubjectScope(new SubjectScope($related::class, $value === null ? null : $record))->writingSubjects();
+            $target->editSnapshot = null;
+            $save = $context->actionForm['save'] ?? throw new LogicException('Missing option form submission.');
+            $save($this->optionPersistence($record), $target);
+            $selected = $target->getSubject($related::class)?->getRawOriginal($key);
+
+            if ((! is_int($selected) && ! is_string($selected)) || ($value !== null && (string) $selected !== $value)) {
+                abort(403);
+            }
+            $this->getAuthorizedOptionKeys($context, $relationship, $relationship instanceof BelongsTo ? $selected : [$selected], $this->getName());
+            abort_unless(isset($this->getEnabledLabels($this->resolveOptions($context, [(string) $selected]))[$selected]), 403);
+
+            return $selected;
+        });
     }
 
     protected function configureOptionAction(Context $context, Action $action, ?Closure $callback, ?string $value = null): Action

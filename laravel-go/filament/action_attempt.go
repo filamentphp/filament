@@ -120,7 +120,7 @@ func (h *recordHandler[T, Input, Result]) binding(resource *Resource[T]) receipt
 	binding := receiptBinding[Input, Result]{
 		template: h.template, resource: resource, project: h.project,
 		load: func(ctx context.Context, key any, request ActionRequest[Input], identifier *string) (func(context.Context) (Result, error), error) {
-			record, err := resource.actionRecord(ctx, key, h.template.requiresReadIdentifier || identifier != nil, identifier)
+			record, err := resource.actionRecord(ctx, key, h.template, identifier)
 			if err != nil {
 				return nil, err
 			}
@@ -156,7 +156,7 @@ func (h *inputHandler[Input, Result]) binding(resource ResourceReader) receiptBi
 	binding := receiptBinding[Input, Result]{
 		template: h.template, resource: resource, project: h.project,
 		load: func(_ context.Context, _ any, request ActionRequest[Input], _ *string) (func(context.Context) (Result, error), error) {
-			return func(ctx context.Context) (Result, error) { return h.Run(ctx, resource, *request.Input) }, nil
+			return func(ctx context.Context) (Result, error) { return h.call(ctx, *request.Input) }, nil
 		},
 	}
 	if h.guard != nil {
@@ -386,7 +386,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		},
 		invoke: func(ctx context.Context) error {
 			var err error
-			result, err = invoke(ctx)
+			result, err = b.invoke(ctx, target, row.ID, invoke)
 
 			return err
 		},
@@ -430,7 +430,11 @@ func (b receiptBinding[Input, Result]) attempt(ctx context.Context, target any, 
 		}
 		started = true
 
-		return nil, attempt.invoke(context.WithValue(ctx, receiptIDKey{}, attempt.id))
+		if err := attempt.invoke(context.WithValue(ctx, receiptIDKey{}, attempt.id)); err != nil {
+			return nil, err
+		}
+
+		return attempt.result(), nil
 	}
 	if viaAPI || b.template.requiresReadIdentifier || identifier != nil {
 		_, err = runActionTransaction(ctx, run)
@@ -448,6 +452,9 @@ func (b receiptBinding[Input, Result]) attempt(ctx context.Context, target any, 
 		}
 
 		return ActionReceipt{}, err
+	}
+	if receipt, ok := attempt.result().(ActionReceipt); ok && receipt.Outcome == "accepted" {
+		return b.result(ctx, request.ID)
 	}
 	outcome := "success"
 	if viaAPI && b.template.api.resultUsing != nil {

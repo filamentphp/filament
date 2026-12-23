@@ -2,12 +2,13 @@ use filament::Context;
 use filament::persistence::Operation;
 use laravel::auth::{Authenticatable, RememberToken, policy};
 use laravel::hash::PasswordHash;
-use laravel::model::{BelongsTo, HasMany, HasOne, model};
+use laravel::model::{BelongsTo, BelongsToMany, HasMany, HasOne, model};
 
 #[model]
 #[derive(Authenticatable)]
 pub struct User {
     pub id: u64,
+    pub name: String,
     pub email: String,
     pub organization_id: u64,
     pub editor: bool,
@@ -21,6 +22,7 @@ pub struct User {
 pub struct Organization {
     pub id: u64,
     pub user_id: u64,
+    pub name: String,
     pub slug: String,
 }
 
@@ -32,6 +34,7 @@ pub struct Project {
     pub name: String,
     pub status: String,
     pub active: bool,
+    pub needs_call: bool,
     pub budget: i64,
     pub spent: i64,
     #[belongs_to]
@@ -55,15 +58,27 @@ pub struct Task {
 pub struct Post {
     pub id: u64,
     pub user_id: u64,
+    pub author_id: Option<u64>,
     pub title: String,
     pub body: Option<String>,
     pub slug: String,
+    #[belongs_to]
+    pub author: BelongsTo<Option<User>>,
+    #[belongs_to_many]
+    pub tags: BelongsToMany<Tag>,
     #[has_one]
     pub metadata: HasOne<PostMetadata>,
     #[has_many]
     pub comments: HasMany<Comment>,
     #[has_many]
     pub notes: HasMany<PostNote>,
+}
+
+#[model]
+pub struct Tag {
+    pub id: u64,
+    pub name: String,
+    pub active: bool,
 }
 
 #[model]

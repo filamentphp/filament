@@ -3,6 +3,7 @@ package filament_test
 import (
 	"cmp"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"os"
 	"slices"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/history"
 )
 
 // rootView is the app's resources/views/app.html.
@@ -52,9 +54,17 @@ func newApp(t testing.TB, rawInput bool, packages ...laravel.Package) *laravelte
 func newAppWithQueryListener(t testing.TB, rawInput bool, listener db.Listener, packages ...laravel.Package) *laraveltest.Client {
 	t.Helper()
 
+	// RefreshDatabase runs migrations only for the first app on a shared database.
+	if !slices.ContainsFunc(packages, func(app laravel.Package) bool {
+		_, registered := app.(*history.History)
+		return registered
+	}) {
+		packages = append(packages, history.New())
+	}
+
 	return laraveltest.New(t, laravel.Options{
 		Packages:      packages,
-		Migrations:    append(persistenceMigrations, userMigration, resourceMigration, tenancyMigration),
+		Migrations:    append(persistenceMigrations, userMigration, resourceMigration, tenancyMigration, notificationsMigration, associationMigration, receiptMigration, acceptedActionMigration),
 		QueryListener: listener,
 		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
 			stack.Web.Append(inertia.Middleware{})
@@ -193,4 +203,17 @@ func recordingForm(submitted *map[string]any) *forms.Form {
 
 		return nil
 	})
+}
+
+// assertNotified visits path and checks the popups it delivers, as "status: title".
+// The visit takes them from the session, so the next check sees only newer ones.
+func assertNotified(t testing.TB, client *laraveltest.Client, path string, want ...string) {
+	t.Helper()
+	var got []string
+	for _, popup := range client.Get(path).AssertOK().Flash[[]map[string]any]("filamentNotifications") {
+		got = append(got, fmt.Sprintf("%v: %v", popup["status"], popup["title"]))
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("popups on %s = %q, want %q", path, got, want)
+	}
 }

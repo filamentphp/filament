@@ -460,11 +460,287 @@ forms.NewSelect("city").
 
 Every branch reaches the browser, so don't put options the user mustn't see in an expression.
 
+## Integrating with a model relationship
+
+Use `Relationship()` to get options from a `belongs_to` relationship on the form's [subject](subjects). Pass the parent and related model types, the relationship field name and the column to use as the option label:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+forms.NewSelect("author_id").
+	Relationship[models.Post, models.User]("Author", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.EmailVerifiedAt != nil)
+	})
+```
+
+Declare `Author` as a `*User` with the `model:"belongs_to"` tag. To choose the title column dynamically, pass a `func(ctx *filament.Context) (string, error)` callback instead of `"name"`.
+
+`AuthorizeOptionUsing()` is required: return `nil` to allow a record or an `*auth.Denial` to exclude it. Filament checks this when displaying options and looks up the selected records again when saving. Filament loads the options a page at a time as the user scrolls, using the JavaScript select. [`OptionsLimit()`](#limiting-the-number-of-options) sets the page size.
+
+With [model persistence](persistence), Filament loads the current selection and saves the foreign key when creating or updating the parent. Use a nullable key such as `AuthorID *int64` to allow clearing the link without deleting the related record. Use `Submitted(false)` to leave the relationship unchanged.
+
+If the linked author is outside the query or denied, the field appears empty and cannot clear or replace that link. [Custom fields](custom-fields#linking-existing-records) can use the same association.
+
+Use `Multiple(true)` for a `belongs_to_many` relationship:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+)
+
+type Tag struct {
+	ID int64
+	Name string
+	Active bool
+}
+
+type Post struct {
+	ID int64
+	Tags []Tag `model:"belongs_to_many"`
+}
+
+forms.NewSelect("tags").
+	Multiple(true).
+	Relationship[Post, Tag]("Tags", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *Tag) error {
+		return auth.Allow(record.Active)
+	})
+```
+
+Filament only changes links within the query that the user may manage. A record outside that scope stays linked even when the selection is cleared.
+
+A relationship select accepts at most 100 choices, even with search disabled. If a record has more than 100 accessible links, submitting the field fails validation even when the selection is unchanged.
+
+### Searching relationship options across multiple columns
+
+`Searchable(true)` searches the title column. Pass a slice to search other columns instead:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+forms.NewSelect("author_id").
+	Relationship[models.Post, models.User]("Author", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.EmailVerifiedAt != nil)
+	}).
+	Searchable([]string{"name", "email"})
+```
+
+Multiple relationship selects are searchable by default. Use `Searchable(false)` to browse every option instead. Filament looks up selected labels together, including records outside the search results.
+
+If `Searchable()` depends on another field, make that field [live](live-updates) so the server updates the search mode and options together.
+
+<DynamicSetting language="go" methods="Searchable()" expressions="server" />
+
+Searches ignore case by default. Use `ForceSearchCaseInsensitive(false)` to follow your database's `LIKE` behavior, or `ForceSearchCaseInsensitive(true)` to restore the default.
+
+<DynamicSetting language="go" methods="ForceSearchCaseInsensitive()" expressions="none" />
+
+### Preloading relationship options
+
+A searchable relationship select starts without options. Use `Preload(true)` to list them before the user searches and when they clear the search:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+forms.NewSelect("author_id").
+	Relationship[models.Post, models.User]("Author", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.EmailVerifiedAt != nil)
+	}).
+	Searchable(true).
+	Preload(true).
+	OptionsLimit(20)
+```
+
+<DynamicSetting language="go" methods="Preload()" expressions="none" />
+
+For [custom search results](#returning-custom-search-results), use `Options()` to provide the starting list directly.
+
+### Excluding the current record
+
+Use `RelationshipIgnoreRecord(true)` to exclude the record being edited from its own parent choices:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+)
+
+type Category struct {
+	ID int64
+	Name string
+	Active bool
+	ParentID *int64
+	Parent *Category `model:"belongs_to"`
+}
+
+forms.NewSelect("parent_id").
+	Relationship[Category, Category]("Parent", "name").
+	RelationshipIgnoreRecord(true).
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *Category) error {
+		return auth.Allow(record.Active)
+	})
+```
+
+### Customizing the relationship query
+
+Use `RelationshipModifyQueryUsing()` to filter or order the options. It receives the scoped query and the search text, which is `nil` outside a search:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+forms.NewSelect("author_id").
+	Relationship[models.Post, models.User]("Author", "name").
+	RelationshipModifyQueryUsing(func(ctx *filament.Context, query *model.Builder[models.User], search *string) *model.Builder[models.User] {
+		return query.WhereNotNull("email_verified_at").OrderBy("email")
+	}).
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.IsAdmin)
+	})
+```
+
+If your query uses `Offset()` or `Limit()`, Filament pages and searches only within those rows, in the query's order. Use `OptionsLimit()` instead to set the page size without restricting which records you can select.
+
+Calling `Relationship()` again replaces the relationship, including its title column, query modifier and `RelationshipIgnoreRecord()` setting.
+
+### Customizing the relationship option labels
+
+Use `GetOptionLabelFromRecordUsing()` to build each label from the related record. If you don't need a title column, use `RelationshipWithoutTitle()` with this callback:
+
+```go
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+forms.NewSelect("author_id").
+	RelationshipWithoutTitle[models.Post, models.User]("Author").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.IsAdmin)
+	}).
+	GetOptionLabelFromRecordUsing(func(ctx *filament.Context, record *models.User) (string, error) {
+		return fmt.Sprintf("%s (%s)", record.Name, record.Email), nil
+	}).
+	Searchable([]string{"name", "email"})
+```
+
+Without a title column, Filament orders and searches by the related key by default. If you supplied a title column with `Relationship()`, use `WithoutGetOptionLabelFromRecordUsing()` to restore it as the label.
+
+### Saving pivot data to the relationship
+
+Use `PivotData()` to set extra columns on each selected link, including existing links:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+
+	"app/models"
+)
+
+type Team struct {
+	ID int64
+	Members []models.User `model:"belongs_to_many"`
+}
+
+forms.NewSelect("members").
+	Multiple(true).
+	Relationship[Team, models.User]("Members", "name").
+	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
+		return auth.Allow(record.EmailVerifiedAt != nil)
+	}).
+	PivotData(db.Values{"role": "editor"})
+```
+
+<DynamicSetting language="go" methods="PivotData()" expressions="none" />
+
 ## Creating a new option in a modal
 
-Use `CreateOptionForm()` to add a button beside the select that opens a modal. Return the new option's key from `CreateOptionUsing()` as a non-empty string or an integer.
+Use `CreateOptionForm()` to add a button beside the select that opens a modal. With `Relationship()`, Filament creates the related record and selects it without submitting the parent form. Use `ManageOptionForm()` to also fill and save edits using the same fields:
 
-[Authorize](../actions/overview#authorizing-and-controlling-execution) option creation and updates separately from the parent form.
+[Authorize](../actions/overview#authorizing-and-controlling-execution) creation and updates on the actions separately from the parent form and the required `AuthorizeOptionUsing()` link check. Filament doesn't discover policies for these actions.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+type Category struct {
+	ID   int64
+	Name string
+}
+
+type Product struct {
+	ID         int64
+	CategoryID int64
+	Category   *Category `model:"belongs_to"`
+}
+
+func CategorySelect(authorizeLink func(*filament.Context, *Category) error, authorizeCreate func(*filament.Context) error, authorizeUpdate func(*filament.Context, string) error) *forms.Select {
+	return forms.NewSelect("category_id").
+		Relationship[Product, Category]("Category", "name").
+		AuthorizeOptionUsing(authorizeLink).
+		ManageOptionForm([]filament.Component{
+			forms.NewTextInput("name").
+				Required(true),
+		}).
+		CreateOptionAction(func(action *actions.Action) *actions.Action {
+			return action.
+				AuthorizeUsing(authorizeCreate)
+		}).
+		EditOptionAction(func(ctx *filament.Context, action *actions.Action, value string) (*actions.Action, error) {
+			return action.
+				AuthorizeUsing(func(ctx *filament.Context) error {
+					return authorizeUpdate(ctx, value)
+				}), nil
+		})
+}
+```
+
+Filament rolls back an automatic save if the record is no longer an eligible option in the scoped relationship or an edit changes its key.
+
+### Customizing option creation
+
+To override creation, or to create an option without `Relationship()`, return the new option's key from `CreateOptionUsing()` as a non-empty string or an integer:
 
 ```go
 import (
@@ -508,7 +784,11 @@ On a multiple select, **Create & create another** resets the modal for the next 
 
 ## Editing the selected option in a modal
 
-Use `EditOptionForm()` on a single select. `FillEditOptionActionFormUsing()` fills the form for the selected `value`, and `UpdateOptionUsing()` receives that key and the validated `data`.
+Use `EditOptionForm()` on a single select. With `Relationship()`, Filament fills the fields from the selected record and saves the submitted attributes automatically.
+
+### Customizing option editing
+
+To override either step or edit an option without `Relationship()`, use `FillEditOptionActionFormUsing()` to fill the form for the selected `value`, and `UpdateOptionUsing()` to save that key's validated `data`:
 
 ```go
 import (
@@ -772,7 +1052,7 @@ forms.NewSelect("category_id").
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50. For [paginated options](#paginating-options), this limit applies to each page:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50. For [paginated options](#paginating-options) and relationships, this limit applies to each page:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"

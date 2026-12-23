@@ -3,9 +3,12 @@
 namespace Filament\Resources;
 
 use Closure;
+use Filament\Context;
+use Filament\Resources\Filters\BaseFilter;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Tables\Columns\Column;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use LogicException;
 use ReflectionMethod;
@@ -20,7 +23,7 @@ class RecordList
 
     private bool $apiOverride = false;
 
-    /** @var list<Filter> | null */
+    /** @var list<BaseFilter> | null */
     private ?array $inheritedFilters = null;
 
     /** @var list<Closure> */
@@ -29,7 +32,7 @@ class RecordList
     /** @var list<string> | null */
     protected ?array $only = null;
 
-    /** @var list<Filter> | Closure | null */
+    /** @var list<BaseFilter> | Closure | null */
     protected array | Closure | null $filters = null;
 
     /** @var list<string> | null */
@@ -51,11 +54,11 @@ class RecordList
     public function __clone(): void
     {
         if (is_array($this->filters)) {
-            $this->filters = array_map(static fn (Filter $filter): Filter => clone $filter, $this->filters);
+            $this->filters = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $this->filters);
         }
 
         if ($this->inheritedFilters !== null) {
-            $this->inheritedFilters = array_map(static fn (Filter $filter): Filter => clone $filter, $this->inheritedFilters);
+            $this->inheritedFilters = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $this->inheritedFilters);
         }
     }
 
@@ -96,7 +99,7 @@ class RecordList
         return $this->only ?? $this->defaults?->getOnly();
     }
 
-    /** @param list<Filter> | Closure $filters */
+    /** @param list<BaseFilter> | Closure $filters */
     public function filters(array | Closure $filters): static
     {
         $this->filters = $filters;
@@ -260,7 +263,7 @@ class RecordList
 
         // Keep edits to inherited filters on this builder without evaluating dynamic definitions.
         if (($list->filters === null) && is_array($defaults->filters ?? $defaults->inheritedFilters) && ! $defaults->overrides('getFilters')) {
-            $list->inheritedFilters = array_map(static fn (Filter $filter): Filter => clone $filter, $defaults->getFilters());
+            $list->inheritedFilters = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $defaults->getFilters());
         }
 
         return $list;
@@ -271,7 +274,8 @@ class RecordList
         return (static::class !== self::class) && (new ReflectionMethod($this, $method)->getDeclaringClass()->getName() !== self::class);
     }
 
-    private function hasExplicitOnly(): bool
+    /** @internal */
+    public function hasExplicitOnly(): bool
     {
         return ($this->only !== null) || $this->overrides('getOnly') || ((! $this->inferredDefaults) && $this->defaults?->hasExplicitOnly());
     }
@@ -327,22 +331,22 @@ class RecordList
         return (($source === null) || $this->defaults->hasExplicitOnly()) ? $source : [...$source, ...$this->only];
     }
 
-    /** @return list<Filter> */
+    /** @return list<BaseFilter> */
     public function getFilters(): array
     {
         return $this->resolveFilters();
     }
 
     /**
-     * @param  list<Filter> | null  $source
-     * @return list<Filter>
+     * @param  list<BaseFilter> | null  $source
+     * @return list<BaseFilter>
      */
     private function resolveFilters(?array $source = null): array
     {
         $filters = $this->filters ?? $this->inheritedFilters;
 
         if (! is_array($filters)) {
-            $inherited = array_map(static fn (Filter $filter): Filter => clone $filter, $source ?? $this->defaults?->getFilters() ?? []);
+            $inherited = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $source ?? $this->defaults?->getFilters() ?? []);
             $filters = $filters === null ? $inherited : $this->evaluate($filters, ['filters' => $inherited]);
         }
 
@@ -353,7 +357,7 @@ class RecordList
         $names = [];
 
         foreach ($filters as $filter) {
-            if ((! $filter instanceof Filter) || ($filter->getName() === '') || isset($names[$filter->getName()])) {
+            if ((! $filter instanceof BaseFilter) || ($filter->getName() === '') || isset($names[$filter->getName()])) {
                 throw new LogicException('List filters must have unique, non-empty names.');
             }
 
@@ -364,7 +368,7 @@ class RecordList
     }
 
     /**
-     * @return array{list<Filter>, array<string, Filter>}
+     * @return array{list<BaseFilter>, array<string, BaseFilter>}
      */
     private function selectionFilters(): array
     {
@@ -386,6 +390,14 @@ class RecordList
             $source = $allowed[$filter->getName()] ?? null;
 
             if (($source === null) || ($source->getAttribute() !== $filter->getAttribute())) {
+                continue;
+            }
+
+            if ($source instanceof Filter || $filter instanceof Filter) {
+                if ($source instanceof Filter && $filter instanceof Filter) {
+                    $restricted[] = $source;
+                }
+
                 continue;
             }
 
@@ -434,6 +446,8 @@ class RecordList
         ?array $only = null,
         ?array $columns = null,
         bool $describe = false,
+        ?Context $tableContext = null,
+        bool $useDefaults = false,
     ): ListSelection {
         $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
@@ -490,7 +504,7 @@ class RecordList
         [$definitions, $comparisons] = $this->selectionFilters();
 
         foreach ($definitions as $filter) {
-            if (isset($attributes[$filter->getAttribute()])) {
+            if ($filter instanceof Filter || isset($attributes[$filter->getAttribute()])) {
                 if (($columns !== null) && isset($filters[$filter->getName()]) && ($filter instanceof SelectFilter)) {
                     $filter = (clone $filter)->options($filter->getOptions());
                 }
@@ -498,11 +512,51 @@ class RecordList
             }
         }
 
+        $forms = [];
+        $schemas = [];
+        foreach ($available as $name => $filter) {
+            if (! ($filter instanceof Filter) || $tableContext === null) {
+                continue;
+            }
+
+            if ($filter->hasForm()) {
+                $form = $forms[$name] = $filter->getForm();
+                $rendered = $form->render($tableContext->forSurface(), 'filters.' . $name);
+                $schemas[$name] = $rendered['schema'];
+                $defaults = array_filter((array) $rendered['props']['state'], static fn ($value) => filled($value) && $value !== false);
+                if ($useDefaults && $defaults !== []) {
+                    $filters[$name] = $defaults;
+                }
+            } elseif ($useDefaults && $filter->getDefaultState()) {
+                $filters[$name] = true;
+            }
+        }
+
         $values = [];
+        $drafts = [];
 
         foreach ($filters as $name => $input) {
             $filter = $available[$name] ?? null;
-            $value = $filter?->resolveValue($input);
+            try {
+                $value = $filter instanceof Filter ? $filter->resolveValue($input, $forms[$name] ?? null) : $filter?->resolveValue($input);
+            } catch (ValidationException $exception) {
+                if ($useDefaults) {
+                    $drafts[$name] = $input;
+
+                    continue;
+                }
+
+                if ($tableContext === null) {
+                    throw new InvalidSelection('filters.' . $name);
+                }
+
+                $messages = [];
+                foreach ($exception->errors() as $field => $errors) {
+                    $messages["arguments.filters.{$name}.{$field}"] = $errors;
+                }
+
+                throw ValidationException::withMessages($messages);
+            }
 
             if (($value !== null) && isset($comparisons[$name])) {
                 $value = $comparisons[$name]->resolveValue($input);
@@ -512,9 +566,13 @@ class RecordList
                 throw new InvalidSelection('filters.' . $name);
             }
 
+            if ($filter instanceof Filter && ($value === false || (is_array($value) && ! array_any($value, static fn (mixed $field): bool => filled($field) && ($field !== false))))) {
+                continue;
+            }
+
             $values[$name] = $value;
         }
 
-        return new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons);
+        return new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $schemas, $drafts);
     }
 }

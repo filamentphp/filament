@@ -15,6 +15,7 @@ import (
 	"sync"
 	"weak"
 
+	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
 	"go.laravel.com/config"
@@ -39,6 +40,8 @@ type Panel struct {
 	id                       string
 	path                     string
 	brandName                string
+	notifications            notificationSettings
+	databaseNotifications    Prop[bool]
 	viteTheme                string
 	middlewareGroup          *web.Stack
 	middleware               []web.Middleware
@@ -112,6 +115,22 @@ func normalizePath(path string) string {
 func (p *Panel) BrandName(brandName string) *Panel {
 	p.brandName = brandName
 
+	return p
+}
+
+// NotificationDuration sets the default popup duration in milliseconds.
+func (p *Panel) NotificationDuration(milliseconds int) *Panel {
+	p.notifications.Duration = &milliseconds
+	return p
+}
+
+func (p *Panel) NotificationsAlignment(alignment Alignment) *Panel {
+	p.notifications.Alignment = alignment
+	return p
+}
+
+func (p *Panel) NotificationsVerticalAlignment(alignment VerticalAlignment) *Panel {
+	p.notifications.VerticalAlignment = alignment
 	return p
 }
 
@@ -239,9 +258,15 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	if err := p.bootTenancy(); err != nil {
 		return err
 	}
+	if err := p.bootTenantMenu(); err != nil {
+		return err
+	}
 	// Laravel may register the same package in more than one application.
 	p.pages = slices.Clip(p.panelPages)
 	for _, resource := range p.orderedResources {
+		if record, field, err := resource.listOwner(p); err == nil {
+			laravel.Builder[subjects.Lists](app).Register(record, field)
+		}
 		pages, err := resource.resourcePages()
 		if err != nil {
 			return err
@@ -309,7 +334,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				p.auth.registerProfileRoutes(route, profileScreen, uploadLimits[profileScreen.page])
 			}
 		}
-		if len(p.pages) == 0 {
+		if len(p.pages) == 0 && !p.HasTenantRegistration() && !p.HasTenantProfile() {
 			route, path := p.tenantGroup(route, p.path)
 			p.schemaRoutes(route, path)
 
@@ -317,15 +342,20 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		name := "filament." + p.id
 		assets := p.assets()
+		if screen := p.tenancy.registration; screen != nil {
+			p.registerTenantScreen(route, p.path, name+".tenant.registration", screen, uploadLimits[screen.page])
+		}
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
 		p.schemaRoutes(route, path)
+		if screen := p.tenancy.profile; screen != nil {
+			p.registerTenantScreen(route, path, name+".tenant.profile", screen, uploadLimits[screen.page])
+		}
 
 		for _, page := range p.pages {
 			url := pageURL(path, page)
-			pageName := name + ".pages." + page.slug
+			pageName := p.pageRouteName(page)
 			pageRoute := route
 			if page.resource != nil {
-				pageName = resourceRouteName(p.id, page.resource.resourceSlug(), page.name)
 				pageRoute = route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 					if err := page.resource.AuthorizeViewAny(p.withMemo(r, page)); err != nil {
 						return web.Fail(err)
@@ -436,6 +466,14 @@ func (p *Panel) url(page *Page) string {
 	return pageURL(p.path, page)
 }
 
+func (p *Panel) pageRouteName(page *Page) string {
+	if page.resource != nil {
+		return resourceRouteName(p.id, page.resource.resourceSlug(), page.name)
+	}
+
+	return "filament." + p.id + ".pages." + page.slug
+}
+
 func pageURL(path string, page *Page) string {
 	return strings.TrimSuffix(path, "/") + "/" + page.slug
 }
@@ -487,11 +525,14 @@ func methodsSignature(r *web.Request) (string, bool) {
 }
 
 type panelProps struct {
-	ID         string            `json:"id"`
-	Path       string            `json:"path"`
-	BrandName  string            `json:"brandName"`
-	Navigation []navigationGroup `json:"navigation"`
-	Actions    []wireNode        `json:"actions,omitempty"`
+	TenantMenu            *tenantMenuProps           `json:"tenantMenu,omitempty"`
+	ID                    string                     `json:"id"`
+	Path                  string                     `json:"path"`
+	BrandName             string                     `json:"brandName"`
+	Notifications         notificationSettings       `json:"notifications,omitzero"`
+	DatabaseNotifications *databaseNotificationProps `json:"databaseNotifications,omitempty"`
+	Navigation            []navigationGroup          `json:"navigation"`
+	Actions               []wireNode                 `json:"actions,omitempty"`
 }
 
 type navigationGroup struct {
@@ -521,15 +562,22 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 	}
 
 	panel := panelProps{
-		ID:         p.id,
-		Path:       p.requestPath(ctx),
-		BrandName:  cmp.Or(p.brandName, config.From(ctx).App.Name),
-		Navigation: []navigationGroup{},
+		ID:            p.id,
+		Path:          p.requestPath(ctx),
+		BrandName:     cmp.Or(p.brandName, config.From(ctx).App.Name),
+		Notifications: p.notifications,
+		Navigation:    []navigationGroup{},
 	}
 	if view.current != nil {
 		panel.Navigation, err = p.navigation(ctx, view.current)
 		if err != nil {
 			return web.Fail(err)
+		}
+		if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && tenant.panel == p {
+			panel.TenantMenu, err = p.tenancy.menuProps(newContext(ctx, nil), view.current, tenant)
+			if err != nil {
+				return web.Fail(err)
+			}
 		}
 	}
 	if view.actions != nil {
@@ -544,6 +592,16 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		}
 	}
 
+	var pending []popup
+	if view.current != nil {
+		panel.DatabaseNotifications, pending, err = p.notificationProps(ctx, r)
+		if err != nil {
+			return web.Fail(err)
+		}
+	}
+	if messages := append(pullNotifications(r), pending...); len(messages) > 0 {
+		inertia.Flash(r, "filamentNotifications", messages)
+	}
 	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props})
 }
 
@@ -580,6 +638,15 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 				destination = pageURL(p.requestPath(ctx), page)
 				break
 			}
+		}
+	}
+	if screen := p.tenancy.profile; destination == "" && screen != nil {
+		allowed, err := resourceAllowed(screen.authorize(newContext(ctx, nil)))
+		if err != nil {
+			return web.Fail(err)
+		}
+		if allowed {
+			destination = pageURL(p.requestPath(ctx), screen.page)
 		}
 	}
 	if destination == "" {
@@ -906,8 +973,13 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			return web.Fail(wire.InvalidArguments("loadedSchemas", "The loaded schemas are invalid."))
 		}
 
+		if body.Component == "filament:databaseNotifications" {
+			return p.callDatabaseNotifications(p.withMemo(r, page), &body)
+		}
+
 		// A late hook, render or encoding failure must not invite a retry
 		// after a save or an action that may already have written data.
+		var notifications []popup
 		if body.Method == submit || body.Method == "action" || body.Method == "surface" || body.Method == "readSurface" || body.Method == "applySurface" {
 			defer func() {
 				request, depth := body.innermost()
@@ -921,17 +993,21 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 					failure = result.Cause()
 				}
 				if failure != nil {
-					var response any
+					var response methodResponse
 					if request.saved || request.applied {
 						r.Report(web.Errorf(http.StatusInternalServerError, "filament: saved the form but could not reload it: %w", failure))
-						response = map[string]any{"result": nil, "savedWithoutReload": true}
+						response.SavedWithoutReload = true
 					} else {
 						r.Report(web.Errorf(http.StatusInternalServerError, "filament: could not render the action response: %w", failure))
-						response = methodResponse{Outcome: request.terminal.outcome, Message: request.terminal.message}
+						response = methodResponse{Outcome: request.terminal.outcome, RequestID: request.terminal.requestID, Message: request.terminal.message}
 					}
 					for range depth {
-						response = map[string]any{"result": response}
+						response = methodResponse{Result: response}
 					}
+					if notifications == nil {
+						notifications = pullNotifications(r)
+					}
+					response.Notifications = notifications
 					result = web.JSON(response)
 				}
 			}()
@@ -946,6 +1022,8 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 			return web.Abort(http.StatusNotFound)
 		}
 
+		notifications = pullNotifications(r)
+		response.Notifications = notifications
 		return web.JSON(response)
 	}
 }

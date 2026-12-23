@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/model"
+	"go.laravel.com/str"
 
 	"app/database/factories"
 	"app/models"
@@ -41,6 +42,10 @@ func admin(ctx context.Context) error {
 			return errors.New("resolve the conflicting account before seeding admin@example.com")
 		}
 	} else {
+		hasUsers, err := model.Query[models.User]().Exists(ctx)
+		if err != nil {
+			return err
+		}
 		user, err = factories.User.State(factories.Admin).Create(ctx, func(user *models.User) {
 			user.Name = "Demo Admin"
 			user.Email = email
@@ -48,10 +53,19 @@ func admin(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if !hasUsers {
+			_, err = factories.User.State(factories.Admin).Create(ctx, func(user *models.User) {
+				user.Name = "Demo Colleague"
+				user.Email = "colleague@example.com"
+			})
+			if err != nil {
+				return err
+			}
+		}
 	}
 
 	for _, slug := range slugs {
-		if _, _, err := model.FirstOrCreate[models.Organization](ctx, db.Values{"user_id": user.ID, "slug": slug}, nil); err != nil {
+		if _, _, err := model.FirstOrCreate[models.Organization](ctx, db.Values{"user_id": user.ID, "slug": slug}, db.Values{"name": str.Title(slug)}); err != nil {
 			return err
 		}
 	}

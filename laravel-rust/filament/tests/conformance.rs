@@ -10,6 +10,8 @@ mod entries;
 mod fieldsets;
 #[path = "conformance/fill_callbacks.rs"]
 mod fill_callbacks;
+#[path = "conformance/history.rs"]
+mod history;
 #[path = "conformance/persistence.rs"]
 mod persistence;
 #[path = "conformance/section_slots.rs"]
@@ -20,6 +22,8 @@ mod select_defaults;
 mod subjects;
 #[path = "conformance/tables.rs"]
 mod tables;
+#[path = "conformance/timeline.rs"]
+mod timeline;
 #[path = "common/user.rs"]
 mod user;
 
@@ -33,6 +37,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use filament::actions::{Action, ActionGroup};
+use filament::collaboration::Discussion;
 use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
@@ -44,7 +49,7 @@ use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
     Breakpoint, Center, Component, CustomComponent, EmptyState, Flex, HeadingLevel, Icon, Image,
-    Method, Modal, Section, Span, TableColumn, Text, UnorderedList,
+    Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text, Timeline, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
@@ -221,7 +226,27 @@ fn fixture() -> Panel {
         section_slots::labels(),
         fieldsets::page(),
         actions::page(),
+        actions::notifications(),
         actions::outcomes(),
+        Page::new("inbox").content([Inbox::new().sources([
+            Prop::from(|_| async {
+                Ok(vec![
+                    InboxItem::new("call-42")
+                        .title("Call Acme")
+                        .assigned_to_group("7", "Sales", true)
+                        .actions([Action::new("complete")
+                            .action(Method::write(|_, _: IgnoredAny| async { Ok(42) }))]),
+                ])
+            }),
+            Prop::from(|_| async {
+                Ok(vec![
+                    InboxItem::new("visit-3")
+                        .title("Visit North")
+                        .assigned_to("7", "Sam", false),
+                    InboxItem::new("visit-4").title("Visit South"),
+                ])
+            }),
+        ])]),
         entries::page(),
         entries::text(),
         entries::repeatable(),
@@ -416,7 +441,11 @@ fn fixture() -> Panel {
             Ok(format!("shipments.{}", shipment["id"]))
         })
         .realtime(true)]),
+        tables::live_tasks(),
         tables::page(),
+        timeline::page(),
+        Page::new("discussions").content([Timeline::new()
+            .sources([Discussion::<User>::for_page().authorize_using(|_, _| async { Ok(true) })])]),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         persistence::manual_edit(),
@@ -1335,7 +1364,7 @@ fn checkboxes() -> Page {
         let values = filled.lock().expect("lock").clone();
         async move {
             Ok(values.unwrap_or_else(
-                || json!({ "terms": "true", "newsletter": 1, "minor": "0", "confirmed": null, "stacked": "1" }),
+                || json!({ "terms": "true", "newsletter": 1, "minor": "0", "confirmed": null, "stacked": "1", "strict": "false" }),
             ))
         }
     })])
@@ -5317,13 +5346,13 @@ fn navigation() -> Panel {
                         TextInput::new("note").default("Footer"),
                         Action::new("cancel").url("/navigation"),
                     )))
-                    .success_message(|context: Context| async move {
+                    .success_notification_title(|context: Context| async move {
                         Ok(format!(
                             "Sent {}",
                             context.get_string("header.note").unwrap_or_default()
                         ))
                     })
-                    .failure_message("Could not send.")
+                    .failure_notification_title("Could not send.")
                     .submit_action(|action: Action| action.disabled(state("code").is_blank()))
                     .submit_action_label("Send")
                     .schema([TextInput::new("code").required(true)]),
@@ -5405,7 +5434,7 @@ fn projects() -> Panel<User> {
                     Ok(())
                 })
             })
-            .content(|header, form, _| {
+            .content(|header, form| {
                 Schema::new((
                     header.heading("Welcome back"),
                     Section::new("").schema((
@@ -5483,7 +5512,12 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let builder = user::configure([fixture(), navigation()])
+        let panel = if name.starts_with("cases/history/") {
+            history::panel()
+        } else {
+            fixture()
+        };
+        let builder = user::configure([panel, navigation()])
             .with_routing(|routing, _| {
                 routing.web(|route| directory().register(route));
             })
@@ -5501,7 +5535,9 @@ async fn every_conformance_case_passes() {
                         .scope_using(|_| async { Ok("reader".to_owned()) }),
                 );
             });
-        let app = if name.starts_with("cases/persistence/") {
+        let app = if name.starts_with("cases/history/") {
+            history::app(builder).await.expect("history fixture")
+        } else if name.starts_with("cases/persistence/") {
             let app = builder.with_migrations(persistence::migrations()).create();
             app.scope(persistence::seed)
                 .await
@@ -5579,7 +5615,7 @@ async fn every_conformance_case_passes() {
             if step["request"]["method"] == "GET"
                 && matches!(
                     step["request"]["path"].as_str(),
-                    Some("/admin/record-updates" | "/admin/shipment")
+                    Some("/admin/record-updates" | "/admin/shipment" | "/admin/live-tasks")
                 )
             {
                 realtime_scope = response

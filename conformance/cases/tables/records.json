@@ -53,6 +53,7 @@
                                             }
                                         ],
                                         "filters": [],
+                                        "appliedFilters": {},
                                         "sort": null,
                                         "direction": "asc",
                                         "page": 1,

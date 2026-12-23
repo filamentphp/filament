@@ -15,7 +15,7 @@ it('rechecks the signed-in administrator on shared project joins and refreshes',
     ]);
     FilamentRealtime::observe(Project::class);
 
-    $admin = User::sole();
+    $admin = User::where('email', 'admin@example.com')->sole();
     $page = $this->get('/admin/projects')->assertOk()->viewData('page');
     $request = [
         'component' => 'summary',
@@ -46,7 +46,7 @@ it('rechecks the signed-in administrator on shared project joins and refreshes',
 });
 
 it('keeps workspace projects out of the shared summary and the session editor', function (): void {
-    $workspace = Project::forceCreate(['name' => 'Workspace plan', 'owner' => 'visitor', 'organization_id' => User::sole()->organizations()->firstOrFail()->id]);
+    $workspace = Project::forceCreate(['name' => 'Workspace plan', 'owner' => 'visitor', 'organization_id' => User::where('email', 'admin@example.com')->sole()->organizations()->firstOrFail()->id]);
     config(['app.shared_project' => $workspace->id]);
     $this->withSession(['project-owner' => 'visitor']);
     $this->get('/admin/projects')->assertOk()->assertDontSee('Workspace plan');
@@ -109,7 +109,41 @@ it('keeps the brief open in each organization while sharing the template catalog
     foreach (['north' => 'Harbour', 'south' => 'Orchard'] as $slug => $name) {
         $list = $this->get("/workspace/{$slug}/projects/list")->assertOk()->viewData('page')['props']['page'];
         expect(data_get($list, 'schema.0.props.records.*.cells.0.props.state'))->toBe([$name]);
+
+        $this->postJson($list['methodsUrl'], [
+            'component' => 'headerActions.create', 'method' => 'applySurface',
+            'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+                'component' => 'form', 'method' => 'submit', 'arguments' => (object) [],
+                'state' => ['name' => 'New project', 'brief.summary' => $name, 'owner' => 'forged', 'organization_id' => 99],
+            ]],
+        ])->assertOk()->assertJsonPath('result.actionSuccess.redirectUrl', url("/workspace/{$slug}/projects/list"));
+
+        $created = Project::whereRelation('organization', 'slug', $slug)->where('name', 'New project')->sole();
+        expect($created->owner)->toBe((string) User::where('email', 'admin@example.com')->sole()->id)
+            ->and($created->brief->summary)->toBe($name);
     }
+});
+
+it('limits inbox follow-ups, destinations and writes to the current workspace and owner', function (): void {
+    $user = User::sole();
+    $project = Project::forceCreate(['owner' => $user->id, 'organization_id' => $user->organizations()->where('slug', 'north')->sole()->id, 'name' => 'Harbour']);
+    $inbox = '/workspace/north/inbox';
+    $method = static fn (string $name): array => ['component' => "inbox.call-{$project->id}.{$name}", 'method' => 'action'];
+    $south = $this->get('/workspace/south/inbox')->assertOk()->assertDontSee('Harbour')->viewData('page')['props']['page']['methodsUrl'];
+    $this->get("/workspace/south/projects?project={$project->id}")->assertNotFound();
+    $this->postJson($south, $method('complete'))->assertNotFound();
+    $north = $this->get($inbox)->assertOk()->assertSee('Follow up on Harbour')->viewData('page')['props']['page']['methodsUrl'];
+    $this->postJson($north, $method('assignToMe'))->assertOk();
+    expect($project->refresh()->follow_up)->toBe('owner');
+    $this->postJson($north, $method('assignToSales'))->assertOk();
+    expect($project->refresh()->follow_up)->toBe('sales');
+    $project->forceFill(['owner' => 'other'])->save();
+    $this->get($inbox)->assertOk()->assertDontSee('Harbour');
+    $this->postJson($north, $method('complete'))->assertNotFound();
+    $project->forceFill(['owner' => $user->id])->save();
+    $this->postJson($north, $method('complete'))->assertOk();
+    expect($project->refresh()->follow_up)->toBe('completed');
+    $this->get($inbox)->assertOk()->assertDontSee('Harbour');
 });
 
 it('creates a project with owned tasks and continues editing through a server session', function (): void {
@@ -166,6 +200,8 @@ it('loads and persists an optional brief while rolling back a denied conditional
     $submit($saved, '', 'Must roll back')->assertOk()->assertJsonPath('conflict.reason', 'structure');
     $submit(loadProjectForm(), '', 'Must roll back')->assertForbidden()->assertHeader('X-Filament-Edit-Refusal', 'operation');
     expect($project->fresh()->name)->toBe('Release checklist')->and($brief->fresh()->summary)->toBe('Coordinate the January launch');
+    $this->assertDatabaseCount('filament_history', 1);
+    $this->get('/admin/projects')->assertOk()->assertSee('Release checklist')->assertDontSee('Must roll back');
     $brief->is_locked = false;
     $brief->saveOrFail();
     $submit(loadProjectForm(), '')->assertOk()->assertJsonStructure(['submitted']);

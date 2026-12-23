@@ -1,0 +1,38 @@
+{
+    "label": "New project",
+    "heading": "Create Project",
+    "submit": "Create",
+    "another": "Create & create another",
+    "notification": "Created",
+    "failure": "The record could not be created.",
+    "denied": 404,
+    "cases": [
+        {
+            "name": "",
+            "outcome": "validation",
+            "count": 0
+        },
+        {
+            "name": "Paused",
+            "outcome": "halt",
+            "message": "Check your plan.",
+            "count": 0
+        },
+        {
+            "name": "Rollback",
+            "outcome": "failure",
+            "count": 0
+        },
+        {
+            "name": "Atlas",
+            "another": true,
+            "outcome": "success",
+            "count": 1
+        },
+        {
+            "name": "Beacon",
+            "outcome": "success",
+            "count": 2
+        }
+    ]
+}

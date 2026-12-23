@@ -80,6 +80,190 @@ function setup(page) {
     })
 }
 
+test('presence sends only focus and clears indicators on disconnection and lost access', async (context) => {
+    const requests = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'project',
+                props: {
+                    state: { title: 'Private' },
+                    submitActionLabel: 'Save',
+                },
+                schema: [
+                    {
+                        type: 'presence',
+                        key: 'project.presence',
+                        props: {
+                            subscription: {
+                                channel: 'private-project',
+                                scope: 'member',
+                            },
+                        },
+                    },
+                    {
+                        type: 'text-input',
+                        key: 'project.title',
+                        props: { name: 'title', label: 'Title', type: 'text' },
+                    },
+                ],
+            },
+        ],
+        (request) => {
+            requests.push(request)
+            if (request.arguments.socketId)
+                return { result: { auth: 'member' } }
+            return {
+                result: [
+                    {
+                        name: 'Ada',
+                        fields: [{ form: 'project', path: 'title' }],
+                    },
+                ],
+            }
+        },
+        setup,
+    )
+    await page.waitForFunction(() => window.grant?.auth === 'member')
+    const signal = (event) =>
+        page.evaluate((name) => window.signal(name), event)
+    await signal('pusher:subscription_succeeded')
+    const indicator = page.locator('.fi-presence-focus')
+    await expect(indicator).toContainText('Ada')
+    const title = page.getByLabel('Title')
+    await title.fill('Unpublished')
+    await expect
+        .poll(() => requests.at(-1)?.arguments.focus)
+        .toEqual({ form: 'project', path: 'title' })
+    await title.blur()
+    await expect.poll(() => requests.at(-1)?.arguments.focus).toBeNull()
+    for (const request of requests) {
+        expect(request.method).toBe('filament:presence')
+        expect(request.state).toEqual({})
+        expect(JSON.stringify(request)).not.toMatch(/Private|Unpublished/)
+    }
+    await signal('disconnected')
+    await expect(indicator).toHaveCount(0)
+    const before = requests.length
+    await page.clock.install()
+    await title.focus()
+    await page.clock.fastForward(11000)
+    await expect(page.getByText('Presence unavailable')).toBeVisible()
+    expect(requests).toHaveLength(before)
+    await signal('pusher:subscription_succeeded')
+    await expect(indicator).toContainText('Ada')
+    await expect(page.getByText('Presence unavailable')).toHaveCount(0)
+    const tab = requests.at(-1).arguments.tab
+    await page.evaluate(() =>
+        window.dispatchEvent(
+            new PageTransitionEvent('pagehide', { persisted: true }),
+        ),
+    )
+    await expect.poll(() => requests.at(-1).arguments.leave).toBe(true)
+    expect(requests.at(-1).arguments.tab).toBe(tab)
+    await expect(indicator).toHaveCount(0)
+    await page.evaluate(() =>
+        window.dispatchEvent(
+            new PageTransitionEvent('pageshow', { persisted: true }),
+        ),
+    )
+    await expect(indicator).toContainText('Ada')
+    expect(requests.at(-1).arguments.tab).not.toBe(tab)
+    await page.route('http://filament.test/', (route) =>
+        route.fulfill({ status: 403 }),
+    )
+    await signal('filament.subject.changed')
+    await expect(page.getByText(/Ada/)).toHaveCount(0)
+    await expect(title).toHaveValue('Unpublished')
+})
+
+test('presence retries a failed channel join without a visibility change', async (context) => {
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'presence',
+                key: 'presence',
+                props: {
+                    subscription: {
+                        channel: 'private-project',
+                        scope: 'member',
+                    },
+                },
+            },
+        ],
+        (request) => ({
+            result: request.arguments.socketId
+                ? { auth: 'member' }
+                : [{ name: 'Ada', fields: [] }],
+        }),
+        async (page) => {
+            await page.clock.install()
+            await setup(page)
+            await page.addInitScript(() => {
+                const fetch = window.fetch
+                window.fetch = () => {
+                    window.fetch = fetch
+                    return Promise.resolve(new Response(null, { status: 503 }))
+                }
+            })
+        },
+    )
+    await page.waitForFunction(() => window.joinFailed)
+    await page.clock.fastForward(11000)
+    await page.waitForFunction(() => window.grant?.auth === 'member')
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect(page.getByText('Also here: Ada')).toBeVisible()
+})
+
+test('presence keeps a modal with the same form and field names separate', async (context) => {
+    const edit = modalButton('editor.edit')
+    edit.surfaces.modal.content = surfaceContent({ name: 'Second' }, [
+        surfaceField(),
+    ])
+    const [editor] = surfaceContent({ name: 'First' }, [
+        surfaceField(),
+        edit,
+    ]).schema
+    const requests = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'presence',
+                key: 'presence',
+                props: {
+                    subscription: {
+                        channel: 'private-project',
+                        scope: 'member',
+                    },
+                },
+            },
+            editor,
+        ],
+        (request) => {
+            requests.push(request.arguments.focus)
+            return {
+                result: [
+                    { name: 'Ada', fields: [{ form: 'editor', path: 'name' }] },
+                ],
+            }
+        },
+    )
+    await expect(page.locator('.fi-presence-focus')).toContainText('Ada')
+    await page.getByRole('textbox').focus()
+    await expect
+        .poll(() => requests.at(-1))
+        .toEqual({ form: 'editor', path: 'name' })
+    await page.getByRole('button', { name: 'Edit' }).click()
+    const modal = page.getByRole('dialog')
+    await modal.getByRole('textbox').focus()
+    await expect(modal.locator('.fi-presence-focus')).toHaveCount(0)
+    await expect.poll(() => requests.at(-1)).toBeNull()
+})
+
 test('a live editor keeps focus, pending clears and conflict protection through a failed read and reconnect', async (context) => {
     const schema = ['name', 'brief'].map((name) => ({
         type: 'text-input',
@@ -633,6 +817,7 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
 
     await page.evaluate(() => {
         const pending = new Map()
+        window.reading = (key) => pending.has(key)
         window.fetch = (_, options) =>
             new Promise((resolve) => {
                 pending.set(JSON.parse(options.body).component, resolve)
@@ -652,12 +837,15 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
         project('Updated', 'Alex').schema[0],
     )
     await expect(page.getByText('Alex')).toBeVisible()
+    async function startRefreshes() {
+        await page.evaluate(() => window.signal('private-owner'))
+        await page.waitForFunction(() => window.reading('project.owner'))
+        await page.evaluate(() => window.signal('private-project'))
+        await page.waitForFunction(() => window.reading('project'))
+    }
+    await startRefreshes()
     await page.evaluate(
-        (result) => {
-            window.signal('private-owner')
-            window.signal('private-project')
-            window.answer('project', result)
-        },
+        (result) => window.answer('project', result),
         project('Confidential', 'Private'),
     )
     await expect(page.getByText('Private')).toBeVisible()
@@ -668,10 +856,9 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
     await expect(page.getByText('Private')).toBeVisible()
 
     // Settle the newer parent and the superseded child before React commits either response.
+    await startRefreshes()
     await page.evaluate(
         (result) => {
-            window.signal('private-owner')
-            window.signal('private-project')
             window.signal('private-owner')
             window.answer('project', result)
             window.answer('project.owner', 404)
@@ -693,11 +880,10 @@ test('a section refresh preserves disclosure and uses the newest child snapshot'
         window.answer('project.owner', 403)
     })
     await expect(page.getByRole('status')).toContainText('no longer available')
+    await page.evaluate(() => window.signal('private-project'))
+    await page.waitForFunction(() => window.reading('project'))
     await page.evaluate(
-        (result) => {
-            window.signal('private-project')
-            window.answer('project', result)
-        },
+        (result) => window.answer('project', result),
         project('Updated', 'Jordan'),
     )
     await expect(page.getByText('Jordan')).toBeVisible()
@@ -787,6 +973,202 @@ test('a newer parent snapshot keeps the child listening after a delayed join ref
     await expect(
         page.getByText('This content is no longer available.'),
     ).toHaveCount(0)
+})
+
+test('a colleague completing an off-page task refreshes both lists during a filtered read', async (context) => {
+    let completed = false
+    const reads = []
+    function tasks(key) {
+        const pending = key === 'pending'
+        const total = pending ? (completed ? 1 : 2) : Number(completed)
+        return {
+            type: 'table',
+            key,
+            realtime: { channel: 'private-tasks', scope: key },
+            props: {
+                columns: [{ name: 'name', label: 'Task', sortable: true }],
+                records: total
+                    ? [
+                          {
+                              key: pending ? '1' : '2',
+                              cells: [
+                                  {
+                                      type: 'text-column',
+                                      props: {
+                                          state: pending ? 'Review' : 'Publish',
+                                      },
+                                  },
+                              ],
+                          },
+                      ]
+                    : [],
+                filters: pending
+                    ? [
+                          {
+                              type: 'text-input',
+                              props: {
+                                  name: 'name',
+                                  label: 'Task name',
+                                  type: 'text',
+                              },
+                          },
+                      ]
+                    : [],
+                total,
+                page: 1,
+                perPage: 1,
+                paginationPageOptions: [1],
+                sort: null,
+                direction: 'asc',
+                hasRecordUrl: false,
+            },
+        }
+    }
+    const page = await schemaPage(
+        context,
+        [tasks('pending'), tasks('completed')],
+        (request) => {
+            if (request.method === 'filament:authorizeRealtime')
+                return { result: { auth: 'signed' } }
+            reads.push(request)
+            const table = tasks(request.component)
+            return {
+                result: request.method === 'getRecords' ? table.props : table,
+            }
+        },
+        setup,
+    )
+    await page.waitForFunction(() => window.grant?.auth === 'signed')
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect.poll(() => reads.length).toBe(2)
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    const name = page.getByRole('textbox', { name: 'Task name' })
+    await filters.click()
+    await name.fill('Review')
+    let delayed
+    await page.route(
+        'http://filament.test/',
+        (route) => {
+            delayed = route
+        },
+        { times: 1 },
+    )
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await expect
+        .poll(() => delayed?.request().postDataJSON().arguments.filters)
+        .toEqual({ name: 'Review' })
+    completed = true
+    await page.evaluate(() => {
+        for (let index = 0; index < 10; index++)
+            window.signal('filament.subject.changed')
+    })
+    await expect(page.getByText('Publish', { exact: true })).toBeVisible()
+    await expect(page.getByText('Task name: Review')).toBeVisible()
+    await delayed.fulfill({
+        json: { result: { ...tasks('pending').props, total: 2 } },
+    })
+    await expect(page.getByText('Showing 1 to 1 of 1 result')).toHaveCount(2)
+    expect(
+        reads.filter(({ method }) => method === 'filament:refreshSubject'),
+    ).toHaveLength(4)
+    expect(
+        reads.find(({ method }) => method === 'getRecords').arguments.filters,
+    ).toEqual({ name: 'Review' })
+
+    await filters.click()
+    await name.fill('Unfinished')
+    await name.press('Escape')
+    const failRecords = (route) =>
+        route.request().postDataJSON().method === 'getRecords'
+            ? route.fulfill({ status: 500 })
+            : route.fallback()
+    await page.route('http://filament.test/', failRecords)
+    await page.evaluate(() => window.signal('filament.subject.changed'))
+    await expect(
+        page.getByText('This content may be out of date.'),
+    ).toBeVisible()
+    await expect(page.getByText('Review', { exact: true })).toBeVisible()
+    await page.evaluate(() => window.signal('disconnected'))
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(2)
+    for (const card of await page.locator('.fi-ta-ctn').all()) {
+        await expect(
+            card.getByRole('button', { name: 'Try again' }),
+        ).toHaveCount(1)
+    }
+    await page.unroute('http://filament.test/', failRecords)
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect(
+        page.getByText('This content may be out of date.'),
+    ).toHaveCount(0)
+    await filters.click()
+    await expect(name).toHaveValue('Unfinished')
+    await name.press('Escape')
+    await page.route('http://filament.test/login', (route) =>
+        route.fulfill({ contentType: 'text/html', body: 'Sign in' }),
+    )
+    await page.route('http://filament.test/', (route) =>
+        route.request().postDataJSON().method === 'getRecords'
+            ? route.fulfill({ status: 302, headers: { Location: '/login' } })
+            : route.fallback(),
+    )
+    await page.evaluate(() => window.signal('filament.subject.changed'))
+    await expect(page.getByRole('table')).toHaveCount(1)
+    await expect(page.getByText('Review', { exact: true })).toHaveCount(0)
+    await page.route('http://filament.test/', (route) =>
+        route.fulfill({ status: 403 }),
+    )
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect(page.getByRole('table')).toHaveCount(0)
+    await expect(
+        page.getByText('This content is no longer available.'),
+    ).toHaveCount(2)
+})
+
+test('a disconnected lazy summary keeps its last read until rejoining or losing access', async (context) => {
+    let content = 'Loaded'
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'text',
+                key: 'summary',
+                props: {},
+                lazyLoaded: { target: 'component' },
+            },
+        ],
+        ({ method }) => ({
+            result:
+                method === 'filament:authorizeRealtime'
+                    ? { auth: 'signed' }
+                    : summary(content),
+        }),
+        setup,
+    )
+    await expect(page.getByText('Loaded')).toBeVisible()
+    await page.waitForFunction(() => window.grant?.auth === 'signed')
+    await page.evaluate(() => window.signal('disconnected'))
+    const retry = page.getByRole('button', { name: 'Try again' })
+    await expect(retry).toBeVisible()
+    content = 'Read offline'
+    await retry.click()
+    await expect(page.getByText(content)).toBeVisible()
+    await expect(retry).toBeVisible()
+    content = 'Reconnected'
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect(page.getByText(content)).toBeVisible()
+    await expect(retry).toHaveCount(0)
+    let pending
+    await page.route('http://filament.test/', (route) => {
+        pending = route
+    })
+    await page.evaluate(() => window.signal('filament.subject.changed'))
+    await expect
+        .poll(() => pending?.request().postDataJSON().method)
+        .toBe('filament:refreshSubject')
+    await page.evaluate(() => window.signal('disconnected'))
+    await pending.fulfill({ status: 403 })
+    await expect(page.getByRole('status')).toContainText('no longer available')
+    await expect(retry).toHaveCount(0)
 })
 
 test('a private join and a burst of changes refresh only the latest summary', async (context) => {

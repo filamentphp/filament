@@ -13,6 +13,7 @@ use Filament\Forms\Items;
 use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Set;
 use Filament\Persistence\EditSnapshot;
+use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Record;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
@@ -102,6 +103,13 @@ class Context
     /**
      * @internal
      *
+     * @var array{schema: Schema, save: Closure(ModelPersistence, Context): void} | null
+     */
+    public ?array $actionForm = null;
+
+    /**
+     * @internal
+     *
      * @var (Closure(string, mixed): mixed) | null
      */
     public ?Closure $resolveDistinctSibling = null;
@@ -167,6 +175,19 @@ class Context
         // @phpstan-ignore filament.directQuery (This is the query factory that binds the request's tenant below.)
         $query = $instance->newQuery();
 
+        return $this->scopeToTenant($query);
+    }
+
+    /**
+     * @internal
+     *
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    public function scopeToTenant(Builder $query): Builder
+    {
         if ($this->request->attributes->has('filament.tenant')) {
             $panel = Panel::fromRequest($this->request);
             $ownership = $panel->getTenantOwnershipForModel($query->getModel()::class, $this->request);
@@ -216,6 +237,15 @@ class Context
         $context->arguments = $merge ? array_replace($this->arguments, $arguments) : $arguments;
 
         return $context;
+    }
+
+    /**
+     * @return array<string, mixed>
+     * @internal
+     */
+    public function getArguments(): array
+    {
+        return $this->arguments;
     }
 
     /** @internal */

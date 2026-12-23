@@ -67,7 +67,7 @@ fn app() -> Application {
                             .header(|header| header.heading("Create an account").without_logo())
                             .form(|fields| fields.name(|name| name.label("Full name")))
                             .submit_action_label("Join")
-                            .content(|header, form, status| (header, form.columns(2), status))
+                            .content(|header, form| (header, form.columns(2)))
                     })
                     .request_password_reset_page(|page| {
                         page.form(|fields| [fields.email.label("Account email")])
@@ -236,7 +236,7 @@ async fn the_rendered_login_form_handles_filtered_data_once_without_flashing_cre
                     .login::<User>()
                     .can_access_panel(true)
                     .login_page(|page| {
-                        page.content(move |_, form, _| {
+                        page.content(move |_, form| {
                             let recorded = Arc::clone(&recorded);
                             [Section::new("").key("card").schema([form
                                 .key("entry")
@@ -469,7 +469,7 @@ async fn custom_registration_and_password_handlers_replace_the_operations_and_su
             .await
             .assert_redirect_to(destination)
             .assert_guest()
-            .assert_session_missing("filament.team.status");
+            .assert_session_missing("filament.notifications");
         let mut values = submissions.lock().expect("submissions");
         assert_eq!(*values, [expected]);
         values.clear();
@@ -590,13 +590,12 @@ async fn plain_account_submissions_target_the_default_form_and_siblings_accept_m
     let app = configure()
         .with_providers(|providers| {
             let panel = |name| Panel::new(name).login::<User>().can_access_panel(true);
-            providers
-                .add(panel("missing").login_page(|page| page.content(|header, _, _| [header])));
+            providers.add(panel("missing").login_page(|page| page.content(|header, _| [header])));
             providers.add(panel("hidden").login_page(|page| {
-                page.content(|_, form, _| [Section::new("").hidden(true).schema([form])])
+                page.content(|_, form| [Section::new("").hidden(true).schema([form])])
             }));
             providers.add(panel("multiple").login_page(|page| {
-                page.content(|_, form, _| {
+                page.content(|_, form| {
                     [
                         form,
                         Form::new("other").schema([TextInput::new("code").required(true)]),
@@ -604,7 +603,7 @@ async fn plain_account_submissions_target_the_default_form_and_siblings_accept_m
                 })
             }));
             providers.add(panel("disabled").login_page(|page| {
-                page.content(|_, form, _| [Section::new("").disabled(true).schema([form])])
+                page.content(|_, form| [Section::new("").disabled(true).schema([form])])
             }));
         })
         .create();
@@ -653,7 +652,7 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
                 panel("staff")
                     .requires_email_verification(|user: &User| user.name == "Asha")
                     .email_verification_page(|page| {
-                        page.content(move |_, resend, _| {
+                        page.content(move |_, resend| {
                             (
                                 resend.label("Send again"),
                                 handle(
@@ -696,7 +695,7 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
         .json(json!({"component": "resend", "method": "action"}))
         .await
         .assert_ok()
-        .assert_session_missing("filament.team.status");
+        .assert_session_missing("filament.notifications");
     let staff = "/staff/email-verification/prompt";
     get("/staff/dashboard").await.assert_redirect_to(staff);
     post(staff).json(json!({})).await.assert_invalid(&["code"]);
@@ -705,7 +704,7 @@ async fn optional_verification_still_sends_links_and_each_panel_checks_its_own_r
         .json(json!({"code": "harbour"}))
         .await
         .assert_redirect_to(staff)
-        .assert_session_missing("filament.staff.status");
+        .assert_session_missing("filament.notifications");
     assert_eq!(
         *submissions.lock().expect("submissions"),
         [json!({"code": "harbour"})]
@@ -885,9 +884,7 @@ async fn account_schemas_use_the_final_panel_path_and_keep_independent_page_sett
             "page.schema.0.schema.0.schema.1.schema.3.schema.0.props.icon",
             "heroicon-arrow-right",
         )
-        .equals("page.schema.0.schema.0.schema.2.type", "text")
-        .equals("page.schema.0.schema.0.schema.2.hidden", true)
-        .equals("page.schema.0.schema.0.schema.2.props", json!({}))
+        .missing("page.schema.0.schema.0.schema.2")
         .equals(
             "page.schema.0.schema.0.schema.0.schema.1.props.url",
             "/work/register",
@@ -918,8 +915,7 @@ async fn account_schemas_use_the_final_panel_path_and_keep_independent_page_sett
         .equals("page.schema.1.schema.0.props.maxLength", 255)
         .equals("page.schema.1.schema.1.props.maxLength", 255)
         .equals("page.schema.1.schema.3.props.autocomplete", "new-password")
-        .equals("page.schema.2.type", "text")
-        .equals("page.schema.2.hidden", true);
+        .missing("page.schema.2");
     app.get("/work/password-reset/request")
         .await
         .assert_inertia()
@@ -1160,25 +1156,35 @@ async fn access_is_checked_before_login_and_on_each_request_including_uploads() 
 }
 
 #[laravel::test]
-async fn login_limits_are_shared_by_address_and_ip_across_panels() {
+async fn login_limits_are_shared_by_address_and_ip_network_across_panels() {
     let app = app();
+    let network: [u16; 8] = [0x2001, 0xdb8, 0, 0, 0, 0, 0, 1];
     for _ in 0..6 {
         app.post("/work/login")
+            .with_ip(network)
             .json(json!({"email": "asha@example.com"}))
             .await
             .assert_unprocessable();
     }
     app.post("/staff/login")
+        .with_ip([0x2001, 0xdb8, 0, 0, 0, 0, 0, 0xffff])
         .json(json!({"email": "Asha@example.com"}))
         .await
         .assert_too_many_requests();
     app.post("/staff/login")
+        .with_ip([0x2001, 0xdb8, 0, 1, 0, 0, 0, 1])
+        .json(json!({"email": "asha@example.com"}))
+        .await
+        .assert_unprocessable();
+    app.post("/staff/login")
+        .with_ip(network)
         .header("X-Inertia", "true")
         .from("/staff/login")
         .form([("email", "asha@example.com")])
         .await
         .assert_redirect_back_with_errors(&["rateLimit"]);
     app.post("/staff/login")
+        .with_ip(network)
         .json(json!({"email": "ben@example.com"}))
         .await
         .assert_unprocessable();
@@ -1203,20 +1209,19 @@ async fn reset_links_use_the_originating_panel_and_check_access_before_sending_a
         .form([("email", email)])
         .await;
     sent.assert_redirect_to("/work/password-reset/request");
+    assert_eq!(
+        common::popups(&app, &sent, "/work/password-reset/request").await,
+        json!([{
+            "title": "We have emailed your password reset link.",
+            "body": "If your account doesn't exist, you will not receive the email.",
+            "status": "success",
+        }])
+    );
     app.get("/work/password-reset/request")
         .with_cookies_from(&sent)
         .await
         .assert_inertia()
-        .missing("page.status")
-        .equals("page.schema.0.schema.0.schema.2.type", "text")
-        .equals(
-            "page.schema.0.schema.0.schema.2.props.extraAttributes.role",
-            "status",
-        )
-        .equals(
-            "page.schema.0.schema.0.schema.2.props.content",
-            "If your account exists, we’ve emailed you a password reset link.",
-        );
+        .missing("page.schema.0.schema.0.schema.2");
     let messages = mail.queued::<ResetPasswordEmail>();
     assert_eq!(messages.len(), 1);
     let link = messages[0].mailable();
@@ -1256,12 +1261,15 @@ async fn reset_links_use_the_originating_panel_and_check_access_before_sending_a
         .json(input.clone())
         .await
         .assert_forbidden();
-    app.post("/work/password-reset/reset")
+    let reset = app
+        .post("/work/password-reset/reset")
         .json(input.clone())
-        .await
-        .assert_redirect_to("/work/login")
-        .assert_session_has("filament.projects.status", "Your password has been reset.")
-        .assert_guest();
+        .await;
+    reset.assert_redirect_to("/work/login").assert_guest();
+    assert_eq!(
+        common::notified(&app, &reset, "/work/login").await,
+        ["success: Your password has been reset."]
+    );
     app.post("/work/password-reset/reset")
         .json(input)
         .await

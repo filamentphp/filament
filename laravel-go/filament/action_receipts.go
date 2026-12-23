@@ -104,16 +104,52 @@ func lookupReceipt(ctx context.Context, key string) (storedReceipt, error) {
 	return db.Table(receiptsTable).WhereEq("request_key", key).First[storedReceipt](db.Writer(ctx))
 }
 
-func acceptedIdentity(ctx context.Context, id string) (receiptIdentity, error) {
+// ActionReceiptIdentity is the original request behind accepted work, not the worker's principal.
+// Types are model table names. Panel, TenantType, TenantID and Target are "" when absent.
+type ActionReceiptIdentity struct {
+	RequesterType, RequesterID string
+	Panel                      string
+	TenantType, TenantID       string
+	Resource, Action, Target   string
+}
+
+// AcceptedActionIdentity returns the original requester and target of accepted work.
+// It returns nil without an error if the ID has no accepted receipt.
+func AcceptedActionIdentity(ctx context.Context, id string) (*ActionReceiptIdentity, error) {
 	// tenantquery:allow db.Table: Workers restore the verified scope from the server-issued ID only.
 	encoded, err := db.Table(receiptsTable).WhereEq("id", id).WhereEq("outcome", "accepted").Value[string](db.Writer(ctx), "identity")
-	if err != nil {
-		return receiptIdentity{}, err
+	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
+		return nil, nil
 	}
-	var identity receiptIdentity
-	err = json.Unmarshal([]byte(encoded), &identity)
+	if err != nil {
+		return nil, err
+	}
+	var stored receiptIdentity
+	if err := json.Unmarshal([]byte(encoded), &stored); err != nil {
+		return nil, err
+	}
+	identity := ActionReceiptIdentity{
+		RequesterType: stored.Scope.RequesterType, RequesterID: stored.Scope.Requester, Panel: stored.Scope.Panel,
+		TenantType: stored.Scope.TenantType, TenantID: stored.Scope.Tenant, Resource: stored.Resource, Action: stored.Action,
+	}
+	if stored.Target != nil {
+		identity.Target = *stored.Target
+	}
 
-	return identity, err
+	return &identity, nil
+}
+
+func insertReceipt(ctx context.Context, id, key, fingerprint string, identity receiptIdentity, initial string) error {
+	encoded, err := json.Marshal(identity)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	// tenantquery:allow db.Table: The unique request key includes requester, panel and verified tenant.
+	return db.Table(receiptsTable).Insert(ctx, db.Values{
+		"id": id, "request_key": key, "identity": string(encoded), "fingerprint": fingerprint,
+		"outcome": initial, "created_at": now, "updated_at": now,
+	})
 }
 
 func claimReceipt(ctx context.Context, key string, identity receiptIdentity, input any, initial string, missing bool) (storedReceipt, bool, error) {
@@ -125,17 +161,8 @@ func claimReceipt(ctx context.Context, key string, identity receiptIdentity, inp
 		return storedReceipt{}, false, err
 	}
 	if !missing {
-		encoded, err := json.Marshal(identity)
-		if err != nil {
-			return storedReceipt{}, false, err
-		}
 		id := str.UUID()
-		now := time.Now()
-		// tenantquery:allow db.Table: The unique scoped key must commit before any hook or provider call.
-		err = db.Table(receiptsTable).Insert(ctx, db.Values{
-			"id": id, "request_key": key, "identity": string(encoded), "fingerprint": fingerprint,
-			"outcome": initial, "created_at": now, "updated_at": now,
-		})
+		err = insertReceipt(ctx, id, key, fingerprint, identity, initial)
 		if err == nil {
 			return storedReceipt{ID: id, Outcome: initial}, true, nil
 		}
@@ -154,9 +181,29 @@ func claimReceipt(ctx context.Context, key string, identity receiptIdentity, inp
 	return row, false, nil
 }
 
+// CompleteActionReceipt records a successful job if it is still accepted.
+func CompleteActionReceipt(ctx context.Context, id string, data map[string]any) (bool, error) {
+	return settleReceipt(ctx, id, "accepted", "success", data, "")
+}
+
+// FailActionReceipt records a confirmed failure, not an uncertain delivery.
+func FailActionReceipt(ctx context.Context, id string, data map[string]any) (bool, error) {
+	return settleReceipt(ctx, id, "accepted", "failure", data, "")
+}
+
+// PartialSuccessActionReceipt records the results of a partially completed job.
+func PartialSuccessActionReceipt(ctx context.Context, id string, data map[string]any) (bool, error) {
+	return settleReceipt(ctx, id, "accepted", "partialSuccess", data, "")
+}
+
+// MarkActionReceiptUnknown leaves uncertain work for reconciliation with ResolveActionReceipt.
+func MarkActionReceiptUnknown(ctx context.Context, id string) (bool, error) {
+	return settleReceipt(ctx, id, "accepted", "unknown", nil, "")
+}
+
 func settleReceipt(ctx context.Context, id, from, outcome string, data map[string]any, evidence string) (bool, error) {
 	switch outcome {
-	case "success", "failure", "partialSuccess", "halt", "cancel":
+	case "success", "failure", "partialSuccess", "halt", "cancel", "accepted", "unknown":
 	default:
 		return false, errors.New("filament: invalid final action outcome")
 	}

@@ -129,6 +129,50 @@ The entry's callbacks receive the post as `$subject` and the user as `$parentSub
 
 A repeater's items inherit the surrounding subject, so bind a subject on the item schema to display a different one per item. In a [relationship repeater](../forms/persistence), each saved item's subject is its related record, and a new item may have none. Item keys and form values come from the browser, so they don't prove access.
 
+## Reading a resource record
+
+Pass `getRecordSubject()` to `subject()` to use the registered resource's record access checks. Declare the [relationship](../tables/overview#displaying-data-from-relationships) and its readable attributes on the resource:
+
+```php
+use App\Models\Project;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Resources\Attribute;
+use Filament\Resources\Resource;
+use Filament\Schema;
+
+$projects = Resource::make(Project::class)
+    ->relationships(['owner'])
+    ->attributes([
+        Attribute::make('owner.name'),
+        Attribute::make('owner.email'),
+    ]);
+
+Schema::make()
+    ->subject($projects->getRecordSubject(1))
+    ->components([
+        TextEntry::make('owner.name'),
+        TextEntry::make('owner.email'),
+    ]);
+```
+
+The entries share one owner lookup. A lazy-loaded section waits until you request it before reading the record.
+
+### Loading attributes for a calculation
+
+Use `requires()` to select the readable attributes a calculation needs. For example, allow `budget` on the resource and display only whether the project has funding:
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+TextEntry::make('funded')
+    ->requires(['budget'])
+    ->state(static fn (array $subject): ?bool => isset($subject['budget']) ? $subject['budget'] > 0 : null);
+```
+
+<DynamicSetting language="php" methods="requires()" expressions="none" />
+
+Without `requires()`, a state callback receives all readable attributes. Use `requires(null)` to restore that behavior.
+
 ## Reusing a value in callbacks
 
 `getState($context)` calculates an entry's value in the current scope, including its default. Here other callbacks use it to hide an unassigned plan and add support instructions:

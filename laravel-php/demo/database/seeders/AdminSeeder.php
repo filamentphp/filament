@@ -43,8 +43,15 @@ class AdminSeeder extends Seeder
             ]);
         }
 
+        User::firstOrCreate(['email' => 'colleague@example.com'], [
+            'name' => 'Demo Colleague',
+            'email_verified_at' => now(),
+            'password' => Hash::make('password'),
+            'is_admin' => true,
+        ]);
+
         foreach ($slugs as $slug) {
-            $user->organizations()->firstOrCreate(['slug' => $slug]);
+            $user->organizations()->firstOrCreate(['slug' => $slug], ['name' => ucfirst($slug)]);
         }
 
         foreach (['Product launch', 'Design review', 'Team retreat'] as $name) {

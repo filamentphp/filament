@@ -11,11 +11,11 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use super::handle::UiHandler;
-use super::receipts::{Attempt, Claim, RECEIPT_ID, Target, settle, valid_id};
-use super::{Action, ActionHandle, ActionReceipt};
+use super::receipts::{Attempt, Claim, Pending, Target, settle, valid_id};
+use super::{Action, ActionHandle, ActionReceipt, ActionReceipts};
 use crate::Context;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
-use crate::resources::{MEDIA_TYPE, Resource};
+use crate::resources::{MEDIA_TYPE, RecordCheck, Resource};
 use crate::schemas::Inner;
 use crate::tables::ResolveAccess;
 use crate::tree::lock;
@@ -341,25 +341,12 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                 Box::pin(async move {
                     let request = context.request();
                     let access = resolve(context).await?;
-                    let respond = |mut receipt: ActionReceipt| {
-                        resource.filter_api_result(&mut receipt.data)?;
-                        let mut meta = json!({"outcome":receipt.outcome});
-                        if !receipt.data.is_empty() {
-                            meta["result"] = Value::Object(receipt.data);
-                        }
-                        Ok(response(200, json!({"meta":meta})))
-                    };
+                    let respond = |receipt| receipt_response(resource, context, receipt);
                     if let Some(id) = request.route("requestId") {
                         if !valid_id(id) || request.uri().query().is_some() {
                             return Err(laravel::abort(400));
                         }
-                        let attempt = Attempt::new(
-                            resource,
-                            &*access,
-                            Target::Record(action.guard()?),
-                            action.name(),
-                            id,
-                        )?;
+                        let attempt = api_attempt(resource, &access, action, id)?;
                         return respond(attempt.read(None).await?);
                     }
                     let key: M::Key = request.route_as("key")?;
@@ -368,23 +355,24 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                         identifier,
                         request_id,
                     } = document(context, action.retryable)?;
-                    let claim = if let Some(request_id) = &request_id {
-                        let mut attempt = Attempt::new(
-                            resource,
-                            &*access,
-                            Target::Record(action.guard()?),
-                            action.name(),
-                            request_id,
-                        )?
-                        .with_identifier(identifier.as_deref());
-                        attempt.api = true;
+                    let pending = if let Some(request_id) = &request_id {
+                        let attempt = api_attempt(resource, &access, action, request_id)?
+                            .with_identifier(identifier.as_deref());
                         match attempt
                             .claim(Some(key.clone()), Value::Object(input.clone()))
                             .await?
                         {
                             Claim::Replay(receipt) => return respond(receipt),
-                            Claim::New(id) => Some((attempt, id)),
+                            Claim::New(pending) => Some(pending),
                         }
+                    } else if action.result_guard.is_some() {
+                        let scope = (action.guard::<A, M>()?.deferred_scope)(&access);
+                        Some(Pending::fresh(
+                            &resource.slug,
+                            action.name(),
+                            &serde_json::to_value(&key)?,
+                            scope,
+                        ))
                     } else {
                         None
                     };
@@ -393,34 +381,46 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                         .action_transaction(
                             &access,
                             key,
-                            action.requires_read_identifier,
-                            identifier.as_deref(),
+                            RecordCheck {
+                                required: action.requires_read_identifier,
+                                identifier: identifier.as_deref(),
+                                lock: action.requires_record_lock,
+                            },
                             None,
                             async |model| {
                                 let bound = context.for_record(Some(model.clone()));
                                 let input = api.validate(bound, form.as_ref(), input).await?;
                                 started = true;
                                 let run = handler.invoke(&access, (model,), input);
-                                RECEIPT_ID
-                                    .scope(claim.as_ref().map(|(_, id)| id.clone()), run)
-                                    .await
+                                Pending::run(pending.as_ref(), run).await
                             },
                         )
                         .await;
-                    let Some((attempt, id)) = claim else {
+                    let Some(pending) = pending else {
                         return api.respond(context, result);
                     };
-                    let result = match result {
-                        Err(error) if started => return Ok(unknown(error)),
-                        Err(error) => {
-                            settle(&id, "unknown", "failure", &Map::new(), None).await?;
-                            return api.respond(context, Err(error));
+                    if pending.accepted() {
+                        if let Err(error) = result {
+                            ActionReceipts::unknown(pending.id()).await?;
+                            return Ok(unknown(error));
                         }
-                        Ok(result) => result,
-                    };
-                    if let Err(error) = api.settle_result(context, action, &id, result).await {
-                        return Ok(unknown(error));
+                    } else if action.retryable {
+                        let id = pending.id();
+                        let result = match result {
+                            Err(error) if started => return Ok(unknown(error)),
+                            Err(error) => {
+                                settle(id, "unknown", "failure", &Map::new(), None).await?;
+                                return api.respond(context, Err(error));
+                            }
+                            Ok(result) => result,
+                        };
+                        if let Err(error) = api.settle_result(context, action, id, result).await {
+                            return Ok(unknown(error));
+                        }
+                    } else {
+                        return api.respond(context, result);
                     }
+                    let attempt = api_attempt(resource, &access, action, pending.request_id())?;
                     respond(attempt.read(None).await?)
                 })
             });
@@ -428,6 +428,23 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
         });
         self
     }
+}
+
+fn api_attempt<'a, A: Sync + 'static, M: Model + Serialize>(
+    resource: &'a Resource<M, A>,
+    access: &'a A,
+    action: &'a Action,
+    request_id: &'a str,
+) -> laravel::Result<Attempt<'a, A, M>> {
+    let mut attempt = Attempt::new(
+        resource,
+        access,
+        Target::Record(action.guard()?),
+        action.name(),
+        request_id,
+    )?;
+    attempt.api = true;
+    Ok(attempt)
 }
 
 struct Document {
@@ -477,6 +494,25 @@ fn document(context: &Context, retryable: bool) -> laravel::Result<Document> {
 
 #[derive(Clone)]
 pub(crate) struct ActionResponse;
+
+fn receipt_response<M: Model + Serialize, A: Send + Sync + 'static>(
+    resource: &Resource<M, A>,
+    context: &Context,
+    mut receipt: ActionReceipt,
+) -> laravel::Result<Response> {
+    if receipt.outcome == "accepted" && context.request().route("requestId").is_none() {
+        return Ok(response(
+            202,
+            json!({"meta":{"outcome":"accepted", "requestId":receipt.id}}),
+        ));
+    }
+    resource.filter_api_result(&mut receipt.data)?;
+    let mut meta = json!({"outcome":receipt.outcome});
+    if !receipt.data.is_empty() {
+        meta["result"] = Value::Object(receipt.data);
+    }
+    Ok(response(200, json!({"meta":meta})))
+}
 
 fn response(status: u16, body: Value) -> Response {
     let mut response = Json(body)

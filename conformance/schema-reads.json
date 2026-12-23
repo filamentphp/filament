@@ -1,0 +1,51 @@
+{
+    "organizations": [
+        { "id": 7, "name": "North", "email": "north@example.com" },
+        { "id": 9, "name": "South", "email": "south@example.com" }
+    ],
+    "tasks": [
+        { "id": 7, "project_id": 1 },
+        { "id": 8, "project_id": 1 },
+        { "id": 9, "project_id": 2 }
+    ],
+    "pages": [
+        {
+            "size": 2,
+            "organization": true,
+            "tasks": true,
+            "first": ["Oak", "North", 2]
+        },
+        {
+            "size": 2,
+            "organization": false,
+            "tasks": true,
+            "first": ["Oak", 2]
+        },
+        {
+            "size": 2,
+            "organization": true,
+            "tasks": false,
+            "first": ["Oak", "North"]
+        },
+        { "size": 2, "organization": false, "tasks": false, "first": ["Oak"] },
+        {
+            "size": 100,
+            "organization": true,
+            "tasks": true,
+            "first": ["Oak", "North", 2]
+        },
+        {
+            "size": 100,
+            "organization": false,
+            "tasks": true,
+            "first": ["Oak", 2]
+        },
+        {
+            "size": 100,
+            "organization": true,
+            "tasks": false,
+            "first": ["Oak", "North"]
+        },
+        { "size": 100, "organization": false, "tasks": false, "first": ["Oak"] }
+    ]
+}

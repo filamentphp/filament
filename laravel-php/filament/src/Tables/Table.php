@@ -10,12 +10,14 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Attribute;
 use Filament\Resources\Concerns\ReadsModels;
+use Filament\Resources\Filters\BaseFilter;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
+use Filament\Resources\Resource;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Method;
@@ -42,6 +44,10 @@ class Table extends Component
     protected ?array $tableColumns = null;
 
     protected ?RecordList $defaults = null;
+
+    private ?string $listName = null;
+
+    private ?string $resourceSlug = null;
 
     protected bool $isPaginated = false;
 
@@ -98,11 +104,19 @@ class Table extends Component
     }
 
     /** @internal */
-    public function listDefaults(RecordList $list): static
+    public function listDefaults(RecordList $list, string $resourceSlug, ?string $name = null): static
     {
         $this->defaults = $list;
+        $this->resourceSlug = $resourceSlug;
+        $this->listName = $name;
 
         return $this;
+    }
+
+    /** @internal */
+    public function getResourceSlug(): ?string
+    {
+        return $this->resourceSlug;
     }
 
     /** @param Builder<covariant Model> | Closure | null $query */
@@ -146,7 +160,7 @@ class Table extends Component
         return $this->tableColumns;
     }
 
-    /** @param list<Filter> | Closure $filters */
+    /** @param list<BaseFilter> | Closure $filters */
     public function filters(array | Closure $filters): static
     {
         ($this->defaults ??= RecordList::make())->filters($filters);
@@ -318,7 +332,13 @@ class Table extends Component
         }
 
         try {
-            [$rows, $total, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage);
+            $useDefaults = ! array_key_exists('filters', $arguments);
+            [$rows, $total, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults);
+
+            if (! $opening && ($page > 1) && ($rows === []) && ($page > ($lastPage = max(1, (int) ceil($total / $selection->perPage))))) {
+                $page = $lastPage;
+                [$rows, $total, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults);
+            }
         } catch (InvalidSelection $exception) {
             throw ValidationException::withMessages(['arguments.' . $exception->field => $exception->getMessage()]);
         }
@@ -339,7 +359,7 @@ class Table extends Component
                 abort(404);
             }
 
-            $destination = $context->evaluate($url, $this, ['record' => $records[$key]]);
+            $destination = $context->evaluate($url, $this, ['record' => $selection->recordFor($records[$key])]);
 
             if (! is_string($destination) || ($destination === '')) {
                 abort(404);
@@ -362,9 +382,9 @@ class Table extends Component
             ], $columns),
             'records' => array_map(static fn (Record $record): array => [
                 'key' => (string) $record->key,
-                'cells' => array_map(static fn (Column $column): array => $column->render($context, $record), $columns),
+                'cells' => array_map(static fn (Column $column): array => $column->render($context, $selection->recordFor($record, $column->getName())), $columns),
             ], array_values($records)),
-            'filters' => $this->renderFilters($context, $selection),
+            ...$this->renderFilters($context, $selection),
             'sort' => $sort, 'direction' => $direction, 'page' => $page, 'perPage' => $selection->perPage,
             'paginationPageOptions' => (($this->records !== null) && ! $this->isPaginated) ? [] : $selection->pageOptions,
             'total' => $total,
@@ -376,25 +396,87 @@ class Table extends Component
      * @param  array<string, mixed>  $filters
      * @return array{list<Record>, int, ListSelection}
      */
-    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage): array
+    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, bool $useDefaults): array
     {
         $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
 
         if ($this->query !== null) {
             $source = $context->evaluate($this->query, $this);
+            $resource = null;
+            $registeredTable = null;
+            $registeredList = null;
+
+            if ($source instanceof Resource) {
+                $resource = $source;
+                $resource->authorizeViewAny();
+                [$registeredTable, $registeredList] = $resource->resolveTableList($this->listName);
+                $source = $resource->scopedQuery($registeredList);
+            }
 
             if (! $source instanceof Builder) {
                 throw new LogicException('A table query must return an Eloquent builder.');
             }
 
             $query = $this->modelQuery(clone $source);
-            $attributes = $this->visibleAttributes($query->getModel(), $this->getBoundAttributes());
+            $bound = $this->getBoundAttributes();
+            $requested = $bound;
+            $requirements = [];
+            $aggregates = [];
 
-            if ($list->getOnly() !== null) {
-                $attributes = array_intersect_key($attributes, array_flip($list->getOnly()));
+            foreach ($opening ? [] : ($this->getColumns() ?? []) as $column) {
+                $paths = $column->getRequiredAttributes($context) ?? [];
+
+                if ($column->readsRelationship()) {
+                    $paths[] = $column->getName();
+                }
+
+                if (($aggregate = $column->getAggregate($context)) !== null) {
+                    $aggregates[$column->getName()] = $aggregate;
+                    $paths[] = $column->getName();
+                }
+
+                foreach ($paths as $name) {
+                    $requirements[$column->getName()][$name] = true;
+                    $requested[$name] ??= Attribute::make($name);
+                }
             }
-            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns());
-            $results = $this->paginateQuery($query, $selection, $page, validateInput: true);
+
+            $readable = $registeredTable !== null
+                ? $resource->readableTableAttributes($query->getModel(), $registeredTable, $requested, $aggregates)
+                : $this->visibleAttributes($query->getModel(), $requested);
+
+            if ($registeredList?->hasExplicitOnly() && ($only = $registeredList->getOnly()) !== null) {
+                $readable = array_intersect_key($readable, array_flip($only));
+            }
+
+            $attributes = array_intersect_key($readable, $bound);
+
+            if (($only = $list->getOnly()) !== null) {
+                $attributes = array_intersect_key($attributes, array_flip($only));
+            }
+
+            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults);
+            $selection->columnInputs = $requirements;
+            $inputs = clone $selection;
+            $inputs->attributes += array_diff_key($readable, $bound);
+            $inputs->aggregates = array_intersect_key($aggregates, $inputs->attributes);
+            $relationships = null;
+
+            foreach ($inputs->attributes as $name => $attribute) {
+                $relationship = $inputs->aggregates[$name][1] ?? (str_contains($name, '.') ? strrchr($name, '.', true) : null);
+
+                if ($relationship === null) {
+                    continue;
+                }
+
+                $relationships ??= $resource?->getRelationships() ?? [];
+
+                if (! in_array($relationship, $relationships, true)) {
+                    unset($inputs->attributes[$name], $inputs->aggregates[$name]);
+                }
+            }
+
+            $results = $this->paginateQuery($query, $inputs, $page, validateInput: true);
 
             return [array_values($results->items()), $results->total(), $selection];
         }
@@ -406,7 +488,7 @@ class Table extends Component
             $list->paginated([10]);
         }
 
-        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns());
+        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults);
         $results = $context->evaluate($this->records, $this, [
             'filters' => $selection->values,
             'sort' => [$selection->sort, $selection->direction],
@@ -442,21 +524,42 @@ class Table extends Component
         return [$rows, $results instanceof LengthAwarePaginator ? $results->total() : count($rows), $selection];
     }
 
-    /** @return list<array<string, mixed>> */
+    /** @return array<string, mixed> */
     private function renderFilters(Context $context, ListSelection $selection): array
     {
-        if ($selection->filters === []) {
-            return [];
-        }
-
         $fields = [];
+        $indicators = [];
 
-        foreach ($selection->filters as $filter) {
-            $fields[] = $filter instanceof SelectFilter
-                ? Select::make($filter->getName())->placeholder('All')->options($filter->getOptions())
-                : TextInput::make($filter->getName());
+        foreach ($selection->filters as $name => $filter) {
+            if ($filter instanceof Filter) {
+                $value = $selection->values[$name] ?? null;
+                if ($value !== null) {
+                    foreach ($filter->getIndicators(is_array($value) ? $value : ['isActive' => $value]) as $indicator) {
+                        $indicators[] = [
+                            'filter' => $name, 'label' => $indicator->getLabel(), 'removable' => $indicator->isRemovable(),
+                            'removeField' => $indicator->getRemoveField(), 'color' => $indicator->getColor(),
+                        ];
+                    }
+                }
+
+                if ($filter->hasForm()) {
+                    continue;
+                }
+            }
+
+            $fields[] = match (true) {
+                $filter instanceof Filter => $filter->getFormField(),
+                $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder('All')->options($filter->getOptions()),
+                default => TextInput::make($filter->getName()),
+            };
         }
 
-        return Form::make('filters')->submitAction(false)->schema($fields)->render($context->forSurface(), 'filters')['schema'];
+        return [
+            'filters' => $fields === [] ? [] : Form::make('filters')->submitAction(false)->schema($fields)->render($context->forSurface(), 'filters')['schema'],
+            'appliedFilters' => (object) $selection->appliedFilters,
+            ...$selection->filterDrafts === [] ? [] : ['filterDrafts' => (object) $selection->filterDrafts],
+            ...$selection->filterForms === [] ? [] : ['filterForms' => (object) $selection->filterForms],
+            ...$indicators === [] ? [] : ['filterIndicators' => $indicators],
+        ];
     }
 }

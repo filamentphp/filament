@@ -76,7 +76,13 @@ func (h *recordHandler[T, Input, Result]) RunBulk(ctx context.Context, resource 
 					return zero, err
 				}
 
-				return h.call(ctx, &record, input)
+				var synchronous receiptBinding[Input, Result]
+
+				return synchronous.invoke(ctx, nil, "", func(ctx context.Context) (Result, error) {
+					ctx = context.WithValue(ctx, receiptIDKey{}, "")
+
+					return h.call(context.WithValue(ctx, acceptanceKey{}, &actionAcceptance{bulk: true}), &record, input)
+				})
 			})
 			result.Status = bulkStatus(err)
 			if result.Status == "unknown" {

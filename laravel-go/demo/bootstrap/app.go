@@ -1,7 +1,10 @@
 package bootstrap
 
 import (
+	"context"
+
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/history"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
@@ -28,6 +31,7 @@ import (
 func Options() laravel.Options {
 	documents := pages.Documents()
 	projects := filament.NewPage("projects")
+	projectResource := admin.ProjectResource()
 	workspaces := workspace.Panel()
 	updates := realtime.New()
 
@@ -41,11 +45,15 @@ func Options() laravel.Options {
 			if shared > 0 {
 				updates.Observe[models.Project]()
 			}
-			projects.Content(pages.Projects(shared))
+			projects.Content(pages.Projects(shared, projectResource))
 		},
 		Packages: []laravel.Package{
 			updates,
-			admin.Panel(documents, projects),
+			history.New().Observe(history.NewTracking[models.Project]().Fields("name").
+				When(func(_ context.Context, project *models.Project) (bool, error) {
+					return project.OrganizationID == nil, nil
+				})),
+			admin.Panel(documents, projects, projectResource),
 			apppanel.Panel(workspaces),
 			workspaces,
 			account.Panel(),

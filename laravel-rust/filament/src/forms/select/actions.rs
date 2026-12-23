@@ -10,6 +10,8 @@ use serde_json::{Map, Value};
 use super::{MAX_LABELS, Select, enabled_labels};
 use crate::actions::Action;
 use crate::forms::{CallbackFuture, Field, Form};
+#[cfg(feature = "database")]
+use crate::persistence::model::ActionForm;
 use crate::props::Prop;
 use crate::schemas::{ComponentSchema, Method, Modal};
 use crate::{Color, Context, Schema};
@@ -17,6 +19,25 @@ use crate::{Color, Context, Schema};
 type Customize<V> = Arc<dyn Fn(Context, Action, V) -> CallbackFuture<Action> + Send + Sync>;
 type Fill = Arc<dyn Fn(Context, String) -> CallbackFuture<Value> + Send + Sync>;
 type Update = Arc<dyn Fn(String) -> Method + Send + Sync>;
+
+#[cfg(feature = "database")]
+fn retain_form<V: Send + 'static>(
+    form: Arc<ActionForm>,
+    customize: Option<Customize<V>>,
+) -> Customize<V> {
+    Arc::new(move |context, action, value| {
+        let form = form.clone();
+        let customize = customize.clone();
+        Box::pin(async move {
+            let mut action = match customize {
+                Some(customize) => customize(context, action, value).await?,
+                None => action,
+            };
+            action.form_persistence = Some(form);
+            Ok(action)
+        })
+    })
+}
 
 /// A closure that customizes a select's option action. Accepts `|action: Action| ...`
 /// or an async closure receiving the context, action and optionally the selected value.
@@ -338,7 +359,13 @@ impl Select {
             "suffixActions",
             Prop::from(move |context: Context| {
                 let select = Arc::clone(&select);
-                async move { select.option_actions(&context).await }
+                async move {
+                    #[cfg(feature = "database")]
+                    if select.has_association() {
+                        return select.relationship_actions(&context).await;
+                    }
+                    select.option_actions(&context).await
+                }
             }),
         );
 
@@ -363,6 +390,65 @@ impl Select {
             Value::String(text) if text.is_empty() => Value::Null,
             value => value,
         }
+    }
+
+    #[cfg(feature = "database")]
+    async fn relationship_actions(self: &Arc<Self>, context: &Context) -> laravel::Result<Schema> {
+        let association = self
+            .field
+            .association
+            .as_ref()
+            .expect("relationship actions");
+        let manage = association.manage();
+        let mut select = (**self).clone();
+        if select.actions.create_form.is_some() && select.actions.create.is_none() {
+            let form = Arc::new(ActionForm::default());
+            let source = Arc::clone(self);
+            let schema = Arc::clone(&form);
+            select = select.create_option_using(move |context, data| {
+                manage(
+                    Arc::clone(&source),
+                    context,
+                    Arc::clone(&schema),
+                    None,
+                    Some(data),
+                )
+            });
+            select.actions.create_action = Some(retain_form(form, select.actions.create_action));
+        }
+        if select.actions.edit_form.is_some()
+            && (select.actions.fill.is_none() || select.actions.update.is_none())
+        {
+            let form = Arc::new(ActionForm::default());
+            if select.actions.fill.is_none() {
+                let source = Arc::clone(self);
+                let schema = Arc::clone(&form);
+                select = select.fill_edit_option_action_form_using(move |context, value| {
+                    manage(
+                        Arc::clone(&source),
+                        context,
+                        Arc::clone(&schema),
+                        Some(value),
+                        None,
+                    )
+                });
+            }
+            if select.actions.update.is_none() {
+                let source = Arc::clone(self);
+                let schema = Arc::clone(&form);
+                select = select.update_option_using(move |context, value, data| {
+                    let source = Arc::clone(&source);
+                    let schema = Arc::clone(&schema);
+                    async move {
+                        manage(source, context, schema, Some(value), Some(data))
+                            .await
+                            .map(|_| ())
+                    }
+                });
+            }
+            select.actions.edit_action = Some(retain_form(form, select.actions.edit_action));
+        }
+        Arc::new(select).option_actions(context).await
     }
 
     async fn option_actions(self: &Arc<Self>, context: &Context) -> laravel::Result<Schema> {
@@ -419,6 +505,12 @@ impl Select {
             && let Some(value) = selected.as_str()
             && enabled_labels(&self.selected_options(context, &[value]).await?).contains_key(value)
         {
+            #[cfg(feature = "database")]
+            if let Some(association) = &self.field.association
+                && association.eligible_key(context, value).await?.is_none()
+            {
+                return Ok(Schema::new(actions));
+            }
             let mut action = Action::new("editOption")
                 .label("Edit")
                 .color(Color::Gray)

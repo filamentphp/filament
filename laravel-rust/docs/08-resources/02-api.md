@@ -50,7 +50,9 @@ fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> 
 }
 ```
 
-By default, new readable attributes appear automatically, subject to each list's selection. `only()` narrows the result, sorts and filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `without_only()` to remove the API restriction.
+By default, new readable attributes appear automatically, subject to each list's selection. `only()` narrows the result, sorts and exact-match filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `without_only()` to remove the API restriction.
+
+`only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
 
 Only named lists you pass to `lists()` get routes. Use `record(false)` to disable lookups and `default_list(false)` to disable the default list independently. Pass `Api::new()` with new settings to replace the current ones or `false` to disable all routes.
 
@@ -81,7 +83,7 @@ fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> 
 
 `modify_list_using()` changes a named route without publishing it. Each route starts from the resource's own list, so changing the default API list leaves named lists, tables and direct calls to `paginate()` unchanged.
 
-You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `only()` still apply. If you remove a configured default page size, choose another with `default_pagination_page_option()`.
+You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `only()` still apply. If an API route redeclares a named condition from an explicit resource list, Filament keeps the original query and form. If you remove a configured default page size, choose another with `default_pagination_page_option()`.
 
 For caller-specific settings, `default_list()` and `modify_list_using()` accept callbacks receiving the caller and a fresh `RecordList`. Filament runs the callback when it reads that list over HTTP or describes it in OpenAPI:
 
@@ -299,9 +301,24 @@ If you lose the response, call `GET /api/staff/orders/actions/refund/results/ref
 
 Repeating the same POST returns the receipt without running the handler again. Include the original `meta.readIdentifier` if you sent one. Changing the record, input or read identifier with the same request ID returns `409`.
 
-Both responses use `result_data_using()` for `meta.result`, restricted to attributes still readable through the API. `result_using()` can set the outcome, but its message and return value aren't saved.
+For synchronous actions, both responses use `result_data_using()` for `meta.result`, restricted to attributes still readable through the API. `result_using()` can set the outcome, but its message and return value aren't saved.
 
 A stale read or invalid input rejected before the handler starts leaves a `failure` receipt. An error once the handler starts leaves the outcome `unknown`, even if the database transaction rolls back.
+
+## Checking background work
+
+When a handler [starts background work](../actions/overview#starting-background-work), the POST returns `202` with a server-generated request ID, or the original `meta.requestId` for a retryable action:
+
+```json
+{
+    "meta": {
+        "outcome": "accepted",
+        "requestId": "archive-2026-84"
+    }
+}
+```
+
+Call `GET /api/staff/projects/actions/archive/results/archive-2026-84` with the same credentials and tenant to check the result without submitting again. The response is `200` with `meta.outcome` set to `accepted` until the worker reports an outcome. `meta.result` includes only the values the worker published that you can still read through the API.
 
 ## Generating an OpenAPI document
 
@@ -411,6 +428,14 @@ JSON:API reserves `type` for the resource slug and `id` for the record key as a 
 Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament ignores unknown field names and returns only attributes you can read. Invalid names and fieldsets for other resource types return `400`. Use `fields[projects]=` for an empty `attributes` object.
 
 Selecting fields doesn't change the available filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
+
+## Filtering records
+
+Use `filter[featured]=true` to enable a [named condition](../tables/filters). For a custom filter form, send each field separately, such as `filter[cost][from]=30&filter[cost][until]=60`. Table defaults don't apply to API requests.
+
+For a multiple select, repeat the field name with `[]`, such as `filter[cost][status][]=open&filter[cost][status][]=closed`. OpenAPI describes this parameter as an array.
+
+Unknown fields, invalid values, repeated scalar parameters and mixing scalar and array values for the same field return `400`. You also can't mix `filter[cost]` with `filter[cost][from]`.
 
 ## Reading a list
 

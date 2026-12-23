@@ -1,4 +1,5 @@
-use filament::Realtime;
+use filament::history::Tracking;
+use filament::{History, Realtime};
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, Throttle, TrimStrings};
 use laravel::{Application, inertia, model};
@@ -22,6 +23,13 @@ pub(crate) fn configure_panels(
 ) -> ApplicationBuilder {
     Application::configure()
         .with_providers(|providers| {
+            providers.add(
+                History::new().observe::<Project>(
+                    Tracking::new()
+                        .fields([Project::name])
+                        .when(|project: &Project| project.organization_id.is_none()),
+                ),
+            );
             if shared_project_id.is_some() {
                 providers.add(Realtime::new().observe::<Project>());
             }

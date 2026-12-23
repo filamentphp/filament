@@ -15,6 +15,23 @@ pub async fn migrate(connection: &Connection) -> laravel::Result<()> {
         .await?;
     connection
         .schema()
+        .create("organizations", |table| {
+            table.id();
+            table.string("name");
+            table.string("email");
+            table.big_integer("marker");
+        })
+        .await?;
+    connection
+        .schema()
+        .create("tasks", |table| {
+            table.id();
+            table.big_integer("project_id");
+            table.big_integer("marker");
+        })
+        .await?;
+    connection
+        .schema()
         .create("regions", |table| {
             table.string("code").primary();
             table.string("region_name");

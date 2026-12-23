@@ -1,4 +1,6 @@
 mod actions;
+#[cfg(feature = "database")]
+mod relationship;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -24,6 +26,26 @@ use crate::{Context, HasLabel, HtmlString};
 use actions::OptionActions;
 
 pub use actions::SelectActionCustomizer;
+#[cfg(feature = "database")]
+pub use relationship::Association;
+
+/// A search flag, callback, expression, or list of relationship columns.
+#[derive(Debug)]
+pub struct SelectSearch {
+    enabled: Prop<bool>,
+    #[cfg(feature = "database")]
+    columns: Vec<crate::resources::AttributeName<String>>,
+}
+
+impl<T: Into<Prop<bool>>> From<T> for SelectSearch {
+    fn from(value: T) -> Self {
+        Self {
+            enabled: value.into(),
+            #[cfg(feature = "database")]
+            columns: Vec::new(),
+        }
+    }
+}
 
 type PageFn =
     dyn Fn(Context, Option<String>, u64, u64) -> CallbackFuture<SelectOptionPage> + Send + Sync;
@@ -354,6 +376,8 @@ impl From<Duration> for Prop<Duration> {
 /// [`live()`](Select::live).
 #[derive(Clone)]
 pub struct Select {
+    #[cfg(feature = "database")]
+    relationship: Box<relationship::Settings>,
     pub(super) field: FieldBase,
     pub(super) default: Option<Prop<Value>>,
     pub(super) placeholder: Option<Prop<String>>,
@@ -407,7 +431,7 @@ impl Default for Messages {
     }
 }
 
-field_builders!(Select, own_default);
+field_builders!(Select, own_default, attribute_only);
 crate::affix_builders!(Select, affixes);
 
 impl Select {
@@ -417,6 +441,8 @@ impl Select {
     pub fn new(name: impl Into<super::FieldName>) -> Self {
         Self {
             field: FieldBase::new("select", name),
+            #[cfg(feature = "database")]
+            relationship: Box::default(),
             default: None,
             placeholder: None,
             affixes: Affixes::default(),
@@ -532,6 +558,10 @@ impl Select {
     /// [`laravel::Enum`] and implements [`HasLabel`]. Replaces [`boolean()`](Self::boolean).
     #[must_use]
     pub fn options(mut self, options: impl Into<SelectOptions>) -> Self {
+        #[cfg(feature = "database")]
+        {
+            self.relationship.custom_options = true;
+        }
         let options = options.into();
         self.options = options.initial;
         self.search = options.search;
@@ -543,6 +573,10 @@ impl Select {
     /// holds `"1"` and `"0"`.
     #[must_use]
     pub fn boolean(mut self) -> Self {
+        #[cfg(feature = "database")]
+        {
+            self.relationship.custom_options = true;
+        }
         self.options = Prop::fixed(Vec::new());
         self.search = None;
         self.boolean_labels = Some(("Yes".to_owned(), "No".to_owned()));
@@ -568,10 +602,18 @@ impl Select {
     }
 
     /// Sets whether the user can filter the options by typing: a `bool`, a closure, or an
-    /// [`Expression`](crate::expression::Expression) that the browser follows. Defaults to `false`.
+    /// [`Expression`](crate::expression::Expression) that the browser follows. Defaults to `false`,
+    /// or to [`multiple()`](Self::multiple) for a relationship. For a relationship, pass an array
+    /// of related columns to search instead of the title column.
     #[must_use]
-    pub fn searchable(mut self, searchable: impl Into<Prop<bool>>) -> Self {
-        self.searchable = searchable.into();
+    pub fn searchable(mut self, searchable: impl Into<SelectSearch>) -> Self {
+        let searchable = searchable.into();
+        #[cfg(feature = "database")]
+        {
+            self.relationship.columns = searchable.columns;
+            self.relationship.explicit_search = true;
+        }
+        self.searchable = searchable.enabled;
         self
     }
 
@@ -735,6 +777,13 @@ impl Select {
     pub fn placeholder(mut self, placeholder: impl Into<Prop<String>>) -> Self {
         self.placeholder = Some(placeholder.into());
         self
+    }
+
+    fn has_association(&self) -> bool {
+        #[cfg(feature = "database")]
+        return self.field.association.is_some();
+        #[cfg(not(feature = "database"))]
+        false
     }
 
     async fn loaded_options(&self, context: &Context) -> laravel::Result<Vec<SelectOption>> {
@@ -939,6 +988,8 @@ impl Field for Select {
     }
 
     fn configure(&mut self) {
+        #[cfg(feature = "database")]
+        self.configure_relationship();
         self.configure_option_actions();
     }
 
@@ -1051,7 +1102,13 @@ impl Field for Select {
                 props = props.insert("searchesPages", true);
             }
 
-            let props = props.prop("searchable", &self.searchable, context).await?;
+            // The server decides whether a relationship's first page is empty, so it resolves
+            // the setting rather than letting the browser follow an expression.
+            let props = if self.has_association() {
+                props.insert("searchable", self.searchable.resolve(context).await?)
+            } else {
+                props.prop("searchable", &self.searchable, context).await?
+            };
 
             Ok(if self.disabling.configured() {
                 props.insert("options", options)
@@ -1334,6 +1391,11 @@ impl Field for Select {
 
     fn validate(&self) -> Result<(), Vec<String>> {
         let mut problems = Vec::new();
+
+        #[cfg(feature = "database")]
+        if self.relationship.requires_relationship() {
+            problems.push("relationship option settings require relationship() or relationship_without_title()".to_owned());
+        }
 
         if self.search.is_some() != self.get_option_labels.is_some() {
             problems.push("a select must configure remote options() and get_option_labels_using() together; the label callback validates chosen values".to_owned());

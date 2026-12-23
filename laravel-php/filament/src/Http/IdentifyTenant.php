@@ -22,6 +22,12 @@ class IdentifyTenant
         $panel = Panel::fromRequest($request);
         $tenant = $panel->identifyTenant($request);
 
+        if ($tenant === null) {
+            abort_unless($panel->getTenantRegistrationPage()?->canView() ?? false, 404);
+
+            return redirect($panel->getTenantRegistrationUrl() ?? abort(404));
+        }
+
         if ($request->route('filamentPage') !== null || $request->route('filamentSchema') !== null) {
             $request->attributes->set('filament.pageUrl', PageContinuation::url($request, $tenant));
         }

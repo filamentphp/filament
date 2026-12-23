@@ -19,6 +19,8 @@ For application setup, see the [installation guide](../docs/01-introduction/02-i
 
 On first use, sign in at `/admin` with `admin@example.com` and `password`. The orb seeds this verified administrator on startup. Outside an orb, run `cargo run -- db:seed admin` after migrating.
 
+To try discussions, open `/admin/discussions` in two browser profiles. In a freshly seeded demo, sign in to the second profile with `colleague@example.com` and `password`. Reload to see the other participant's messages.
+
 All four panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `Authenticate` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
 
 Open `/admin/profile` to try the simple profile page or `/account/profile` to see the same account in the panel layout. An email change on the admin profile sends a confirmation link to the new address and a link to block the change to the old one.
@@ -45,11 +47,15 @@ Rebuild the frontend and restart the demo. Reopen `/admin/projects` in two side-
 
 In a separate browser session, register a second account at `/account/register` and set `is_admin` to `true` for that user in the demo database.
 
+Open `/admin/settings` as each administrator to try [presence and field focus](../docs/03-schemas/09-presence.md). Focus **Site name** in one session. The other shows the administrator's name beside the field without showing what they type.
+
 Open `/admin/projects` as each administrator, keeping both windows visible. Rename the project and click **Save project** in the owner's original session. **Shared project** should update in the other window without reloading. Remove `FILAMENT_DEMO_SHARED_PROJECT_ID` and restart to stop sharing.
 
 ## Trying tenancy
 
 As the demo administrator, open `/workspace/north/projects` and `/workspace/south/projects` in separate tabs. Save a project and brief in each. The two [organizations](../docs/02-panels/06-tenancy.md) share templates but keep their projects separate.
+
+Use the workspace menu to search for another workspace, rename the current one in **Workspace profile**, or choose **Create workspace**. A new account visiting `/workspace` goes straight to the creation form. Saving opens the new workspace's project list.
 
 ## Trying direct uploads to private S3
 

@@ -1,5 +1,7 @@
+use std::any::Any;
 use std::fmt::{self, Write};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use laravel::OrAbort;
 use laravel::auth::{Ability, Access, Authenticatable};
@@ -9,10 +11,10 @@ use laravel::rate_limit::{self, Limit};
 use laravel::str::uuid;
 use laravel::validation::InvalidInput;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::handle::Signature;
+use super::handle::{HasActions, Signature};
 use super::{Action, ActionHandle, Actions, StaleRecord};
 use crate::Context;
 use crate::context::ActionStop;
@@ -27,13 +29,113 @@ use crate::tree::lock;
 type Data = Map<String, Value>;
 
 tokio::task_local! {
-    pub(super) static RECEIPT_ID: Option<String>;
+    static PENDING: Option<Arc<Pending>>;
+    static BULK: ();
+}
+
+type Scope = Box<dyn Fn() -> laravel::Result<Value> + Send + Sync>;
+
+pub(crate) struct Pending {
+    id: OnceLock<String>,
+    request_id: Option<String>,
+    fresh: Option<(Identity, Scope)>,
+    accepted: AtomicBool,
+}
+
+impl Pending {
+    pub(super) fn fresh(resource: &str, action: &str, target: &Value, scope: Scope) -> Arc<Self> {
+        let identity = Identity {
+            resource: resource.to_owned(),
+            action: action.to_owned(),
+            target: target.clone(),
+        };
+        Arc::new(Self {
+            request_id: None,
+            fresh: Some((identity, scope)),
+            id: OnceLock::new(),
+            accepted: AtomicBool::new(false),
+        })
+    }
+
+    pub(super) fn id(&self) -> &str {
+        self.id.get_or_init(|| uuid().to_string())
+    }
+
+    pub(super) fn request_id(&self) -> &str {
+        self.request_id.as_deref().unwrap_or_else(|| self.id())
+    }
+
+    pub(super) fn accepted(&self) -> bool {
+        self.accepted.load(Ordering::Acquire)
+    }
+
+    pub(super) async fn invoke<R: 'static>(
+        context: &Context,
+        handler: impl Future<Output = laravel::Result<R>>,
+        project: impl Fn(&Context, &R),
+    ) -> laravel::Result<()> {
+        let pending = context.receipt.as_ref().and_then(|receipt| {
+            let mut state = lock(receipt);
+            state.handler_started = true;
+            state.pending.clone()
+        });
+        let result = Self::run(pending.as_ref(), handler).await?;
+        if pending.is_some_and(|pending| pending.fresh.is_none() && !pending.accepted()) {
+            project(context, &result);
+        }
+        Ok(())
+    }
+
+    pub(super) async fn bulk<R: 'static>(
+        handler: impl Future<Output = laravel::Result<R>>,
+    ) -> laravel::Result<R> {
+        BULK.scope((), Self::run(None, handler)).await
+    }
+
+    pub(super) async fn run<R: 'static>(
+        pending: Option<&Arc<Self>>,
+        handler: impl Future<Output = laravel::Result<R>>,
+    ) -> laravel::Result<R> {
+        let error = {
+            let result = PENDING.scope(pending.cloned(), handler).await;
+            let returned = result
+                .as_ref()
+                .ok()
+                .and_then(|output| (output as &dyn Any).downcast_ref::<ActionReceipt>())
+                .filter(|receipt| receipt.outcome == "accepted");
+            let accepted = pending.filter(|pending| pending.accepted());
+            match (accepted, returned) {
+                (None, None) => return result,
+                (Some(pending), Some(receipt))
+                    if receipt.id == pending.id() && receipt.data.is_empty() =>
+                {
+                    return result;
+                }
+                _ => result.err().unwrap_or_else(|| {
+                    laravel::Error::msg("return the receipt from Action::accept()")
+                }),
+            }
+        };
+        if let Some(pending) = pending.filter(|pending| pending.accepted()) {
+            ActionReceipts::unknown(pending.id()).await?;
+        }
+        Err(error)
+    }
+}
+
+impl fmt::Debug for Pending {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Pending")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The caller's current view of a durable action attempt.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct ActionReceipt {
-    /// The caller-supplied request ID, never the provider key.
+    /// The worker ID inside the accepting handler; the request ID on result reads.
     pub id: String,
     /// `unknown` includes work that may still be running.
     pub outcome: String,
@@ -45,13 +147,22 @@ impl ActionReceipt {
     /// Returns the globally unique provider key inside a claimed handler.
     #[must_use]
     pub fn receipt_id() -> Option<String> {
-        RECEIPT_ID.try_with(Clone::clone).ok().flatten()
+        PENDING
+            .try_with(|pending| {
+                pending
+                    .as_ref()
+                    .filter(|pending| pending.fresh.is_none() || pending.accepted())
+                    .map(|pending| pending.id().to_owned())
+            })
+            .ok()
+            .flatten()
     }
 
     pub(super) fn replay(&self) -> laravel::Result<()> {
         Err(match self.outcome.as_str() {
             "success" => return Ok(()),
-            "halt" => ActionStop::Halt,
+            "accepted" => ActionStop::Accepted(self.id.clone()),
+            "halt" => ActionStop::Halt(String::new()),
             "cancel" => ActionStop::Cancel,
             "failure" => ActionStop::Failure("The action did not complete.".to_owned()),
             "partialSuccess" => {
@@ -61,6 +172,51 @@ impl ActionReceipt {
         }
         .into())
     }
+}
+
+/// The original request behind accepted work, for a worker to check against current access.
+///
+/// Types are model table names. Keys are strings, whatever the column type.
+#[derive(Debug, PartialEq)]
+pub struct ActionReceiptIdentity {
+    /// The requester model's table.
+    pub requester_type: String,
+    /// The requester's authentication identifier.
+    pub requester_id: String,
+    /// The panel ID, if the action ran in a panel.
+    pub panel: Option<String>,
+    /// The verified tenant model's table.
+    pub tenant_type: Option<String>,
+    /// The verified tenant's key.
+    pub tenant_id: Option<String>,
+    /// The resource slug.
+    pub resource: String,
+    /// The registered action name.
+    pub action: String,
+    /// The record key, or `None` for a recordless action.
+    pub target: Option<String>,
+}
+
+fn key_string(value: Value) -> Option<String> {
+    match value {
+        Value::Null => None,
+        Value::String(key) => Some(key),
+        key => Some(key.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct StoredIdentity {
+    #[serde(flatten)]
+    identity: Identity,
+    scope: StoredScope,
+}
+
+#[derive(Deserialize)]
+struct StoredScope {
+    requester: (String, Value),
+    panel: Option<String>,
+    tenant: Option<String>,
 }
 
 /// Server-side maintenance of the permanent action receipt table.
@@ -123,12 +279,15 @@ impl ActionReceipts {
         identity: &Data,
     ) -> laravel::Result<String> {
         let id = uuid().to_string();
-        let key = request_key(user, A::META.table, &id)?;
+        let scope = request_scope(user, A::META.table)?;
+        let key = request_key(&scope, &id)?;
+        let mut stored = identity.clone();
+        stored.insert("scope".to_owned(), scope);
         if !insert(
             &id,
             &key,
             &digest(identity)?,
-            &serde_json::to_string(identity)?,
+            &serde_json::to_string(&stored)?,
             "accepted",
         )
         .await?
@@ -138,13 +297,92 @@ impl ActionReceipts {
         Ok(id)
     }
 
-    #[doc(hidden)]
-    pub async fn accepted_identity(id: &str) -> laravel::Result<Option<Data>> {
-        let identity = table()
+    /// Returns the original requester, scope and target only while work is pending.
+    ///
+    /// # Errors
+    /// Returns database and decoding errors.
+    pub async fn accepted_identity(id: &str) -> laravel::Result<Option<ActionReceiptIdentity>> {
+        let Some(stored) = table()
             .filter(col("id").eq(id) & col("outcome").eq("accepted"))
             .value::<String>("identity")
-            .await?;
-        Ok(identity.as_deref().map(serde_json::from_str).transpose()?)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let StoredIdentity { identity, scope } = serde_json::from_str(&stored)?;
+        let (tenant_type, tenant_id) = match scope.tenant.as_deref() {
+            Some(tenant) => {
+                let (table, key): (String, Value) = serde_json::from_str(tenant)?;
+                (Some(table), key_string(key))
+            }
+            None => (None, None),
+        };
+        Ok(Some(ActionReceiptIdentity {
+            requester_type: scope.requester.0,
+            requester_id: key_string(scope.requester.1).unwrap_or_default(),
+            panel: scope.panel,
+            tenant_type,
+            tenant_id,
+            resource: identity.resource,
+            action: identity.action,
+            target: key_string(identity.target),
+        }))
+    }
+
+    /// Publishes successful work once. Returns false unless the receipt is accepted.
+    ///
+    /// # Errors
+    /// Returns database errors.
+    pub async fn complete(id: &str) -> laravel::Result<bool> {
+        Self::complete_with_data(id, &Data::new()).await
+    }
+
+    /// Publishes successful work with explicit result values.
+    ///
+    /// # Errors
+    /// Returns database errors.
+    pub async fn complete_with_data(id: &str, data: &Data) -> laravel::Result<bool> {
+        Self::settle_accepted(id, "success", data).await
+    }
+
+    /// Publishes a known failure once.
+    ///
+    /// # Errors
+    /// Returns database errors.
+    pub async fn fail(id: &str) -> laravel::Result<bool> {
+        Self::fail_with_data(id, &Data::new()).await
+    }
+
+    /// Publishes a known failure with explicit result values.
+    ///
+    /// # Errors
+    /// Returns database errors.
+    pub async fn fail_with_data(id: &str, data: &Data) -> laravel::Result<bool> {
+        Self::settle_accepted(id, "failure", data).await
+    }
+
+    /// Publishes a partial result once.
+    ///
+    /// # Errors
+    /// Returns database errors.
+    pub async fn partial_success(id: &str) -> laravel::Result<bool> {
+        Self::partial_success_with_data(id, &Data::new()).await
+    }
+
+    /// Publishes a partial result with explicit result values.
+    ///
+    /// # Errors
+    /// Returns database errors.
+    pub async fn partial_success_with_data(id: &str, data: &Data) -> laravel::Result<bool> {
+        Self::settle_accepted(id, "partialSuccess", data).await
+    }
+
+    /// Marks accepted work uncertain until independently verified.
+    ///
+    /// # Errors
+    /// Returns database errors.
+    pub async fn unknown(id: &str) -> laravel::Result<bool> {
+        Self::settle_accepted(id, "unknown", &Data::new()).await
     }
 
     #[doc(hidden)]
@@ -168,7 +406,9 @@ async fn insert(
     identity: &str,
     outcome: &str,
 ) -> laravel::Result<bool> {
-    if db::default_connection()?.in_transaction() || db::observe_transaction().is_some() {
+    if outcome != "accepted"
+        && (db::default_connection()?.in_transaction() || db::observe_transaction().is_some())
+    {
         return Err(laravel::Error::msg(
             "claim the action before starting a transaction",
         ));
@@ -211,11 +451,7 @@ fn digest(value: impl Serialize) -> laravel::Result<String> {
     Ok(digest)
 }
 
-fn request_key<A: Authenticatable>(
-    user: &A,
-    requester_table: &str,
-    request_id: &str,
-) -> laravel::Result<String> {
+fn request_scope<A: Authenticatable>(user: &A, requester_table: &str) -> laravel::Result<Value> {
     let verified = Verified::current();
     let current = CurrentPanel::id();
     let panel = current
@@ -226,7 +462,17 @@ fn request_key<A: Authenticatable>(
     if requester.is_null() || requester.as_str().is_some_and(|id| id.trim().is_empty()) {
         return Err(laravel::abort(401));
     }
-    digest((requester_table, requester, panel, tenant, request_id))
+    Ok(json!({"requester":[requester_table, requester], "panel":panel, "tenant":tenant}))
+}
+
+fn request_key(scope: &Value, request_id: &str) -> laravel::Result<String> {
+    digest((
+        &scope["requester"][0],
+        &scope["requester"][1],
+        &scope["panel"],
+        &scope["tenant"],
+        request_id,
+    ))
 }
 
 #[derive(db::FromRow)]
@@ -245,7 +491,7 @@ struct Identity {
 }
 
 pub(super) enum Claim {
-    New(String),
+    New(Arc<Pending>),
     Replay(ActionReceipt),
 }
 
@@ -267,7 +513,8 @@ type Authorize<A, M> =
 
 pub struct ResultGuard<A, M> {
     requester_table: &'static str,
-    request_key: fn(&A, &str, &str) -> laravel::Result<String>,
+    request_scope: fn(&A, &str) -> laravel::Result<Value>,
+    pub(super) deferred_scope: fn(&A) -> Scope,
     authorize: Box<Authorize<A, M>>,
 }
 
@@ -284,6 +531,52 @@ pub(super) type Guard<A, M> = Arc<ResultGuard<A, M>>;
 type Projection<R> = Arc<dyn Fn(&R) -> Data + Send + Sync>;
 
 impl Action {
+    /// Accepts background work once inside a registered resource handler.
+    /// Dispatch the worker with the returned ID and return this receipt.
+    ///
+    /// # Errors
+    /// Returns an error outside a guarded handler, after acceptance or on database failure.
+    pub async fn accept() -> laravel::Result<ActionReceipt> {
+        let pending = PENDING
+            .try_with(Clone::clone)
+            .ok()
+            .flatten()
+            .filter(|pending| !pending.accepted())
+            .ok_or_else(|| {
+                laravel::Error::msg(if BULK.try_with(|()| ()).is_ok() {
+                    "bulk actions can't accept background work"
+                } else {
+                    "call accept once inside a registered handler with result authorization"
+                })
+            })?;
+        let id = pending.id();
+        let accepted = if let Some((identity, scope)) = &pending.fresh {
+            let scope = scope()?;
+            let key = request_key(&scope, id)?;
+            let mut stored = serde_json::to_value(identity)?;
+            stored["scope"] = scope;
+            let identity = serde_json::to_string(&stored)?;
+            insert(id, &key, &digest(&identity)?, &identity, "accepted").await?
+        } else {
+            table()
+                .filter(col("id").eq(id) & col("outcome").eq("unknown") & col("data").is_null())
+                .update(values! {outcome: "accepted", updated_at: jiff::Timestamp::now()})
+                .await?
+                == 1
+        };
+        if !accepted {
+            return Err(laravel::Error::msg(
+                "the action receipt was already claimed or resolved",
+            ));
+        }
+        pending.accepted.store(true, Ordering::Release);
+        Ok(ActionReceipt {
+            id: id.to_owned(),
+            outcome: "accepted".to_owned(),
+            data: Data::new(),
+        })
+    }
+
     pub(super) fn guard<A: 'static, M: 'static>(&self) -> laravel::Result<Guard<A, M>> {
         self.result_guard
             .clone()
@@ -300,6 +593,36 @@ impl Action {
 }
 
 impl<F, S: Signature> ActionHandle<F, S> {
+    pub(super) fn pending_receipt<T>(
+        &self,
+        owner: &impl HasActions<T>,
+        access: &S::User,
+        target: impl Serialize,
+    ) -> laravel::Result<Option<Arc<Pending>>>
+    where
+        S::User: 'static,
+        S::Record: 'static,
+    {
+        let pending = if !self.is_retryable()
+            && self.action.result_guard.is_some()
+            && let Some((resource, verify)) = owner.receipt_resource()
+        {
+            let scope = (self.guard()?.deferred_scope)(access);
+            Some(Pending::fresh(
+                resource,
+                self.action.name(),
+                &serde_json::to_value(target)?,
+                Box::new(move || {
+                    verify()?;
+                    scope()
+                }),
+            ))
+        } else {
+            None
+        };
+        Ok(pending)
+    }
+
     /// Checks current permissions and approvals before every attempt and result read.
     #[must_use]
     pub fn authorize_result_using<Marker: 'static>(
@@ -313,7 +636,11 @@ impl<F, S: Signature> ActionHandle<F, S> {
         Arc::make_mut(&mut self.action).result_guard =
             Some(Arc::new(ResultGuard::<S::User, S::Record> {
                 requester_table: S::User::META.table,
-                request_key,
+                request_scope,
+                deferred_scope: |user| {
+                    let user = user.clone();
+                    Box::new(move || request_scope(&user, S::User::META.table))
+                },
                 authorize: Box::new(move |user, context| {
                     Box::pin(authorize.check(Some(user), context))
                 }),
@@ -379,24 +706,27 @@ impl<F, S: Signature> ActionHandle<F, S> {
         if !self.is_retryable() {
             return Err(laravel::Error::msg("attempt requires retryable(true)"));
         }
-        let id = match request.claim(key, input).await? {
+        let pending = match request.claim(key, input).await? {
             Claim::Replay(receipt) => return Ok(receipt),
-            Claim::New(id) => id,
+            Claim::New(pending) => pending,
         };
         let mut started = false;
-        let result = RECEIPT_ID.scope(Some(id.clone()), run(&mut started)).await;
+        let result = Pending::run(Some(&pending), Box::pin(run(&mut started))).await;
         if !started
             && let Err(error) = &result
             && error.is::<StaleRecord>()
         {
-            settle(&id, "unknown", "failure", &Data::new(), None).await?;
+            settle(pending.id(), "unknown", "failure", &Data::new(), None).await?;
         }
         let result = result?;
+        if pending.accepted() {
+            return request.read(None).await;
+        }
         let data = self
             .action
             .projection::<S::Output>()
             .map_or_else(Data::new, |project| project(&result));
-        settle(&id, "unknown", "success", &data, None).await?;
+        settle(pending.id(), "unknown", "success", &data, None).await?;
         request.read(None).await
     }
 }
@@ -407,6 +737,19 @@ pub(super) enum Target<A, M> {
     Resource(Guard<A, ()>),
 }
 
+impl<A, M: Model> Target<A, M> {
+    pub(super) fn scope(&self, resource: &Resource<M, A>, user: &A) -> laravel::Result<Value> {
+        match self {
+            Self::Resource(guard) => {
+                // A recordless action never reaches the scoped model lookup that checks ownership.
+                resource.tenant_ownership()?;
+                (guard.request_scope)(user, guard.requester_table)
+            }
+            Self::Record(guard) => (guard.request_scope)(user, guard.requester_table),
+        }
+    }
+}
+
 pub(super) struct Attempt<'a, A, M: Model> {
     resource: &'a Resource<M, A>,
     user: &'a A,
@@ -414,6 +757,7 @@ pub(super) struct Attempt<'a, A, M: Model> {
     action: &'a str,
     request_id: &'a str,
     request_key: String,
+    scope: Value,
     identifier: Option<&'a str>,
     pub(super) api: bool,
 }
@@ -437,21 +781,15 @@ impl<'a, A: Sync, M: Model + Serialize> Attempt<'a, A, M> {
         if !valid_id(request_id) {
             return Err(laravel::abort(422));
         }
-        // A recordless action never reaches the scoped model lookup that checks ownership.
-        let request_key = match &guard {
-            Target::Resource(guard) => {
-                resource.tenant_ownership()?;
-                (guard.request_key)(user, guard.requester_table, request_id)?
-            }
-            Target::Record(guard) => (guard.request_key)(user, guard.requester_table, request_id)?,
-        };
+        let scope = guard.scope(resource, user)?;
         Ok(Self {
             resource,
             user,
             guard,
             action,
             request_id,
-            request_key,
+            request_key: request_key(&scope, request_id)?,
+            scope,
             identifier: None,
             api: false,
         })
@@ -508,6 +846,10 @@ impl<'a, A: Sync, M: Model + Serialize> Attempt<'a, A, M> {
             action: self.action.to_owned(),
             target: serde_json::to_value(key)?,
         };
+        let mut stored = serde_json::to_value(&identity)?;
+        stored["scope"] = self.scope.clone();
+        let stored = serde_json::to_string(&stored)?;
+        let request_id = self.request_id.to_owned();
         let present = self
             .authorize(&identity.target, Some(&data))
             .await?
@@ -515,16 +857,13 @@ impl<'a, A: Sync, M: Model + Serialize> Attempt<'a, A, M> {
         let fingerprint = digest((&identity, self.api, data, self.identifier))?;
         if present || identity.target.is_null() {
             let id = uuid().to_string();
-            if insert(
-                &id,
-                &self.request_key,
-                &fingerprint,
-                &serde_json::to_string(&identity)?,
-                "unknown",
-            )
-            .await?
-            {
-                return Ok(Claim::New(id));
+            if insert(&id, &self.request_key, &fingerprint, &stored, "unknown").await? {
+                return Ok(Claim::New(Arc::new(Pending {
+                    id: OnceLock::from(id),
+                    request_id: Some(request_id),
+                    fresh: None,
+                    accepted: AtomicBool::new(false),
+                })));
             }
         }
         let receipt = self.read(Some(&fingerprint)).await?;
@@ -636,16 +975,10 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input, R> ActionHandle<F, ((A,
         } = request;
         self.execute(request, Some(key.clone()), input, async |started| {
             resource
-                .with_action_record(
-                    user,
-                    key,
-                    self.action.requires_read_identifier,
-                    identifier,
-                    async |model| {
-                        *started = true;
-                        run(model).await
-                    },
-                )
+                .with_action_record(user, key, &self.action, identifier, async |model| {
+                    *started = true;
+                    run(model).await
+                })
                 .await
         })
         .await
@@ -826,7 +1159,7 @@ where
     }
 }
 
-type Begin = Arc<dyn for<'a> Fn(&'a Context, &'a Data) -> BoxFuture<'a, Claim> + Send + Sync>;
+type Begin = Arc<dyn for<'a> Fn(&'a Context, &'a Data, bool) -> BoxFuture<'a, Claim> + Send + Sync>;
 
 #[derive(Clone)]
 pub(super) struct BoundReceipts {
@@ -839,6 +1172,7 @@ impl BoundReceipts {
     pub(super) fn wrap(
         method: &mut Method,
         receipts: Option<Self>,
+        retryable: bool,
         validated: bool,
         registered: Arc<dyn Fn(&Actions) -> bool + Send + Sync>,
         limit: Option<(Prop<String>, Limit)>,
@@ -859,32 +1193,46 @@ impl BoundReceipts {
                 if let Some((key, limit)) = limit {
                     rate_limit::attempt(&key.resolve(&context).await?, limit).await??;
                 }
+                if !retryable && context.arguments().contains_key("requestId") {
+                    return Err(laravel::abort(409));
+                }
                 let Some(receipts) = receipts else {
-                    if context.arguments().contains_key("requestId") {
-                        return Err(laravel::abort(409));
-                    }
                     return execute(context, arguments).await;
                 };
                 let receipt = Arc::default();
                 context.receipt = Some(Arc::clone(&receipt));
                 let empty = Data::new();
                 let input = if validated { &arguments } else { &empty };
-                let id = match (receipts.begin)(&context, input).await? {
-                    Claim::New(id) => id,
+                let pending = match (receipts.begin)(&context, input, retryable).await? {
+                    Claim::New(pending) => pending,
                     Claim::Replay(receipt) => {
                         receipt.replay()?;
                         return Ok(Value::Null.into());
                     }
                 };
-                let result = RECEIPT_ID
-                    .scope(Some(id.clone()), execute(context, arguments))
-                    .await;
+                lock(&receipt).pending = Some(Arc::clone(&pending));
+                let result = execute(context, arguments).await;
+                if pending.accepted() {
+                    if let Err(error) = &result
+                        && matches!(
+                            error.downcast_ref::<ActionStop>(),
+                            Some(ActionStop::Accepted(_))
+                        )
+                    {
+                        return result;
+                    }
+                    ActionReceipts::unknown(pending.id()).await?;
+                    return result.map_err(uncertain);
+                }
+                if !retryable {
+                    return result;
+                }
                 let started = lock(&receipt).handler_started;
                 let outcome = match &result {
                     Ok(_) => "success",
                     Err(error) if !started && error.is::<InvalidInput>() => "failure",
                     Err(error) => match error.downcast_ref::<ActionStop>() {
-                        Some(ActionStop::Halt | ActionStop::Cancel) if started => {
+                        Some(ActionStop::Halt(_) | ActionStop::Cancel) if started => {
                             return result.map_err(uncertain);
                         }
                         Some(stop) => stop.feedback().0,
@@ -893,7 +1241,7 @@ impl BoundReceipts {
                 };
                 let data = std::mem::take(&mut lock(&receipt).data);
                 if outcome != "unknown"
-                    && !settle(&id, "unknown", outcome, &data, None)
+                    && !settle(pending.id(), "unknown", outcome, &data, None)
                         .await
                         .map_err(uncertain)?
                 {
@@ -927,7 +1275,7 @@ impl BoundReceipts {
                     .await
             }
         });
-        let begin: Begin = Arc::new(move |context, data| {
+        let begin: Begin = Arc::new(move |context, data, retryable| {
             let binding = Arc::clone(&binding);
             Box::pin(async move {
                 let user = context.request().user::<A>().await?.or_abort(401)?;
@@ -940,6 +1288,15 @@ impl BoundReceipts {
                 } else {
                     None
                 };
+                if !retryable {
+                    let owner = Arc::clone(&binding);
+                    return Ok(Claim::New(Pending::fresh(
+                        &binding.0.slug,
+                        &binding.2,
+                        &serde_json::to_value(key)?,
+                        Box::new(move || owner.1.scope(&owner.0, &user)),
+                    )));
+                }
                 let id = context
                     .arguments()
                     .get("requestId")

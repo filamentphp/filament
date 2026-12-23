@@ -3,9 +3,11 @@
 namespace Filament\Http;
 
 use ArrayObject;
+use Filament\Context;
 use Filament\Panel;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\ListSelection;
 use Illuminate\Database\Eloquent\Model;
@@ -146,7 +148,22 @@ class OpenApiController
                 continue;
             }
 
-            $schema = ['type' => 'string'];
+            if ($filter instanceof Filter && $filter->hasForm()) {
+                $form = $filter->getForm()->render(app(Context::class), 'filters.' . $filter->getName());
+                foreach ((array) $form['props']['state'] as $field => $initial) {
+                    if (JsonApi::isMember((string) $field)) {
+                        $parameters[] = [
+                            'name' => "filter[{$filter->getName()}][{$field}]" . (is_array($initial) ? '[]' : ''),
+                            'in' => 'query',
+                            'schema' => is_array($initial) ? ['type' => 'array', 'items' => ['type' => 'string']] : ['type' => 'string'],
+                        ];
+                    }
+                }
+
+                continue;
+            }
+
+            $schema = ['type' => $filter instanceof Filter ? 'boolean' : 'string'];
             $source = $selection->sourceFilters[$filter->getName()] ?? null;
             $options = null;
 

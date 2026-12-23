@@ -176,6 +176,29 @@ fn validate(&self) -> Result<(), Vec<String>> {
 }
 ```
 
+## Linking existing records
+
+Assign a [relationship select's](select#integrating-with-a-model-relationship) `association()` to your `FieldBase` to reuse its loading and saving rules. Map the typed foreign key on the custom field itself, even when the state path differs:
+
+```rust
+use crate::models::{Post, User};
+use filament::forms::{Field, Select};
+
+fn configure_author(field: &mut impl Field) {
+    let source = Select::new("author")
+        .relationship(Post::author, User::name)
+        .authorize_option_using(|_, record: User| async move { Ok(record.editor) });
+
+    field.base_mut().attribute(Post::author_id);
+    field.base_mut().association = source.association();
+}
+```
+
+Use the same association in your field's callbacks to load authorized choices:
+
+- `association.options_page(&context, search, page).await?` returns a `SelectOptionPage`, starting at page `1`. Pass `None` to browse or `Some(search)` to search.
+- `association.option_labels(&context, &["1", "2"]).await?` looks up selected options together as a `Vec<SelectOption>`.
+
 ## Building collection fields
 
 A field whose value is a list of items, as a [repeater](repeater)'s is, stores a `Prop<filament::Schema>` and returns a reference from `fn item_schema(&self) -> Option<&Prop<Schema>>`. `None`, the default, means a scalar field, and `Some` of an empty schema still means a collection, whose [columns](../schemas/layouts#grid-system) apply inside each item.

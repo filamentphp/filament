@@ -1,9 +1,12 @@
 //! Tables backed by resource lists, model queries or application-supplied records.
 
+mod aggregate;
 mod column;
 mod table;
 mod text_column;
 
+#[cfg(feature = "database")]
+pub(crate) use column::Cell;
 pub use column::{Column, ColumnState, IntoColumns};
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;

@@ -1,0 +1,10 @@
+{
+    "accepted": {"status": 202, "outcome": "accepted"},
+    "revoked": 403,
+    "cases": {
+        "success": {"outcome": "success", "data": {"processed": 2}},
+        "failure": {"outcome": "failure", "data": {"processed": 0}},
+        "partialSuccess": {"outcome": "partialSuccess", "data": {"processed": 1, "records": [{"key": "42", "status": "completed"}, {"key": "43", "status": "failed"}]}},
+        "unknown": {"outcome": "unknown", "data": {}}
+    }
+}

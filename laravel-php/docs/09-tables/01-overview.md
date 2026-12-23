@@ -76,15 +76,117 @@ The bound column names also supply the list's default `only()` selection. If you
 
 On a resource instance, `table()` supplies the table that `configureTable()` receives. `configureList()` receives a fresh list with the table defaults and any explicit `list()` settings applied. Named lists inherit the result.
 
+### Displaying data from relationships
+
+Use dot notation for an attribute on a direct `BelongsTo` or `HasOne` relationship. On the registered resource, list the relationships the caller may read using `relationships()`:
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+Resource::make(Project::class)
+    ->relationships(['owner', 'tasks'])
+    ->table(Table::make()
+        ->columns([
+            TextColumn::make('name'),
+            TextColumn::make('owner.name'),
+            TextColumn::make('tasks_count')
+                ->counts('tasks'),
+        ]));
+```
+
+Declare each relationship's return type (`BelongsTo`, `HasOne` or `HasMany`) and scope it to the records the caller may see. Standalone queries and relationships the resource doesn't allow leave related columns blank.
+
+If you set `attributes()` explicitly, include `owner.name` and `tasks_count` in the allowed attributes. These display values don't appear in `find()` or `paginate()`.
+
+<DynamicSetting language="php" methods="relationships()" expressions="none" />
+
+#### Counting relationships
+
+`counts('tasks')` counts tasks without loading them. To count only open tasks, define and allow an `openTasks` relationship and call `counts('openTasks')`.
+
+#### Determining relationship existence
+
+Use `exists('tasks')` to check whether the project has any tasks.
+
+#### Aggregating relationships
+
+Use `avg()`, `max()`, `min()` or `sum()` to summarize a column. Each column displays one aggregate, and the last call replaces the previous one:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('tasks_sum_hours')
+    ->sum('tasks', 'hours');
+```
+
+<DynamicSetting language="php" methods="counts() exists() avg() max() min() sum()" expressions="none" />
+
 ### Filtering and sorting records
 
-`filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
+`filters()` displays a select for `SelectFilter` and a text input for `TextFilter`. Use [a custom filter](filters) for a checkbox, toggle or form. The controls keep their state separate from a surrounding form.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
 
-When the surrounding form refreshes or saves, or [polling](../schemas/polling) or [real-time updates](../schemas/realtime) refresh the table or a layout containing it, the table reloads the page, page size, sort and filters the user chose, and keeps their unfinished filter edits. If that reload fails, the table shows its initial page, page size, sort and filters.
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
+
+When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or page 1 if the list is empty. If the server rejects the table settings, Filament restores the initial settings.
 
 `sortable()` makes the column sortable in the table. For `find()`, `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+
+## Refreshing live lists
+
+[Observe the resource model](../schemas/realtime#observing-model-changes) and enable `realtime()` on each table that should refresh. This example assumes the resource defines `open` and `closed` lists filtered by status. When a project closes, both lists refresh their records and counts, even if the project was on another page or the closed list was empty:
+
+```php
+use Filament\Resources\Resource;
+
+function projectLists(Resource $projects): array
+{
+    return [
+        $projects->getTableForList('open')
+            ->key('open')
+            ->realtime(),
+        $projects->getTableForList('closed')
+            ->key('closed')
+            ->realtime(),
+    ];
+}
+```
+
+Filament rechecks access to the resource list on subscription and refresh. Subscribers can tell when the model changes within their tenant, even for records they can't see. Shared resources expose model-wide activity.
+
+Automatic tenant routing requires a direct relationship to the tenant's primary key. Load the tenant key before updating or deleting a record so Filament can notify the original tenant.
+
+For [custom records](#supplying-your-own-records), include the tenant ID in the application-wide subject key. Use `subjectKey('shipments.7')` if everyone with access to the page may know when tenant 7's shipments change.
+
+Otherwise, check access in `subjectKey()`. In either case, return only authorized records from `records()`:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\Gate;
+
+function shipments(Closure $loadShipments): Table
+{
+    return Table::make()
+        ->key('shipments')
+        ->columns([TextColumn::make('status')])
+        ->records($loadShipments)
+        ->subjectKey(static function (): string {
+            Gate::authorize('view-shipments', 7);
+
+            return 'shipments.7';
+        })
+        ->realtime();
+}
+```
+
+Once the changes are available, call `FilamentRealtime::broadcastChange('shipments.7')` [with the same key](../schemas/realtime#refreshing-data-from-an-api). A separate count or summary can listen to the same key. For sources without change notifications, use [polling](../schemas/polling) instead.
+
+Filament combines nearby changes and refreshes on reconnect. If the connection drops or a refresh fails temporarily, users see an [out-of-date notice](../schemas/realtime#recovering-missed-updates) and can choose **Try again** without losing the previous results. Filament removes the list if access is refused.
 
 ## Customizing headings
 
@@ -157,6 +259,25 @@ TextColumn::make('reference')
     ->state(static fn (Record $record): string => 'Project #' . $record->key);
 ```
 
+### Loading attributes for a calculation
+
+Use `requires()` to read additional attributes in a column without adding them to the table or the resource's response. For example, show whether a project is over budget without displaying either amount:
+
+```php
+use Filament\Resources\Record;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('over_budget')
+    ->requires(['budget', 'spent'])
+    ->state(static fn (Record $record): ?string => isset($record->attributes['budget'], $record->attributes['spent'])
+        ? ($record->attributes['spent'] > $record->attributes['budget'] ? 'Yes' : 'No')
+        : null);
+```
+
+<DynamicSetting language="php" methods="requires()" expressions="none" />
+
+Filament omits attributes excluded by the model, the resource's read rules or an explicit `only()` on the list. Pass `null` to clear the requirements.
+
 ## Opening records
 
 `recordUrl()` resolves the URL when the user opens a record. Filament checks that the record still belongs to the selected page. Authorize the destination independently.
@@ -178,7 +299,7 @@ Pass an Eloquent builder to `query()` to display records without registering a r
 
 ```php
 use App\Models\Task;
-use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
@@ -188,7 +309,7 @@ Table::make()
         TextColumn::make('name')->sortable(),
         TextColumn::make('status'),
     ])
-    ->filters([Filter::make('status')])
+    ->filters([TextFilter::make('status')])
     ->defaultSort('name')
     ->paginated([10, 25]);
 ```

@@ -690,23 +690,41 @@ forms.NewForm("project").
 
 To move Publish to the header, use `Header([]filament.Component{actions.NewAction("publish").SubmitForm("project")})` instead of putting the action in `Schema()`. The form key keeps it targeting `project` even if you move the action outside the form.
 
-### Customizing submission messages
+### Customizing submission notifications
 
-Use `SuccessMessage()` to customize the default "Saved." feedback and `FailureMessage()` to add feedback when validation fails or a failure has no reason. Field errors stay visible:
+A form shows a "Saved" [notification](../notifications/overview) after a successful submission. Use `SuccessNotificationTitle()` to change its title and `FailureNotificationTitle()` to add a notification when validation fails or a failure has no reason. Field errors stay beside their fields:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
 
 forms.NewForm("profile").
-	SuccessMessage("Profile saved.").
-	FailureMessage("Could not save your profile.")
+	SuccessNotificationTitle("Profile saved").
+	FailureNotificationTitle("Could not save your profile")
 ```
 
-<DynamicSetting language="go" methods="SuccessMessage() FailureMessage()" expressions="server" />
+<DynamicSetting language="go" methods="SuccessNotificationTitle() FailureNotificationTitle()" expressions="server" />
 
-Pass blank text to omit a message. Forms that submit directly have no success message by default.
+To add a body or change its appearance, pass a notification to `SuccessNotification()` or `FailureNotification()` without calling `Send()`. The form supplies the success or danger status unless you set one. The last notification or title setting for each outcome wins:
 
-Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. An explicit reason passed to [`ctx.Failure()`](../actions/overview#reporting-the-outcome-of-an-action) takes precedence over `FailureMessage()`.
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+)
+
+forms.NewForm("profile").
+	SuccessNotification(filament.NewNotification().
+		Title("Profile saved").
+		Body("Your changes are live."))
+```
+
+<DynamicSetting language="go" methods="SuccessNotification() FailureNotification()" expressions="none" />
+
+Use `WithoutSuccessNotification()` to show no notification. A blank title from `SuccessNotificationTitle()` shows none either. Forms that submit directly have no success notification by default.
+
+Callbacks and expressions read the initial form state. To describe the submitted data, [send a notification](../notifications/overview#sending-a-notification) from the submit handler and call `WithoutSuccessNotification()`.
+
+A reason passed to [`ctx.Failure()`](../actions/overview#reporting-the-outcome-of-an-action) replaces `FailureNotification()`. In an [action's modal](../actions/modals), the action's [notifications](../actions/overview#sending-notifications-and-redirecting) report the outcome of a submission instead.
 
 ## Changing a field's submitted value
 

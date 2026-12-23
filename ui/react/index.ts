@@ -1,6 +1,11 @@
 // Components ship without CSS. Panels load a theme built on `@filament-hq/ui/theme.css`, and
 // app pages that use them import `@filament-hq/ui/components.css` from the app's own CSS.
+export { sendNotification, closeNotification } from './notification-queue'
+export { NotificationContent, Notifications } from './notifications'
 export type {
+    Notification,
+    NotificationContentProps,
+    NotificationSettings,
     AffixProps,
     Alignment,
     CenterProps,
@@ -22,6 +27,8 @@ export type {
     DisclosureProps,
     EmbeddedSchema,
     EmptyStateProps,
+    InboxItemProps,
+    InboxProps,
     EntryLabelProps,
     EntryProps,
     FieldProps,
@@ -56,6 +63,7 @@ export type {
     SelectOptionGroup,
     TableColumn,
     TableProps,
+    TenantMenuProps,
     TextColumnProps,
     TextContent,
     TextEntryProps,
@@ -63,6 +71,9 @@ export type {
     CheckboxFieldProps,
     ToggleFieldProps,
     TextProps,
+    TimelineEntry,
+    TimelineProps,
+    TimelineSourcePage,
     ImageProps,
     TextSize,
     FontWeight,
@@ -70,6 +81,11 @@ export type {
     UploadFile,
 } from '../core/contract'
 export { UploadError } from '../core/upload'
+export {
+    registerTenantMenu,
+    TenantMenu,
+    type TenantMenuComponentProps,
+} from './tenant-menu'
 export { Image } from './image'
 export { FileUpload } from './file-upload'
 export { Flex } from './flex'
@@ -101,6 +117,8 @@ export {
 export { Icon, type IconProps, hasIcon, isIconAlias } from './icon'
 export type { IconAlias, IconAliases } from '../core/icon-aliases'
 export { Modal } from './modal'
+export { DatabaseNotifications } from './database-notifications'
+export type { DatabaseNotificationsProps, DatabaseNotificationList } from '../core/contract'
 export { Action } from './action'
 export { openAction } from './form-targets'
 export { ActionGroup } from './action-group'
@@ -121,6 +139,7 @@ export { RepeatableEntry } from './infolists/repeatable-entry'
 export { RepeatableTable, RepeatableTableCells } from './repeatable-table'
 export { TextEntry } from './infolists/text-entry'
 export { UnorderedList } from './unordered-list'
+export { Inbox, InboxItem } from './inbox'
 export { Button, type ButtonProps } from './button'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'

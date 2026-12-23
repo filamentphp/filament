@@ -1,0 +1,67 @@
+package filament
+
+import "go.laravel.com/model"
+
+// NewDeleteAction deletes the current resource record after confirmation.
+func NewDeleteAction() *Action {
+	action := NewAction("delete").Label("Delete").Color(ColorDanger).KeyBindings("mod+d").
+		RequiresConfirmation(true).SuccessNotificationTitle("Deleted").
+		Modal(func(modal *Modal) { modal.Icon(HeroiconOutlinedTrash).SubmitActionLabel("Delete") })
+	action.requiresRecordLock = true
+	action.resourceAction = &resourceAction{
+		failure: "The record could not be deleted.",
+		bind: func(source ActionSource, template *Action) registeredAction {
+			resource, ok := source.(interface {
+				bindDelete(*Action) registeredAction
+			})
+			if !ok {
+				panic("filament: register a delete action on a resource")
+			}
+
+			return resource.bindDelete(template)
+		},
+	}
+
+	return action
+}
+
+func (r *Resource[T]) bindDelete(template *Action) registeredAction {
+	action := template.resourceAction
+	action.heading = NewProp[string](func(*Context) (string, error) { return "Delete " + r.singularLabel(), nil })
+	action.defaults = r.deleteDefaults
+	using, ok := action.using.(func(*Context, *T) error)
+	if !ok && action.using != nil {
+		panic("filament: Using must match the resource's model type")
+	}
+
+	return r.bindResourceAction(template, r.AuthorizeDelete, Method{writes: true, call: func(ctx *Context, _ map[string]any) (any, error) {
+		record := ctx.subject.instance.(*T)
+		if using != nil {
+			return nil, using(ctx, record)
+		}
+
+		// tenantquery:allow model.Delete: The resource locked this record in the verified tenant scope before authorizing deletion.
+		return nil, model.Delete(ctx, record)
+	}})
+}
+
+func (r *Resource[T]) deleteDefaults(ctx *Context, props map[string]any) error {
+	if ctx.where.inMenu {
+		props["icon"] = HeroiconTrash
+	}
+	key := r.pageRecordKey(ctx)
+	if _, configured := props["successRedirectUrl"]; configured || key == "" {
+		return nil
+	}
+	actual, err := resourceRouteKey(ctx.subjectInstance(), "")
+	if err != nil || key != actual {
+		return err
+	}
+	if r.HasPage("index") {
+		props["successRedirectUrl"], err = r.URL().Absolute(false).Build(ctx)
+	} else {
+		props["successRedirectUrl"] = memoOf(ctx).panel.requestPath(ctx)
+	}
+
+	return err
+}

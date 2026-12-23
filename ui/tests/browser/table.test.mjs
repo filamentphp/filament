@@ -100,9 +100,11 @@ test('two embedded tables with the same key and URL page independently', async (
         route.fulfill({ status: 403 }),
     )
     await page.getByRole('button', { name: 'Next' }).first().click()
-    await expect(page.locator('.fi-ta-error')).toHaveText(
-        'Could not load records. Try again.',
-    )
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText('Could not load records. Try again.')
     await expect(page.getByRole('table').last()).toContainText('Pine')
 })
 
@@ -170,7 +172,7 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
             const emptyState = structuredClone(table.schema)
             emptyState[0].schema[0].props.heading = `No matches for ${request.state.name}`
             return {
-                result: request.arguments.filters.name
+                result: request.arguments.filters?.name
                     ? { ...table.props, records: [], total: 0, emptyState }
                     : table.props,
             }
@@ -235,7 +237,7 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
     await filters.click()
     await page.getByRole('button', { name: 'Reset' }).click()
     await expect.poll(() => calls.length).toBe(4)
-    expect(calls[3].arguments.filters).toEqual({})
+    expect(calls[3].arguments).not.toHaveProperty('filters')
     await filters.click()
     await expect(status).toHaveValue('')
     await status.press('Escape')
@@ -247,6 +249,159 @@ test('table filters use local fields, apply explicitly and stay out of the enclo
         state: { name: 'Design' },
         updated: ['name'],
     })
+})
+
+test('custom indicators remove just their field and keep unrelated draft edits', async (context) => {
+    const calls = []
+    const props = {
+        ...table.props,
+        filters: [
+            {
+                type: 'checkbox',
+                props: { name: 'active', label: 'Active only' },
+            },
+        ],
+        filterDrafts: { cost: { until: '30' } },
+        filterForms: {
+            cost: ['From', 'Until'].map((label) => ({
+                type: 'text-input',
+                props: { label, name: label.toLowerCase(), type: 'text' },
+            })),
+        },
+    }
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        const appliedFilters = request.arguments.filters
+        calls.push(appliedFilters)
+        return {
+            result: {
+                ...props,
+                appliedFilters,
+                filterIndicators: Object.entries(appliedFilters.cost ?? {}).map(
+                    ([field, value]) => ({
+                        filter: 'cost',
+                        label: `${field} ${value}`,
+                        removable: field === 'from',
+                        removeField: field,
+                        color: null,
+                    }),
+                ),
+            },
+        }
+    })
+    const filters = page.getByRole('button', { name: 'Filters', exact: true })
+    await filters.click()
+    await expect(page.getByLabel('Until')).toHaveValue('30')
+    await page.getByRole('checkbox', { name: 'Active only' }).press('Space')
+    await page.getByLabel('From').fill('0')
+    await page.getByLabel('Until').fill('invalid')
+    await page.route(
+        'http://filament.test/',
+        (route) =>
+            route.fulfill({
+                status: 422,
+                json: {
+                    errors: {
+                        'arguments.filters.cost.until': ['Enter a number.'],
+                    },
+                },
+            }),
+        { times: 1 },
+    )
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(page.getByText('Enter a number.')).toBeVisible()
+    await expect(page.getByLabel('Until')).toHaveValue('invalid')
+    await page.getByLabel('Until').fill('60')
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(page.getByText('until 60')).toBeVisible()
+    await expect(page.getByRole('button', { name: /until 60/ })).toHaveCount(0)
+    await filters.click()
+    await page.getByLabel('Until').fill('70')
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Remove filter from 0' }).click()
+    await expect(page.getByText('from 0')).toHaveCount(0)
+    expect(calls).toEqual([
+        { active: true, cost: { from: '0', until: '60' } },
+        { active: true, cost: { until: '60' } },
+    ])
+    await filters.click()
+    await expect(page.getByLabel('Until')).toHaveValue('70')
+    await expect(page.getByLabel('From')).toHaveValue('')
+})
+
+test('reset restores the server defaults in the toolbar and the filter form', async (context) => {
+    const requests = []
+    const props = {
+        ...table.props,
+        filters: [
+            { type: 'toggle', props: { name: 'featured', label: 'Featured' } },
+        ],
+        filterForms: {
+            cost: [
+                {
+                    type: 'text-input',
+                    props: { label: 'From', name: 'from', type: 'text' },
+                },
+            ],
+        },
+    }
+    const page = (appliedFilters, filterDrafts) => ({
+        ...props,
+        appliedFilters,
+        ...(filterDrafts && { filterDrafts }),
+        // Deliberately not in popover order.
+        filterIndicators: Object.keys(appliedFilters)
+            .reverse()
+            .map((filter) => ({
+                filter,
+                label: filter === 'cost' ? 'Cost' : 'Featured only',
+                removable: true,
+                removeField: null,
+                color: null,
+            })),
+    })
+    const browser = await schemaPage(
+        context,
+        [
+            {
+                ...table,
+                props: page({ featured: true, cost: { from: '10' } }),
+            },
+        ],
+        (request) => {
+            requests.push(request.arguments)
+            return {
+                result: Object.hasOwn(request.arguments, 'filters')
+                    ? page(
+                          Object.fromEntries(
+                              Object.entries(request.arguments.filters).filter(
+                                  ([, value]) => value !== false,
+                              ),
+                          ),
+                      )
+                    : page({ featured: true }, { cost: { from: 'soon' } }),
+            }
+        },
+    )
+    const badges = browser.locator('.fi-ta-filter-indicators')
+    await expect(badges).toHaveText(/Featured only.*Cost/)
+    const filters = browser.getByRole('button', {
+        name: 'Filters',
+        exact: true,
+    })
+    await filters.click()
+    const featured = browser.getByRole('switch', { name: 'Featured' })
+    await featured.click()
+    await browser.getByLabel('From').fill('')
+    await browser.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(badges).toHaveCount(0)
+    await filters.click()
+    await expect(featured).not.toBeChecked()
+    await browser.getByRole('button', { name: 'Reset' }).click()
+    await expect(badges).toHaveText('Featured only')
+    expect(Object.hasOwn(requests.at(-1), 'filters')).toBe(false)
+    await filters.click()
+    await expect(featured).toBeChecked()
+    await expect(browser.getByLabel('From')).toHaveValue('soon')
 })
 
 test('partial renders update the current empty state and a repeat submission keeps the table’s selection', async (context) => {
@@ -531,7 +686,9 @@ test('`refreshForm()` reloads the table’s page and keeps draft filters, fallin
     await refresh.click()
     await expect.poll(() => reads).toEqual([2, 2, 2])
     await expect(page.getByText('Oak')).toBeVisible()
-    const error = page.locator('.fi-ta-error')
+    const error = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByRole('listitem')
     await expect(error).toHaveCount(0)
 
     accept = true
@@ -774,18 +931,21 @@ test('a failed read keeps the last page usable and unsafe record URLs never navi
     await expect(next).toBeDisabled()
     await expect(page.getByRole('button', { name: 'Filters' })).toBeDisabled()
     await (await pending.promise).fulfill({ status: 422 })
-    await expect(page.getByRole('alert')).toContainText(
-        'Could not load records',
-    )
+    const notifications = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByRole('listitem')
+    await expect(notifications).toHaveText([
+        'Could not load records. Try again.',
+    ])
     await expect(next).toBeEnabled()
     await next.click()
     await expect(page.getByText('No matching projects')).toBeVisible()
-    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect(notifications).toHaveCount(1)
     await page.getByRole('button', { name: 'Previous' }).click()
     await page.getByRole('row').filter({ hasText: 'Oak' }).click()
-    await expect(page.getByRole('alert')).toContainText(
-        'Could not open this record',
-    )
+    await expect(
+        notifications.filter({ hasText: 'Could not open this record' }),
+    ).toHaveCount(1)
     await expect(page).toHaveURL('http://filament.test/')
 })
 

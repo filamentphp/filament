@@ -25,7 +25,9 @@ type Table struct {
 	embeddable       Prop[bool]
 	columns          []Column
 	defaults         RecordList
+	resource         func(*Context) (ResourceReader, error)
 	query            func(*Context, listRead, ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
+	checkFilters     func([]ListFilter) error
 	records          func(*Context, ListOptions) (*pagination.Paginator[Record], error)
 	paginatedRecords bool
 	recordURL        func(*Context, Record) (string, error)
@@ -65,7 +67,7 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 		panic("filament: use WithoutQuery to remove the table query")
 	}
 	source := NewProp[*model.Builder[T]](query)
-	key, _ := modelKey[T]()
+	t.checkFilters = checkFilterModels[T]
 	t.query = func(ctx *Context, read listRead, request ListOptions) (*pagination.Paginator[Record], *resolvedList, error) {
 		scope, err := source.Resolve(ctx)
 		if err != nil {
@@ -75,17 +77,7 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 			return nil, nil, errors.New("filament: expected a table query, not nil")
 		}
 
-		fields, err := modelFields[T](ctx, read.table.boundAttributes(), read.table.defaults.only)
-		if err != nil {
-			return nil, nil, err
-		}
-		selection, err := read.table.defaults.resolve(ctx, request, fields, read)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		// Count each joined model once without comparing columns such as PostgreSQL JSON.
-		return paginateModels(ctx, scope.Reorder().GroupBy(key.Column), key, selection, nil)
+		return tablePage(ctx, scope, nil, read.table.defaults.only, read, request)
 	}
 
 	return t
@@ -93,7 +85,7 @@ func (t *Table) Query[T any, V *model.Builder[T] | func(*Context) (*model.Builde
 
 // WithoutQuery removes the model query so another source can supply records.
 func (t *Table) WithoutQuery() *Table {
-	t.query = nil
+	t.query, t.checkFilters = nil, nil
 
 	return t
 }
@@ -251,6 +243,9 @@ func (t *Table) Validate() error {
 	if t.records != nil && t.paginatedRecords != (t.defaults.sizes != nil) {
 		return errors.New("filament: return a paginator for a paginated table and a slice otherwise")
 	}
+	if t.query != nil {
+		return t.checkFilters(t.defaults.filters)
+	}
 
 	return nil
 }
@@ -335,7 +330,7 @@ func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
 
 func (t *Table) bindings(yield func(*Attribute) bool) {
 	for _, column := range t.columns {
-		if settings := column.columnBase(); settings.state == nil && !yield(settings.Attribute) {
+		if settings := column.columnBase(); settings.bound() && !yield(settings.Attribute) {
 			return
 		}
 	}
@@ -393,6 +388,12 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		return nil, wire.InvalidArguments("arguments", "The table selection is invalid.")
 	}
 	page, selection, err := t.load(ctx, request, operation != openRecord)
+	if err == nil && operation == getRecords && page != nil && request.Page > 1 && len(page.Items()) == 0 {
+		if last := max(1, (page.Total()-1)/selection.options.PerPage+1); request.Page > last {
+			request.Page = last
+			page, selection, err = t.load(ctx, request, true)
+		}
+	}
 	if field, invalid := errors.AsType[InvalidSelection](err); invalid {
 		return nil, wire.InvalidArguments("arguments."+string(field), "The table selection is invalid.")
 	}
@@ -420,7 +421,7 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 		if index < 0 {
 			return nil, web.Errorf(http.StatusNotFound, "Not found")
 		}
-		url, err := t.recordURL(ctx.Clone(), rows[index])
+		url, err := t.recordURL(ctx.Clone(), selection.recordFor(rows[index], ""))
 		if err == nil && url == "" {
 			return nil, web.Errorf(http.StatusNotFound, "Not found")
 		}
@@ -483,8 +484,8 @@ func (t *Table) load(ctx *Context, request ListOptions, controls bool) (*paginat
 }
 
 func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList, rows []Record, identities []string, total int) (map[string]any, error) {
-	state := NewFormState(request.Filters)
-	controls, err := resolveTree(NewSchema(selection.controls...), nil, resolveMode{live: true, ctx: ctx.Context, state: state})
+	state := NewFormState(selection.appliedFilters)
+	controls, err := resolveTree(NewSchema(selection.controls...), nil, resolveMode{live: true, direct: true, ctx: ctx.Context, state: state})
 	if err != nil {
 		return nil, err
 	}
@@ -497,7 +498,7 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 	for _, column := range t.columns {
 		settings := column.columnBase()
 		sortable, readable := selection.sortable[settings.name]
-		if settings.state == nil && !readable {
+		if settings.bound() && !readable {
 			continue
 		}
 		label, err := settings.label.Resolve(ctx)
@@ -511,7 +512,8 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 	for index, row := range rows {
 		cells := make([]wireNode, len(visible))
 		for position, column := range visible {
-			cells[position], err = column.columnBase().cell(ctx, column, row)
+			settings := column.columnBase()
+			cells[position], err = settings.cell(ctx, column, selection.recordFor(row, settings.name))
 			if err != nil {
 				return nil, err
 			}
@@ -519,11 +521,23 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 		records[index] = map[string]any{"key": identities[index], "cells": cells}
 	}
 
-	return map[string]any{
+	props := map[string]any{
 		"columns": headers, "records": records, "filters": filters,
-		"sort": wire.TextOrNull(request.Sort), "direction": cmp.Or(request.Direction, "asc"),
+		"appliedFilters": selection.appliedFilters,
+		"sort":           wire.TextOrNull(request.Sort), "direction": cmp.Or(request.Direction, "asc"),
 		"page": selection.options.Page, "perPage": selection.options.PerPage,
 		"paginationPageOptions": selection.sizes, "total": total,
 		"hasRecordUrl": t.recordURL != nil,
-	}, nil
+	}
+	if len(selection.filterForms) > 0 {
+		props["filterForms"] = selection.filterForms
+	}
+	if len(selection.filterDrafts) > 0 {
+		props["filterDrafts"] = selection.filterDrafts
+	}
+	if len(selection.indicators) > 0 {
+		props["filterIndicators"] = selection.indicators
+	}
+
+	return props, nil
 }

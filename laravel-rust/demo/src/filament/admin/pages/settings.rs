@@ -1,6 +1,6 @@
 use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, InputType, Repeater, Select, SelectOption, SelectOptions, TextInput};
-use filament::schemas::{Component, Section};
+use filament::schemas::{Component, Presence, Section};
 use filament::{Context, Page};
 use laravel::cache;
 use laravel::time::ToSpan;
@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::filament::rating::Rating;
+use crate::models::User;
 
 /// The demo keeps its settings in the cache rather than a table of their own.
 const CACHE_KEY: &str = "admin.settings";
@@ -126,7 +127,10 @@ pub fn page() -> Page {
         .content([Form::new("settings")
             .fill_using(|_| load())
             .submit_using(|_, settings: Settings| save(settings))
-            .schema([
+            .schema((
+                Presence::for_page().authorize_using(|_, participant: User| async move {
+                    Ok(participant.is_admin.into())
+                }),
                 Section::new("General").schema((
                     TextInput::new("site_name")
                         .label("Site name")
@@ -304,5 +308,5 @@ pub fn page() -> Page {
                         .disabled(state("mail_authentication").is("none"))
                         .submitted(false),
                 )),
-            ])])
+            ))])
 }

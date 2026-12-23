@@ -3,6 +3,7 @@
 namespace Filament\Resources\Concerns;
 
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
@@ -10,10 +11,18 @@ use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use LogicException;
+use ReflectionMethod;
+use ReflectionNamedType;
 use stdClass;
 
 trait ReadsModels
@@ -130,9 +139,10 @@ trait ReadsModels
             $query->orderBy($query->getModel()->getQualifiedKeyName(), $selection->direction);
         }
 
-        $results = $query->paginate($selection->perPage, [$query->qualifyColumn('*')], page: $page);
+        $aliases = $this->selectDisplayAttributes($query, $selection);
+        $results = $query->paginate($selection->perPage, page: $page);
         $results->setCollection($results->getCollection()->toBase());
-        $results->through(fn (Model $record): Record => $this->toRecord($record, $selection->attributes));
+        $results->through(fn (Model $record): Record => $this->toRecord($record, $selection->attributes, $aliases));
 
         return $results;
     }
@@ -140,11 +150,41 @@ trait ReadsModels
     /** @param Builder<Model> $query */
     private function applyListFilters(Builder $query, ListSelection $selection, bool $validateInput): void
     {
-        foreach ($selection->values as $name => $value) {
-            $filter = $selection->filters[$name];
+        foreach ($selection->filters as $name => $filter) {
+            if (! isset($selection->values[$name]) || ! ($filter instanceof Filter) || ! $filter->hasBaseQueryModificationCallback()) {
+                continue;
+            }
+
+            $value = $selection->values[$name];
+            // Eloquent groups the `orWhere()` clauses of each scope without discarding its joins.
+            $scope ??= clone $query;
+            $scope = $scope->withGlobalScope('filament.filter', static function (Builder $query) use ($filter, $value): void {
+                // @phpstan-ignore filament.directQuery (Only detach this one-shot filter before a callback reads the scoped builder. Tenant restrictions remain on the outer query.)
+                $query->withoutGlobalScope('filament.filter');
+                $filter->applyToBaseQuery($query, is_array($value) ? $value : ['isActive' => $value]);
+            })->applyScopes();
+        }
+
+        foreach ($selection->filters as $name => $filter) {
+            if (! isset($selection->values[$name])) {
+                continue;
+            }
+
+            $value = $selection->values[$name];
+
+            if ($filter instanceof Filter) {
+                ($scope ?? $query)->where(static fn (Builder $query) => $filter->apply($query, is_array($value) ? $value : ['isActive' => $value]));
+
+                continue;
+            }
+
             $attribute = $filter->getAttribute();
 
             // Eloquent casts describe output, not the type used for a database comparison.
+            if (is_array($value)) {
+                throw new InvalidSelection('filters.' . $name);
+            }
+
             if ($validateInput && ! ($filter instanceof SelectFilter) && ! (($selection->sourceFilters[$name] ?? null) instanceof SelectFilter)) {
                 $model = $query->getModel();
                 $types ??= array_column($model->getConnection()->getSchemaBuilder()->getColumns($model->getTable()), 'type_name', 'name');
@@ -154,8 +194,133 @@ trait ReadsModels
                 }
             }
 
-            $query->where($query->qualifyColumn($attribute), '=', $value);
+            ($scope ?? $query)->where($query->qualifyColumn($attribute), '=', $value);
         }
+
+        if (isset($scope)) {
+            $filtered = $this->modelQuery($scope);
+            $this->restrictQuery($filtered, $query);
+            $query->setQuery($filtered->getQuery())->setEagerLoads($filtered->getEagerLoads());
+        }
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @return array<string, string>
+     */
+    private function selectDisplayAttributes(Builder $query, ListSelection $selection): array
+    {
+        $this->selectAttributes($query, array_diff_key($selection->attributes, $selection->aggregates));
+        $aliases = [];
+        $computed = [];
+
+        foreach ($selection->aggregates as $name => [$operation, $relationship, $column]) {
+            $alias = array_search([$operation, $relationship, $column], $computed, true);
+
+            if ($alias === false) {
+                $this->validateDisplayRelationship($query->getModel(), $relationship);
+                $alias = 'filament_aggregate_' . count($aliases);
+                $computed[$alias] = [$operation, $relationship, $column];
+                // @phpstan-ignore filament.directQuery (The declared Eloquent relationship retains its constraints and the related model's panel tenancy scope.)
+                $query->withAggregate($relationship . ' as ' . $alias, $column, $operation);
+            }
+
+            $aliases[$name] = $alias;
+        }
+
+        return $aliases;
+    }
+
+    private function validateDisplayRelationship(Model $model, string $name): void
+    {
+        $method = method_exists($model, $name) ? new ReflectionMethod($model, $name) : null;
+        $type = $method?->getReturnType();
+
+        if (! $method?->isPublic() || $method->isStatic() || $method->getNumberOfRequiredParameters()
+            || ! $type instanceof ReflectionNamedType || ! in_array($type->getName(), [BelongsTo::class, HasOne::class, HasMany::class], true)) {
+            throw new LogicException("Expected a public relationship [{$name}] returning BelongsTo, HasOne or HasMany.");
+        }
+    }
+
+    /**
+     * @param  Builder<covariant Model>  $query
+     * @param  array<string, Attribute>  $attributes
+     */
+    private function selectAttributes(Builder $query, array $attributes): void
+    {
+        $fields = [];
+        $related = [];
+
+        foreach ($attributes as $path => $attribute) {
+            if (str_contains($path, '.')) {
+                $related[Str::beforeLast($path, '.')][] = Str::afterLast($path, '.');
+            } else {
+                $fields[] = $path;
+            }
+        }
+
+        $loads = [];
+
+        foreach ($related as $name => $columns) {
+            if (isset($query->getEagerLoads()[$name])) {
+                continue;
+            }
+
+            $this->validateDisplayRelationship($query->getModel(), $name);
+            $relation = $query->getRelation($name);
+
+            if ($relation instanceof BelongsTo && ! $relation instanceof MorphTo) {
+                $fields[] = $relation->getForeignKeyName();
+                $columns[] = $relation->getOwnerKeyName();
+            } elseif ($relation instanceof HasOne) {
+                $fields[] = $relation->getLocalKeyName();
+                $columns[] = $relation->getForeignKeyName();
+            } else {
+                throw new LogicException("Display attributes require a belongs-to or has-one relationship [{$name}].");
+            }
+
+            $loads[$name] = function (Relation $relation) use ($columns): void {
+                $relatedQuery = $relation->getQuery();
+
+                if ($relatedQuery->getQuery()->columns === null) {
+                    $relatedQuery->select($this->readColumns($relatedQuery, $columns));
+                }
+            };
+        }
+
+        if ($query->getQuery()->columns === null) {
+            $query->select($this->readColumns($query, $fields));
+        }
+
+        if ($loads !== []) {
+            $existing = $query->getEagerLoads();
+            // @phpstan-ignore filament.directQuery (Only eager load declared relationships on the scoped page, preserving related model tenancy and existing restrictions.)
+            $query->with($loads);
+            $query->setEagerLoads($existing + $query->getEagerLoads());
+        }
+    }
+
+    /**
+     * @param  Builder<covariant Model>  $query
+     * @param  list<string>  $attributes
+     * @return list<string>
+     */
+    private function readColumns(Builder $query, array $attributes): array
+    {
+        $model = $query->getModel();
+        $columns = array_unique([$model->getKeyName(), ...$attributes]);
+
+        // Application eager loads, accessors and custom casts can read other attributes.
+        if (($this instanceof Resource && $this->hasReadIdentifier()) || $query->getEagerLoads() || $query->getQuery()->columns || array_any(
+            $columns,
+            static fn (string $column): bool => ! preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', $column)
+            || $model->hasAnyGetMutator($column)
+            || (is_string($cast = $model->getCasts()[$column] ?? null) && class_exists(Str::before($cast, ':'))),
+        )) {
+            return [$query->qualifyColumn('*')];
+        }
+
+        return array_map($query->qualifyColumn(...), array_values($columns));
     }
 
     private function acceptsFilterValue(?string $type, bool | float | int | string $value): bool
@@ -195,15 +360,30 @@ trait ReadsModels
      */
     protected function visibleAttributes(Model $record, array $attributes): array
     {
-        if ($record->getVisible() !== []) {
-            $attributes = array_intersect_key($attributes, array_flip($record->getVisible()));
-        }
+        $visible = $record->getVisible();
+        $hidden = $record->getHidden();
 
-        return array_diff_key($attributes, array_flip($record->getHidden()));
+        return array_filter($attributes, static function (string $path) use ($visible, $hidden): bool {
+            $name = Str::before($path, '.');
+
+            return (! $visible || in_array($name, $visible, true)) && ! in_array($name, $hidden, true) && ! in_array($path, $hidden, true);
+        }, ARRAY_FILTER_USE_KEY);
     }
 
-    /** @param array<string, Attribute> $attributes */
-    protected function toRecord(Model $record, array $attributes): Record
+    private function relatedValue(Model $record, string $path): mixed
+    {
+        [$relationship, $field] = explode('.', $path, 2);
+
+        $related = $record->getRelations()[$relationship] ?? null;
+
+        return $related instanceof Model && $this->visibleAttributes($related, [$field => Attribute::make($field)]) && $related->hasAttribute($field) ? $related->getAttributeValue($field) : null;
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @param  array<string, string>  $aliases
+     */
+    protected function toRecord(Model $record, array $attributes, array $aliases = []): Record
     {
         $key = $record->getKey();
 
@@ -215,6 +395,18 @@ trait ReadsModels
 
         foreach ($this->visibleAttributes($record, $attributes) as $definition) {
             $attribute = $definition->getName();
+
+            if (isset($aliases[$attribute])) {
+                $values[$attribute] = $record->getAttributeValue($aliases[$attribute]);
+
+                continue;
+            }
+
+            if (str_contains($attribute, '.')) {
+                $values[$attribute] = $this->relatedValue($record, $attribute);
+
+                continue;
+            }
 
             if (! $record->hasAttribute($attribute)) {
                 throw new LogicException("Missing resource attribute [{$attribute}].");

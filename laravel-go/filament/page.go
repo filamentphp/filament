@@ -268,14 +268,18 @@ func (p *Page) submitForm(ctx context.Context, key string, input map[string]any)
 // methodResponse is what a component's method sends back, as
 // `MethodResponse` in `ui/core/contract.ts` types it.
 type methodResponse struct {
-	Outcome      string                     `json:"outcome,omitempty"`
-	Message      string                     `json:"message,omitempty"`
-	Replacement  *actionReplacement         `json:"replacement,omitempty"`
-	Surfaces     map[string]modalDefinition `json:"surfaces,omitempty"`
-	Completion   *completion                `json:"completion,omitempty"`
-	Result       any                        `json:"result"`
-	State        map[string]any             `json:"state,omitzero"`
-	EditBaseline string                     `json:"editBaseline,omitempty"`
+	SavedWithoutReload bool                       `json:"savedWithoutReload,omitzero"`
+	Notifications      []popup                    `json:"notifications,omitempty"`
+	Outcome            string                     `json:"outcome,omitempty"`
+	RequestID          string                     `json:"requestId,omitempty"`
+	Message            string                     `json:"message,omitempty"`
+	ActionSuccess      *actionSuccess             `json:"actionSuccess,omitempty"`
+	Replacement        *actionReplacement         `json:"replacement,omitempty"`
+	Surfaces           map[string]modalDefinition `json:"surfaces,omitempty"`
+	Completion         *completion                `json:"completion,omitempty"`
+	Result             any                        `json:"result"`
+	State              map[string]any             `json:"state,omitzero"`
+	EditBaseline       string                     `json:"editBaseline,omitempty"`
 	*submissionErrors
 	Conflict  *editConflict       `json:"conflict,omitempty"`
 	Submitted *submittedForm      `json:"submitted,omitempty"`
@@ -293,6 +297,7 @@ func (r *methodResponse) setResult(result any, method string) {
 	case actionResult:
 		r.Result, r.Replacement = value.result, value.replacement
 	case actionOutcome:
+		r.RequestID = value.requestID
 		r.Outcome, r.Message, r.submissionErrors = value.outcome, value.message, value.errors
 	case *submissionErrors:
 		r.submissionErrors = value
@@ -370,6 +375,9 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, true, err
 	}
 
+	if request.Method == "filament:presence" {
+		return resolved.callPresence(ctx, request)
+	}
 	if request.Method == "filament:authorizeRealtime" || request.Method == "filament:refreshSubject" {
 		return resolved.callRealtime(ctx, request)
 	}
@@ -444,6 +452,10 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	}
 
 	if usable, _, err := t.usable(ctx, index, NewFormState(nil), method.writes || method.isolated); !usable {
+		if action, ok := entry.component.(actionComponent); err == nil && ok && request.Method == "action" && method.writes && action.pageSubject() != nil && (entry.subject == nil || entry.subject.instance == nil) {
+			return methodResponse{Outcome: "failure", Message: missingActionRecord}, true, nil
+		}
+
 		return response, err != nil, err
 	}
 	if request.readOnly && (method.writes || method.isolated) {

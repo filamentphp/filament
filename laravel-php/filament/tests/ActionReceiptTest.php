@@ -297,11 +297,19 @@ it('never signals success when reconciliation already settled the receipt', func
 
 it('only allows one worker to settle accepted work', function (): void {
     $store = app(ActionReceipts::class);
-    $identity = ['scope' => ['requester' => 7]];
+    $identity = [
+        'scope' => ['requester' => ['web', GenericUser::class, '7'], 'panel' => 'staff', 'tenant' => ['team', 23]],
+        'resource' => 'orders', 'action' => 'sync', 'target' => null,
+    ];
     [$receipt, $fresh] = $store->claim($identity, [], accepted: true);
     expect($fresh)->toBeTrue()
-        ->and($store->acceptedIdentity($receipt->id))->toBe($identity)
+        ->and($store->acceptedIdentity($receipt->id))->toMatchArray([
+            'guard' => 'web', 'requesterType' => GenericUser::class, 'requesterId' => '7',
+            'panel' => 'staff', 'tenantType' => 'team', 'tenantId' => '23',
+            'resource' => 'orders', 'action' => 'sync', 'target' => null,
+        ])
         ->and($store->settle($receipt->id, 'partialSuccess', accepted: true))->toBeTrue()
+        ->and($store->acceptedIdentity($receipt->id))->toBeNull()
         ->and($store->settle($receipt->id, 'success', accepted: true))->toBeFalse()
         ->and($store->find($identity['scope'], $receipt->id)[0]->outcome)->toBe('partialSuccess');
 });

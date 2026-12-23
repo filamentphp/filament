@@ -26,7 +26,7 @@ type resourceAPI struct {
 
 var (
 	apiSegment = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	apiFilter  = regexp.MustCompile(`^filter\[([^\[\]]+)\]$`)
+	apiFilter  = regexp.MustCompile(`^filter\[([^\[\]]+)\](?:\[([^\[\]]+)\](\[\])?)?$`)
 )
 
 func (a resourceAPI) check(panel string) []error {
@@ -215,7 +215,7 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 		if field == "" || !utf8.ValidString(field) || !utf8.ValidString(value) {
 			return selection, "query"
 		}
-		if len(entries) != 1 {
+		if len(entries) != 1 && !strings.HasSuffix(field, "[]") {
 			return selection, field
 		}
 
@@ -260,7 +260,40 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 			if match == nil || !isJSONAPIMember(match[1]) {
 				return selection, field
 			}
-			selection.Filters[match[1]] = value
+			name, path := match[1], match[2]
+			previous, exists := selection.Filters[name]
+			if path == "" {
+				if exists {
+					return selection, field
+				}
+				selection.Filters[name] = value
+
+				continue
+			}
+			input, ok := previous.(map[string]any)
+			if !isJSONAPIMember(path) || exists && !ok {
+				return selection, field
+			}
+			if !exists {
+				input = map[string]any{}
+				selection.Filters[name] = input
+			}
+			if _, duplicate := input[path]; duplicate {
+				return selection, field
+			}
+			if match[3] == "" {
+				input[path] = value
+
+				continue
+			}
+			items := make([]any, len(entries))
+			for index, item := range entries {
+				if !utf8.ValidString(item) {
+					return selection, "query"
+				}
+				items[index] = item
+			}
+			input[path] = items
 		}
 	}
 

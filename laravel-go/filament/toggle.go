@@ -130,7 +130,8 @@ func (t *Toggle) DefaultState(ctx *Context) (any, error) {
 }
 
 // BrowserState turns the toggle on for a loaded value unless it's blank,
-// false, 0 or "0", as PHP's boolval reads it.
+// false, 0, "0" or the text "false" in any case, otherwise as PHP's boolval
+// reads it.
 func (t *Toggle) BrowserState(_ *Context, value any) (any, error) {
 	return loadedBoolean(value), nil
 }

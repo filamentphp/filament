@@ -6,6 +6,7 @@ import {
     Schema,
     type SchemaComponent,
     type TextColumnProps,
+    Notifications,
     UnorderedList,
     useSchemaVisibility,
 } from '@filament-hq/ui/react'
@@ -18,7 +19,9 @@ import {
     type RatingFieldProps,
 } from '../../../../laravel-php/demo/resources/js/filament/rating'
 import { MethodsUrlContext } from '../../../react/call-method'
+import { useComponentMethod } from '../../../react/component-methods'
 import { configureRealtime, type Realtime } from '../../../react/realtime'
+import { timelineRenderers } from '../../../react/timeline-source'
 
 declare global {
     interface Window {
@@ -28,6 +31,31 @@ declare global {
 }
 
 configureRealtime(window.realtime)
+
+timelineRenderers.set('messages', {
+    Controls({ component, sourceKey, refresh, disabled }) {
+        const method = useComponentMethod(component)
+        return (
+            <button
+                type="button"
+                disabled={disabled}
+                onClick={async () => {
+                    await method.write(`${sourceKey}:post`, {})
+                    await refresh()
+                }}
+            >
+                Post update
+            </button>
+        )
+    },
+    Entry({ entry, entryUrl }) {
+        return (
+            <a href={entryUrl(entry.id)}>
+                {typeof entry.data.text === 'string' && entry.data.text}
+            </a>
+        )
+    },
+})
 
 function Card({ header = 'Overview' }: { header?: ReactNode }) {
     return <article>{header}</article>
@@ -84,13 +112,15 @@ registerComponents({
 })
 
 createRoot(document.getElementById('root')!).render(
-    <MethodsUrlContext.Provider value="/">
-        <main>
-            <h1>Workspace settings</h1>
-            <Schema
-                schema={window.exampleSchema}
-                layout={{ columns: { lg: 2 } }}
-            />
-        </main>
-    </MethodsUrlContext.Provider>,
+    <Notifications>
+        <MethodsUrlContext.Provider value="/">
+            <main>
+                <h1>Workspace settings</h1>
+                <Schema
+                    schema={window.exampleSchema}
+                    layout={{ columns: { lg: 2 } }}
+                />
+            </main>
+        </MethodsUrlContext.Provider>
+    </Notifications>,
 )

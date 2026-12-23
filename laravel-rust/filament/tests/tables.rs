@@ -6,15 +6,152 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::actions::Action;
-use filament::forms::{Form, Hidden, TextInput};
+use filament::forms::{Checkbox, Form, Hidden, Repeater, TextInput};
 use filament::resources::Record;
-use filament::resources::filters::SelectFilter;
+use filament::resources::filters::{Filter, Indicator, SelectFilter};
 use filament::schemas::{EmptyState, Method, Section, Text};
 use filament::tables::{Column, Direction, Table, TextColumn};
-use filament::{Context, Page, Panel};
+use filament::{Color, Context, Page, Panel};
 use laravel::pagination::Paginator;
 use laravel::testing::prelude::*;
 use serde::de::IgnoredAny;
+
+#[laravel::test]
+async fn records_receive_validated_filter_data_but_the_browser_keeps_only_active_input() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([
+            Filter::new("activeOnly")
+                .toggle()
+                .checkbox()
+                .default(|_: &Context| true)
+                .indicator(Indicator::new("Active").color(Color::Success)),
+            Filter::new("cost")
+                .form(|_: Context| async {
+                    Ok([Section::new("Cost")
+                        .schema([TextInput::new("from").integer().default("30")])])
+                })
+                .indicate_using(|_, data| [Indicator::new(format!("From {}", data["from"]))])
+                .indicator("Cost"),
+            Filter::new("flags").form([Checkbox::new("archived")]),
+        ])
+        .records(|_, options| async move {
+            if !options.filters.is_empty() {
+                assert!(options.filters["cost"]["from"].is_i64());
+            }
+            Ok(Vec::new())
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.filters.0.type", "checkbox")
+        .equals(
+            "page.schema.0.schema.0.props.filters.0.props.label",
+            "Active only",
+        )
+        .equals(
+            "page.schema.0.schema.0.props.filterForms.cost.0.type",
+            "section",
+        )
+        .equals(
+            "page.schema.0.schema.0.props.appliedFilters",
+            json!({"activeOnly":true, "cost":{"from":30}}),
+        )
+        .equals(
+            "page.schema.0.schema.0.props.filterIndicators.0.color",
+            "success",
+        );
+    let call = |input| {
+        common::call(
+            "settings.table",
+            "getRecords",
+            json!({"filters": input}),
+            json!({}),
+        )
+    };
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.table",
+            "getRecords",
+            json!({}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.appliedFilters",
+            json!({"activeOnly":true, "cost":{"from":30}}),
+        );
+    for filters in [
+        json!({}),
+        json!({"cost":{}}),
+        json!({"activeOnly":false, "cost":{"from":null}}),
+        json!({"flags":{"archived":false}}),
+    ] {
+        app.post(common::PAGE)
+            .json(call(filters))
+            .await
+            .assert_ok()
+            .assert_json_path("result.appliedFilters", json!({}));
+    }
+    app.post(common::PAGE)
+        .json(call(json!({"cost":{"from":"0"}})))
+        .await
+        .assert_ok()
+        .assert_json_path("result.appliedFilters.cost.from", "0")
+        .assert_json_path("result.filterIndicators.0.label", "From 0");
+    app.post(common::PAGE)
+        .json(call(json!({"cost":{"from":"bad"}})))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.filters.cost.from"]);
+}
+
+#[laravel::test]
+async fn incomplete_filter_defaults_are_only_a_draft_until_the_user_supplies_required_fields() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([Filter::new("cost").form([
+            TextInput::new("from").integer().required(true),
+            TextInput::new("until").integer().default("30"),
+        ])])
+        .records(|_, options| async move {
+            assert!(options.filters.is_empty());
+            Ok(Vec::new())
+        });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.props.appliedFilters", json!({}))
+        .equals(
+            "page.schema.0.schema.0.props.filterDrafts",
+            json!({"cost":{"until":30}}),
+        );
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.table",
+            "getRecords",
+            json!({"filters":{"cost":{"until":30}}}),
+            json!({}),
+        ))
+        .await
+        .assert_status(422)
+        .assert_invalid(&["arguments.filters.cost.from"]);
+}
+
+#[laravel::test]
+async fn filter_forms_require_direct_submit_components() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .filters([
+            Filter::new("cost").form([Repeater::new("items").schema([TextInput::new("name")])])
+        ])
+        .records(|_, _| async { Ok(Vec::new()) });
+    let app = common::form_app(Form::new("settings").schema([table]));
+    app.get(common::PAGE).await.assert_status(500);
+}
 
 #[laravel::test]
 async fn the_table_empty_state_refreshes_with_the_draft_and_its_action_has_its_own_form() {
@@ -155,12 +292,10 @@ async fn a_standalone_table_supplies_the_validated_selection_and_keeps_its_local
                 Ok(json!(format!("Project {}", record.key)))
             }),
         ))
-        .filters([SelectFilter::new("status")
-            .options(move |_: &Context| {
-                counter.fetch_add(1, Ordering::Relaxed);
-                [("open", "Open"), ("closed", "Closed")]
-            })
-            .into()])
+        .filters([SelectFilter::new("status").options(move |_: &Context| {
+            counter.fetch_add(1, Ordering::Relaxed);
+            [("open", "Open"), ("closed", "Closed")]
+        })])
         .default_sort("name")
         .default_sort_direction(Direction::Desc)
         .paginated([2, 5])

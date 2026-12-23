@@ -3,6 +3,16 @@ package fields
 
 import "context"
 
+// SetOptionKey preserves the native type of a relationship key read from model metadata.
+var SetOptionKey func(option any, value string, key any)
+
+// DefaultLabelFrom changes the name used for a field's generated label.
+var DefaultLabelFrom func(field any, name string)
+
+// BindOption supplies an action's default fill and save handlers from the
+// related ModelPersistence. Resolve and selected use that model's pointer type.
+var BindOption func(action, persistence, resolve, selected any)
+
 // SelectFilterValues returns enabled keys and a context that reuses those
 // choices during comparisons. Package filters sets it when imported.
 var SelectFilterValues = func(ctx context.Context, filter any) (context.Context, []string, error) { return ctx, nil, nil }

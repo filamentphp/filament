@@ -79,6 +79,6 @@ The browser runs up to four lazy loads or subsequent polls at once. Additional r
 
 A temporary failure keeps the previous content and retries at the next interval. An access refusal removes the old content and stops polling. Removing the component stops its timer and cancels its pending request.
 
-With Laravel Rust 0.4, failed targets in a batch use the configured error status mappings without running custom `render()` or `respond()` callbacks. Return an explicit access-denial status or configure its error status mapping so the refusal removes the old content.
+Failed targets in a batch use the configured error status mappings without running custom `render()` or `respond()` callbacks. Return an explicit access-denial status or configure its error status mapping so the refusal removes the old content.
 
 Use [real-time updates](realtime) when committed changes should trigger a refresh. You may combine `poll()` and `realtime()` on the same component; they share its refresh queue.

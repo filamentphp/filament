@@ -10,6 +10,7 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
@@ -81,42 +82,49 @@ it('isolates the submit action label and feedback callbacks from each other and 
 
                 return "Save {$name}";
             })
-            ->successMessage(static function (Get $get, Set $set): string {
+            ->successNotification(static function (Get $get, Set $set): Notification {
                 $name = $get('name');
                 $set('name', 'Ben');
 
-                return "Saved {$name}";
+                return Notification::make()->title("Saved {$name}");
             })
-            ->failureMessage(static fn (Get $get): string => "Could not save {$get('name')}"),
+            ->failureNotificationTitle(static fn (Get $get): string => "Could not save {$get('name')}"),
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.page.schema.0.props.submitActionLabel', 'Save Ada')
-        ->assertJsonPath('props.page.schema.0.props.successMessage', 'Saved Ada')
-        ->assertJsonPath('props.page.schema.0.props.failureMessage', 'Could not save Ada')
+        ->assertJsonPath('props.page.schema.0.props.successNotification', ['title' => 'Saved Ada'])
+        ->assertJsonPath('props.page.schema.0.props.failureNotification', ['title' => 'Could not save Ada'])
         ->assertJsonPath('props.page.schema.0.props.state.name', 'Ada');
 });
 
-it('defaults unset success feedback and omits explicitly blank messages', function (): void {
+it('defaults the success notification, lets the last setting win, and omits blank or removed notifications', function (): void {
     $forms = [
         Form::make('default'),
-        Form::make('restored')->successMessage('Custom')->successMessage(null),
+        Form::make('title')->successNotification(Notification::make()->title('Replaced'))->successNotificationTitle('Profile saved'),
+        Form::make('notification')
+            ->successNotificationTitle('Replaced')
+            ->successNotification(Notification::make('profile')->title('Profile saved')->body('Ada is up to date.')->info()->persistent())
+            ->failureNotificationTitle('Could not save your profile'),
         Form::make('direct')->submitDirectly(),
-        Form::make('blank')->successMessage('')->failureMessage(''),
-        Form::make('whitespace')->successMessage(" \t\n")->failureMessage(" \t\n"),
-        Form::make('callback')->successMessage(static fn (): string => ' '),
-        Form::make('expression')->successMessage(Expression::when(Expression::value(true)->is(true), then: '', otherwise: 'Saved.')),
-        Form::make('custom')->successMessage('Profile saved.'),
+        Form::make('removed')->successNotification(null),
+        Form::make('removed-title')->successNotificationTitle(null),
+        Form::make('blank')->successNotificationTitle('')->failureNotificationTitle(''),
+        Form::make('whitespace')->successNotificationTitle(" \t\n")->failureNotificationTitle(" \t\n"),
+        Form::make('callback')->successNotificationTitle(static fn (): string => ' ')->failureNotification(static fn (): ?Notification => null),
+        Form::make('expression')->successNotificationTitle(Expression::when(Expression::value(true)->is(true), then: '', otherwise: 'Saved')),
     ];
     $rendered = Schema::render($forms, new Context(Request::create('/')));
 
-    expect($rendered[0]['props']['successMessage'])->toBe('Saved.')
-        ->and($rendered[1]['props']['successMessage'])->toBe('Saved.')
-        ->and($rendered[7]['props']['successMessage'])->toBe('Profile saved.');
+    expect($rendered[0]['props']['successNotification'])->toBe(['title' => 'Saved'])
+        ->and($rendered[0]['props'])->not->toHaveKey('failureNotification')
+        ->and($rendered[1]['props']['successNotification'])->toBe(['title' => 'Profile saved'])
+        ->and($rendered[2]['props']['successNotification'])->toBe(['title' => 'Profile saved', 'body' => 'Ada is up to date.', 'status' => 'info', 'id' => 'profile', 'persistent' => true])
+        ->and($rendered[2]['props']['failureNotification'])->toBe(['title' => 'Could not save your profile']);
 
-    foreach (array_slice($rendered, 2, 5) as $form) {
-        expect($form['props'])->not->toHaveKey('successMessage')
-            ->not->toHaveKey('failureMessage');
+    foreach (array_slice($rendered, 3) as $form) {
+        expect($form['props'])->not->toHaveKey('successNotification')
+            ->not->toHaveKey('failureNotification');
     }
 });
 
@@ -1343,12 +1351,13 @@ it('only reports a save when a handler succeeded before rendering failed', funct
         Form::make('profile')->schema([Text::make($content)])
             ->submitUsing(static function () use (&$saved): void {
                 $saved++;
+                Notification::make('post')->title('Saved')->send();
             }),
         Form::make('preview')->schema([Text::make($content)]),
     ])])->register();
 
     $this->postJson('/admin/settings', ['component' => 'profile', 'method' => 'submit'])
-        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true]);
+        ->assertOk()->assertExactJson(['result' => null, 'savedWithoutReload' => true, 'notifications' => [['id' => 'post', 'title' => 'Saved']]]);
     expect($saved)->toBe(1);
     $this->postJson('/admin/settings', ['component' => 'preview', 'method' => 'submit'])->assertConflict();
 });

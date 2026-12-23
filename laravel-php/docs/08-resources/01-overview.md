@@ -35,6 +35,8 @@ This example lists every project in the model's query for users who can access t
 
 To share an operation such as renaming a project between a modal and an import, define it in [`getActions()`](../actions/overview#sharing-an-action-across-interfaces).
 
+To let users [create records](../actions/create), define the resource form in `configureForm()` and register `CreateAction` in `getActions()`.
+
 ## Registering a resource on a panel
 
 Add the resource class to `resources()` on your [panel](../panels/overview). For example, on a panel with the [quickstart](../introduction/quickstart) page:
@@ -112,6 +114,20 @@ public function getViewAuthorizationResponse(Model $record): Response
 
 For a model already in scope, `canView($record)` returns a boolean. `authorizeView($record)` throws Laravel's `AuthorizationException` on denial, preserving the message and status. Neither method checks resource access or runs the resource query.
 
+### Checking delete access
+
+For a record already in scope, `canDelete($record)` checks the model policy's `delete()` method. A missing policy or method allows deletion unless `Gate::before()` denies it. Use `authorizeDelete($record)` to throw on denial or `getDeleteAuthorizationResponse($record)` to inspect the decision.
+
+Use `authorizeDeleteUsing()` to restrict deletion further. The callback can't override a policy denial.
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->authorizeDeleteUsing(static fn (Project $record): bool => $record->getAttribute('status') === 'draft');
+```
+
 ## Restricting attributes
 
 Use `readable()` on an attribute or on a group of attributes that share a rule. For example, add this group to `getAttributes()` if your model has `budget` and `spent` columns:
@@ -142,10 +158,10 @@ Filament omits hidden model attributes. Hiding a form field doesn't restrict a r
 
 ## Filtering and sorting a list
 
-Filament passes the resource's default list to `configureList()`. Use `Filter` to match a scalar value or `SelectFilter` to accept only keys from a set of options:
+Filament passes the resource's default list to `configureList()`. Use `TextFilter` to match a scalar value or `SelectFilter` to accept only keys from a set of options:
 
 ```php
-use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\RecordList;
 
@@ -155,14 +171,14 @@ public function configureList(RecordList $list): RecordList
         ->filters([
             SelectFilter::make('status')
                 ->options(['open' => 'Open', 'closed' => 'Closed']),
-            Filter::make('cost')
+            TextFilter::make('cost')
                 ->attribute('budget'),
         ])
         ->defaultSort('name');
 }
 ```
 
-By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter.
+By default, `TextFilter` and `SelectFilter` use the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter. For a named condition or several fields, use [a custom filter](../tables/filters).
 
 For free-form filters on numeric columns, tables and the API check the value against the database column type. For example, if `budget` is an integer, `filter[cost]=abc` returns `400` from the API. Use a `SelectFilter` for a fixed set of choices to avoid a column lookup.
 

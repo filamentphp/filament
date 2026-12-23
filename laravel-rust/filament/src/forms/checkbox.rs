@@ -148,13 +148,15 @@ impl ValidationRule for Boolean {
 }
 
 /// Whether a loaded value checks the box: anything but a blank value, `false`, `0` or `"0"`,
-/// as PHP's `boolval()` reads it.
+/// as PHP's `boolval()` reads it, or the text `"false"` in any case, as query strings spell it.
 pub(super) fn loaded_boolean(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(checked) => *checked,
         Value::Number(number) => number.as_f64().is_some_and(|number| number != 0.0),
-        Value::String(text) => !text.trim().is_empty() && text != "0",
+        Value::String(text) => {
+            !text.trim().is_empty() && text != "0" && !text.eq_ignore_ascii_case("false")
+        }
         Value::Array(items) => !items.is_empty(),
         Value::Object(entries) => !entries.is_empty(),
     }

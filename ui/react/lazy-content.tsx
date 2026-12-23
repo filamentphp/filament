@@ -5,6 +5,7 @@ import type { FormValue, LazyLoading, SchemaComponent } from '../core/contract'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext } from './form'
+import { sendNotification } from './notification-queue'
 import { independentRead, nextRefreshSequence } from './poll'
 import { denied } from './realtime'
 
@@ -75,8 +76,13 @@ export function LazyContent({
                 else observer.observe(target)
                 return
             }
-            if (node === undefined) setFailure(definition)
-            else
+            if (node === undefined) {
+                setFailure(definition)
+                sendNotification({
+                    title: 'Could not load this content.',
+                    status: 'danger',
+                })
+            } else
                 latest.current.replace(
                     node && !node.hidden ? node : null,
                     sequence,
@@ -104,7 +110,6 @@ export function LazyContent({
         >
             {failed ? (
                 <div className="fi-sc-loading-error">
-                    <span role="alert">Could not load this content.</span>
                     <Button
                         type="button"
                         color="gray"

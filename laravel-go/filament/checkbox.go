@@ -97,8 +97,8 @@ func (c *Checkbox) DefaultState(ctx *Context) (any, error) {
 	return c.value.Resolve(ctx)
 }
 
-// BrowserState checks the box for a loaded value unless it's blank, false, 0
-// or "0", as PHP's boolval reads it.
+// BrowserState checks the box for a loaded value unless it's blank, false, 0,
+// "0" or the text "false" in any case, otherwise as PHP's boolval reads it.
 func (c *Checkbox) BrowserState(_ *Context, value any) (any, error) {
 	return loadedBoolean(value), nil
 }
@@ -136,7 +136,8 @@ func loadedBoolean(value any) bool {
 	case bool:
 		return value
 	case string:
-		return strings.TrimSpace(value) != "" && value != "0"
+		// Query strings spell false as text.
+		return strings.TrimSpace(value) != "" && value != "0" && !strings.EqualFold(value, "false")
 	case json.Number:
 		number, err := value.Float64()
 		return err != nil || number != 0

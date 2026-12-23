@@ -15,6 +15,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -1335,6 +1336,51 @@ func TestTenantResourceTablesScopeRecordsUnlessTheResourceOptsOut(t *testing.T) 
 				t.Errorf("%s embedded records (-want +got):\n%s", path, diff)
 			}
 		}
+	}
+}
+
+func TestTenantAndResourceRestrictionsStayOutsideFilterBaseQueryAndQuery(t *testing.T) {
+	// A new builder drops every condition on the one the callback receives.
+	escape := func(_ context.Context, _ *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+		return model.Query[tenantProject]().WhereEq("id", 11).OrWhere("id", ">", 11)
+	}
+	published := func(_ context.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+		return query.Where("id", "!=", 13)
+	}
+	for method, filter := range map[string]*filters.Filter{
+		"BaseQuery": filters.NewFilter("all").BaseQuery[tenantProject](escape),
+		"Query":     filters.NewFilter("all").Query[tenantProject](escape),
+	} {
+		t.Run(method, func(t *testing.T) {
+			list := filament.NewRecordList().Filters([]filament.ListFilter{filter})
+			projects := filament.NewResource[tenantProject]().Slug("projects").List(list).ModifyQueryUsing(published)
+			shared := filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).List(list).ModifyQueryUsing(published)
+			keys := func(resource filament.ResourceReader) filament.Component {
+				return schemas.NewText(func(ctx *filament.Context) (string, error) {
+					page, err := resource.Paginate(ctx, filament.ListOptions{Filters: map[string]any{"all": true}})
+					if err != nil {
+						return "", err
+					}
+					var keys []any
+					for _, item := range page.Items() {
+						keys = append(keys, item.Key)
+					}
+
+					return fmt.Sprint(keys), nil
+				})
+			}
+			panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).
+				Resources(projects, shared).Tenant[organization]().TenantSlugAttribute("slug").
+				Pages(filament.NewPage("projects").Content([]filament.Component{keys(projects), keys(shared)}))
+			client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+			cases := seedTenants(t, client)
+			if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+				t.Fatal(err)
+			}
+			client.Get("/app/north/projects").AssertOK().
+				AssertProp("page.schema.0.props.content", "[11]").
+				AssertProp("page.schema.1.props.content", "[11 12]")
+		})
 	}
 }
 

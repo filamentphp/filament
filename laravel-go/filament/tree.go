@@ -19,6 +19,7 @@ import (
 // item's. Rendering, method calls, hooks, validation and the startup checks
 // all walk it, so they agree on where every component is.
 type tree struct {
+	menuRoots   bool
 	entries     []entry
 	fillTargets map[string]map[string]any
 	// Display rows resolve separately but preview fields from the original tree.
@@ -583,22 +584,24 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 		}
 		var relationship *relationshipSetting
+		var association *Association
 		if field, ok := component.(Field); ok {
 			if mode.fieldRestriction != nil {
 				return mode.fieldRestriction
 			}
 			relationship = field.base().relationship
+			association = associationOf(field)
 			if mode.live && field.SimpleItem() != "" && (relationship != nil || field.ItemIdentity() != "") {
 				return errors.New("filament: a simple collection cannot have item identity, which needs items that are maps")
 			}
 		} else if settings := settingsOf(component); settings != nil {
 			relationship = settings.relationship
 		}
-		if relationship != nil {
+		if relationship != nil || association != nil {
 			if _, display := component.(DisplayItemComponent); display || mode.entryScope.displayItem {
 				return errors.New("filament: display items cannot map relationships")
 			}
-			if relationship.err != nil {
+			if relationship != nil && relationship.err != nil {
 				return relationship.err
 			}
 			for ancestor := parent; ancestor >= 0; ancestor = t.stateParent(ancestor) {
@@ -632,6 +635,11 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					if !setting.set {
 						mode.ctx = bound
 					}
+				}
+			}
+			if action, ok := component.(actionComponent); ok && !setting.set && action.pageSubject() != nil {
+				if bound, ok := mode.ctx.(*Context); !ok || bound.subject == nil {
+					setting = subjectSetting{set: true, value: action.pageSubject()}
 				}
 			}
 			if setting.set {
@@ -1067,7 +1075,7 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 func (t *tree) inMenu(index int) bool {
 	parent := t.entries[index].parent
 	if parent < 0 {
-		return false
+		return t.menuRoots
 	}
 	group, ok := t.entries[parent].component.(interface{ opensMenu() bool })
 

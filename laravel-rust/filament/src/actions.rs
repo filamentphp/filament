@@ -6,9 +6,14 @@ mod action_group;
 mod api;
 #[cfg(feature = "database")]
 mod bulk;
+#[cfg(feature = "database")]
+mod delete_action;
+mod create_action;
 mod handle;
 #[cfg(feature = "database")]
 mod receipts;
+#[cfg(feature = "database")]
+mod resource_action;
 
 pub use action::{Action, FormFill, ParentActions, ParentForm};
 pub use action_group::{ActionGroup, ActionGroupItem};
@@ -18,10 +23,19 @@ pub use api::{ActionApi, StaleRecord};
 pub(crate) use api::{ActionResponse, Endpoint};
 #[cfg(feature = "database")]
 pub use bulk::{ActionFailed, BulkResult, BulkStatus, RunBulk};
+#[cfg(feature = "database")]
+pub use delete_action::DeleteAction;
+pub(crate) use create_action::ActionForm;
+#[cfg(feature = "database")]
+pub use create_action::{CreateAction, CreateData, PreservedData};
 pub(crate) use handle::Actions;
+#[cfg(feature = "database")]
+pub(crate) use handle::Placement;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
 #[cfg(feature = "database")]
-pub use receipts::{ActionReceipt, ActionReceipts, ResultContext};
+pub(crate) use receipts::Pending;
+#[cfg(feature = "database")]
+pub use receipts::{ActionReceipt, ActionReceiptIdentity, ActionReceipts, ResultContext};
 
 /// Adds the methods that choose how an action or an action group is drawn.
 macro_rules! trigger_methods {

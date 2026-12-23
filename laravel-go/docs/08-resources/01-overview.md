@@ -146,6 +146,31 @@ Each `ModifyQueryUsing()` call adds a restriction. Return the supplied builder w
 
 For a model already in scope, use `projects.AuthorizeView(ctx, record)` or `projects.CanView(ctx, record)` on the typed resource. Neither runs the resource check or query. Calling either authorization setter again replaces only its own check.
 
+### Checking delete access
+
+Use `AuthorizeDeleteUsing()` to restrict the [delete action](../actions/delete). Without a delete policy, any signed-in caller with resource access can delete records in the resource query.
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
+
+type Project struct {
+	ID     int64
+	Status string
+}
+
+filament.NewResource[Project]().
+	AuthorizeDeleteUsing(func(ctx context.Context, record *Project) error {
+		return auth.Allow(record.Status == "draft")
+	})
+```
+
+For a record already in scope, use `projects.AuthorizeDelete(ctx, record)` for the original decision or `projects.CanDelete(ctx, record)` for a `(bool, error)` result.
+
 ## Restricting attributes
 
 Use `Readable()` on an attribute or on a group of attributes that share a rule. For example, add `Attributes(ProjectAttributes(CanViewBudgets))` to `Projects()` to restrict financial information to managers:
@@ -178,7 +203,7 @@ Both the group and the attribute must allow access. The group's members appear a
 
 ## Filtering and sorting a list
 
-Use `List(ProjectList())` to configure the default list. `Filter` compares an attribute with a scalar value. `SelectFilter` accepts only the values of enabled options:
+Use `List(ProjectList())` to configure the default list. `TextFilter` compares an attribute with a scalar value. `SelectFilter` accepts only the values of enabled options:
 
 ```go
 import (
@@ -191,14 +216,16 @@ func ProjectList() *filament.RecordList {
 		Filters([]filament.ListFilter{
 			filters.NewSelectFilter("status").
 				Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
-			filters.NewFilter("cost").
+			filters.NewTextFilter("cost").
 				Attribute("budget"),
 		}).
 		DefaultSort("name")
 }
 ```
 
-By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter.
+By default, text and select filters use the attribute of the same name. In this example, `cost` filters `budget`. Use `WithoutAttribute()` to restore the original mapping. A record must match every supplied filter.
+
+Use [a named condition](../tables/filters) instead to apply a query when the caller enables a filter or supplies validated form fields. These filters don't require a matching readable attribute.
 
 Filament checks text and JSON numbers against the numeric model field after `ResolveValue()` runs. If `budget` is an integer, `abc` and `1.5` return `InvalidSelection("filters.cost")` unless your filter converts them to valid integers.
 

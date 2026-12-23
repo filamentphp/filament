@@ -163,6 +163,75 @@ The entry's callbacks read the post with `ctx.Subject[Post]()` and the author wi
 
 A repeater's items inherit the surrounding subject, so bind a subject on the item schema, whose resolver can read `ctx.ItemKey()` and `ctx.ItemIndex()`, to display a different one per item. In a [relationship repeater](../forms/persistence#saving-owned-relationships), each saved item's subject is its related record, and a new item may have none. Item keys and form values come from the browser, so they don't prove access.
 
+## Reading a resource record
+
+Pass `GetRecordSubject()` to `Subject()` to use the registered resource's record access checks. Declare the [relationship](../tables/overview#displaying-data-from-relationships) and its readable attributes on the resource:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+type Owner struct {
+	ID int64
+	Name, Email string
+}
+
+type Project struct {
+	ID, OwnerID int64
+	Owner *Owner `model:"belongs_to"`
+}
+
+var projects = filament.NewResource[Project]().
+	Relationships(filament.NewRelationship[Owner]("owner")).
+	Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("owner.name"),
+		filament.NewAttribute("owner.email"),
+	})
+
+func Details(id int64) *filament.Schema {
+	return filament.NewSchema(
+		infolists.NewTextEntry("owner.name"),
+		infolists.NewTextEntry("owner.email"),
+	).
+		Subject(projects.GetRecordSubject(id))
+}
+```
+
+The entries share one owner lookup. A lazy-loaded section waits until you request it before reading the record. To resolve the key per request, pass a `func(*filament.Context) (any, error)` to `GetRecordSubject()`.
+
+### Loading attributes for a calculation
+
+Use `Requires()` to select the readable attributes a calculation needs. For example, add `Budget int64` to `Project`, allow `budget` on the resource and display only whether the project has funding:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+)
+
+infolists.NewTextEntry("funded").
+	Requires("budget").
+	State(func(ctx *filament.Context) (any, error) {
+		project, err := ctx.Subject[map[string]any]()
+		if err != nil || project == nil {
+			return nil, err
+		}
+
+		budget, ok := (*project)["budget"].(int64)
+		if !ok {
+			return nil, nil
+		}
+
+		return budget > 0, nil
+	})
+```
+
+By default, a `State()` callback receives all readable attributes. Use `WithoutRequires()` to restore that default.
+
+<DynamicSetting language="go" methods="Requires()" expressions="none" />
+
 ## Reusing a value in callbacks
 
 `ResolveState(ctx)` calculates an entry's value in the current scope, including its default. Here other callbacks use it to hide an unassigned plan and add support instructions:

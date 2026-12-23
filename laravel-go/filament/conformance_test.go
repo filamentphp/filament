@@ -28,6 +28,8 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/routing"
 	"go.laravel.com/validation"
@@ -37,11 +39,94 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/collaboration"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/history"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
+
+func historyConformancePanel() *filament.Panel {
+	posts := filament.NewResource[persistedArticle]().Slug("posts").Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("title").Readable(func(ctx context.Context) (bool, error) {
+			return ctx.(*filament.Context).Request().Header.Get("X-Hide-Title") == "", nil
+		}),
+		filament.NewAttribute("owner"),
+	})
+
+	return filament.NewPanel("admin").Resources(posts).Pages(filament.NewPage("history").Content([]filament.Component{
+		schemas.NewTimeline().Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+			post, err := model.Find[persistedArticle](ctx, 7)
+			return &post, err
+		})).Sources([]filament.TimelineSource{
+			history.Record(posts).AuthorizeUsing(func(ctx *filament.Context, _ *persistedArticle) error {
+				return auth.Allow(ctx.Request().Header.Get("X-Hide-History") == "")
+			}),
+		}),
+	}))
+}
+
+func seedHistory(ctx context.Context) error {
+	post := &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}
+	if err := model.Create(event.Muted(ctx), post); err != nil {
+		return err
+	}
+	err := history.NewChange("import").PerformedBy(history.Process("catalog")).Group("batch-7").Reason("New brief").Run(ctx, func(ctx context.Context) error {
+		return model.Update(ctx, post, db.Values{"title": "Revised", "owner": "private"})
+	})
+	if err != nil {
+		return err
+	}
+	rollback := errors.New("rollback")
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, post, db.Values{"title": "Rolled back"}); err != nil {
+			return err
+		}
+
+		return rollback
+	})
+	if errors.Is(err, rollback) {
+		return nil
+	}
+
+	return err
+}
+
+type conformanceTimelineSource string
+
+var _ filament.TimelineSource = conformanceTimelineSource("")
+
+func (s conformanceTimelineSource) Key() string { return string(s) }
+
+func (conformanceTimelineSource) Type() string { return "text" }
+
+func (s conformanceTimelineSource) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"post": filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) {
+			return s.Key(), nil
+		}),
+	}
+}
+
+func (s conformanceTimelineSource) Page(_ *filament.Context, cursor, focus *string) (*filament.TimelinePage, error) {
+	if s == "private" {
+		return nil, nil
+	}
+
+	id, next := "2", new("older")
+	if cursor != nil && *cursor == "older" || focus != nil && *focus == "1" {
+		id, next = "1", nil
+	}
+
+	return &filament.TimelinePage{
+		Entries: []filament.TimelineEntry{{
+			ID: id, OccurredAt: "2026-01-0" + id + "T00:00:00.000000Z", Data: map[string]any{"text": s.Key()},
+		}},
+		NextCursor: next,
+		Props:      map[string]any{"label": s.Key()},
+	}, nil
+}
 
 // conformanceFixture returns the fixture panel, which
 // laravel-rust/filament/tests/conformance.rs builds the same way. Its form fills with
@@ -551,6 +636,16 @@ func conformanceFixture() *filament.Panel {
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
 	return filament.NewPanel("admin").Pages(
+		filament.NewPage("discussions").Content([]filament.Component{
+			schemas.NewTimeline().Sources([]filament.TimelineSource{
+				collaboration.ForPage[panelUser]().AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil }),
+			}),
+		}),
+		filament.NewPage("timeline").Content([]filament.Component{
+			schemas.NewTimeline().Sources([]filament.TimelineSource{
+				conformanceTimelineSource("updates"), conformanceTimelineSource("private"), conformanceTimelineSource("notes"),
+			}),
+		}),
 		filament.NewPage("conformance").Title("Conformance").Content([]filament.Component{
 			schemas.NewText("Fill in the form."), form, edges, expressions,
 			partial, dynamic, nested, submission, limits, custom, rejecting, converted, strict, quiet,
@@ -651,12 +746,14 @@ func conformanceFixture() *filament.Panel {
 		fieldSlotsConformancePage(),
 		sectionLabelsConformancePage(),
 		actionsConformancePage(),
+		notificationsConformancePage(),
 		outcomesConformancePage(),
 		entriesConformancePage(),
 		textEntriesConformancePage(),
 		repeatableEntriesConformancePage(),
 		keyValueEntriesConformancePage(),
 		tablesConformancePage(),
+		liveTasksConformancePage(),
 		formSettingsConformancePage(),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
 			recordingConformanceForm("form",
@@ -974,6 +1071,23 @@ func conformanceFixture() *filament.Panel {
 			}}, nil
 		})}),
 		conformanceRegressionsPage(),
+		filament.NewPage("inbox").Content([]filament.Component{
+			schemas.NewInbox().Sources(
+				func(*filament.Context) ([]*schemas.InboxItem, error) {
+					return []*schemas.InboxItem{
+						schemas.NewInboxItem("call-42").Title("Call Acme").AssignedToGroup("7", "Sales", true).Actions(
+							actions.NewAction("complete").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (int, error) { return 42, nil })),
+						),
+					}, nil
+				},
+				func(*filament.Context) ([]*schemas.InboxItem, error) {
+					return []*schemas.InboxItem{
+						schemas.NewInboxItem("visit-3").Title("Visit North").AssignedTo("7", "Sam", false),
+						schemas.NewInboxItem("visit-4").Title("Visit South"),
+					}, nil
+				},
+			),
+		}),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
 		filament.NewPage("lazy-loading").Content([]filament.Component{
@@ -2065,7 +2179,7 @@ func conformanceCheckboxes() *filament.Page {
 	strict := filament.State("strict").IsTrue()
 
 	return filament.NewPage("checkboxes").Content([]filament.Component{recordingConformanceFormWithFill("checkboxes",
-		map[string]any{"terms": "true", "newsletter": 1, "minor": "0", "confirmed": nil, "stacked": "1"},
+		map[string]any{"terms": "true", "newsletter": 1, "minor": "0", "confirmed": nil, "stacked": "1", "strict": "false"},
 		forms.NewCheckbox("terms").In([]string{"1"}).Same("locked").Accepted(true).ShowAllValidationMessages(true).
 			ValidationMessages(map[string]string{"accepted": "Accept the :attribute to continue."}),
 		forms.NewCheckbox("newsletter").Accepted(true).Accepted(false),
@@ -3363,8 +3477,22 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					)),
 				).Columns(2))
 			})
-			updates := realtime.New().Observe[persistedArticle]().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
-			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects, updates, conformanceRoutes{}).WithoutRedirects()
+			panel := conformanceFixture()
+			updates := realtime.New().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
+			changes := history.New()
+			isHistory := strings.HasPrefix(filepath.ToSlash(name), "cases/history/")
+			if isHistory {
+				panel = historyConformancePanel()
+				changes.Observe(history.NewTracking[persistedArticle]().Fields("title").WithoutValues("owner"))
+			} else {
+				updates.Observe[persistedArticle]()
+			}
+			client := newApp(t, true, panel, navigationConformancePanel(), staff, projects, updates, changes, conformanceRoutes{}).WithoutRedirects()
+			if isHistory {
+				if err := seedHistory(client.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			var uploaded, realtimeScope, editBaseline, detailsBaseline, comparison string
 			if strings.HasPrefix(filepath.ToSlash(name), "cases/persistence/") {
 				if err := model.Create(client.Context(), &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}); err != nil {
@@ -3440,7 +3568,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 						comparison = conflict.Fields[0]["token"].(string)
 					}
 				}
-				if step.Request["method"] == http.MethodGet && (step.Request["path"] == "/admin/record-updates" || step.Request["path"] == "/admin/shipment") {
+				if step.Request["method"] == http.MethodGet && (step.Request["path"] == "/admin/record-updates" || step.Request["path"] == "/admin/shipment" || step.Request["path"] == "/admin/live-tasks") {
 					realtimeScope = response.Prop[string]("page.schema.0.realtime.scope")
 				}
 				headers, _ := step.Request["headers"].(map[string]any)
@@ -3729,10 +3857,10 @@ func navigationConformancePanel() *filament.Panel {
 					forms.NewTextInput("note").Default("Footer"),
 					actions.NewAction("cancel").URL("/navigation"),
 				})).
-				SuccessMessage(func(ctx *filament.Context) (string, error) {
+				SuccessNotificationTitle(func(ctx *filament.Context) (string, error) {
 					return "Sent " + ctx.String("header.note"), nil
 				}).
-				FailureMessage("Could not send.").
+				FailureNotificationTitle("Could not send.").
 				SubmitAction(func(action *actions.Action) *actions.Action {
 					return action.Disabled(filament.State("code").IsBlank())
 				}).

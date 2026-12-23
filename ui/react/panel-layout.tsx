@@ -4,8 +4,10 @@ import { type ReactNode, useState } from 'react'
 
 import type { Page, Panel } from '../core/contract'
 import { ButtonScopeContext } from './action'
+import { DatabaseNotifications } from './database-notifications'
 import { Icon } from './icon'
 import { Schema } from './schema'
+import { TenantMenu, tenantMenus } from './tenant-menu'
 
 export interface PanelLayoutProps {
     panel: Panel
@@ -93,6 +95,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
     // Group menus render outside the topbar, like Classic's teleported dropdowns,
     // so they don't inherit a theme's topbar colors.
     const [layout, setLayout] = useState<HTMLDivElement | null>(null)
+    const Switcher = tenantMenus.get(panel.id) ?? TenantMenu
 
     return (
         <div className="fi-layout" data-panel={panel.id} ref={setLayout}>
@@ -106,6 +109,12 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                         <Link href={panel.path} className="fi-logo">
                             {panel.brandName}
                         </Link>
+                        {panel.tenantMenu && (
+                            <Switcher
+                                {...panel.tenantMenu}
+                                container={layout}
+                            />
+                        )}
                     </div>
                     <ul className="fi-topbar-nav-groups">
                         {panel.navigation.map((group) => {
@@ -200,7 +209,21 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                             )
                         })}
                     </ul>
-                    <PanelActions panel={panel} className="fi-topbar-end" />
+                    {(panel.databaseNotifications ||
+                        !!panel.actions?.length) && (
+                        <div className="fi-topbar-end">
+                            {panel.databaseNotifications && (
+                                <DatabaseNotifications
+                                    {...panel.databaseNotifications}
+                                    methodsUrl={page.methodsUrl}
+                                />
+                            )}
+                            <PanelActions
+                                panel={panel}
+                                className="fi-topbar-actions"
+                            />
+                        </div>
+                    )}
                 </nav>
             </div>
             <div className="fi-main-ctn">

@@ -112,8 +112,9 @@ func recordScope(ctx context.Context) (string, string, error) {
 	return panel, tenantKeyValue, nil
 }
 
-func (r *Resource[T]) actionRecord(ctx context.Context, key any, check bool, identifier *string) (T, error) {
-	record, err := r.findModel(ctx, key, check)
+func (r *Resource[T]) actionRecord(ctx context.Context, key any, action *Action, identifier *string) (T, error) {
+	check := action.requiresReadIdentifier || identifier != nil
+	record, err := r.findModel(ctx, key, action.requiresRecordLock || check)
 	if err != nil || !check {
 		return record, err
 	}

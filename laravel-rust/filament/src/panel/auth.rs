@@ -2,7 +2,7 @@
 
 #[cfg(feature = "database")]
 mod email_change;
-mod pages;
+pub(super) mod pages;
 mod verification;
 
 use std::fmt::{self, Write as _};
@@ -398,9 +398,21 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
             self.remember(&request, "intended")?;
             return Ok(Redirect::to(self.panel.route(PROMPT)).into_response());
         }
+        #[cfg(feature = "database")]
+        crate::database_notifications::identify(&mut request, &user, &self.panel)?;
+        #[cfg(feature = "database")]
+        crate::history::identify(&mut request, &user);
         request.extensions_mut().insert(PanelUser(user));
+        request.extensions_mut().insert(Arc::clone(&self.accounts));
         Ok(next.run(request).await)
     }
+}
+
+#[cfg(feature = "database")]
+pub(crate) fn allows_participant<User: Authenticatable>(request: &Request, user: &User) -> bool {
+    request
+        .extension::<Arc<Accounts<User>>>()
+        .is_some_and(|accounts| accounts.allows(user) && !accounts.needs_verification(user))
 }
 
 #[cfg(feature = "database")]
@@ -472,7 +484,7 @@ struct AccountPost<User> {
     slug: String,
 }
 
-fn digest(value: impl AsRef<[u8]>) -> String {
+pub(crate) fn digest(value: impl AsRef<[u8]>) -> String {
     let mut digest = String::with_capacity(64);
     for byte in Sha256::digest(value) {
         write!(digest, "{byte:02x}").expect("writing to a string");
@@ -482,7 +494,7 @@ fn digest(value: impl AsRef<[u8]>) -> String {
 
 impl<User: Authenticatable> Middleware for AccountPost<User> {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
-        let mut key = format!("filament:auth:{}:{}", self.slug, request.ip());
+        let mut key = format!("filament:auth:{}:{}", self.slug, request.ip_network());
         if self.slug == LOGIN {
             request.load_input().await?;
             if let Ok(input) = request.parse::<EmailInput>() {

@@ -197,14 +197,6 @@
     text-wrap: pretty;
 }
 
-.fi-modal-error {
-    @apply text-fi-tight text-fi-danger m-0 min-w-0 wrap-anywhere;
-
-    &:empty {
-        display: none;
-    }
-}
-
 .fi-modal-footer {
     @apply gap-fi-action flex min-w-0 flex-wrap;
 }

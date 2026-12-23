@@ -16,10 +16,11 @@ use Filament\Schemas\Components\IconButton;
 use Filament\Schemas\Components\Link;
 use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Concerns\HasIcon;
+use Filament\Schemas\Contracts\RendersDisabledState;
 use Illuminate\Support\Str;
 use LogicException;
 
-abstract class ActionTrigger extends Component
+abstract class ActionTrigger extends Component implements RendersDisabledState
 {
     use HasIcon;
 

@@ -614,23 +614,41 @@ Form::make('project')
 
 To move Publish to the header, use `->header(Action::make('publish')->submit('project'))` instead of putting the action in `schema()`. The form key keeps it targeting `project` even if you move the action outside the form.
 
-### Customizing submission messages
+### Customizing submission notifications
 
-Use `successMessage()` to customize the default "Saved." feedback and `failureMessage()` to add feedback when validation fails or a failure has no reason. Field errors stay visible:
+A form shows a "Saved" [notification](../notifications/overview) after a successful submission. Use `successNotificationTitle()` to change its title and `failureNotificationTitle()` to add a notification when validation fails or a failure has no reason. Field errors stay beside their fields:
 
 ```php
 use Filament\Forms\Components\Form;
 
 Form::make('profile')
-    ->successMessage('Profile saved.')
-    ->failureMessage('Could not save your profile.');
+    ->successNotificationTitle('Profile saved')
+    ->failureNotificationTitle('Could not save your profile');
 ```
 
-<DynamicSetting language="php" methods="successMessage() failureMessage()" expressions="server" />
+<DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle()" expressions="server" />
 
-Pass blank text to omit a message, or `null` to restore its default. Forms that submit directly have no success message by default.
+To add a body or change its appearance, pass a notification to `successNotification()` or `failureNotification()` without calling `send()`. The form supplies the success or danger status unless you set one. The last notification or title setting for each outcome wins:
 
-Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. A reason passed to [`$action->failure()`](../actions/overview#reporting-the-outcome-of-an-action) takes precedence over `failureMessage()`.
+```php
+use Filament\Forms\Components\Form;
+use Filament\Notifications\Notification;
+
+Form::make('profile')
+    ->successNotification(
+        Notification::make()
+            ->title('Profile saved')
+            ->body('Your changes are live.'),
+    );
+```
+
+<DynamicSetting language="php" methods="successNotification() failureNotification()" expressions="none" />
+
+Pass `null` to `successNotification()` to show no notification. A blank title from `successNotificationTitle()` shows none either. Forms that submit directly have no success notification by default.
+
+Callbacks and expressions read the initial form state. To describe the submitted data, [send a notification](../notifications/overview#sending-a-notification) from the submit handler and pass `null` to `successNotification()`.
+
+A reason passed to [`$action->failure()`](../actions/overview#reporting-the-outcome-of-an-action) replaces `failureNotification()`. In an [action's modal](../actions/modals), the action's [notifications](../actions/overview#sending-notifications-and-redirecting) report the outcome of a submission instead.
 
 ## Changing a field's submitted value
 

@@ -38,6 +38,7 @@ type Context struct {
 	itemState         func(path string, validate bool) (map[string]any, error)
 	actionReplacement *actionReplacement
 	actionFeedback    *actionOutcome
+	actionFields      []Component
 
 	// Old is, in an after-state-updated hook, the field's value before the
 	// change: the value the server last saw, or nil when the browser didn't

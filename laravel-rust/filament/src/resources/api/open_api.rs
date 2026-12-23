@@ -2,20 +2,23 @@ use std::any::TypeId;
 use std::collections::BTreeSet;
 
 use laravel::db::Direction;
-use laravel::http::{Request, StatusCode};
+use laravel::http::StatusCode;
 use laravel::model::Model;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::{Endpoint, MEDIA_TYPE, is_json_api_attribute, is_json_api_member};
+use crate::Context;
+use crate::resources::filters::{BaseFilter, Filter, SelectFilter};
 use crate::resources::{Attributes, Registration, ResolvedList, Resource, SelectedField};
 
 pub(crate) async fn document(
-    request: &Request,
+    context: &Context,
     panel: &str,
     resources: &[Registration],
     tenant_domain: Option<&str>,
 ) -> laravel::Result<Value> {
+    let request = context.request();
     // Use the matched template, including the application's configured API prefix.
     let route = request.current_route().expect("matched route");
     let (prefix, _) = route.uri().rsplit_once('/').expect("panel path");
@@ -35,7 +38,7 @@ pub(crate) async fn document(
         paths.extend(
             resource
                 .definition
-                .open_api_paths(request, panel, &prefix)
+                .open_api_paths(context, panel, &prefix)
                 .await?,
         );
     }
@@ -87,6 +90,7 @@ pub(crate) async fn document(
 pub(super) async fn paths<M: Model + Serialize, A: Sync>(
     resource: &Resource<M, A>,
     access: &A,
+    context: &Context,
     panel: &str,
     routes: Vec<(String, Endpoint)>,
 ) -> laravel::Result<Map<String, Value>> {
@@ -133,7 +137,8 @@ pub(super) async fn paths<M: Model + Serialize, A: Sync>(
             }
         }
         let is_list = list.is_some();
-        let parameters = parameters(&path, slug, &properties, list, &fields, access)?;
+        let parameters =
+            parameters(&path, slug, &properties, list, &fields, access, context).await?;
         let mut item = json!({"get": {"operationId": format!("{panel}.{slug}.{operation}")}});
         item["get"]["parameters"] = Value::Array(parameters);
         item["get"]["responses"] = responses(slug, &properties, is_list);
@@ -201,13 +206,46 @@ fn filter_schema(value_type: TypeId) -> Value {
     json!({"type": "string"})
 }
 
-fn parameters<M: Model, A>(
+async fn condition_parameters<A>(
+    parameters: &mut Vec<Value>,
+    filter: &Filter<A>,
+    context: &Context,
+) -> laravel::Result<()> {
+    let name = filter.name();
+    if !filter.has_form() {
+        parameters.push(json!({
+            "name": format!("filter[{name}]"), "in": "query", "schema": {"type": "boolean"},
+        }));
+        return Ok(());
+    }
+
+    let context = context.for_filters();
+    let form = filter.resolve_form(&context).await?;
+    let rendered = Box::pin(form.render(&context, &format!("filters.{name}"))).await?;
+    if let Some(Value::Object(state)) = rendered.props.get("state") {
+        for (field, initial) in state.iter().filter(|(field, _)| is_json_api_member(field)) {
+            let parameter = format!("filter[{name}][{field}]");
+            parameters.push(if initial.is_array() {
+                json!({
+                    "name": format!("{parameter}[]"), "in": "query", "style": "form", "explode": true,
+                    "schema": {"type": "array", "items": {"type": "string"}},
+                })
+            } else {
+                json!({"name": parameter, "in": "query", "schema": {"type": "string"}})
+            });
+        }
+    }
+    Ok(())
+}
+
+async fn parameters<M: Model, A>(
     path: &str,
     slug: &str,
     properties: &Map<String, Value>,
     list: Option<ResolvedList<A>>,
     fields: &[SelectedField<M>],
     access: &A,
+    context: &Context,
 ) -> laravel::Result<Vec<Value>> {
     let mut parameters = Vec::new();
     for (name, _) in path
@@ -229,11 +267,18 @@ fn parameters<M: Model, A>(
     let Some(list) = list else {
         return Ok(parameters);
     };
-    for mut filter in list.filters {
+    for filter in list.filters {
         let name = filter.name();
         if !is_json_api_member(name) {
             continue;
         }
+        let mut filter = match filter {
+            BaseFilter::Filter(filter) => {
+                condition_parameters(&mut parameters, &filter, context).await?;
+                continue;
+            }
+            BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => filter,
+        };
         let input = fields
             .iter()
             .find(|field| field.column.field == filter.attribute_name())
@@ -280,14 +325,18 @@ fn parameters<M: Model, A>(
         }
         parameters.push(json!({"name": "sort", "in": "query", "schema": schema}));
     }
+    page_parameters(&mut parameters, &list.sizes, list.size);
+    Ok(parameters)
+}
+
+fn page_parameters(parameters: &mut Vec<Value>, options: &[u64], default_size: u64) {
     let mut seen = BTreeSet::new();
-    let sizes: Vec<_> = list
-        .sizes
+    let sizes: Vec<_> = options
         .iter()
         .filter_map(|&size| u32::try_from(size).ok())
         .filter(|size| seen.insert(*size))
         .collect();
-    let smallest = sizes.iter().copied().min().map_or(list.size, u64::from);
+    let smallest = sizes.iter().copied().min().map_or(default_size, u64::from);
     let maximum = u64::from(u32::MAX).min(i64::MAX as u64 / smallest);
     parameters.push(json!({
         "name": "page[number]", "in": "query",
@@ -295,12 +344,11 @@ fn parameters<M: Model, A>(
     }));
     if !sizes.is_empty() {
         let mut schema = json!({"type": "integer", "enum": sizes});
-        if let Ok(default) = u32::try_from(list.size) {
+        if let Ok(default) = u32::try_from(default_size) {
             schema["default"] = json!(default);
         }
         parameters.push(json!({"name": "page[size]", "in": "query", "schema": schema}));
     }
-    Ok(parameters)
 }
 
 fn responses(slug: &str, properties: &Map<String, Value>, list: bool) -> Value {

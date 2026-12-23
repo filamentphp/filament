@@ -5,6 +5,7 @@ mod common;
 use filament::actions::{Action, ActionGroup};
 use filament::forms::{Form, Select, TextInput};
 use filament::navigation::NavigationGroup;
+use filament::notifications::Notification;
 use filament::schemas::{Method, Section, Text};
 use filament::{Context, Heroicon, Page, Panel, Schema, Subject};
 use laravel::cookie::EncryptCookies;
@@ -81,6 +82,45 @@ async fn page_headers_keep_content_keys_and_only_dispatch_the_visible_actions() 
     call("/admin/join", "header.export")
         .await
         .assert_not_found();
+}
+
+#[laravel::test]
+async fn popups_cross_a_redirect_without_replaying_on_reload() {
+    #[middleware]
+    async fn publish(request: Request, next: Next) -> laravel::Result<Response> {
+        if request.header("x-publish").is_some() {
+            Notification::new()
+                .id("post")
+                .title("Published")
+                .persistent(true)
+                .send(&request)?;
+        }
+        Ok(next.run(request).await)
+    }
+
+    let app = common::app([Panel::new("admin")
+        .middleware(publish)
+        .notification_duration(8500)
+        .pages(pages())]);
+    let redirect = app.get("/admin").header("x-publish", "1").await;
+    redirect.assert_redirect_to("/admin/dashboard");
+    let page = app
+        .get("/admin/dashboard")
+        .header("x-inertia", "true")
+        .with_cookies_from(&redirect)
+        .await;
+    page.assert_ok()
+        .assert_json_path("props.panel.notifications.duration", 8500)
+        .assert_json_path(
+            "flash.filamentNotifications.0",
+            json!({"id":"post", "title":"Published", "persistent":true}),
+        );
+    app.get("/admin/dashboard")
+        .header("x-inertia", "true")
+        .with_cookies_from(&page)
+        .await
+        .assert_ok()
+        .assert_json_missing_path("flash.filamentNotifications");
 }
 
 #[laravel::test]

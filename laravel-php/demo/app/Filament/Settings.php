@@ -3,6 +3,7 @@
 namespace App\Filament;
 
 use App\Filament\Forms\Rating;
+use App\Models\User;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
@@ -12,6 +13,7 @@ use Filament\Forms\Get;
 use Filament\Forms\Set;
 use Filament\Page;
 use Filament\Schema;
+use Filament\Schemas\Components\Presence;
 use Filament\Schemas\Components\Section;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
@@ -51,6 +53,7 @@ class Settings extends Page
                     Cache::put(self::CACHE_KEY, $data, now()->addYears(10));
                 })
                 ->schema([
+                    Presence::forPage()->authorizeUsing(static fn (User $participant): bool => $participant->is_admin),
                     Section::make('General')->schema([
                         TextInput::make('site_name')->label('Site name')->required()->maxLength(255),
                         TextInput::make('support_email')->label('Support email')->email()

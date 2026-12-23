@@ -884,6 +884,111 @@ test('`resetFormAfterSubmit` starts another create without the created record’
     assert.deepEqual(form.values(), state)
 })
 
+for (const source of ['retained', 'callback', 'reset', 'lazy']) {
+    test(`a repeat submit handles rows added to an empty collection (${source})`, async () => {
+        const field = (name: string) => ({
+            type: 'text-input',
+            props: { name, type: 'text' },
+        })
+        const row = {
+            type: 'repeater-item',
+            props: { item: 'a' },
+            schema: [field('items.a.name')],
+        }
+        const collection = {
+            type: 'repeater',
+            key: 'form.items',
+            props: { name: 'items' },
+            schema: [],
+        }
+        const details = field('project.brief.summary')
+        const section = { type: 'section', key: 'form.section', props: {} }
+        const lazy = source === 'lazy'
+        const opening = [
+            lazy
+                ? {
+                      ...section,
+                      lazyLoaded: {
+                          target: 'schema' as const,
+                          fields: ['items'],
+                      },
+                  }
+                : collection,
+            details,
+            field('project.briefing'),
+        ]
+        const state = {
+            items: [],
+            'project.brief.summary': '',
+            'project.briefing': '',
+        }
+        const form = harness(state, opening)
+        const populated = { ...collection, schema: [row] }
+        const added = [
+            lazy ? { ...section, schema: [populated] } : populated,
+            ...opening.slice(1),
+        ]
+        const add = form.updates.write('form.items', 'add', {})
+        await tick()
+        form.requests[0].resolve({
+            result: null,
+            state: { items: ['a'], 'items.a.name': '' },
+            schema: source === 'callback' ? opening : added,
+        })
+        await add
+        form.set('items.a.name', '  Ada  ')
+        form.set('items.a.id', 42)
+        form.set('project.brief.summary', 'Draft')
+        form.set('project.briefing', 'Unrelated')
+        const create = form.updates.submit(
+            {},
+            {
+                state,
+                schema: opening,
+                retain:
+                    source === 'retained' || lazy
+                        ? ['items', 'project.brief']
+                        : [],
+            },
+        )
+        await tick()
+        form.requests[1].resolve({
+            result: null,
+            submitted: {
+                state: { items: ['a'], 'items.a.name': 'Ada' },
+                schema: source === 'callback' ? added : opening,
+            },
+            actionSuccess:
+                source === 'callback'
+                    ? {
+                          preserve: {
+                              items: ['a'],
+                              'items.a.name': 'Suggested',
+                              'items.a.id': 42,
+                              'project.brief.summary': 'Draft',
+                          },
+                      }
+                    : undefined,
+        })
+        const expected =
+            source === 'reset'
+                ? state
+                : {
+                      items: ['a'],
+                      'items.a.name':
+                          source === 'callback' ? 'Suggested' : '  Ada  ',
+                      'project.brief.summary': 'Draft',
+                      'project.briefing': '',
+                  }
+        const schema = source === 'reset' || lazy ? opening : added
+        assert.deepEqual((await create).submitted, { state: expected, schema })
+        assert.deepEqual(form.values(), expected)
+        assert.deepEqual(form.renders.at(-1), schema)
+        assert.deepEqual(collection.schema, [])
+        assert.deepEqual(await form.nextUpdated(), [])
+    })
+}
+
 test('`resetFormAfterSubmit` preserves typing in a newly added row that resetting a create would remove', async () => {
     const form = harness({ rows: [] }, [])
     const repeat = { state: form.values(), schema: [], retain: [] }

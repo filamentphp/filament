@@ -20,6 +20,7 @@ import type {
     FormValue,
     MethodResponse,
     ModalSurfaceDefinition,
+    Notification,
     SchemaComponent,
     SchemaLayout,
     SurfaceResponse,
@@ -27,18 +28,20 @@ import type {
 import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
 import { ButtonScopeContext } from './action'
+import { navigationUrl } from './action-effects'
+import { redirectWithNotifications } from './notification-queue'
 import { Button } from './button'
 import {
     callMethod,
     EmbeddedSchemaContext,
     MethodsUrlContext,
 } from './call-method'
+import { recovered } from './action-receipt'
 import {
     fieldErrors,
     revealInvalidControl,
     submittedValues,
 } from './direct-submit'
-import { recovered } from './action-receipt'
 import { DisabledFieldsetContext } from './disclosure'
 import { FormFooter } from './footer-action'
 import { FormReview } from './form-review'
@@ -58,7 +61,7 @@ import {
     type WriteOptions,
 } from './form-updates'
 import { withAttributes } from './input-attributes'
-import { Modal } from './modal'
+import { Modal, modalFieldSelector } from './modal'
 import { OperationScopeContext } from './operation-scope'
 import { subscribeToForm } from './realtime'
 import { replaceNodes } from './replace-nodes'
@@ -78,6 +81,7 @@ import {
     useFormTarget,
 } from './form-targets'
 import { unknownOutcome } from './method-error'
+import { closeNotification, sendNotification } from './notification-queue'
 import { SurfaceOwner } from './use-surface'
 import {
     MethodTransportContext,
@@ -142,6 +146,7 @@ export interface FormWriteOptions extends WriteOptions {
 interface FocusRequest {
     focused: Element | null
     trigger?: HTMLElement | null
+    repeat?: boolean
 }
 
 // A named control can shadow the form's own DOM methods.
@@ -309,7 +314,8 @@ interface FormContentProps
     submitAction?: SchemaComponent[]
     direct?: string
     status?: string
-    failureMessage?: string
+    /** A failure popup summarized the errors, so fields show their own. */
+    summarized?: boolean
     formErrors?: string[]
     failure?: string | null
 }
@@ -326,7 +332,7 @@ function FormContent({
     submitAction,
     direct,
     status,
-    failureMessage,
+    summarized,
     formErrors = [],
     failure,
     onSubmit,
@@ -340,7 +346,7 @@ function FormContent({
 
     const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
     const [inlineErrors, setInlineErrors] = useState<Set<string>>()
-    const omitInlineErrors = !!direct || !!failureMessage
+    const omitInlineErrors = !!direct || !!summarized
     // Match rendered fields by name: an HTML message's text can differ from the server's error.
     useLayoutEffect(() => {
         if (!omitInlineErrors || !Object.keys(errors).length) return
@@ -356,8 +362,6 @@ function FormContent({
     }, [omitInlineErrors, element, errors, schema, values])
 
     const messages = new Map<string, readonly [string, boolean]>()
-    if (failureMessage && (formErrors.length || Object.keys(errors).length))
-        messages.set(`false:${failureMessage}`, [failureMessage, false])
     for (const message of formErrors)
         messages.set(`false:${message}`, [message, false])
     for (const [name, error] of Object.entries(errors)) {
@@ -478,8 +482,8 @@ export function Form({
     realtime,
     localItems,
     submitActionLabel,
-    successMessage,
-    failureMessage,
+    successNotification,
+    failureNotification,
     schema: initialSchema,
     layout,
     surfaces: initialSurfaces,
@@ -883,21 +887,66 @@ export function Form({
         )
     }, [channel, scope, send, componentKey, submissionBlock, unavailable])
 
-    useEffect(() => {
-        if (status !== 'saved') {
-            return
-        }
-
-        const timer = setTimeout(() => setStatus('idle'), 2000)
-
-        return () => clearTimeout(timer)
-    }, [status])
+    // The action reports the outcome of applying its surface.
+    const appliesSurface =
+        !!activity && (activity.applyForm ?? componentKey) === componentKey
+    // Like the inline feedback it replaces, the result closes when the form submits again.
+    const resultPopup = useRef<string | null>(null)
+    const succeeded = () => {
+        if (successNotification)
+            resultPopup.current = sendNotification({
+                status: 'success',
+                ...successNotification,
+            })
+    }
+    const failed = (notification: Notification) => {
+        resultPopup.current = sendNotification({
+            status: 'danger',
+            ...notification,
+        })
+    }
+    const retrying = () => {
+        if (resultPopup.current) closeNotification(resultPopup.current)
+        resultPopup.current = null
+    }
+    const invalid = () => {
+        setStatus('invalid')
+        if (failureNotification) failed(failureNotification)
+    }
 
     const ownsFocus = (request = pendingFocus.current) => {
         if (!request || pendingFocus.current !== request || !element.current)
             return false
         const active = element.current.ownerDocument.activeElement
         return active === request.focused || active === request.trigger
+    }
+
+    // A modal disables its fieldset until the submission settles.
+    useLayoutEffect(() => {
+        const form = element.current
+        if (
+            status !== 'saved' ||
+            !form ||
+            !pendingFocus.current?.repeat ||
+            !ownsFocus()
+        )
+            return
+        for (const field of formElements<HTMLElement>(
+            form,
+            `${modalFieldSelector}:not([readonly], [aria-readonly="true"])`,
+        )) {
+            field.focus()
+            if (form.ownerDocument.activeElement === field) break
+        }
+    }, [status])
+
+    const completed = (response: SurfaceResponse, repeat: boolean) => {
+        if (activity) return activity.completed(componentKey, response, repeat)
+        if (!response.actionSuccess) return
+
+        const redirect = navigationUrl(response.actionSuccess.redirectUrl)
+        if (redirect && !repeat && !response.replacement)
+            redirectWithNotifications(redirect)
     }
 
     useEffect(() => {
@@ -995,6 +1044,7 @@ export function Form({
                     setDirectPending(true)
                     setStatus('saving')
                     setFailure(null)
+                    retrying()
                     setValues(sent, schema)
                     passwordNames.current.clear()
                 },
@@ -1008,13 +1058,14 @@ export function Form({
                     awaitingResult = false
                     revealsInvalidFields.current = focus
                     setErrors(fieldErrors(messages))
-                    setStatus('invalid')
+                    invalid()
                 },
                 onSuccess: () => {
                     if (httpException) return
                     awaitingResult = false
                     setErrors({})
                     setStatus('saved')
+                    succeeded()
                     if (!retain || !sameValue(baseline.current, state)) return
                     const reset = resetFormValues(
                         baseline.current,
@@ -1028,7 +1079,7 @@ export function Form({
                 onFinish: () => {
                     if (awaitingResult) {
                         setErrors({})
-                        block(componentKey, unknownOutcome.message)
+                        block(componentKey, { message: unknownOutcome.message })
                         setStatus('idle')
                     }
                     submitting.current = awaitingResult
@@ -1047,12 +1098,8 @@ export function Form({
                         layout={layout}
                         element={element}
                         direct={methodsUrl}
-                        status={
-                            successMessage &&
-                            (status === 'saved' ? successMessage : '')
-                        }
-                        failureMessage={
-                            status === 'invalid' ? failureMessage : undefined
+                        summarized={
+                            status === 'invalid' && !!failureNotification
                         }
                         failure={submissionBlock?.message ?? failure}
                         onInvalidCapture={revealInvalidControl}
@@ -1202,9 +1249,7 @@ export function Form({
                             ? submissionBlock.message
                             : status === 'saving'
                               ? 'Submitting…'
-                              : status === 'saved'
-                                ? successMessage
-                                : ''
+                              : ''
                     }
                     failure={
                         submissionBlock?.completed
@@ -1212,9 +1257,7 @@ export function Form({
                             : (submissionBlock?.message ?? failure)
                     }
                     formErrors={formErrors}
-                    failureMessage={
-                        status === 'invalid' ? failureMessage : undefined
-                    }
+                    summarized={status === 'invalid' && !!failureNotification}
                     onInputCapture={() => {
                         pendingFocus.current = null
                     }}
@@ -1236,18 +1279,20 @@ export function Form({
                         // and saves in one request, which waits for the updates
                         // before it. When it fails, the form shows the failure.
                         const submitter = submitters.get(event.currentTarget)
+                        const retained = submitter?.resetFormAfterSubmit
                         const focus = {
                             focused:
                                 event.currentTarget.ownerDocument.activeElement,
                             trigger: submitter?.trigger,
+                            repeat: !!retained,
                         }
                         pendingFocus.current = focus
                         submitting.current = true
                         setStatus('saving')
                         setFailure(null)
+                        retrying()
                         const releaseSubmit =
                             activity?.beginSubmit(componentKey)
-                        const retained = submitter?.resetFormAfterSubmit
                         void pending
                             .submit(
                                 submitter?.arguments,
@@ -1274,34 +1319,50 @@ export function Form({
                                         setRetry(submitter?.retry)
                                         setReviewOpen(ownsFocus(focus))
                                     } else if (response.outcome) {
-                                        const message = outcomeMessage(
-                                            response,
-                                            failureMessage,
-                                        )
-                                        if (stop)
-                                            block(
-                                                componentKey,
-                                                message!,
-                                                recovered in response &&
+                                        if (response.outcome === 'accepted')
+                                            block(componentKey, {
+                                                requestId: response.requestId,
+                                            })
+                                        else if (stop)
+                                            block(componentKey, {
+                                                message:
+                                                    outcomeMessage(response)!,
+                                                completed:
+                                                    recovered in response &&
                                                     response[recovered] ===
                                                         true,
+                                            })
+                                        // A halt explains what to correct beside the input.
+                                        else if (response.outcome === 'halt')
+                                            setFailure(outcomeMessage(response))
+                                        // The action reports applying its surface.
+                                        else if (
+                                            response.outcome === 'failure' &&
+                                            !appliesSurface
+                                        )
+                                            failed(
+                                                (!response.message?.trim() &&
+                                                    failureNotification) || {
+                                                    title: outcomeMessage(
+                                                        response,
+                                                    )!,
+                                                },
                                             )
-                                        else setFailure(message)
                                         activity?.completed(
                                             componentKey,
                                             response,
                                         )
                                         setStatus('idle')
                                     } else if (response.savedWithoutReload) {
-                                        block(
-                                            componentKey,
-                                            "Changes saved, but the form couldn't refresh. Reload the page before making more changes.",
-                                        )
+                                        block(componentKey, {
+                                            message:
+                                                "Changes saved, but the form couldn't refresh. Reload the page before making more changes.",
+                                        })
                                         baseline.current = latestValues.current
                                         setStatus('idle')
                                     } else if (hasValidationErrors(response)) {
                                         revealsInvalidFields.current = focus
-                                        setStatus('invalid')
+                                        invalid()
                                     } else {
                                         if (response.submitted) {
                                             baseline.current =
@@ -1310,13 +1371,13 @@ export function Form({
                                                 setStatus('idle')
                                                 return
                                             }
-                                            activity?.completed(
-                                                componentKey,
+                                            completed(
                                                 response as SurfaceResponse,
                                                 !!retained,
                                             )
                                         }
                                         setStatus('saved')
+                                        if (!appliesSurface) succeeded()
                                     }
                                 },
                                 () => {

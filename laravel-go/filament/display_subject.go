@@ -1,0 +1,169 @@
+package filament
+
+import (
+	"context"
+	"maps"
+	"net/http"
+	"slices"
+
+	"go.laravel.com/web"
+)
+
+type displaySubject struct {
+	load      func(*Context, []string) (map[string]any, error)
+	requested map[*entry][]string
+	pending   []string
+	values    map[string]any
+	seen      map[string]bool
+	complete  bool
+}
+
+// GetRecordSubject shares one authorized lookup between the rendered entries.
+// Pass a model key or a func(*Context) (any, error) that resolves it.
+func (r *Resource[T]) GetRecordSubject(key any) *Subject {
+	slug := r.slug
+
+	return NewSubject[displaySubject]().ResolveUsing(func(source *Context) (*displaySubject, error) {
+		var record *T
+		var resource *Resource[T]
+		subject := &displaySubject{requested: map[*entry][]string{}, pending: []string{}, values: map[string]any{}, seen: map[string]bool{}}
+		subject.load = func(ctx *Context, paths []string) (map[string]any, error) {
+			var err error
+			if record == nil {
+				resource, err = registeredResource[T](ctx, slug)
+				if err != nil {
+					return nil, err
+				}
+				id := key
+				if resolve, ok := key.(func(*Context) (any, error)); ok {
+					id, err = resolve(source.Clone())
+					if err != nil {
+						return nil, err
+					}
+				}
+				record, err = resource.findViewableRecord(ctx, id)
+				if err != nil {
+					return nil, err
+				}
+				if record == nil {
+					return nil, web.Errorf(http.StatusNotFound, "Not found")
+				}
+			}
+			attributes, err := resource.readableAttributes(ctx, paths)
+			if err != nil {
+				return nil, err
+			}
+			fields, err := resource.modelFields(ctx, attributes)
+			if err != nil {
+				return nil, err
+			}
+			result := projectModel(*record, resource.key, fields)
+
+			return result.Attributes, loadRelated(ctx, []T{*record}, []Record{result}, fields)
+		}
+
+		return subject, nil
+	})
+}
+
+type displayReader interface {
+	displayAttributes(*Context) ([]string, error)
+}
+
+// Batch entries through ordinary layouts. A lazy target plans its own
+// inputs after the placeholder check, never those of a deferred child.
+func (t *tree) requestDisplayAttributes(ctx context.Context, indexes []int, state *FormState) error {
+	for _, index := range indexes {
+		entry := &t.entries[index]
+		if entry.subject == nil {
+			continue
+		}
+		source, ok := entry.subject.instance.(*displaySubject)
+		if !ok || settingsOf(entry.component).hasLazyLoadingConfiguration() {
+			continue
+		}
+		if _, planned := source.requested[entry]; planned {
+			continue
+		}
+		reader, reads := entry.component.(displayReader)
+		if !reads && (entry.lazySchema != nil || len(entry.children) == 0) {
+			continue
+		}
+		here, err := t.contextAround(ctx, index, state)
+		if err != nil {
+			return err
+		}
+		flags, err := t.own(ctx, index, state)
+		if err != nil {
+			return err
+		}
+		if here.where.rendersHidden || flags.hidden && flags.hiddenWhen == nil {
+			continue
+		}
+		if !reads {
+			if err := t.requestDisplayAttributes(ctx, entry.children, state); err != nil {
+				return err
+			}
+
+			continue
+		}
+		paths, err := reader.displayAttributes(here)
+		if err != nil {
+			return err
+		}
+		source.requested[entry] = paths
+		source.request(paths)
+	}
+
+	return nil
+}
+
+func (s *displaySubject) request(paths []string) {
+	if s.complete || s.pending == nil {
+		return
+	}
+	if paths == nil {
+		s.pending = nil
+
+		return
+	}
+	for _, path := range paths {
+		if !s.seen[path] {
+			s.seen[path] = true
+			s.pending = append(s.pending, path)
+		}
+	}
+}
+
+func (s *displaySubject) read(ctx *Context, entry *entry, reader displayReader) (map[string]any, error) {
+	paths, planned := s.requested[entry]
+	if !planned {
+		var err error
+		paths, err = reader.displayAttributes(ctx)
+		if err != nil {
+			return nil, err
+		}
+		s.request(paths)
+	}
+	delete(s.requested, entry)
+	if s.pending == nil || len(s.pending) > 0 {
+		values, err := s.load(ctx, s.pending)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(s.values, values)
+		s.complete = s.pending == nil
+		s.pending = []string{}
+	}
+	values := NewFormState(nil)
+	if paths == nil {
+		paths = slices.Collect(maps.Keys(s.values))
+	}
+	for _, path := range paths {
+		if value, ok := s.values[path]; ok {
+			values.Set(path, value)
+		}
+	}
+
+	return values.All(), nil
+}

@@ -30,6 +30,19 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 
 	pages := slices.Clip(p.pages)
 	slugs := map[string]int{}
+	if duration := p.notifications.Duration; duration != nil && (*duration < 1 || *duration > 2147483647) {
+		list(errors.New("invalid notification duration"))
+	}
+	switch p.notifications.Alignment {
+	case "", AlignmentStart, AlignmentLeft, AlignmentCenter, AlignmentRight, AlignmentEnd:
+	default:
+		list(errors.New("invalid notification alignment"))
+	}
+	switch p.notifications.VerticalAlignment {
+	case "", VerticalAlignmentStart, VerticalAlignmentCenter, VerticalAlignmentEnd:
+	default:
+		list(errors.New("invalid notification vertical alignment"))
+	}
 	if p.auth != nil {
 		list(p.auth.checkAuth()...)
 	}
@@ -38,6 +51,7 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	}
 	for slug, resource := range p.resources {
 		list(resource.checkReadIdentifiers(location{"panel", p.id}.and("resource", slug))...)
+		list(resource.checkFilters(location{"panel", p.id}.and("resource", slug))...)
 	}
 	for _, api := range p.apis {
 		list(api.check(p.id)...)
@@ -56,6 +70,14 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		}
 		list(actionProblems...)
 		for _, screen := range screens {
+			pages = append(pages, screen.page)
+			if screen.name == "profile" && p.HasTenantProfile() && p.tenancy.domain == "" && p.tenancy.profile.page.slug == screen.page.slug {
+				slugs[screen.page.slug]--
+			}
+		}
+	}
+	for _, screen := range []*tenantScreen{p.tenancy.registration, p.tenancy.profile} {
+		if screen != nil {
 			pages = append(pages, screen.page)
 		}
 	}

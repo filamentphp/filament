@@ -6,7 +6,7 @@
 use laravel::model::model;
 use serde_json::json;
 
-use crate::resources::filters::{Filter, SelectFilter};
+use crate::resources::filters::{BaseFilter, SelectFilter, TextFilter};
 use crate::resources::{Api, Attribute, InvalidSelection, RecordList, Resource};
 use crate::tables::{Direction, TextColumn};
 
@@ -27,10 +27,10 @@ fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Res
             Attribute::new(Project::rating),
             Attribute::new(Project::estimate),
         ])
-        .list(
-            RecordList::new()
-                .filters([Filter::new(Project::rating), Filter::new(Project::estimate)]),
-        );
+        .list(RecordList::new().filters([
+            TextFilter::new(Project::rating),
+            TextFilter::new(Project::estimate),
+        ]));
     for name in ["rating", "estimate"] {
         for value in [json!("1e-100"), json!(1e-100), json!("1e50"), json!(1e50)] {
             let query = projects.paginate(&()).filter(name, value);
@@ -59,7 +59,7 @@ fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -
                 TextColumn::new(Project::name).sortable(true),
                 TextColumn::new(Project::status),
             ])
-            .filters([Filter::new("title").attribute(Project::name)])
+            .filters([TextFilter::new("title").attribute(Project::name)])
             .default_sort(Project::name)
             .default_sort_direction(Direction::Desc)
     });
@@ -120,44 +120,46 @@ fn inherited_filters_keep_their_native_keys_and_bindings_on_named_routes() -> la
     let projects = Resource::new(Project::query)
         .attributes([Attribute::new(Project::id), Attribute::new(Project::status)])
         .list(
-            RecordList::new().filters([
+            RecordList::new().filters((
                 SelectFilter::new("key")
                     .attribute(Project::id)
-                    .options([(7, "Seven")])
-                    .into(),
-                SelectFilter::new(Project::status)
-                    .options([("open", "Open")])
-                    .into(),
-                Filter::new("code").attribute("status"),
+                    .options([(7, "Seven")]),
+                SelectFilter::new(Project::status).options([("open", "Open")]),
+                TextFilter::new("code").attribute("status"),
                 SelectFilter::new("tier")
                     .attribute("status")
-                    .options([(7, "Seven")])
-                    .into(),
-            ]),
+                    .options([(7, "Seven")]),
+            )),
         )
         .lists([("active", RecordList::new())]);
     let api = Api::new().modify_list_using("active", |(), list| {
-        list.filters([
+        list.filters((
             SelectFilter::new("key")
                 .attribute("id")
-                .options([("7", "Seven"), ("8", "Eight")])
-                .into(),
-            Filter::new("status"),
+                .options([("7", "Seven"), ("8", "Eight")]),
+            TextFilter::new("status"),
             SelectFilter::new("code")
                 .attribute("status")
-                .options([(7, "Seven")])
-                .into(),
-            Filter::new("tier").attribute(Project::status),
-        ])
+                .options([(7, "Seven")]),
+            TextFilter::new("tier").attribute(Project::status),
+        ))
     });
     let query = projects.paginate(&()).list("active").for_api(&api);
-    let (mut list, fields) = query.selection(&query.layers()?, None)?;
-    assert_eq!(list.filters[0].value(&(), &json!("7"))?, &json!(7));
-    assert!(list.filters[0].value(&(), &json!("8")).is_err());
-    assert!(list.filters[1].binding(fields[1].column).is_some());
-    assert!(list.filters[1].value(&(), &json!("closed")).is_err());
-    assert_eq!(list.filters[2].value(&(), &json!("7"))?, &json!("7"));
-    assert!(list.filters[2].value(&(), &json!("8")).is_err());
-    list.filters[3].bind(&(), fields[1].column, &json!("7"))?;
+    let (list, fields) = query.selection(&query.layers()?, None)?;
+    let mut filters: Vec<_> = list
+        .filters
+        .into_iter()
+        .map(|filter| match filter {
+            BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => filter,
+            BaseFilter::Filter(_) => panic!("expected a comparison"),
+        })
+        .collect();
+    assert_eq!(filters[0].value(&(), &json!("7"))?, &json!(7));
+    assert!(filters[0].value(&(), &json!("8")).is_err());
+    assert!(filters[1].binding(fields[1].column).is_some());
+    assert!(filters[1].value(&(), &json!("closed")).is_err());
+    assert_eq!(filters[2].value(&(), &json!("7"))?, &json!("7"));
+    assert!(filters[2].value(&(), &json!("8")).is_err());
+    filters[3].bind(&(), fields[1].column, &json!("7"))?;
     Ok(())
 }

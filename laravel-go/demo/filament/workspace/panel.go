@@ -4,7 +4,10 @@ package workspace
 import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+	"go.laravel.com/str"
 	"go.laravel.com/urls"
 
 	"app/models"
@@ -15,18 +18,31 @@ func Panel() *filament.Panel {
 		ScopeToTenant(false).
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
 	projectList := filament.NewResource[models.Project]().
+		Form(projectFields()).
+		Actions(actions.NewCreateAction().
+			MutateDataUsing(func(ctx *filament.Context, data map[string]any) (map[string]any, error) {
+				data["owner"] = auth.ID(ctx)
+				return data, nil
+			}).
+			PreserveFormDataWhenCreatingAnother([]string{"brief.summary"})).
 		Table(tables.NewTable().
 			Columns(tables.NewTextColumn("name").Sortable(true)).
-			EmptyStateHeading("No projects")).
-		Pages(map[string]*filament.Page{
-			"index": filament.NewListRecords("/list").
-				Title("Project list").
-				NavigationLabel("Project list").
-				HeaderActions(actions.NewAction("openEditor").Label("Open project editor").
-					URL(func(ctx *filament.Context) (string, error) {
-						return urls.Route(ctx, "filament.workspace.pages.projects", "tenant", filament.Tenant[models.Organization](ctx))
-					})),
-		})
+			EmptyStateHeading("No projects"))
+	create, err := actions.Lookup(projectList, "create")
+	if err != nil {
+		panic(err)
+	}
+	projectList.Pages(map[string]*filament.Page{
+		"index": filament.NewListRecords("/list").
+			Title("Project list").
+			NavigationLabel("Project list").
+			HeaderActions(create.SuccessRedirectURL(func(ctx *filament.Context) (string, error) {
+				return projectList.URL().Absolute(false).Build(ctx)
+			}), actions.NewAction("openEditor").Label("Open project editor").Color(filament.ColorGray).
+				URL(func(ctx *filament.Context) (string, error) {
+					return urls.Route(ctx, "filament.workspace.pages.projects", "tenant", filament.Tenant[models.Organization](ctx))
+				})),
+	})
 
 	return filament.NewPanel("workspace").
 		BrandName("Workspace").
@@ -37,6 +53,27 @@ func Panel() *filament.Panel {
 		}).
 		Tenant[models.Organization]().
 		TenantSlugAttribute("slug").
+		TenantRegistration(func(page *filament.RegisterTenant[models.Organization]) {
+			page.Label("Create workspace").RedirectURL(func(ctx *filament.Context) (string, error) {
+				tenant, err := ctx.Subject[models.Organization]()
+				if err != nil {
+					return "", err
+				}
+
+				return projectList.URL().Tenant(tenant).Absolute(false).Build(ctx)
+			})
+			page.Persistence.
+				Value("user_id", func(ctx *filament.Context) (any, error) { return models.CurrentUser(ctx).ID, nil }).
+				Value("slug", func(*filament.Context) (any, error) { return str.ULID(), nil })
+		}).
+		TenantProfile(func(page *filament.EditTenantProfile[models.Organization]) {
+			page.Label("Workspace profile")
+		}).
+		SearchableTenantMenu(true).
+		TenantMenuItems(actions.NewAction("workspaces").Icon(filament.HeroiconSquares2x2).URL("/app/organizations").
+			Visible(func(ctx *filament.Context) (bool, error) { return models.CurrentUser(ctx).IsAdmin, nil })).
 		Resources(projectList, templates).
-		Pages(projects(templates))
+		Pages(projects(projectList, templates), filament.NewPage("inbox").Content([]filament.Component{
+			schemas.NewInbox().Sources(followUpCalls),
+		}))
 }

@@ -163,9 +163,9 @@ The browser can change or omit any argument. Validate them separately from form 
 
 ### Sending notifications and redirecting
 
-Use `successNotificationTitle()` or `failureNotificationTitle()` to display a notification after the action runs.
+Use `successNotificationTitle()` or `failureNotificationTitle()` to display a notification after the action runs. To add a body or change its appearance, [pass a notification](../notifications/overview#customizing-action-feedback).
 
-To redirect instead, pass a trusted URL to `successRedirectUrl()` or `failureRedirectUrl()`. Validation errors leave the form open for corrections.
+To redirect with or without a notification, pass a trusted URL to `successRedirectUrl()` or `failureRedirectUrl()`. Validation errors leave the form open for corrections.
 
 <DynamicSetting language="php" methods="successNotificationTitle() failureNotificationTitle() successRedirectUrl() failureRedirectUrl()" expressions="browser" />
 
@@ -257,7 +257,7 @@ Action::make('placeForCustomer')
 
 Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `before()`, the handler and `after()`. Call `$action->success()` to clear an earlier report.
 
-If a callback throws an exception, Filament handles the exception instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
+If a callback throws an exception, Filament handles the exception instead. Otherwise, a final failure, partial success or unknown outcome shows the message in a [notification](../notifications/overview) and skips draft changes, configured notifications, redirects and action replacements.
 
 If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 
@@ -732,6 +732,109 @@ $panel = Panel::make('staff')
 Call `$panel->getAction('sync')->run()` to get the exit code. For a handler that accepts input, use `run(data: $data)`.
 
 For a panel action, look up the button on the panel that serves the page. A button from another panel can't run the shared handler here.
+
+## Starting background work
+
+Use `accept()` inside a registered resource action to return a receipt while a Laravel job finishes the work. Publish the [action receipt migration](#retrying-an-action-safely), configure an asynchronous [queue](https://laravel.com/docs/queues) and run a worker. Bulk actions can't accept work, so `runBulk()` reports a record whose handler calls `accept()` as `unknown`.
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Actions\ActionReceipt;
+use Illuminate\Support\Facades\Gate;
+
+class StartProjectSync
+{
+    public function __invoke(Action $action, Project $record, User $user): ActionReceipt
+    {
+        Gate::forUser($user)->authorize('sync', $record);
+
+        $receipt = $action->accept();
+        SyncProject::dispatch($receipt->id)->afterCommit();
+
+        return $receipt;
+    }
+}
+
+Action::make('sync')
+    ->authorizeResultUsing(static fn (User $user, ?Project $record): bool =>
+        $record !== null && $user->can('view', $record))
+    ->action(StartProjectSync::class);
+```
+
+A popup says the work was accepted, instead of running success notifications or redirects. **Check status** reads the receipt without submitting the action again and shows the outcome in a popup. Accepting work doesn't enable retries.
+
+### Reporting the result from a job
+
+Call `acceptedIdentity()` with the job's receipt ID. It returns `null` once the work is no longer accepted. Reload the requester and check their current access before processing records. This example serves the `staff` panel without tenancy. For a tenant-aware panel, verify membership and scope the project lookup to `tenantType` and `tenantId`.
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Actions\ActionReceipts;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
+
+class SyncProject implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 1;
+
+    public function __construct(public string $receiptId) {}
+
+    public function handle(ActionReceipts $receipts): void
+    {
+        $identity = $receipts->acceptedIdentity($this->receiptId);
+
+        if ($identity === null) {
+            return;
+        }
+
+        if (
+            $identity->panel !== 'staff' || $identity->tenantId !== null ||
+            $identity->guard !== 'web' || $identity->requesterType !== (new User)->getMorphClass() ||
+            $identity->target === null
+        ) {
+            $receipts->fail($this->receiptId);
+
+            return;
+        }
+
+        $user = User::query()->find($identity->requesterId);
+        $project = Project::query()->find($identity->target);
+
+        if (! $project || ! $user?->can('sync', $project)) {
+            $receipts->fail($this->receiptId);
+
+            return;
+        }
+
+        // Synchronize the project here.
+
+        $receipts->complete($this->receiptId, ['name' => $project->name]);
+    }
+
+    public function failed(?Throwable $exception): void
+    {
+        app(ActionReceipts::class)->unknown($this->receiptId);
+    }
+}
+```
+
+Use `partialSuccess()` when some work committed and some failed. For large imports, store counts and a reference to a private report instead of every row. Check access again before serving the file.
+
+Only the first update to an accepted receipt returns `true`, which protects the result but not the job's side effects. Don't repeat uncertain work unless the operation itself is safe to retry. If you record history, identify the process separately from the person who requested the work.
+
+To tell the requester when the work finishes, [send a database notification](../notifications/database-notifications#sending-notifications-from-a-background-job) after an update returns `true`.
+
+### Checking background work
+
+Keep the ID returned by `$receipt = $projects->getAction('sync')->run($id)`. For a [retryable action](#retrying-an-action-safely), call `attempt($id, [], $requestId)` instead. The caller keeps the original request ID, while the job receives a separate server-issued ID.
+
+Call `$projects->getAction('sync')->result($receipt->id)` to read `outcome` and `data` with current permissions. For record actions, only return values for declared attributes the caller may read. [API callers](../resources/api#checking-background-work) can check the same receipt over HTTP.
 
 ## Opening another action after success
 

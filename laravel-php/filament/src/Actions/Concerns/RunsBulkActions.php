@@ -35,6 +35,7 @@ trait RunsBulkActions
 
         $this->ensureRecordHandler();
         $registered = clone $this;
+        $registered->isBulk = true;
         $targets = $selection->targets($resource);
 
         if ($selection->query($resource, $filters)->getConnection()->transactionLevel() > 0) {

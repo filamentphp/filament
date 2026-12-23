@@ -20,6 +20,14 @@ var (
 	ErrCancel = errors.New("filament: action cancelled")
 )
 
+type actionHalt string
+
+func (h actionHalt) Error() string { return string(h) }
+func (h actionHalt) Unwrap() error { return ErrHalt }
+
+// Halt rolls back the action and keeps its editor open with a user-facing message.
+func Halt(message string) error { return actionHalt(message) }
+
 // AuthorizeUsing hides denied actions and checks access again on requests.
 func (a *ActionBase[Self]) AuthorizeUsing(authorize func(ctx *Context) error) Self {
 	a.authorize = authorize
@@ -57,9 +65,11 @@ func (a *ActionBase[Self]) After(after func(ctx *Context) error) Self {
 }
 
 type actionOutcome struct {
-	outcome string
-	message string
-	errors  *submissionErrors
+	outcome   string
+	requestID string
+	workerID  string
+	message   string
+	errors    *submissionErrors
 }
 
 type actionReplacement struct {
@@ -103,7 +113,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	}
 	if len(a.limits) > 0 {
 		request := ctx.Request()
-		identity := "ip:" + request.IP()
+		identity := "ip:" + request.IPNetwork()
 		if user := auth.ID(request); user != "" {
 			identity = "user:" + user
 		}
@@ -131,6 +141,8 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 			markActionUncertain(ctx)
 		case "success":
 			return nil, nil
+		case "accepted":
+			return actionOutcome{outcome: "accepted", requestID: attempt.previous.ID}, nil
 		case "halt", "cancel":
 			return actionOutcome{outcome: attempt.previous.Outcome}, nil
 		case "failure":
@@ -158,6 +170,21 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 				stale = rejectedStaleRecord(err)
 				return nil, err
 			}
+			stoppedBeforeHandler = true
+			handler.call = func(ctx *Context, _ map[string]any) (any, error) {
+				stoppedBeforeHandler = false
+
+				return nil, attempt.invoke(ctx.Context)
+			}
+		} else if a.resourceAction != nil {
+			var read *string
+			if supplied {
+				value, _ := identifier.(string)
+				read = &value
+			}
+			if err := a.resourceAction.prepare(&here, nil, read); err != nil {
+				return nil, err
+			}
 		} else if check {
 			value, _ := identifier.(string)
 			var err error
@@ -167,28 +194,20 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 			}
 		}
 
-		if a.before != nil {
-			if err := a.before(&here); err != nil {
-				stoppedBeforeHandler = true
-				return nil, err
+		result, err := a.process(&here, handler, arguments)
+		if err == nil && attempt != nil {
+			if receipt, ok := attempt.result().(ActionReceipt); ok && receipt.Outcome == "accepted" {
+				requestID, _ := ctx.mount["requestId"].(string)
+				result = actionOutcome{outcome: "accepted", requestID: requestID, workerID: receipt.ID}
 			}
-		}
-		var result any
-		var err error
-		if attempt != nil {
-			err = attempt.invoke(here.Context)
-		} else {
-			result, err = handler.call(&here, arguments)
 		}
 		if err != nil {
 			return nil, err
 		}
-		if a.after != nil {
-			if err := a.after(&here); err != nil {
-				return nil, err
-			}
-		}
 
+		if feedback, ok := result.(actionOutcome); ok && feedback.outcome == "accepted" {
+			return feedback, nil
+		}
 		if here.actionFeedback.outcome != "" {
 			return *here.actionFeedback, nil
 		}
@@ -205,7 +224,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 
 	var result any
 	var err error
-	if a.transaction || check {
+	if a.transaction || check || a.requiresRecordLock {
 		result, err = runActionTransaction(ctx, run)
 	} else {
 		result, err = run(ctx.Context)
@@ -219,6 +238,14 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 
 		return actionOutcome{outcome: "failure", message: staleRecordMessage}, nil
 	}
+	if err != nil && a.resourceAction != nil && !uncertainActionError(err) {
+		if db.IsNotFound(err) {
+			return actionOutcome{outcome: "failure", message: missingActionRecord}, nil
+		}
+		if errors.Is(err, ErrActionFailed) {
+			return actionOutcome{outcome: "failure", message: a.resourceAction.failure}, nil
+		}
+	}
 	if err != nil && attempt == nil {
 		return resolveActionOutcome(nil, err)
 	}
@@ -228,7 +255,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	}
 
 	feedback, reported := result.(actionOutcome)
-	if attempt != nil && err == nil && feedback.outcome != "unknown" {
+	if attempt != nil && err == nil && feedback.outcome != "unknown" && feedback.outcome != "accepted" {
 		outcome := "success"
 		if reported {
 			outcome = feedback.outcome
@@ -246,12 +273,38 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	}
 	// Releasing a savepoint doesn't commit the enclosing transaction.
 	if db.InTransaction(ctx) {
-		feedback = actionOutcome{outcome: "unknown", message: "The transaction has not committed yet. Check the result before continuing."}
+		feedback = actionOutcome{outcome: "unknown", requestID: feedback.requestID, message: "The transaction has not committed yet. Check the result before continuing."}
 	}
 	request, _ := memoOf(ctx).method.innermost()
 	request.terminal = &feedback
 
 	return feedback, nil
+}
+
+func (a *ActionBase[Self]) process(ctx *Context, handler Method, arguments map[string]any) (result any, err error) {
+	if a.resourceAction != nil {
+		defer func() {
+			if _, query := errors.AsType[*db.QueryError](err); query && !db.IsNotFound(err) {
+				err = resourceActionFailure{cause: err}
+			}
+		}()
+	}
+	if a.before != nil {
+		if err := a.before(ctx); err != nil {
+			return nil, err
+		}
+	}
+	result, err = handler.call(ctx, arguments)
+	if err != nil {
+		return nil, err
+	}
+	if a.after != nil {
+		if err := a.after(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	return result, nil
 }
 
 func markActionUncertain(ctx *Context) actionOutcome {
@@ -281,6 +334,22 @@ func runActionTransaction[R any](ctx context.Context, run func(context.Context) 
 		return result, err
 	}
 	if err := transaction.Commit(ctx); err != nil {
+		// A queue push can fail after the receipt commits. Never overwrite a
+		// worker that already reported a result before a later callback failed.
+		var workerID string
+		switch value := any(result).(type) {
+		case ActionReceipt:
+			if value.Outcome == "accepted" {
+				workerID = value.ID
+			}
+		case actionOutcome:
+			workerID = value.workerID
+		}
+		if workerID != "" {
+			if _, failure := MarkActionReceiptUnknown(ctx, workerID); failure != nil {
+				err = errors.Join(err, failure)
+			}
+		}
 		if here, ok := ctx.(*Context); ok && memoOf(here) != nil && memoOf(here).method != nil {
 			markActionUncertain(here)
 		}
@@ -312,7 +381,8 @@ func resolveActionOutcome(result any, err error) (any, error) {
 
 	switch {
 	case errors.Is(err, ErrHalt):
-		return actionOutcome{outcome: "halt"}, nil
+		message, _ := errors.AsType[actionHalt](err)
+		return actionOutcome{outcome: "halt", message: string(message)}, nil
 	case errors.Is(err, ErrCancel):
 		return actionOutcome{outcome: "cancel"}, nil
 	}

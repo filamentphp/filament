@@ -20,6 +20,16 @@ import (
 
 type refundOrder struct{ ID, Refunded int64 }
 
+// receiptMigration creates tables before each test's transaction, since MySQL
+// and MariaDB commit implicitly on DDL.
+var receiptMigration = db.Migration{Name: "2026_12_21_000001_create_receipt_test_tables", Run: func(ctx context.Context) error {
+	if err := filament.ActionReceiptsMigration().Run(ctx); err != nil {
+		return err
+	}
+
+	return schema.Create(ctx, "refund_orders", func(table *schema.Blueprint) { table.ID(); table.BigInteger("refunded") })
+}}
+
 type receiptExample struct {
 	RequestID                   string
 	Target, Mismatch            int
@@ -48,12 +58,6 @@ func loadReceiptExample(t *testing.T) receiptExample {
 func TestActionReceiptsRecoverConcurrentAndLostRefundsUnderCurrentPermissions(t *testing.T) {
 	example := loadReceiptExample(t)
 	ctx := auth.WithUser(newClient(t).Context(), &projectUser{ID: 7, Editor: true})
-	if err := filament.ActionReceiptsMigration().Run(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := schema.Create(ctx, "refund_orders", func(table *schema.Blueprint) { table.ID(); table.BigInteger("refunded") }); err != nil {
-		t.Fatal(err)
-	}
 	for _, id := range []int64{42, 43} {
 		if err := model.Create(ctx, &refundOrder{ID: id}); err != nil {
 			t.Fatal(err)
@@ -212,9 +216,6 @@ func TestActionReceiptsSkipModalAndDirectHooksOnRetries(t *testing.T) {
 	modal.Subject(filament.NewSubject[project]().ResolveUsing(func(*filament.Context) (*project, error) { return &project{ID: 42}, nil }))
 	panel := filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content([]filament.Component{modal, direct}))
 	client := newClient(t, panel).ActingAs(&projectUser{ID: 7, Editor: true})
-	if err := filament.ActionReceiptsMigration().Run(client.Context()); err != nil {
-		t.Fatal(err)
-	}
 	if err := model.Create(client.Context(), &project{ID: 42}); err != nil {
 		t.Fatal(err)
 	}
@@ -290,9 +291,6 @@ func TestActionReceiptsScopeEvenSharedActionsToTheVerifiedPanelAndTenant(t *test
 	}
 	client := newClient(t, panel("app"), panel("staff")).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
 	seedTenants(t, client)
-	if err := filament.ActionReceiptsMigration().Run(client.Context()); err != nil {
-		t.Fatal(err)
-	}
 	arguments := map[string]any{"requestId": "sync-1"}
 	for _, path := range []string{"/app/1/projects", "/app/2/projects", "/staff/1/projects"} {
 		methods := client.Get(path).AssertOK().Prop[string]("page.methodsUrl")
@@ -345,9 +343,6 @@ func TestActionReceiptsRemainReadableWithoutOptInAndKeepPanelAndDirectClaimsSepa
 	user := &projectUser{ID: 7, Editor: true}
 	client := newClient(t, panel).ActingAs(user)
 	ctx := auth.WithUser(client.Context(), user)
-	if err := filament.ActionReceiptsMigration().Run(ctx); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := original.Attempt(ctx, projects, "existing"); err != nil {
 		t.Fatal(err)
 	}
@@ -373,9 +368,6 @@ func TestActionReceiptsRemainReadableWithoutOptInAndKeepPanelAndDirectClaimsSepa
 
 func TestActionReceiptsKeepEvenHandlerDenialsAndInputErrorsUnknown(t *testing.T) {
 	ctx := auth.WithUser(newClient(t).Context(), &projectUser{ID: 7})
-	if err := filament.ActionReceiptsMigration().Run(ctx); err != nil {
-		t.Fatal(err)
-	}
 	for id, failure := range map[string]error{"denied": auth.Allow(false), "invalid": &web.InputError{}} {
 		calls := 0
 		action := actions.NewAction("publish").Retryable(true).ContextHandler(func(context.Context) (int, error) {
@@ -432,9 +424,6 @@ func TestActionReceiptsOnlyReturnCorrectableErrorsBeforeTheClaim(t *testing.T) {
 	}
 	panel := filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content([]filament.Component{button}))
 	client := newClient(t, panel).ActingAs(&projectUser{ID: 7})
-	if err := filament.ActionReceiptsMigration().Run(client.Context()); err != nil {
-		t.Fatal(err)
-	}
 	for index, stage := range []string{"handler", "hook", "settlement"} {
 		failure = stage
 		arguments := map[string]any{"requestId": stage}
@@ -489,9 +478,6 @@ func TestActionReceiptsOnlyReplayPageInterruptionsFromBeforeTheHandler(t *testin
 			}
 			panel := filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content([]filament.Component{button}))
 			client := newClient(t, panel).ActingAs(&projectUser{ID: 7})
-			if err := filament.ActionReceiptsMigration().Run(client.Context()); err != nil {
-				t.Fatal(err)
-			}
 			for _, test := range []struct {
 				stage, want string
 				effects     int

@@ -47,7 +47,7 @@ const form = (
         props: {
             state,
             submitActionLabel: 'Save settings',
-            successMessage: 'Saved.',
+            successNotification: { title: 'Saved' },
         },
         schema,
     },
@@ -499,39 +499,6 @@ test('`Section` reveals nested invalid content, focuses the first invalid field,
     assert.equal(requests.length, 3)
 })
 
-test('a failed resubmission clears the previous save confirmation', async (context) => {
-    const page = await renderDisclosure(
-        context,
-        form([section('settings.contact')]),
-    )
-    await page.clock.install({ time: new Date('2026-01-01T12:00:00Z') })
-    await page.clock.pauseAt(new Date('2026-01-01T12:01:00Z'))
-    await page.route('http://filament.test/methods', (route) =>
-        route.fulfill({
-            json: route.request().postDataJSON().state.email
-                ? {
-                      result: null,
-                      submitted: {
-                          state: route.request().postDataJSON().state,
-                          schema: [section('settings.contact')],
-                      },
-                  }
-                : { result: null, errors: { email: 'Enter an email.' } },
-        }),
-    )
-    const save = page.getByRole('button', { name: 'Save settings' })
-    const status = page.getByRole('status')
-    await save.click()
-    await expect(status).toHaveText('Saved.')
-    await page.getByLabel('Billing email').clear()
-    await save.click()
-    await expect(page.getByLabel('Billing email')).toHaveAttribute(
-        'aria-invalid',
-        'true',
-    )
-    await expect(status).toBeEmpty()
-})
-
 test('a save without a reload stays visible and cannot be resubmitted', async (context) => {
     const page = await renderDisclosure(
         context,
@@ -588,7 +555,7 @@ test('form errors and messages without a visible field stay readable beside Save
         route.fulfill({ json: { result: null, ...responses.shift() } }),
     )
     const save = page.getByRole('button', { name: 'Save settings' })
-    const summary = page.getByRole('alert')
+    const summary = page.locator('.fi-fo-actions-error')
     await save.click()
     await expect(page.getByLabel('Billing email')).toBeFocused()
     await expect(summary).toContainText('Missing team.')
@@ -598,10 +565,48 @@ test('form errors and messages without a visible field stay readable beside Save
     await expect(summary).toContainText('Invalid email.')
     await save.click()
     await expect(summary).toHaveText('Review your settings.')
-    const status = page.locator('form').getByRole('status')
-    await expect(status).toBeEmpty()
+    const popups = page.getByRole('region', { name: 'Notifications' })
+    await expect(popups).toBeHidden()
     await save.click()
-    await expect(status).toHaveText('Saved.')
+    await expect(popups.getByRole('listitem')).toHaveText(['Saved'])
+    await expect(summary).toBeEmpty()
+})
+
+test('a form pops its failure reason, or its failure notification without one, and closes its earlier result when submitting again', async (context) => {
+    const [settings] = form([input('email', 'Billing email')])
+    settings.props.failureNotification = { title: 'Review your settings' }
+    const page = await renderDisclosure(context, [settings])
+    const responses = [
+        { submitted: { state: settings.props.state, schema: settings.schema } },
+        { outcome: 'failure', message: 'Billing is locked.' },
+        { outcome: 'failure' },
+        { errors: { email: 'Invalid email.' } },
+    ]
+    await page.route('http://filament.test/methods', (route) =>
+        route.fulfill({ json: { result: null, ...responses.shift() } }),
+    )
+    const save = page.getByRole('button', { name: 'Save settings' })
+    const popups = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByRole('listitem')
+    const summary = page.locator('.fi-fo-actions-error')
+    await save.click()
+    await expect(popups).toHaveText(['Saved'])
+    // Submitting again closes the earlier result, as it cleared the inline feedback.
+    await save.click()
+    await expect(popups).toHaveText(['Billing is locked.'])
+    await expect(page.locator('[aria-live="assertive"]')).toContainText(
+        'Billing is locked.',
+    )
+    await expect(summary).toBeEmpty()
+    await save.click()
+    await expect(popups).toHaveText(['Review your settings'])
+    await expect(summary).toBeEmpty()
+    await save.click()
+    await expect(page.getByLabel('Billing email')).toHaveAccessibleDescription(
+        'Invalid email.',
+    )
+    await expect(popups).toHaveText(['Review your settings'])
     await expect(summary).toBeEmpty()
 })
 

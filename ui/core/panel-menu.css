@@ -1,0 +1,104 @@
+.fi-avatar {
+    @apply text-fi-caption text-fi-label inline-grid size-8 shrink-0 place-items-center overflow-hidden rounded-full;
+
+    background-color: var(--fi-track-fill);
+    font-weight: var(--font-weight-medium, 500);
+
+    & > img {
+        @apply size-full object-cover;
+    }
+}
+
+.fi-dropdown-panel.fi-panel-menu {
+    @apply w-72 grid-cols-1;
+
+    max-width: var(--available-width);
+    max-height: var(--available-height);
+
+    & .fi-dropdown-list {
+        @apply p-fi-option-list min-w-0 wrap-anywhere;
+
+        & + .fi-dropdown-list {
+            border-top: var(--fi-border-width) solid var(--fi-divider-color);
+        }
+    }
+
+    & .fi-input-wrp {
+        @apply m-fi-option-list mb-fi-item;
+    }
+
+    & .fi-dropdown-list-item:hover {
+        background-color: var(--fi-hover-fill);
+    }
+}
+
+.fi-tenant-menu {
+    @apply max-w-full min-w-0;
+}
+
+.fi-tenant-menu-trigger {
+    @apply rounded-fi gap-fi-control-gap text-fi-text flex max-w-full items-center px-2 py-1 text-start;
+
+    min-height: var(--fi-control-min-height);
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-weight: var(--font-weight-medium, 500);
+    transition: background-color var(--fi-motion-duration)
+        var(--fi-motion-easing);
+
+    & .fi-tenant-avatar {
+        @apply rounded-fi;
+    }
+
+    & > .fi-icon {
+        @apply text-fi-muted shrink-0;
+    }
+
+    &:is(button) {
+        cursor: pointer;
+
+        &:hover,
+        &[data-open] {
+            background-color: var(--fi-hover-fill);
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+}
+
+.fi-tenant-menu-trigger-text {
+    @apply text-fi-tight grid max-w-52 min-w-0;
+
+    & > span {
+        @apply truncate;
+    }
+}
+
+.fi-tenant-menu-trigger-current-tenant-label {
+    @apply text-fi-caption text-fi-label;
+}
+
+/* Tenant links read like the gray menu actions around them, with labels in one column. */
+.fi-tenant-menu-item .fi-dropdown-list-item {
+    gap: calc(var(--fi-control-gap) * 3 / 4);
+    color: var(--gray-600);
+
+    .dark & {
+        color: var(--gray-400);
+    }
+}
+
+.fi-tenant-menu-item .fi-dropdown-list-item-image {
+    @apply rounded-fi-small size-5;
+
+    /* Overhangs the action icons' box equally on both sides. */
+    margin-inline: -0.125rem;
+}
+
+.fi-tenant-menu-empty {
+    @apply text-fi-muted p-fi-item text-center;
+}

@@ -4,6 +4,7 @@ namespace Filament;
 
 use BackedEnum;
 use Filament\Actions\ActionTrigger;
+use Filament\Collaboration\PresenceSession;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Http\UploadRequest;
@@ -277,6 +278,10 @@ class Page
         $tree = new Tree($this->getPageSchema(), $context, $state);
         $component = $request instanceof UploadRequest ? $request->component : $request['component'];
         $form = $request instanceof UploadRequest ? $request->form : ($request['form'] ?? null);
+
+        if (is_array($request) && $request['method'] === 'filament:presence') {
+            return ['result' => (new PresenceSession($context, $tree, $state))->handle($component, $form, $request['arguments'])];
+        }
 
         if (is_array($request) && in_array($request['method'], ['filament:authorizeRealtime', 'filament:refreshSubject'], true)) {
             $entry = $tree->find($component) ?? abort(404);

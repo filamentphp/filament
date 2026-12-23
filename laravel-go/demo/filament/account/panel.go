@@ -25,7 +25,7 @@ func Panel() *filament.Panel {
 			page.Content(filament.NewSchema(
 				schemas.NewCenter().MaxWidth(filament.WidthMedium).Schema([]filament.Component{
 					page.Header,
-					schemas.NewSection("").Schema([]filament.Component{page.ResendAction, page.Status}),
+					schemas.NewSection("").Schema([]filament.Component{page.ResendAction}),
 				}),
 			))
 		})

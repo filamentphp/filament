@@ -14,7 +14,7 @@ import {
     unknownOutcome,
 } from './method-error'
 import { replaceNodes } from './replace-nodes'
-import { reconcileValues } from './schema-values'
+import { fieldNames, reconcileValues, shownValues } from './schema-values'
 
 type Conflict = NonNullable<MethodResponse['conflict']>
 type Choice = 'draft' | 'saved'
@@ -81,13 +81,134 @@ export function resetFormValues(
     initial: Record<string, FormValue>,
     sent: Record<string, FormValue>,
     retain: string[],
+    preserve?: Record<string, unknown>,
+    paths?: Set<string>,
 ) {
-    const state = { ...initial }
-    for (const path of retain) {
-        if (Object.hasOwn(state, path) && Object.hasOwn(sent, path))
-            state[path] = sent[path]
+    const kept = new Map<string, FormValue>()
+    for (const path of paths ?? Object.keys(initial)) {
+        if (preserve && Object.hasOwn(preserve, path))
+            kept.set(path, preserve[path] as FormValue)
+        else if (
+            Object.hasOwn(sent, path) &&
+            retain.some(
+                (root) =>
+                    path === root || (paths && path.startsWith(`${root}.`)),
+            )
+        )
+            kept.set(path, sent[path])
     }
-    return state
+    return { ...initial, ...Object.fromEntries(kept) }
+}
+
+function resetSubmission(
+    opening: NonNullable<Call['repeat']>,
+    sent: Record<string, FormValue>,
+    current: SchemaComponent[],
+    submitted: SchemaComponent[],
+    preserve?: Record<string, unknown>,
+) {
+    const { state, schema, retain } = opening
+    if (!retain.length && !preserve) return opening
+    if (!schema.length)
+        return {
+            ...opening,
+            state: resetFormValues(state, sent, retain, preserve),
+        }
+
+    const visible = new Set<string>()
+    const loaded = new Map<string, SchemaComponent[]>()
+    const rows = new Map<string, Map<string, SchemaComponent>>()
+
+    function collect(node: SchemaComponent, source: boolean) {
+        if (node.hidden) return
+        if (source && node.key && node.schema) loaded.set(node.key, node.schema)
+        const name = 'name' in node.props && node.props.name
+        if (source && typeof name === 'string') visible.add(name)
+        for (const child of node.schema ?? []) {
+            if (
+                typeof name === 'string' &&
+                'item' in child.props &&
+                typeof child.props.item === 'string'
+            ) {
+                const items =
+                    rows.get(name) ?? new Map<string, SchemaComponent>()
+                if (items.has(child.props.item)) continue
+                items.set(child.props.item, child)
+                rows.set(name, items)
+                collect(child, true)
+            } else {
+                collect(child, source)
+            }
+        }
+    }
+    current.forEach((node) => collect(node, true))
+    submitted.forEach((node) => collect(node, false))
+
+    const values = resetFormValues(state, sent, retain, preserve, visible)
+    const paths = new Set<string>()
+    const collections: string[] = []
+    // Keep the opening controls, but use the rows that belong to the retained keys.
+    function restore(
+        node: SchemaComponent,
+        allowed?: Set<string>,
+    ): SchemaComponent {
+        if (node.hidden) return node
+        // Check the loaded fields against the reset values without replacing the placeholder.
+        if (node.key && node.lazyLoaded?.target === 'schema') {
+            const fields = new Set(node.lazyLoaded.fields)
+            loaded.get(node.key)?.forEach((child) => restore(child, fields))
+            return node
+        }
+        let children = node.schema
+        if ('name' in node.props && typeof node.props.name === 'string') {
+            const name = node.props.name
+            const order = ownValue(values, name)
+            const available = rows.get(name)
+            if (
+                Array.isArray(order) &&
+                order !== ownValue(state, name) &&
+                (available || children?.some((child) => 'item' in child.props))
+            ) {
+                if (!order.every((item) => typeof item === 'string'))
+                    return node
+                const items = order.map((item) => available?.get(item))
+                if (!items.every((item) => item !== undefined)) return node
+                // The placeholder predates new rows. Only extend it with fields
+                // belonging to retained keys in this loaded collection.
+                if (allowed?.has(name)) {
+                    const rendered = new Set(children)
+                    if (!items.every((item) => rendered.has(item))) return node
+                    for (const [index, item] of items.entries()) {
+                        const prefix = `${name}.${order[index]}.`
+                        for (const path of fieldNames([item])) {
+                            if (path.startsWith(prefix)) allowed.add(path)
+                        }
+                    }
+                }
+                const slots =
+                    children?.filter((child) => !('item' in child.props)) ?? []
+                children = [...slots, ...items]
+                collections.push(name)
+            }
+            if (!allowed || allowed.has(name)) paths.add(name)
+        }
+        return children
+            ? {
+                  ...node,
+                  schema: children.map((child) => restore(child, allowed)),
+              }
+            : node
+    }
+    const restored = schema.map((node) => restore(node))
+    return {
+        ...opening,
+        state: withoutRemovedItems(
+            { ...state, ...shownValues(values, paths) },
+            state,
+            collections,
+        ),
+        schema: restored,
+    }
 }
 
 function isSubmitResponse(response: MethodResponse | null) {
@@ -111,6 +232,7 @@ function isSubmitResponse(response: MethodResponse | null) {
 
 export function blocksResubmission(response: MethodResponse) {
     return (
+        response.outcome === 'accepted' ||
         response.outcome === 'partialSuccess' || response.outcome === 'unknown'
     )
 }
@@ -120,6 +242,8 @@ export function outcomeMessage(
     failure = 'The action failed.',
 ) {
     switch (outcome) {
+        case 'halt':
+            return message?.trim() || null
         case 'failure':
             return message?.trim() || failure
         case 'partialSuccess':
@@ -1016,16 +1140,20 @@ export class FormUpdates {
 
             // Check the proposed reset for lost edits before discarding the
             // created record's baseline. Existing edits keep the entire refill.
+            const currentSchema = this.options.schema?.()
             const reset =
-                response.submitted && this.editBaseline === undefined
-                    ? repeat
+                repeat && response.submitted && this.editBaseline === undefined
+                    ? resetSubmission(
+                          repeat,
+                          sent,
+                          currentSchema ?? repeat.schema,
+                          response.submitted.schema,
+                          response.actionSuccess?.preserve,
+                      )
                     : undefined
-            const reloaded = reset
-                ? resetFormValues(reset.state, sent, reset.retain)
-                : response.submitted?.state
+            const reloaded = reset?.state ?? response.submitted?.state
             const schema =
                 reset?.schema ?? response.submitted?.schema ?? response.schema
-            const currentSchema = this.options.schema?.()
             const returnedSchema =
                 schema ??
                 (currentSchema

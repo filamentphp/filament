@@ -5,14 +5,16 @@ use std::sync::Arc;
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
 #[cfg(feature = "database")]
-use laravel::model::Model;
+use laravel::model::{Model, ModelNotFound};
 #[cfg(feature = "database")]
 use serde::Serialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 
 use super::Action;
 #[cfg(feature = "database")]
-use super::receipts::{BoundReceipts, Guard, Target};
+use super::ActionReceipts;
+#[cfg(feature = "database")]
+use super::receipts::{BoundReceipts, Guard, Pending, Target};
 use crate::Panel;
 #[cfg(feature = "database")]
 use crate::resources::Resource;
@@ -70,7 +72,7 @@ impl<F, S: Signature> ActionHandle<F, S> {
     }
 }
 
-impl<F, A, R> ActionHandle<F, ((A,), (), R)>
+impl<F, A: 'static, R: 'static> ActionHandle<F, ((A,), (), R)>
 where
     F: AsyncFn(&A) -> laravel::Result<R>,
 {
@@ -83,11 +85,16 @@ where
         Owner: HasActions<(A,)>,
     {
         self.require(owner)?;
-        (self.handler)(access).await
+        let handler = (self.handler)(access);
+        #[cfg(feature = "database")]
+        let pending = self.pending_receipt(owner, access, ())?;
+        #[cfg(feature = "database")]
+        let handler = Pending::run(pending.as_ref(), handler);
+        handler.await
     }
 }
 
-impl<F, A, I, R> ActionHandle<F, ((A,), (I,), R)>
+impl<F, A: 'static, I, R: 'static> ActionHandle<F, ((A,), (I,), R)>
 where
     F: AsyncFn(&A, I) -> laravel::Result<R>,
 {
@@ -100,7 +107,12 @@ where
         Owner: HasActions<(A,)>,
     {
         self.require(owner)?;
-        (self.handler)(access, input).await
+        let handler = (self.handler)(access, input);
+        #[cfg(feature = "database")]
+        let pending = self.pending_receipt(owner, access, ())?;
+        #[cfg(feature = "database")]
+        let handler = Pending::run(pending.as_ref(), handler);
+        handler.await
     }
 }
 
@@ -126,14 +138,9 @@ impl<F, A: Authenticatable, Input: 'static, R: 'static> ActionHandle<F, ((A,), I
             async move {
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 #[cfg(feature = "database")]
-                if let Some(receipt) = &context.receipt {
-                    lock(receipt).handler_started = true;
-                }
-                let result = handler.invoke(&user, (), input).await?;
-                #[cfg(feature = "database")]
-                project(&context, &result);
+                Pending::invoke(&context, handler.invoke(&user, (), input), project).await?;
                 #[cfg(not(feature = "database"))]
-                drop(result);
+                drop(handler.invoke(&user, (), input).await?);
                 Ok(())
             }
         });
@@ -149,7 +156,36 @@ impl<F, A: Authenticatable, Input: 'static, R: 'static> ActionHandle<F, ((A,), I
 }
 
 #[cfg(feature = "database")]
-impl<F, A, M: Model, R> ActionHandle<F, ((A, M), (), R)>
+impl<F, A: 'static, M: Model, Input, R: 'static> ActionHandle<F, ((A, M), Input, R)> {
+    async fn run_record(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        key: M::Key,
+        identifier: Option<&str>,
+        handler: impl AsyncFnOnce(M) -> laravel::Result<R>,
+    ) -> laravel::Result<R> {
+        self.require(resource)?;
+        let mut pending = None;
+        let result = resource
+            .with_action_record(access, key, &self.action, identifier, async |model| {
+                pending =
+                    self.pending_receipt::<(A, M)>(resource, access, M::META.key.get(&model))?;
+                Pending::run(pending.as_ref(), handler(model)).await
+            })
+            .await;
+        // Laravel can report a failed deferred queue push after the record transaction commits.
+        if result.is_err()
+            && let Some(pending) = pending.filter(|pending| pending.accepted())
+        {
+            ActionReceipts::unknown(pending.id()).await?;
+        }
+        result
+    }
+}
+
+#[cfg(feature = "database")]
+impl<F, A: 'static, M: Model, R: 'static> ActionHandle<F, ((A, M), (), R)>
 where
     F: AsyncFn(&A, M) -> laravel::Result<R>,
 {
@@ -163,16 +199,10 @@ where
         access: &A,
         key: M::Key,
     ) -> laravel::Result<R> {
-        self.require(resource)?;
-        resource
-            .with_action_record(
-                access,
-                key,
-                self.action.requires_read_identifier,
-                None,
-                async |model| (self.handler)(access, model).await,
-            )
-            .await
+        self.run_record(resource, access, key, None, async |model| {
+            (self.handler)(access, model).await
+        })
+        .await
     }
 
     /// Runs only if the scoped record still matches this read.
@@ -186,17 +216,15 @@ where
         key: M::Key,
         identifier: &str,
     ) -> laravel::Result<R> {
-        self.require(resource)?;
-        resource
-            .with_action_record(access, key, true, Some(identifier), async |model| {
-                (self.handler)(access, model).await
-            })
-            .await
+        self.run_record(resource, access, key, Some(identifier), async |model| {
+            (self.handler)(access, model).await
+        })
+        .await
     }
 }
 
 #[cfg(feature = "database")]
-impl<F, A, M: Model, I, R> ActionHandle<F, ((A, M), (I,), R)>
+impl<F, A: 'static, M: Model, I, R: 'static> ActionHandle<F, ((A, M), (I,), R)>
 where
     F: AsyncFn(&A, M, I) -> laravel::Result<R>,
 {
@@ -211,16 +239,10 @@ where
         key: M::Key,
         input: I,
     ) -> laravel::Result<R> {
-        self.require(resource)?;
-        resource
-            .with_action_record(
-                access,
-                key,
-                self.action.requires_read_identifier,
-                None,
-                async |model| (self.handler)(access, model, input).await,
-            )
-            .await
+        self.run_record(resource, access, key, None, async |model| {
+            (self.handler)(access, model, input).await
+        })
+        .await
     }
 
     /// Runs only if the scoped record still matches this read.
@@ -235,12 +257,10 @@ where
         input: I,
         identifier: &str,
     ) -> laravel::Result<R> {
-        self.require(resource)?;
-        resource
-            .with_action_record(access, key, true, Some(identifier), async |model| {
-                (self.handler)(access, model, input).await
-            })
-            .await
+        self.run_record(resource, access, key, Some(identifier), async |model| {
+            (self.handler)(access, model, input).await
+        })
+        .await
     }
 }
 
@@ -307,19 +327,20 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input: 'static, R: 'static>
                 }
                 context.replacement = None;
                 let subject = context.subject::<M>()?.or_abort(404)?;
-                if let Some(receipt) = &context.receipt {
-                    lock(receipt).handler_started = true;
-                }
-                let result = handler.invoke(&user, ((*subject).clone(),), input).await?;
-                project(&context, &result);
+                Pending::invoke(
+                    &context,
+                    handler.invoke(&user, ((*subject).clone(),), input),
+                    project,
+                )
+                .await?;
                 Ok(())
             }
         });
         let mut action = self.action.bind(method, is_registered);
-        action.record = Some(RecordBinding::new(
-            resource,
-            action.requires_read_identifier,
-        ));
+        let resource = Arc::clone(resource);
+        action.record = Some(RecordBinding::new(Arc::clone(&self.action), move |_| {
+            Ok(Arc::clone(&resource))
+        }));
         Ok(match receipts {
             Some(receipts) => action.with_receipts(receipts),
             None => action,
@@ -329,31 +350,44 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input: 'static, R: 'static>
 
 #[cfg(feature = "database")]
 impl RecordBinding {
-    fn new<M: Model, A: Authenticatable>(resource: &Arc<Resource<M, A>>, required: bool) -> Self {
-        let source = Arc::clone(resource);
-        let resource = Arc::clone(resource);
+    pub(super) fn new<M: Model, A: Authenticatable>(
+        definition: Arc<Action>,
+        resolve: impl Fn(&Context) -> laravel::Result<Arc<Resource<M, A>>>
+        + Clone
+        + Send
+        + Sync
+        + 'static,
+    ) -> Self {
+        let source = resolve.clone();
         Self {
             identifier: Arc::new(move |context| {
-                let resource = Arc::clone(&source);
+                let resource = source(context);
                 Box::pin(async move {
                     let Some(subject) = context.subject::<M>()? else {
                         return Ok(None);
                     };
                     let user = context.request().user::<A>().await?.or_abort(401)?;
-                    resource.read_identifier(&user, &subject)
+                    resource?.read_identifier(&user, &subject)
                 })
             }),
             wrap: Arc::new(move |method, validated| {
-                let resource = Arc::clone(&resource);
+                let resolve = resolve.clone();
+                let definition = Arc::clone(&definition);
                 Method {
                     mode: method.mode,
                     validate_parent: method.validate_parent,
                     function: Arc::new(move |context, arguments| {
-                        let resource = Arc::clone(&resource);
+                        let resource = resolve(&context);
+                        let definition = Arc::clone(&definition);
                         let method = method.clone();
                         Box::pin(async move {
+                            let resource = resource?;
                             let user = context.request().user::<A>().await?.or_abort(401)?;
-                            let subject = context.subject::<M>()?.or_abort(404)?;
+                            let subject = if definition.requires_record_lock {
+                                context.subject::<M>()?.ok_or_else(missing_record)?
+                            } else {
+                                context.subject::<M>()?.or_abort(404)?
+                            };
                             let key = M::META.key.get(&subject).clone();
                             let mount = if validated {
                                 context.arguments()
@@ -369,7 +403,7 @@ impl RecordBinding {
                                 .with_action_record(
                                     &user,
                                     key,
-                                    required,
+                                    &definition,
                                     identifier.as_deref(),
                                     async |model| {
                                         let result = method
@@ -382,7 +416,7 @@ impl RecordBinding {
                                                 if matches!(
                                                     error.downcast_ref::<ActionStop>(),
                                                     None | Some(
-                                                        ActionStop::Halt | ActionStop::Cancel
+                                                        ActionStop::Halt(_) | ActionStop::Cancel
                                                     )
                                                 ) =>
                                             {
@@ -412,6 +446,12 @@ impl RecordBinding {
                                 {
                                     Err(ActionStop::Failure(StaleRecord.to_string()).into())
                                 }
+                                Err(error)
+                                    if definition.requires_record_lock
+                                        && error.is::<ModelNotFound>() =>
+                                {
+                                    Err(missing_record())
+                                }
                                 result => result?,
                             }
                         })
@@ -420,6 +460,11 @@ impl RecordBinding {
             }),
         }
     }
+}
+
+#[cfg(feature = "database")]
+fn missing_record() -> laravel::Error {
+    ActionStop::Failure("This record is no longer available.".to_owned()).into()
 }
 
 // Like Laravel's policy methods, a UI handler must return a Send future for every user lifetime.
@@ -452,10 +497,19 @@ ui_handler!([M model], [], _, IgnoredAny);
 #[cfg(feature = "database")]
 ui_handler!([M model], [I data], data, I);
 
+#[cfg(feature = "database")]
+pub(crate) type Placement<Owner> = Arc<dyn Fn(&Owner) -> laravel::Result<Action> + Send + Sync>;
+
 /// A shared action compatible with a particular panel or resource.
 pub trait RegisteredAction<Owner> {
     #[doc(hidden)]
     fn definition(&self) -> Arc<Action>;
+
+    #[cfg(feature = "database")]
+    #[doc(hidden)]
+    fn placement(&self) -> Option<Placement<Owner>> {
+        None
+    }
 }
 
 impl<F, Target, Input, R, Owner: HasActions<Target>> RegisteredAction<Owner>
@@ -478,23 +532,30 @@ where
     (Target, Input, R): Signature,
 {
     pub(super) fn require(&self, owner: &impl HasActions<Target>) -> laravel::Result<()> {
-        if !owner.actions().contains(&self.action) {
-            let name = self.action.name();
-            return Err(laravel::Error::msg(format!(
-                "action [{name}] is not registered here"
-            )));
-        }
-        Ok(())
+        owner.actions().require(&self.action)
     }
 }
 
+#[cfg(feature = "database")]
+type ReceiptResource<'a> = (&'a str, Box<dyn Fn() -> laravel::Result<()> + Send + Sync>);
+
 pub trait HasActions<Target> {
     fn actions(&self) -> &Actions;
+
+    #[cfg(feature = "database")]
+    fn receipt_resource(&self) -> Option<ReceiptResource<'_>> {
+        None
+    }
 }
 
 impl<Target, Owner: HasActions<Target>> HasActions<Target> for Arc<Owner> {
     fn actions(&self) -> &Actions {
         self.as_ref().actions()
+    }
+
+    #[cfg(feature = "database")]
+    fn receipt_resource(&self) -> Option<ReceiptResource<'_>> {
+        self.as_ref().receipt_resource()
     }
 }
 
@@ -505,9 +566,22 @@ impl<A, User, Tenant> HasActions<(A,)> for Panel<User, Tenant> {
 }
 
 #[cfg(feature = "database")]
-impl<A, M: Model> HasActions<(A,)> for Resource<M, A> {
+impl<A: 'static, M: Model> HasActions<(A,)> for Resource<M, A> {
     fn actions(&self) -> &Actions {
         &self.actions
+    }
+
+    fn receipt_resource(&self) -> Option<ReceiptResource<'_>> {
+        let resource = self.tenant_resource().cloned();
+        Some((
+            &self.slug,
+            Box::new(move || {
+                if let Some(resource) = &resource {
+                    resource.upgrade().or_abort(403)?.tenant_ownership()?;
+                }
+                Ok(())
+            }),
+        ))
     }
 }
 
@@ -515,6 +589,10 @@ impl<A, M: Model> HasActions<(A,)> for Resource<M, A> {
 impl<A, M: Model> HasActions<(A, M)> for Resource<M, A> {
     fn actions(&self) -> &Actions {
         &self.actions
+    }
+
+    fn receipt_resource(&self) -> Option<ReceiptResource<'_>> {
+        Some((&self.slug, Box::new(|| Ok(()))))
     }
 }
 
@@ -584,10 +662,20 @@ impl Actions {
         Self(actions)
     }
 
-    fn contains(&self, action: &Arc<Action>) -> bool {
+    pub(super) fn contains(&self, action: &Arc<Action>) -> bool {
         self.0
             .get(action.name())
             .is_some_and(|registered| Arc::ptr_eq(registered, action))
+    }
+
+    pub(super) fn require(&self, action: &Arc<Action>) -> laravel::Result<()> {
+        if !self.contains(action) {
+            let name = action.name();
+            return Err(laravel::Error::msg(format!(
+                "action [{name}] is not registered here"
+            )));
+        }
+        Ok(())
     }
 
     pub(crate) fn get(&self, name: &str) -> laravel::Result<Action> {

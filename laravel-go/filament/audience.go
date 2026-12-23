@@ -1,0 +1,90 @@
+package filament
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"reflect"
+
+	"go.laravel.com/auth"
+	"go.laravel.com/model"
+
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/subjects"
+)
+
+// CollaborationScope identifies the page or model in the current panel and tenant.
+// An empty scope means there is no shared target.
+func (c *Context) CollaborationScope(forRecord bool, name string) (string, error) {
+	memo := memoOf(c)
+	if memo == nil || memo.page == nil || memo.panel == nil {
+		return "", nil
+	}
+	parts := []string{memo.panel.id, name}
+	if memo.panel.HasTenancy() {
+		tenant, ok := c.Value(tenantKey{}).(*identifiedTenant)
+		if !ok || tenant.panel != memo.panel {
+			return "", nil
+		}
+		id, err := keys.Identity(tenant.key)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, "tenant", memo.panel.tenancy.model.PkgPath(), memo.panel.tenancy.model.Name(), id)
+	}
+	if forRecord {
+		record := reflect.Indirect(reflect.ValueOf(c.subjectInstance()))
+		if !record.IsValid() {
+			return "", nil
+		}
+		field, err := model.KeyField(record.Type())
+		if err != nil {
+			return "", nil
+		}
+		key, err := record.FieldByIndexErr(field.Index)
+		if err != nil || key.IsZero() {
+			return "", nil
+		}
+		id, err := keys.Identity(key.Interface())
+		if err != nil {
+			return "", err
+		}
+		identity, err := subjects.ModelIdentity(c, record.Type(), id)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, identity...)
+	} else {
+		parts = append(parts, "page", memo.page.slug)
+	}
+
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q", parts))), nil
+}
+
+// AllowsParticipant rechecks panel access, email verification and tenant membership
+// for a possible participant rather than the user making the request.
+func (c *Context) AllowsParticipant[U auth.Authenticatable](participant *U) (bool, error) {
+	memo := memoOf(c)
+	if memo == nil || memo.panel == nil || participant == nil {
+		return false, nil
+	}
+	login, ok := memo.panel.auth.(*PanelLogin[U])
+	if !ok || !login.allows(participant) {
+		return false, nil
+	}
+	if login.verification {
+		verified, supported := emailVerified(participant)
+		if !supported || (!verified && login.verificationRequired(participant)) {
+			return false, nil
+		}
+	}
+	if memo.panel.HasTenancy() {
+		tenant, ok := c.Value(tenantKey{}).(*identifiedTenant)
+		if !ok || tenant.panel != memo.panel {
+			return false, nil
+		}
+
+		return tenant.allows(c, participant)
+	}
+
+	return true, nil
+}

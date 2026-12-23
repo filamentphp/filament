@@ -1,0 +1,40 @@
+[
+    { "method": "getNotifications", "unreadCount": 2, "items": 2 },
+    {
+        "method": "markNotificationAsRead",
+        "title": "Import finished",
+        "unreadCount": 1,
+        "items": 2,
+        "read": true
+    },
+    {
+        "method": "markNotificationAsRead",
+        "title": "Import finished",
+        "unreadCount": 1,
+        "items": 2,
+        "read": true
+    },
+    {
+        "method": "markNotificationAsUnread",
+        "title": "Import finished",
+        "unreadCount": 2,
+        "items": 2,
+        "read": false
+    },
+    { "method": "markAllNotificationsAsRead", "unreadCount": 0, "items": 2 },
+    {
+        "method": "markNotificationAsUnread",
+        "title": "Export ready",
+        "unreadCount": 1,
+        "items": 2,
+        "read": false
+    },
+    {
+        "method": "removeNotification",
+        "title": "Import finished",
+        "unreadCount": 1,
+        "items": 1
+    },
+    { "method": "clearNotifications", "unreadCount": 0, "items": 0 },
+    { "method": "getNotifications", "unreadCount": 0, "items": 0 }
+]

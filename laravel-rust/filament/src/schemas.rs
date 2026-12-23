@@ -13,14 +13,19 @@ mod hint;
 mod icon;
 mod icon_button;
 mod image;
+mod inbox;
+mod inbox_item;
 mod layout;
 mod link;
 mod modal;
+#[cfg(feature = "database")]
+pub(crate) mod presence;
 mod section;
 mod simple_header;
 mod surface;
 mod table_column;
 mod text;
+mod timeline;
 mod trigger;
 mod unordered_list;
 
@@ -41,6 +46,8 @@ use crate::actions::ParentForm;
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, FormState};
 use crate::infolists::EntryScope;
 use crate::props::{IntoProps, Prop, Props};
+#[cfg(feature = "database")]
+use crate::realtime::ListSubscription;
 use crate::tree::lock;
 use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
@@ -60,17 +67,22 @@ pub(crate) use hint::actions_slot;
 pub use icon::Icon;
 pub use icon_button::IconButton;
 pub use image::{Image, ImageDimension};
+pub use inbox::Inbox;
+pub use inbox_item::InboxItem;
 pub(crate) use layout::SchemaLayout;
 pub(crate) use layout::Spacing;
 pub use layout::{Breakpoint, Responsive, Span};
 pub use link::Link;
 pub(crate) use modal::DefaultAction;
 pub use modal::{FooterAction, Modal, ModalConfiguration};
+#[cfg(feature = "database")]
+pub use presence::Presence;
 pub use section::{HeadingLevel, Section};
 pub use simple_header::SimpleHeader;
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use table_column::{TableColumn, TableColumnWidth};
 pub use text::{Text, TextContent};
+pub use timeline::{Timeline, TimelineEntry, TimelinePage, TimelineSource};
 #[doc(hidden)]
 pub use trigger::TriggerChange;
 pub(crate) use trigger::Triggers;
@@ -449,10 +461,8 @@ where
 /// ```
 #[macro_export]
 macro_rules! component_builders {
-    ($type:ty) => {
-        $crate::__persistence_component_builders!($type);
-        $crate::component_builders!(@display $type);
-        impl $type {
+    (@lazy [$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
             /// Defers this keyed, read-only component until it enters the viewport.
             #[must_use]
             pub fn lazy_loaded(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
@@ -473,7 +483,17 @@ macro_rules! component_builders {
                 self.component = self.component.without_lazy_loading_placeholder();
                 self
             }
-
+        }
+    };
+    ($type:ty) => {
+        $crate::__persistence_component_builders!($type);
+        $crate::component_builders!(@display $type);
+        $crate::component_builders!(@lazy [] $type);
+        $crate::component_builders!(@updates [] $type);
+        $crate::component_builders!(@state $type);
+    };
+    (@updates [$($generics:tt)*] $type:ty) => {
+        impl<$($generics)*> $type {
             /// Refreshes this keyed, read-only page component when its subject changes.
             #[must_use]
             pub fn realtime(mut self, condition: impl Into<$crate::props::Prop<bool>>) -> Self {
@@ -512,7 +532,10 @@ macro_rules! component_builders {
                 self.component = self.component.without_subject_key();
                 self
             }
-
+        }
+    };
+    (@state $type:ty) => {
+        impl $type {
             /// Nests fields and entries inside the component under `path`, as
             /// [`CustomComponent::state_path`]($crate::schemas::CustomComponent::state_path) does.
             #[must_use]
@@ -800,7 +823,15 @@ pub(crate) enum Inner {
 /// on the request or the form's state. Give it methods that its React component calls on the
 /// server with [`CustomComponent::method`].
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "components opt into independent rendering capabilities"
+)]
 pub struct CustomComponent {
+    #[cfg(feature = "database")]
+    pub(crate) database_notification: Option<crate::database_notifications::Resolver>,
+    #[cfg(feature = "database")]
+    pub(crate) presence: Option<Arc<presence::Settings>>,
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
@@ -812,6 +843,8 @@ pub struct CustomComponent {
     pub(crate) lazy_loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
     pub(crate) polling_interval: Option<Arc<Prop<Option<Duration>>>>,
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
+    #[cfg(feature = "database")]
+    pub(crate) list_subscription: Option<Arc<ListSubscription>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -837,6 +870,7 @@ pub struct CustomComponent {
     pub(crate) surfaces: Surfaces,
     pub(crate) uses_item_context: bool,
     pub(crate) is_action: bool,
+    pub(crate) renders_disabled_state: bool,
     /// What only actions and action groups hold, behind one pointer so other components stay small.
     pub(crate) action: Option<Box<ActionNode>>,
     /// The triggers a slot gives the actions and action groups directly inside it.
@@ -858,6 +892,7 @@ pub struct CustomComponent {
 /// The settings of an action or action group node.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ActionNode {
+    pub(crate) default_subject: Option<Subject>,
     pub(crate) parent_form: Option<ParentForm>,
     pub(crate) refresh_form: Option<RefreshForm>,
     /// Whether disabling the owner also blocks reads such as opening the action's form.
@@ -939,6 +974,10 @@ impl CustomComponent {
     pub fn new<Kind>(kind: impl Into<String>, props: impl Into<ComponentProps<Kind>>) -> Self {
         Self {
             #[cfg(feature = "database")]
+            database_notification: None,
+            #[cfg(feature = "database")]
+            presence: None,
+            #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]
             relationship_binding: crate::persistence::model::RelationshipBinding::default(),
@@ -949,6 +988,8 @@ impl CustomComponent {
             lazy_loading_placeholder: None,
             polling_interval: None,
             subject_key: None,
+            #[cfg(feature = "database")]
+            list_subscription: None,
             subject: None,
             kind: kind.into(),
             key: None,
@@ -969,6 +1010,7 @@ impl CustomComponent {
             surfaces: Surfaces::default(),
             uses_item_context: false,
             is_action: false,
+            renders_disabled_state: false,
             action: None,
             default_triggers: None,
             upload: None,
@@ -1152,6 +1194,7 @@ impl CustomComponent {
 
     pub(crate) fn with_action_behavior(mut self) -> Self {
         self.is_action = true;
+        self.renders_disabled_state = true;
         self.with_item_context()
     }
 

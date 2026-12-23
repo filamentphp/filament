@@ -35,8 +35,8 @@ macro_rules! field_builders {
         }
     };
     // For a field with its own typed `default()`, such as a text input's.
-    ($field:ty, own_default) => {
-        $crate::__persistence_field_builders!($field);
+    ($field:ty, own_default $(, $binding:ident)?) => {
+        $crate::__persistence_field_builders!($field $(, $binding)?);
         $crate::__rule_shortcut_builders!($field);
         impl $field {
             /// Replaces a named modal owned by the field.
@@ -120,7 +120,7 @@ macro_rules! field_builders {
             /// [`live()`](Self::live).
             #[must_use]
             pub fn label(mut self, label: impl Into<$crate::props::Prop<String>>) -> Self {
-                $crate::forms::Field::base_mut(&mut self).label = label.into();
+                $crate::forms::Field::base_mut(&mut self).set_label(label.into());
                 self
             }
 
@@ -887,9 +887,11 @@ pub use rule_shortcut::RuleShortcut;
 #[cfg(feature = "database")]
 #[doc(hidden)]
 pub use rule_shortcut::{DatabaseRuleSettings, ModifyQuery, ModifyRule};
+#[cfg(feature = "database")]
+pub use select::Association;
 pub use select::{
     Select, SelectActionCustomizer, SelectDefault, SelectOption, SelectOptionLabel,
-    SelectOptionPage, SelectOptions,
+    SelectOptionPage, SelectOptions, SelectSearch,
 };
 pub use state::FormState;
 pub(crate) use state::{get_path, item_keys, join, relative, set_path, skeleton};

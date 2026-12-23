@@ -2,6 +2,7 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Actor;
 use Filament\Alignment;
 use Filament\Auth\Pages\Login;
 use Filament\Breakpoint;
@@ -9,6 +10,7 @@ use Filament\Color;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
+use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\FontFamily;
 use Filament\FontWeight;
@@ -28,6 +30,9 @@ use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
 use Filament\Forms\Set;
 use Filament\Heroicon;
+use Filament\History;
+use Filament\History\Change;
+use Filament\History\Tracking;
 use Filament\IconPosition;
 use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
@@ -35,10 +40,13 @@ use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
+use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\Attribute;
 use Filament\Resources\Record;
+use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Center;
@@ -49,13 +57,18 @@ use Filament\Schemas\Components\Fieldset;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Icon;
 use Filament\Schemas\Components\Image;
+use Filament\Schemas\Components\Inbox;
+use Filament\Schemas\Components\InboxItem;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Timeline;
 use Filament\Schemas\Components\UnorderedList;
+use Filament\Schemas\Contracts\TimelineSource;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Method;
 use Filament\Schemas\TableColumn;
+use Filament\Schemas\TimelinePage;
 use Filament\SimplePage;
 use Filament\Size;
 use Filament\SlideOverPosition;
@@ -74,6 +87,43 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use Opis\JsonSchema\Validator;
+
+class ConformanceTimelineSource implements TimelineSource
+{
+    public function __construct(
+        private string $key,
+    ) {}
+
+    public function getKey(): string
+    {
+        return $this->key;
+    }
+
+    public function getType(): string
+    {
+        return 'text';
+    }
+
+    public function getMethods(): array
+    {
+        return ['post' => Method::write(fn (): string => $this->key)];
+    }
+
+    public function getPage(Context $context, ?string $cursor, ?string $focus): ?TimelinePage
+    {
+        if ($this->key === 'private') {
+            return null;
+        }
+
+        $older = $cursor === 'older' || $focus === '1';
+
+        return new TimelinePage([[
+            'id' => $older ? '1' : '2',
+            'occurredAt' => $older ? '2026-01-01T00:00:00.000000Z' : '2026-01-02T00:00:00.000000Z',
+            'data' => ['text' => $this->key],
+        ]], $older ? null : 'older', ['label' => $this->key]);
+    }
+}
 
 class ConformanceStatusColumn extends Column
 {
@@ -129,9 +179,20 @@ it('passes the shared HTTP contract', function (string $name): void {
     $detailsBaseline = null;
     $comparison = null;
 
-    if (str_starts_with($name, 'persistence/')) {
+    if (str_starts_with($name, 'persistence/') || str_starts_with($name, 'history/')) {
         DB::statement('CREATE TABLE conformance_eloquent_posts (id INTEGER PRIMARY KEY, title TEXT, owner TEXT)');
         ConformanceEloquentPost::query()->insert(['id' => 7, 'title' => 'Original', 'owner' => 'not for the browser']);
+    }
+
+    if (str_starts_with($name, 'history/')) {
+        (require __DIR__ . '/../database/migrations/2026_01_01_000000_create_filament_history_table.php')->up();
+        FilamentHistory::observe(ConformanceEloquentPost::class, Tracking::make()->fields(['title'])->withoutValues(['owner']));
+        $post = ConformanceEloquentPost::findOrFail(7);
+        Change::make('import')->performedBy(Actor::process('catalog'))->reason('New brief')->group('batch-7')
+            ->run(static fn () => $post->forceFill(['title' => 'Revised', 'owner' => 'private'])->save());
+        DB::beginTransaction();
+        $post->forceFill(['title' => 'Rolled back'])->save();
+        DB::rollBack();
     }
 
     foreach ($case->steps as $step) {
@@ -195,7 +256,7 @@ it('passes the shared HTTP contract', function (string $name): void {
             $comparison = $response->json('conflict.fields.0.token');
         }
 
-        if ($request->method === 'GET' && in_array($request->path, ['/admin/record-updates', '/admin/shipment'], true)) {
+        if ($request->method === 'GET' && in_array($request->path, ['/admin/record-updates', '/admin/shipment', '/admin/live-tasks'], true)) {
             $realtimeScope = $response->json('props.page.schema.0.realtime.scope');
         }
 
@@ -317,7 +378,12 @@ class ConformanceFixture
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
-        return Panel::make('admin')->pages([static::primaryPage([
+        return Panel::make('admin')->resources([
+            Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
+                Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
+                Attribute::make('owner'),
+            ]),
+        ])->pages([static::primaryPage([
             Form::make('form')->schema([
                 Section::make('Profile')->description('Who you are')->schema([
                     TextInput::make('name')->required()->maxLength(10)->placeholder('Your name'),
@@ -453,6 +519,24 @@ class ConformanceFixture
                     ->subjectKey(static fn (array $subject): string => "shipments.{$subject['id']}")
                     ->realtime(),
             ]),
+            Page::make('live-tasks')->content([
+                Table::make()->key('tasks')->subjectKey('tasks.7')->realtime()
+                    ->columns([TextColumn::make('name')])
+                    ->paginated([1])
+                    ->records(static fn (int $page): \Illuminate\Pagination\LengthAwarePaginator => new \Illuminate\Pagination\LengthAwarePaginator(
+                        $page === 1 ? ['a' => ['name' => 'Review']] : [], 1, 1, $page,
+                    )),
+            ]),
+            Page::make('timeline')->content([
+                Timeline::make()->sources([new ConformanceTimelineSource('updates'), new ConformanceTimelineSource('private'), new ConformanceTimelineSource('notes')]),
+            ]),
+            Page::make('discussions')->content([
+                Timeline::make()->sources([\Filament\Collaboration\Discussion::forPage()->authorizeUsing(static fn (): bool => true)]),
+            ]),
+            Page::make('history')->content([
+                Timeline::make()->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))
+                    ->sources([History::record('posts')->authorizeUsing(static fn (): bool => ! request()->hasHeader('X-Hide-History'))]),
+            ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')
                     ->columns([TextColumn::make('name'), ConformanceStatusColumn::make('status')])
@@ -499,6 +583,19 @@ class ConformanceFixture
             ])]),
             static::subjectPage(), static::persistencePage(), static::manualEditPage(), static::sectionsPage(), static::sectionCollapsePage(), static::unorderedListPage(), static::textPresentationPage(),
             static::emptyStatesPage(),
+            Page::make('inbox')->content([
+                Inbox::make()->sources([
+                    static fn (): array => [
+                        InboxItem::make('call-42')->title('Call Acme')->assignedToGroup('7', 'Sales', true)->actions([
+                            Action::make('complete')->action(static fn (): int => 42),
+                        ]),
+                    ],
+                    static fn (): array => [
+                        InboxItem::make('visit-3')->title('Visit North')->assignedTo('7', 'Sam', false),
+                        InboxItem::make('visit-4')->title('Visit South'),
+                    ],
+                ]),
+            ]),
             static::iconsPage(),
             static::schemaImagesPage(),
             Page::make('lock-resolution')->content([$lockResolution]),
@@ -768,6 +865,19 @@ class ConformanceFixture
                     ->afterLabel(TextInput::make('code')->required()),
             ])]),
             static::actionsPage(),
+            Page::make('notifications')->content([
+                Action::make('publish')
+                    ->successNotificationTitle('Old')
+                    ->successNotification(Notification::make('post')->title('Published')->body(new HtmlString('<strong>Ready</strong>'))->info()->persistent())
+                    ->failureNotification(Notification::make()->title('Old'))
+                    ->failureNotificationTitle('Failed')
+                    ->action(static function (): bool {
+                        Notification::make('first')->title('Saved')->success()->send();
+                        Notification::make('second')->title('Check')->warning()->icon('heroicon-bell')->iconColor('primary')->color('info')->send();
+
+                        return true;
+                    }),
+            ]),
             Page::make('outcomes')->content([
                 Action::make('checkout')
                     ->action(static fn (): int => 42)
@@ -1129,8 +1239,8 @@ class ConformanceFixture
                 Form::make('contact')
                     ->header(static fn (): Schema => Schema::center(TextInput::make('note')->default('Header')->required()))
                     ->footer(Schema::end([TextInput::make('note')->default('Footer'), Action::make('cancel')->url('/navigation')]))
-                    ->successMessage(static fn (Get $get): string => 'Sent ' . $get('header.note'))
-                    ->failureMessage('Could not send.')
+                    ->successNotificationTitle(static fn (Get $get): string => 'Sent ' . $get('header.note'))
+                    ->failureNotificationTitle('Could not send.')
                     ->submitAction(static fn (Action $action): Action => $action->disabled(Expression::state('code')->isBlank()))
                     ->submitActionLabel('Send')
                     ->schema([TextInput::make('code')->required()]),
@@ -1610,7 +1720,7 @@ class ConformanceFixture
                     }),
                 Checkbox::make('active')->fixIndistinctState()->fixIndistinctState(false),
             ]),
-        ], ['terms' => 'true', 'newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1'])]);
+        ], ['terms' => 'true', 'newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1', 'strict' => 'false'])]);
     }
 
     protected static function togglesPage(): Page

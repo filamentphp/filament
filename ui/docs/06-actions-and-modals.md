@@ -70,7 +70,11 @@ Use `Action` in a custom renderer to get the built-in feedback and submission co
 
 Skip success effects if `response.outcome` is set, including `halt` and `cancel`, or if `errors` or `formErrors` contain messages. The application `result` doesn't tell you whether the action succeeded.
 
-Show `message` as plain text for `failure`, `partialSuccess` and `unknown`, with a fallback if the message is missing or blank. Allow corrections after a failure. After partial success or an unknown outcome, including a lost response, disable the action until reload and don't repeat the write.
+For `halt`, keep the draft open and show `message` as plain text if supplied. A halt without a message is silent.
+
+For `accepted`, keep the trigger disabled and use `response.requestId` to check the work. The **Check status** button calls the same component's `actionResult` read method with `{ requestId }`. Check that the returned `id` matches before showing its `outcome` in a popup. A failed read doesn't mean the job failed.
+
+Show `message` as plain text for `failure`, `partialSuccess` and `unknown`, with a fallback if the message is missing or blank. The built-in button [sends a notification](notifications) for each. Allow corrections after a failure. After partial success or an unknown outcome, including a lost response, disable the action until reload and don't repeat the write.
 
 For a `retryable` action, the built-in button sends a unique `requestId` and checks `actionResult` once if the outcome is unknown. In a custom renderer, generate the ID before the write and use `write('action', { requestId })`. For `applySurface`, put the ID in `mount.requestId` instead.
 
@@ -113,7 +117,7 @@ Set `slideOver` to open it from the side of the page, and pass `afterHeader` to 
 
 ### Asking for confirmation
 
-`Confirmation` asks the user to confirm before running an async `action`. It closes when the action resolves, and shows the error's message when it rejects:
+`Confirmation` asks the user to confirm before running an async `action`. It closes when the action resolves. When the action rejects, it stays open and sends the error's message as a notification:
 
 ```tsx
 import { Button, Confirmation } from '@filament-hq/ui/react'

@@ -16,6 +16,7 @@ import {
     useRef,
     useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 
 import type {
     ActionProps,
@@ -25,9 +26,19 @@ import type {
     ModalProps,
 } from '../core/contract'
 import { sameValue } from '../core/expression'
-import { navigate, navigationUrl, NotificationsContext } from './action-effects'
+import {
+    navigate,
+    navigationUrl,
+    notifyError,
+    notifyOutcome,
+} from './action-effects'
+import {
+    redirectWithNotifications,
+    sendNotification,
+} from './notification-queue'
 import { useActionGroup } from './action-group'
 import { recovered, writeAction } from './action-receipt'
+import { ActionStatus, notifyAccepted } from './action-status'
 import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
@@ -121,6 +132,9 @@ export function ButtonScope({
     )
 }
 
+// Failures a notification already reported, so the dialog doesn't report them again.
+const reported = new WeakSet<Error>()
+
 /** A schema control whose presentation is independent of navigation and server actions. */
 export function Action({
     componentKey,
@@ -142,6 +156,8 @@ export function Action({
     openUrlInNewTab,
     openFromUrl,
     resetFormAfterSubmit,
+    successNotification,
+    failureNotification,
     successNotificationTitle,
     failureNotificationTitle,
     successRedirectUrl,
@@ -167,7 +183,6 @@ export function Action({
 }: ActionProps & { componentKey: string; surfaceKey?: string }) {
     const surface = requiresConfirmation ? configuredSurface : null
     const group = useActionGroup()
-    const notify = useContext(NotificationsContext)
     const element = useRef<HTMLElement | null>(null)
     const scope = useContext(ButtonScopeContext)
     const icon = ownIcon || scope.defaultIcon
@@ -185,7 +200,8 @@ export function Action({
     const [pending, setPending] = useState(false)
     const [validating, setValidating] = useState(false)
     const validation = useRef<AbortController | null>(null)
-    const [error, setError] = useState<string | null>(null)
+    const block = targets?.getBlock(address)
+    const requestId = block?.requestId
     const running = useRef(false)
     const controller = useRef<{
         execution: AbortController
@@ -197,7 +213,6 @@ export function Action({
     useLayoutEffect(() => {
         setPending(false)
         setValidating(false)
-        setError(null)
         return () => {
             validation.current?.abort()
             validation.current = null
@@ -227,7 +242,7 @@ export function Action({
     const blocked =
         disabled ||
         operation.disabled ||
-        !!targets?.getBlock(address) ||
+        !!block ||
         (submit && !formKey && scope.submitBlocked) ||
         (targetKey &&
             targetKey === enclosingForm?.componentKey &&
@@ -281,25 +296,36 @@ export function Action({
     const succeeded = async (
         skipRedirect: boolean,
         refresh?: ReturnType<typeof bindRefresh>,
+        success?: MethodResponse['actionSuccess'],
     ) => {
-        if (successNotificationTitle) notify?.success(successNotificationTitle)
+        if (successNotification || successNotificationTitle) {
+            sendNotification({
+                status: 'success',
+                ...(successNotification ?? {
+                    title: successNotificationTitle!,
+                }),
+            })
+        }
         if (refresh) {
             try {
                 await refresh.run()
             } catch {
-                notify?.error(
+                notifyError(
                     "The action succeeded, but the form couldn't refresh. Reload the page to see the changes.",
                 )
             }
         }
-        const redirect = navigationUrl(successRedirectUrl)
-        if (redirect && !skipRedirect) window.location.assign(redirect)
+        const redirect = navigationUrl(
+            success?.redirectUrl ?? successRedirectUrl,
+        )
+        if (redirect && !skipRedirect) redirectWithNotifications(redirect)
     }
+    const failureNotice = failureNotification ?? failureNotificationTitle
     const failed = (invalid: boolean) => {
-        if (failureNotificationTitle) notify?.error(failureNotificationTitle)
+        if (failureNotice) notifyError(failureNotice)
         const redirect = navigationUrl(failureRedirectUrl)
         // Leave the page alone, so the user can correct invalid input.
-        if (redirect && !invalid) window.location.assign(redirect)
+        if (redirect && !invalid) redirectWithNotifications(redirect)
     }
 
     const identity = JSON.stringify([
@@ -377,7 +403,7 @@ export function Action({
                     trigger,
                     version,
                     unavailable: () =>
-                        notify?.error('The next action is unavailable.'),
+                        notifyError('The next action is unavailable.'),
                 })
             }
         }
@@ -393,7 +419,6 @@ export function Action({
         controller.current = { execution, owned: !signal }
         running.current = true
         setPending(true)
-        setError(null)
         let reportedByForm = false
         let detached = false
         let invalid = false
@@ -531,20 +556,26 @@ export function Action({
                     'Correct the errors in the surrounding form before continuing.',
                 )
             }
-            if (response.outcome === 'halt' || response.outcome === 'cancel')
-                return response.outcome
-            const message = outcomeMessage(response)
-            if (message) {
+            if (response.outcome === 'accepted' && response.requestId) {
+                targets?.block(address, { requestId: response.requestId })
+                notifyAccepted(response.requestId)
+                return 'cancel' as const
+            }
+            if (notifyOutcome(response, failureNotice)) {
                 const blocked = blocksResubmission(response)
-                const completed =
-                    recovered in response && response[recovered] === true
-                if (blocked) targets?.block(address, message, completed)
-                if (signal && !detached) return { blocked, message, completed }
-                if (group || detached)
-                    notify?.[completed ? 'success' : 'error'](message)
-                else setError(message)
+                if (blocked)
+                    targets?.block(address, {
+                        message: outcomeMessage(response)!,
+                        completed:
+                            recovered in response &&
+                            response[recovered] === true,
+                        requestId: response.requestId,
+                    })
+                if (signal && !detached) return { blocked }
                 return
             }
+            if (response.outcome === 'halt' || response.outcome === 'cancel')
+                return response.outcome
             if (safeUrl)
                 await navigate(
                     safeUrl,
@@ -569,18 +600,19 @@ export function Action({
                 failure instanceof Error
                     ? failure.message
                     : failureMessage(failure)
+            const error = new Error(message)
+            // `failed()` sent any configured notification. Otherwise the button
+            // in the dialog reports the failure, since the dialog covers the form.
             if (
-                group &&
-                !surface &&
-                !failureNotificationTitle &&
-                !reportedByForm
-            ) {
-                notify?.error(message)
-            } else if ((!surface || signal?.aborted) && !reportedByForm) {
-                if (form && action?.writing) form.reportFailure(message)
-                else setError(message)
+                failureNotice ||
+                (failure instanceof Error && reported.has(failure))
+            )
+                reported.add(error)
+            else if ((!surface || signal?.aborted) && !reportedByForm) {
+                notifyError(message)
+                reported.add(error)
             }
-            throw new Error(message)
+            throw error
         } finally {
             signal?.removeEventListener('abort', abort)
             if (controller.current?.execution === execution) {
@@ -598,7 +630,6 @@ export function Action({
         validated = false,
     ): boolean => {
         if (!surface || unavailable || validation.current) return false
-        setError(null)
         try {
             // The browser can't focus an invalid field once the dialog makes the form inert.
             const target = formKey && targets?.forms.get(formKey)
@@ -684,9 +715,10 @@ export function Action({
                     (!refresh || refresh.current()) &&
                     (dialogs?.get(address)?.canApply() ??
                         !latest.current.blocked),
-                succeeded: (skipRedirect) =>
-                    void succeeded(skipRedirect, refresh),
+                succeeded: (skipRedirect, success) =>
+                    void succeeded(skipRedirect, refresh, success),
                 failed: () => failed(false),
+                failure: failureNotice ?? undefined,
                 action:
                     action || safeUrl || submit || refresh || close
                         ? (signal, confirmation, submitArguments) =>
@@ -700,7 +732,7 @@ export function Action({
                         : undefined,
             })
         } catch (failure) {
-            setError(
+            notifyError(
                 failure instanceof Error
                     ? failure.message
                     : failureMessage(failure),
@@ -783,7 +815,18 @@ export function Action({
         [actions, formKey, submitKey, formSubmitter, scopedRef],
     )
 
-    if (hiddenTrigger) return null
+    const receipt = requestId ? (
+        <ActionStatus
+            key={requestId}
+            requestId={requestId}
+            componentKey={action?.component ?? componentKey}
+        />
+    ) : null
+    const status =
+        receipt && group?.tooltips
+            ? createPortal(receipt, group.tooltips)
+            : receipt
+    if (hiddenTrigger) return status
 
     const look = actionTrigger(
         {
@@ -889,17 +932,7 @@ export function Action({
                 ),
                 false,
             )}
-            {error && targets?.getBlock(address)?.completed ? (
-                <p className="fi-fo-actions-message" role="status">
-                    <bdi>{error}</bdi>
-                </p>
-            ) : (
-                error && (
-                    <p className="fi-modal-error" role="alert">
-                        {error}
-                    </p>
-                )
-            )}
+            {status}
         </>
     )
 }

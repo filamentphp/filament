@@ -1,0 +1,600 @@
+<?php
+
+namespace Filament\Tests\RelationshipSelect;
+
+use Filament\Actions\Action;
+use Filament\Expression;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Persistence\Association;
+use Filament\Persistence\ModelPersistence;
+use Filament\Persistence\SaveRejectedException;
+use Filament\Schema;
+use Filament\Schemas\Components\Section;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\Pivot;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\MultipleRecordsFoundException;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Testing\TestResponse;
+use LogicException;
+
+class Post extends Model
+{
+    public $timestamps = false;
+
+    public function author(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function archivedAuthor(): BelongsTo
+    {
+        return $this->belongsTo(ArchivedUser::class, 'author_id')->withTrashed();
+    }
+
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class);
+    }
+
+    public function editors(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class)->using(PostTag::class)->where('active', true)
+            ->wherePivot(static fn (Builder $query) => $query->where('role', 'editor')->orWhere('role', 'manager'));
+    }
+
+    public function reviewers(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class)->where('post_tag.role', 'reviewer')
+            ->withGlobalScope('active', static fn (Builder $query): Builder => $query->where('active', true));
+    }
+
+    public function contributors(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class)->wherePivot('role', 'editor')->orWherePivot('role', 'reviewer');
+    }
+
+    public function codes(): BelongsToMany
+    {
+        return $this->belongsToMany(Code::class);
+    }
+
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(self::class);
+    }
+
+    public function replies(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id');
+    }
+}
+
+class User extends Model
+{
+    public $timestamps = false;
+}
+
+class UserPolicy
+{
+    public function update(?object $user, User $record): bool
+    {
+        return $record->getKey() !== 1;
+    }
+}
+
+class ArchivedUser extends User
+{
+    use SoftDeletes;
+
+    protected $table = 'users';
+}
+
+class Tag extends Model {}
+
+class Code extends Model
+{
+    protected $keyType = 'string';
+}
+
+class PostTag extends Pivot {}
+
+class AuthorInput extends TextInput
+{
+    public Select $source;
+
+    public function getAssociation(): Association
+    {
+        return $this->source;
+    }
+}
+
+beforeEach(function (): void {
+    $this->case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/relationship-select.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table posts (id integer primary key, title text, author_id integer, parent_id integer)');
+    DB::statement('create table users (id integer primary key, name text, email text, allowed boolean)');
+    DB::statement('create table tags (id integer primary key, name text, allowed boolean, active boolean)');
+    DB::statement('create table post_tag (post_id integer, tag_id integer, role text, primary key (post_id, tag_id))');
+    DB::table('users')->insert($this->case['users']);
+    DB::table('tags')->insert($this->case['tags']);
+
+    $this->author = Select::make('author_id')->relationship('author', 'name')
+        ->authorizeOptionUsing(static fn (User $record): bool => (bool) $record->allowed)
+        ->searchable(['name', 'email'])
+        ->getOptionLabelFromRecordUsing(static fn (User $record): string => "{$record->name} ({$record->email})");
+    $this->tags = Select::make('tags')->multiple()
+        ->relationship(titleAttribute: 'name', modifyQueryUsing: static fn (Builder $query): Builder => $query->where('active', true)->orderByDesc('name'))
+        ->authorizeOptionUsing(static fn (Tag $record): bool => (bool) $record->allowed)
+        ->pivotData($this->case['pivotData'])
+        ->searchable()->preload()->optionsLimit($this->case['limit']);
+});
+
+function registerPostForm(array $fields, ?ModelPersistence $persistence = null): void
+{
+    Panel::make('admin')->pages([Page::make('post')->content([
+        Form::make('form')->subject(static fn (): Post | string => Post::first() ?? Post::class)
+            ->persistence($persistence ?? ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+            ->schema($fields),
+    ])])->register();
+}
+
+function optionsPage(string $component, ?string $search = null, int $page = 1): TestResponse
+{
+    return test()->postJson('/admin/post', ['component' => $component, 'method' => 'optionsPage', 'arguments' => ['search' => $search, 'page' => $page]]);
+}
+
+function submitPost(array $state): TestResponse
+{
+    return test()->postJson('/admin/post', ['component' => 'form', 'method' => 'submit', 'state' => $state]);
+}
+
+function optionForm(?string $value, ?string $name, array $state = []): TestResponse
+{
+    $arguments = ['surface' => 'modal', 'key' => $value === null ? 'modal' : "editOption:{$value}"];
+
+    if ($name !== null) {
+        $arguments['request'] = ['component' => 'form', 'method' => 'submit', 'arguments' => (object) [], 'state' => ['name' => $name, 'email' => 'forged', ...$state]];
+    }
+
+    return test()->postJson('/admin/post', [
+        'component' => 'form.author_id.@suffixActions.' . ($value === null ? 'createOption' : 'editOption'),
+        'method' => $name === null ? 'prepareSurface' : 'applySurface',
+        'state' => ['author_id' => $value],
+        'arguments' => $arguments,
+    ]);
+}
+
+it('creates, fills and updates an option without submitting its parent and respects missing and denied policy methods', function (): void {
+    Gate::policy(User::class, UserPolicy::class);
+    registerPostForm([$this->author->authorizeOptionUsing(static fn (User $record): bool => $record->getKey() !== 3)->manageOptionForm([TextInput::make('name')->required()])]);
+    $names = $this->case['optionForm'];
+    optionForm(null, $names['create'])->assertOk()->assertJsonPath('state.author_id', '4');
+    optionForm('4', null)->assertOk()->assertJsonPath('result.schema.0.props.state.name', $names['create']);
+    optionForm('4', $names['edit'])->assertOk();
+    optionForm('1', 'Denied')->assertNotFound();
+    optionForm('3', 'Denied')->assertNotFound();
+    expect(User::findOrFail(4)->name)->toBe($names['edit'])
+        ->and(User::findOrFail(4)->email)->toBeNull()
+        ->and(User::findOrFail(1)->name)->toBe('Ada')
+        ->and(Post::count())->toBe(0);
+});
+
+it('saves the validated attribute even when the modal drops its helper field', function (): void {
+    registerPostForm([$this->author->authorizeOptionUsing(static fn (): bool => true)->createOptionForm([
+        TextInput::make('mode')->submitted(false),
+        Section::make('Details')->schema(static fn (Get $get): array => [
+            TextInput::make('name')->attribute($get('mode') === 'display' ? 'name' : 'email'),
+        ]),
+    ])]);
+
+    optionForm(null, 'Lin', ['mode' => 'display'])->assertOk()->assertJsonPath('state.author_id', '4');
+    expect(User::findOrFail(4)->name)->toBe('Lin')->and(User::findOrFail(4)->email)->toBeNull();
+});
+
+it('uses the customized modal schema and keeps computed ordering columns during edit', function (): void {
+    registerPostForm([$this->author->relationship('author', 'name', static fn (Builder $query) => $query
+        ->select('users.*')->selectRaw('lower(name) as sort_name')->orderBy('sort_name')->limit(3))
+        ->manageOptionForm([TextInput::make('email')])
+        ->manageOptionActions(static fn (Action $action) => $action->schema([TextInput::make('name')]))]);
+
+    optionForm('2', null)->assertOk()->assertJsonPath('result.schema.0.props.state.name', 'Grace');
+    optionForm('2', 'Grace Hopper')->assertOk();
+    expect(User::findOrFail(2)->name)->toBe('Grace Hopper')->and(User::findOrFail(2)->email)->toBe('navy@example.test');
+});
+
+it('passes the final action schema to both option write overrides', function (): void {
+    $fields = [];
+    registerPostForm([$this->author->manageOptionForm([TextInput::make('email')])
+        ->manageOptionActions(static fn (Action $action) => $action->schema([TextInput::make('name')]))
+        ->createOptionUsing(static function (Schema $schema) use (&$fields): int {
+            $fields[] = $schema->getComponents()[0]->getName();
+
+            return 2;
+        })
+        ->updateOptionUsing(static function (Schema $form) use (&$fields): void {
+            $fields[] = $form->getComponents()[0]->getName();
+        })]);
+
+    optionForm(null, 'Lin')->assertOk()->assertJsonPath('state.author_id', '2');
+    optionForm('2', 'Lina')->assertOk();
+    expect($fields)->toBe(['name', 'name']);
+});
+
+it('does not insert on the default connection when the relationship inherits another one', function (): void {
+    config(['database.connections.other' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+    DB::connection('other')->statement('create table users (id integer primary key, name text)');
+    Panel::make('admin')->pages([Page::make('post')->content([
+        Form::make('form')->subject(static fn () => (new Post)->setConnection('other'))
+            ->schema([$this->author->createOptionForm([TextInput::make('name')])]),
+    ])])->register();
+
+    $this->withoutExceptionHandling();
+    expect(fn () => optionForm(null, 'Lin'))->toThrow(LogicException::class, 'Automatic option writes require')
+        ->and(User::count())->toBe(3)
+        ->and(DB::connection('other')->table('users')->count())->toBe(0);
+});
+
+it('rolls back automatic writes that leave the option outside the allowed query', function (): void {
+    registerPostForm([$this->author->relationship('author', 'name', static fn (Builder $query) => $query->where('name', '!=', 'Excluded'))
+        ->authorizeOptionUsing(static fn (): bool => true)
+        ->manageOptionForm([TextInput::make('name')])]);
+
+    optionForm(null, 'Excluded')->assertOk()->assertJsonStructure(['result' => ['errors' => ['author_id']]]);
+    optionForm('2', 'Excluded')->assertOk()->assertJsonStructure(['result' => ['errors' => ['author_id']]]);
+    expect(User::count())->toBe(3)->and(User::findOrFail(2)->name)->toBe('Grace');
+});
+
+it('honors a gate denial even with a custom option creator', function (): void {
+    Gate::before(static fn (?object $user, string $ability): ?bool => $ability === 'create' ? false : null);
+    registerPostForm([$this->author->createOptionForm([TextInput::make('name')])
+        ->createOptionUsing(static fn () => throw new LogicException('Denied creator ran.'))]);
+
+    optionForm(null, 'Denied')->assertNotFound();
+});
+
+function links(): array
+{
+    return DB::table('post_tag')->where('post_id', 1)->orderBy('tag_id')->pluck('role', 'tag_id')->all();
+}
+
+it('creates, fills, replaces and clears authorized links without deleting records or changing inaccessible pivots', function (): void {
+    registerPostForm([$this->author, $this->tags]);
+    submitPost($this->case['create'])->assertOk()->assertJsonMissingPath('errors');
+    $post = Post::sole();
+    expect($post->author_id)->toBe(1)->and(links())->toBe([1 => 'editor', 2 => 'editor']);
+
+    $post->tags()->attach($this->case['protectedTags'], ['role' => 'reader']);
+    $form = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0');
+    expect($form['props']['state']['author_id'])->toBe('1')
+        ->and($form['props']['state']['tags'])->toEqualCanonicalizing(['1', '2'])
+        ->and($form['schema'][0]['props']['optionLabels'][1])->toBe('Ada (ada@example.test)')
+        ->and($form['schema'][1]['props']['optionLabels'])->toEqual([1 => 'Amber', 2 => 'Blue']);
+
+    submitPost($this->case['edit'])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->refresh()->author_id)->toBe(2)->and(links())->toBe([2 => 'editor', 3 => 'editor', 4 => 'reader', 5 => 'reader']);
+
+    submitPost($this->case['clear'])->assertOk()->assertJsonMissingPath('errors');
+    expect($post->refresh()->author_id)->toBeNull()->and(links())->toBe([4 => 'reader', 5 => 'reader'])
+        ->and(User::count())->toBe(3)->and(Tag::count())->toBe(5);
+});
+
+it('keeps selections scoped to their owned repeater item', function (): void {
+    DB::table('posts')->insert([['parent_id' => null, 'author_id' => 1], ['parent_id' => 1, 'author_id' => 2]]);
+    registerPostForm([Repeater::make('replies')->relationship()->schema([$this->author, $this->tags])]);
+
+    $state = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.state');
+    $item = $state['replies'][0];
+    expect($state["replies.{$item}.author_id"])->toBe('2');
+    $state["replies.{$item}.author_id"] = '1';
+    $state["replies.{$item}.tags"] = ['1', '2'];
+    submitPost($state)->assertOk()->assertJsonStructure(['submitted']);
+    expect(Post::findOrFail(2)->author_id)->toBe(1)
+        ->and(Post::findOrFail(2)->tags()->pluck('tags.id')->all())->toEqualCanonicalizing([1, 2])
+        ->and(links())->toBe([]);
+});
+
+it('detects concurrent changes to pivot links even when the parent attributes are unchanged', function (): void {
+    DB::table('posts')->insert(['author_id' => 1]);
+    Post::sole()->tags()->attach(1);
+    Panel::make('admin')->pages([Page::make('post')->content([
+        Form::make('form')->subject(static fn (): Post => Post::sole())
+            ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
+            ->protectAgainstConflicts()->schema([$this->tags]),
+    ])])->register();
+
+    $baseline = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.editBaseline');
+    Post::sole()->tags()->attach(2);
+    $this->postJson('/admin/post', [
+        'component' => 'form', 'method' => 'submit', 'editBaseline' => $baseline, 'state' => ['tags' => ['3']],
+    ])->assertOk()->assertJsonPath('conflict.fields.0.path', 'tags');
+    expect(array_keys(links()))->toBe([1, 2]);
+});
+
+it('passes typed keys to a custom saver and respects its foreign key on creation', function (): void {
+    registerPostForm([$this->author, $this->tags], ModelPersistence::make()->authorizeUsing(static fn (): bool => true)
+        ->saveUsing(static function (array $data): Post {
+            expect($data)->toBe(['author_id' => 1, 'tags' => [1, 2]]);
+            $post = new Post;
+            $post->author_id = 2;
+            $post->save();
+
+            return $post;
+        }));
+
+    submitPost($this->case['create'])->assertOk()->assertJsonStructure(['submitted']);
+    expect(Post::sole()->author_id)->toBe(2)->and(links())->toBe([1 => 'editor', 2 => 'editor']);
+});
+
+it('rejects pivot data that could redirect the association', function (): void {
+    registerPostForm([$this->tags->pivotData(['tag_id' => 4])]);
+    $this->withoutExceptionHandling();
+
+    expect(fn () => submitPost(['tags' => ['1']]))->toThrow(LogicException::class, 'pivotData');
+    expect(Post::count())->toBe(0)->and(links())->toBe([]);
+});
+
+it('resolves search and starting options together when the dependency changes', function (): void {
+    DB::table('posts')->insert(['title' => 'list']);
+    registerPostForm([TextInput::make('title')->live(), $this->author->searchable(Expression::state('title')->is('search'))]);
+
+    foreach (['list', 'search', 'list'] as $mode) {
+        DB::table('posts')->update(['title' => $mode]);
+        $field = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.1');
+        expect($field['props']['searchable'])->toBe($mode === 'search')
+            ->and($field['props']['searchesPages'])->toBeTrue()
+            ->and($field['props']['options'])->toBe([])
+            ->and($field['expressions'] ?? [])->not->toHaveKey('searchable');
+        optionsPage('form.author_id')->assertOk()->assertJsonCount($mode === 'search' ? 0 : 2, 'result.options');
+        optionsPage('form.author_id', 'navy')->assertStatus($mode === 'search' ? 200 : 422);
+    }
+});
+
+it('limits preloaded choices after authorization and searches across the configured columns', function (): void {
+    registerPostForm([$this->author, $this->tags]);
+    $fields = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema');
+    expect($fields[0]['props']['options'])->toBe([])->and($fields[0]['props']['searchesPages'])->toBeTrue()
+        ->and($fields[1]['props']['options'])->toBe([])->and($fields[1]['props']['searchesPages'])->toBeTrue();
+
+    optionsPage('form.author_id')->assertOk()->assertExactJson(['result' => ['options' => [], 'hasMore' => false]]);
+    optionsPage('form.author_id', $this->case['search'])->assertOk()->assertExactJson(['result' => ['options' => $this->case['results'], 'hasMore' => false]]);
+    $first = optionsPage('form.tags')->assertOk()->assertJsonPath('result.hasMore', true);
+    $next = optionsPage('form.tags', page: 2)->assertOk()->assertJsonPath('result.hasMore', false);
+    expect(array_column($first->json('result.options'), 'value'))->toBe($this->case['preload'])
+        ->and(array_column($next->json('result.options'), 'value'))->toBe($this->case['preloadNextPage']);
+    optionsPage('form.tags', 'Amb')->assertOk()->assertExactJson(['result' => ['options' => [['value' => '1', 'label' => 'Amber']], 'hasMore' => false]]);
+});
+
+it('replaces relationship settings and lets an explicit starting list override preload', function (): void {
+    registerPostForm([
+        $this->author->relationship(static fn (): string => 'author', static fn (): string => 'email')
+            ->getOptionLabelFromRecordUsing(null)->searchable(false),
+        $this->tags->preload(static fn (): bool => true)->options([1 => 'Featured']),
+    ]);
+
+    $fields = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema');
+    expect($fields[0]['props']['searchable'])->toBeFalse()
+        ->and($fields[1]['props']['searchesServer'])->toBeFalse()
+        ->and($fields[1]['props']['options'])->toBe([['value' => '1', 'label' => 'Featured']]);
+    expect(array_column(optionsPage('form.author_id')->assertOk()->json('result.options'), 'label'))->toBe(['ada@example.test', 'navy@example.test']);
+});
+
+it('loads all selected labels in one query without exposing denied names', function (): void {
+    Panel::make('admin')->pages([Page::make('post')->content([
+        Form::make('form')->subject(Post::class)->schema([$this->tags->preload(false)->default(['1', '2', '3', '4', '5'])]),
+    ])])->register();
+
+    DB::enableQueryLog();
+    $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels', [1 => 'Amber', 2 => 'Blue', 3 => 'Coral', 4 => '4', 5 => '5']);
+    expect(collect(DB::getQueryLog())->filter(static fn (array $entry): bool => str_contains($entry['query'], 'tags')))->toHaveCount(1);
+});
+
+it('rejects relationship settings without a relationship before resolving callbacks', function (): void {
+    $field = Select::make('author_id')->preload(static fn () => throw new LogicException('Unexpected callback'));
+    expect(fn () => $field->validate())->toThrow(LogicException::class, 'require relationship()');
+    $field->preload(false)->forceSearchCaseInsensitive(false)->validate();
+    $field->relationship('author')->authorizeOptionUsing(static fn (): bool => true);
+    expect(fn () => $field->validate())->toThrow(LogicException::class, 'title attribute');
+    $field->getOptionLabelFromRecordUsing(static fn (User $record): string => $record->name)->validate();
+});
+
+it('requires explicit authorization even when the options query is restricted', function (): void {
+    expect(static fn () => registerPostForm([
+        Select::make('author_id')->relationship('author', 'name', modifyQueryUsing: static fn (Builder $query): Builder => $query->where('allowed', true)),
+    ]))->toThrow(LogicException::class, 'authorizeOptionUsing');
+});
+
+it('does not accept forged, denied or disabled options or partially save a valid sibling', function (): void {
+    registerPostForm([
+        TextInput::make('title'),
+        $this->author->disableOptionWhen(static fn (string $value): bool => $value === '1'),
+        $this->tags->disableOptionWhen(static fn (string $value): bool => $value === '3'),
+    ]);
+    DB::table('posts')->insert(['title' => 'Original', 'author_id' => 2]);
+    Post::sole()->tags()->attach(1, ['role' => 'reader']);
+
+    foreach ([...$this->case['invalid'], $this->case['create'], $this->case['edit']] as $state) {
+        $field = $state['author_id'] === '2' ? 'tags' : 'author_id';
+        submitPost(['title' => 'Changed', ...$state])->assertOk()->assertJsonStructure(['errors' => [$field]]);
+        expect(Post::sole()->title)->toBe('Original')->and(Post::sole()->author_id)->toBe(2)->and(links())->toBe([1 => 'reader']);
+    }
+});
+
+it('fills and saves a custom `Association` field without treating its name as a column', function (): void {
+    DB::table('posts')->insert(['author_id' => 1]);
+    $field = AuthorInput::make('writer');
+    $field->source = $this->author;
+    registerPostForm([$field]);
+
+    $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.state.writer', '1');
+    submitPost(['writer' => '3'])->assertOk()->assertJsonStructure(['errors' => ['writer']]);
+    submitPost(['writer' => '2'])->assertOk()->assertJsonMissingPath('errors');
+    expect(Post::sole()->author_id)->toBe(2);
+});
+
+it('does not expose or clear an inaccessible author when saving the post', function (): void {
+    DB::table('posts')->insert(['author_id' => 3]);
+    registerPostForm([TextInput::make('title'), $this->author]);
+
+    $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.state.author_id', null)->assertDontSee('Eve');
+    submitPost(['title' => 'Changed', 'author_id' => null])->assertOk()->assertJsonMissingPath('errors');
+    expect(Post::sole()->title)->toBe('Changed')->and(Post::sole()->author_id)->toBe(3);
+});
+
+it('leaves excluded and disabled associations untouched when a sibling changes', function (): void {
+    DB::table('posts')->insert(['author_id' => 1]);
+    Post::sole()->tags()->attach(1, ['role' => 'reader']);
+    registerPostForm([TextInput::make('title'), $this->author->submitted(false), $this->tags->disabled()]);
+
+    submitPost(['title' => 'Changed', ...$this->case['edit']])->assertOk()->assertJsonMissingPath('errors');
+    expect(Post::sole()->title)->toBe('Changed')->and(Post::sole()->author_id)->toBe(1)->and(links())->toBe([1 => 'reader']);
+});
+
+it('rechecks authorization after validation inside the save transaction', function (): void {
+    $revoked = false;
+    registerPostForm([$this->author, $this->tags], ModelPersistence::make()->authorizeUsing(static fn (): bool => true)
+        ->mutateDataBeforeCreateUsing(static function (array $data) use (&$revoked): array {
+            $revoked = true;
+            DB::table('tags')->where('id', 2)->update(['allowed' => false]);
+
+            return $data;
+        }));
+
+    submitPost($this->case['create'])->assertOk()->assertJsonStructure(['errors' => ['tags']]);
+    expect($revoked)->toBeTrue()->and(Post::count())->toBe(0)->and(links())->toBe([])->and(Tag::findOrFail(2)->allowed)->toBe(1);
+});
+
+it('respects `withTrashed()` in bounded choices and label lookups', function (): void {
+    DB::statement('alter table users add column deleted_at text');
+    DB::table('users')->where('id', 1)->update(['deleted_at' => '2025-01-01']);
+    registerPostForm([$this->author->relationship('archivedAuthor', 'name', static fn (Builder $query) => $query->limit(1))->preload()]);
+    submitPost(['author_id' => '1'])->assertJsonStructure(['submitted']);
+    $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels.1', 'Ada (ada@example.test)');
+});
+
+it('looks up labels and links inside the ordered query window', function (): void {
+    registerPostForm([$this->tags->relationship('tags', 'name', static fn (Builder $query) => $query
+        ->select('tags.*')->selectRaw('lower(name) as sort_name')->orderBy('sort_name')->offset(1)->limit(1))]);
+    optionsPage('form.tags', 'l')->assertOk()->assertExactJson(['result' => ['options' => [['value' => '2', 'label' => 'Blue']], 'hasMore' => false]]);
+    optionsPage('form.tags')->assertOk()->assertExactJson(['result' => ['options' => [['value' => '2', 'label' => 'Blue']], 'hasMore' => false]]);
+    submitPost(['tags' => ['1']])->assertJsonStructure(['errors' => ['tags']]);
+    submitPost(['tags' => ['2']])->assertJsonStructure(['submitted']);
+    $form = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0');
+    expect($form['props']['state']['tags'])->toBe(['2'])
+        ->and($form['schema'][0]['props']['optionLabels'])->toBe([2 => 'Blue']);
+    submitPost(['tags' => []])->assertJsonStructure(['submitted']);
+    expect(links())->toBe([]);
+});
+
+it('pages a union modifier once per record in its own order', function (): void {
+    registerPostForm([Select::make('tags')->multiple()->searchable(false)->optionsLimit(2)
+        ->relationship(titleAttribute: 'name', modifyQueryUsing: static fn (Builder $query) => $query->unionAll(Tag::query())->orderByDesc('id'))
+        ->authorizeOptionUsing(static fn (Tag $record): bool => (bool) $record->allowed)]);
+
+    $first = optionsPage('form.tags')->assertOk()->assertJsonPath('result.hasMore', true);
+    $next = optionsPage('form.tags', page: 2)->assertOk()->assertJsonPath('result.hasMore', false);
+    expect(array_column($first->json('result.options'), 'value'))->toBe(['5', '3'])
+        ->and(array_column($next->json('result.options'), 'value'))->toBe(['2', '1']);
+    submitPost(['tags' => ['1', '5']])->assertJsonStructure(['submitted']);
+    $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels', [5 => 'Expired', 1 => 'Amber']);
+});
+
+it('refuses ambiguous pivot updates when only one role is manageable', function (): void {
+    DB::statement('drop table post_tag');
+    DB::statement('create table post_tag (post_id integer, tag_id integer, role text)');
+    DB::table('posts')->insert(['id' => 1]);
+    Post::first()->tags()->attach(1, ['role' => 'reviewer']);
+    Post::first()->tags()->attach(1, ['role' => 'reader']);
+    registerPostForm([$this->tags->relationship('reviewers', 'name')]);
+    $this->withoutExceptionHandling();
+    expect(fn () => submitPost(['tags' => ['1']]))->toThrow(MultipleRecordsFoundException::class);
+    expect(DB::table('post_tag')->orderBy('role')->pluck('role')->all())->toBe(['reader', 'reviewer']);
+});
+
+it('keeps relationship scopes and qualified pivot restrictions when selecting and clearing', function (): void {
+    DB::table('posts')->insert([['id' => 1], ['id' => 2]]);
+    Post::first()->tags()->attach([1, 5], ['role' => 'reviewer']);
+    Post::first()->tags()->attach(2, ['role' => 'reader']);
+    Post::find(2)->tags()->attach(1, ['role' => 'reviewer']);
+    registerPostForm([$this->tags->relationship('reviewers', 'name')->searchable(false)]);
+    $form = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0');
+    expect($form['props']['state']['tags'])->toBe(['1'])
+        ->and(array_column($form['schema'][0]['props']['options'], 'value'))->not->toContain('5');
+    submitPost(['tags' => ['5']])->assertJsonStructure(['errors' => ['tags']]);
+    submitPost(['tags' => []])->assertJsonStructure(['submitted']);
+    expect(links())->toBe([2 => 'reader', 5 => 'reviewer'])
+        ->and(DB::table('post_tag')->where('post_id', 2)->pluck('tag_id')->all())->toBe([1]);
+});
+
+it('rejects ungrouped pivot alternatives before they can change another parent', function (): void {
+    DB::table('posts')->insert([['id' => 1], ['id' => 2]]);
+    Post::first()->tags()->attach(1, ['role' => 'reviewer']);
+    Post::find(2)->tags()->attach(2, ['role' => 'editor']);
+    registerPostForm([$this->tags->relationship('contributors', 'name')]);
+    $this->withoutExceptionHandling();
+    expect(fn () => submitPost(['tags' => []]))->toThrow(LogicException::class, 'orWherePivot');
+    expect(DB::table('post_tag')->count())->toBe(2);
+});
+
+it('preserves distinct string keys when adding to an existing selection', function (): void {
+    DB::statement('create table codes (id text primary key, name text)');
+    DB::statement('create table code_post (post_id integer, code_id text)');
+    DB::table('codes')->insert([['id' => '1', 'name' => 'One'], ['id' => '01', 'name' => 'Zero one']]);
+    DB::table('posts')->insert(['id' => 1]);
+    Post::sole()->codes()->attach('1');
+    registerPostForm([Select::make('codes')->multiple()->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (): bool => true)]);
+    submitPost(['codes' => ['1', '01']])->assertOk()->assertJsonStructure(['submitted']);
+    expect(DB::table('code_post')->orderBy('code_id')->pluck('code_id')->all())->toBe(['01', '1']);
+});
+
+it('rolls back a cancelled custom pivot save and preserves links outside the pivot scope', function (): void {
+    DB::table('posts')->insert(['author_id' => 1]);
+    Post::sole()->tags()->attach(1, ['role' => 'editor']);
+    Post::sole()->tags()->attach(2, ['role' => 'reader']);
+    registerPostForm([$this->author, $this->tags->relationship('editors', 'name')]);
+    $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.state.tags', ['1']);
+    PostTag::saving(static fn (PostTag $link): bool => $link->tag_id !== 3);
+    $this->withoutExceptionHandling();
+    expect(fn () => submitPost(['author_id' => '2', 'tags' => ['3']]))->toThrow(SaveRejectedException::class);
+    expect(Post::sole()->author_id)->toBe(1)->and(links())->toBe([1 => 'editor', 2 => 'reader']);
+    submitPost(['author_id' => '2', 'tags' => []])->assertOk()->assertJsonStructure(['submitted']);
+    expect(links())->toBe([2 => 'reader']);
+});
+
+it('rolls back the parent and earlier pivot writes if a later attachment fails', function (): void {
+    DB::statement("create trigger reject_tag before insert on post_tag when new.tag_id = 3 begin select raise(abort, 'Attachment failed'); end");
+    DB::table('posts')->insert(['author_id' => 1]);
+    Post::sole()->tags()->attach(1, ['role' => 'reader']);
+    registerPostForm([$this->author, $this->tags]);
+    $this->withoutExceptionHandling();
+
+    expect(fn () => submitPost($this->case['edit']))->toThrow(QueryException::class, 'Attachment failed');
+    expect(Post::sole()->author_id)->toBe(1)->and(links())->toBe([1 => 'reader']);
+});
+
+it('excludes the current record from both choices and submitted values with `ignoreRecord`', function (): void {
+    DB::table('posts')->insert([['title' => 'Child'], ['title' => 'Parent']]);
+    registerPostForm([
+        Select::make('parent_id')->relationship('parent', 'title', ignoreRecord: true)->authorizeOptionUsing(static fn (): bool => true),
+    ]);
+
+    optionsPage('form.parent_id')->assertOk()->assertJsonPath('result.options', [['value' => '2', 'label' => 'Parent']]);
+    submitPost(['parent_id' => '1'])->assertOk()->assertJsonStructure(['errors' => ['parent_id']]);
+    submitPost(['parent_id' => '2'])->assertOk()->assertJsonMissingPath('errors');
+    expect(Post::findOrFail(1)->parent_id)->toBe(2);
+});

@@ -17,5 +17,17 @@
     },
     { "arguments": { "sort": "budget" }, "status": 422 },
     { "arguments": { "filters": { "budget": 60 } }, "status": 422 },
+    { "arguments": { "filters": { "activeOnly": true } }, "keys": ["6", "4"], "total": 5 },
+    { "arguments": { "filters": { "activeOnly": false } }, "keys": ["6", "3"], "total": 6 },
+    { "arguments": { "filters": { "activeOnly": "bad" } }, "status": 422 },
+    {
+        "arguments": { "filters": { "cost": { "from": 30, "until": 60 }, "activeOnly": true } },
+        "keys": ["1", "5"], "total": 2,
+        "indicators": ["Active only", "From 30", "Until 60"]
+    },
+    { "arguments": { "filters": { "cost": { "until": 0 } } }, "keys": ["6"], "total": 1 },
+    { "arguments": { "filters": { "cost": { "from": "bad" } } }, "status": 422 },
+    { "arguments": { "filters": { "cost": { "extra": "0" } } }, "status": 422 },
+    { "arguments": { "filters": { "cost": "30" } }, "status": 422 },
     { "arguments": { "perPage": 3 }, "status": 422 }
 ]

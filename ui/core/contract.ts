@@ -1,14 +1,68 @@
 // The data that Filament backends send to the shared frontend as Inertia props.
 
+export interface NotificationContentProps {
+    title: TextContent
+    body?: TextContent
+    status?: 'success' | 'info' | 'warning' | 'danger'
+    icon?: string
+    iconColor?: Color
+    color?: Color
+}
+
+export interface Notification extends NotificationContentProps {
+    id?: string
+    persistent?: boolean
+}
+
+export interface NotificationSettings {
+    duration?: number
+    alignment?: 'start' | 'left' | 'center' | 'right' | 'end'
+    verticalAlignment?: VerticalAlignment
+}
+
+export interface DatabaseNotificationsProps {
+    scope: string
+    unreadCount: number
+}
+
+export interface DatabaseNotificationList {
+    items: {
+        id: string
+        content: NotificationContentProps
+        createdAt: string
+        read: boolean
+    }[]
+    unreadCount: number
+    hasMore: boolean
+}
+
 /** The panel a page belongs to, sent as the `panel` prop. */
 export interface Panel {
     id: string
     path: string
     brandName: string
+    notifications?: NotificationSettings
+    databaseNotifications?: DatabaseNotificationsProps
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]
+    /** Absent without tenancy or when the panel hides the menu. */
+    tenantMenu?: TenantMenuProps
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
+}
+
+/** The current tenant, switchable tenants and URL actions in the topbar. */
+export interface TenantMenuProps {
+    /** Plain-text name, optional image and the text above the name. */
+    current: { name: string; avatarUrl?: string; label?: string }
+    /** Other accessible tenants, empty when switching is off. */
+    tenants: { name: string; avatarUrl?: string; url: string }[]
+    /** Whether to filter `tenants` with a search field. */
+    searchable: boolean
+    /** Actions sorted before the tenant list. */
+    before: SchemaComponent[]
+    /** Action groups after the tenant list, divided from each other. */
+    groups: SchemaComponent[][]
 }
 
 /** Pages in the panel's navigation that share a group, or have none. */
@@ -139,6 +193,8 @@ export interface SchemaComponentProps {
     flex: FlexProps
     fieldset: FieldsetProps
     section: SectionProps
+    inbox: InboxProps
+    'inbox-item': InboxItemProps
     'simple-header': SimpleHeaderProps
     'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
@@ -147,6 +203,8 @@ export interface SchemaComponentProps {
         slot: string
     }
     text: TextProps
+    timeline: TimelineProps
+    presence: { subscription?: RealtimeSubscription }
     icon: SchemaIconProps
     image: ImageProps
     button: ActionProps
@@ -347,9 +405,17 @@ export interface ActionReplacement {
 /** The application result is independent of form updates and action transitions. */
 export interface MethodResponse<Result = unknown> {
     result: Result
-    outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown'
+    notifications?: Notification[]
+    outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown' | 'accepted'
+    /** The reference for checking work accepted by the action. */
+    requestId?: string
     /** The action's plain-text feedback for a failure, partial success or unknown outcome. */
     message?: string
+    /** The redirect and repeat values resolved after a successful form submission. */
+    actionSuccess?: {
+        redirectUrl?: string
+        preserve?: Record<string, unknown>
+    }
     replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
@@ -643,6 +709,8 @@ export interface ActionProps extends ActionTriggerProps {
     resetFormAfterSubmit?: string[]
     /** Allow opening this dialog via the action query parameter. */
     openFromUrl?: boolean
+    successNotification?: Notification | null
+    failureNotification?: Notification | null
     successNotificationTitle?: string | null
     failureNotificationTitle?: string | null
     successRedirectUrl?: string | null
@@ -862,6 +930,16 @@ export interface TableProps {
     /** Each record keeps its exact key and one cell per column, in column order. */
     records: { key: string; cells: SchemaComponent[] }[]
     filters: SchemaComponent[]
+    filterForms?: Record<string, SchemaComponent[]>
+    filterDrafts?: Record<string, FormValue>
+    appliedFilters?: Record<string, FormValue>
+    filterIndicators?: {
+        filter: string
+        label: string
+        removable: boolean
+        removeField: string | null
+        color: string | null
+    }[]
     /** The requested column, or `null` to use the server's default order. */
     sort: string | null
     direction: 'asc' | 'desc'
@@ -877,6 +955,21 @@ export interface TableProps {
 
 export interface TextColumnProps {
     state: string | number | boolean | null
+}
+
+export interface InboxProps {
+    extraAttributes?: ExtraAttributes
+}
+
+export interface InboxItemProps {
+    title: string
+    assignee: {
+        type: 'person' | 'group'
+        id: string
+        label: string
+        mine: boolean
+    } | null
+    extraAttributes?: ExtraAttributes
 }
 
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */
@@ -896,10 +989,10 @@ export interface FormProps {
     /** The form owns its subscription so a refresh cannot replace the editor. */
     realtime?: RealtimeSubscription
     submitActionLabel: string | null
-    /** Inline success feedback, independent of the submit action. Absent means no success text. */
-    successMessage?: string
-    /** Validation feedback and the fallback for a failure without a reason. Absent means no custom text. */
-    failureMessage?: string
+    /** The popup after a successful submission, with the success status unless it sets one. Absent means none. */
+    successNotification?: Notification
+    /** The popup when validation fails or a failure has no reason, with the danger status unless it sets one. */
+    failureNotification?: Notification
     /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
     submitDirectly?: true
     /** Absent when structural edits need a server render. */
@@ -939,6 +1032,26 @@ export type FormValue =
     | null
     | FormValue[]
     | { [key: string]: FormValue }
+
+export interface TimelineEntry {
+    id: string
+    /** UTC ISO 8601 timestamp with six fractional digits. */
+    occurredAt: string
+    data: Record<string, FormValue>
+}
+
+export interface TimelineSourcePage {
+    key: string
+    type: string
+    props: Record<string, FormValue>
+    entries: TimelineEntry[]
+    nextCursor: string | null
+}
+
+export interface TimelineProps {
+    sources: TimelineSourcePage[]
+    disabled?: boolean
+}
 
 /** The `props` that every field sends, whatever its type. */
 /** A hint beside a field's or entry's label, sent only when set. Its actions render in the `hintActions` slot. */
@@ -1351,4 +1464,24 @@ export interface RepeaterItemProps extends CollectionItemProps {
     cloneable?: boolean
     /** The item's label from `itemLabel()`, or null when it has none. */
     label?: string | null
+}
+
+/** Settings and viewer state for a discussion, including one with no messages. */
+export type DiscussionProps = {
+    scope: string
+    readOnly: boolean
+    replyable: boolean
+    resolvable: boolean
+    mentionable: boolean
+    following: boolean
+    resolved: boolean
+}
+
+/** A message after checking the current audience for names and mentions. */
+export type DiscussionMessage = {
+    author: string | null
+    body: string
+    replyTo: string | null
+    mentions: string[]
+    read: boolean
 }

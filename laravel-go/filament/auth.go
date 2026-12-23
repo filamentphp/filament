@@ -293,7 +293,7 @@ func (a *PanelLogin[U]) guest(r *web.Request, next web.Next) *web.Response {
 
 func authThrottle(screen string) web.Middleware {
 	return web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-		keys := []string{"filament.auth." + screen + "|" + r.IP()}
+		keys := []string{"filament.auth." + screen + "|" + r.IPNetwork()}
 		maximum := 6
 		switch screen {
 		case "profile":
@@ -307,8 +307,10 @@ func authThrottle(screen string) web.Middleware {
 			if isComponentRequest(r, input) {
 				return next(r)
 			}
-			keys = []string{"filament.auth.profile|user|" + auth.ID(r), "filament.auth.profile|ip|" + r.IP()}
+			keys = []string{"filament.auth.profile|user|" + auth.ID(r), "filament.auth.profile|ip|" + r.IPNetwork()}
 			maximum = 5
+		case "verify", "block-verification":
+			keys = []string{"filament.auth.email-change|" + auth.ID(r) + "|" + r.IPNetwork()}
 		case "login":
 			input, err := r.Bind[map[string]any]()
 			if err != nil {

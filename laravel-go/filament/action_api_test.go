@@ -226,9 +226,6 @@ func TestActionReceiptsReplayOnlyTheVisibleResultWithoutRepeatingTheWrite(t *tes
 	client := newClient(t, filament.NewPanel("staff").Pages().Resources(projects))
 	editor := client.ActingAs(&projectUser{ID: 10, OrganizationID: 7, Editor: true})
 	ctx := editor.Context()
-	if err := filament.ActionReceiptsMigration().Run(ctx); err != nil {
-		t.Fatal(err)
-	}
 	if err := model.Create(ctx, &project{ID: 42, OrganizationID: 7, Name: "Original"}); err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,99 @@
+{
+    "description": "Two sources share one inbox. A person and a group may have the same ID. Only the call has a completion action.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/inbox",
+                "headers": { "X-Inertia": "true", "X-Inertia-Version": "" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "inbox",
+                                    "type": "inbox",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "inbox.call-42",
+                                            "type": "inbox-item",
+                                            "props": {
+                                                "title": "Call Acme",
+                                                "assignee": {
+                                                    "type": "group",
+                                                    "id": "7",
+                                                    "label": "Sales",
+                                                    "mine": true
+                                                }
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "key": "inbox.call-42.complete",
+                                                    "type": "button"
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "inbox.visit-3",
+                                            "type": "inbox-item",
+                                            "props": {
+                                                "title": "Visit North",
+                                                "assignee": {
+                                                    "type": "person",
+                                                    "id": "7",
+                                                    "label": "Sam",
+                                                    "mine": false
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "inbox.visit-4",
+                                            "type": "inbox-item",
+                                            "props": {
+                                                "title": "Visit South",
+                                                "assignee": null
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/inbox",
+                "json": {
+                    "component": "inbox.call-42.complete",
+                    "method": "action"
+                }
+            },
+            "response": { "status": 200, "json": { "result": 42 } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/inbox",
+                "json": {
+                    "component": "inbox.visit-3.complete",
+                    "method": "action"
+                }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

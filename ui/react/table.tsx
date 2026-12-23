@@ -25,6 +25,7 @@ import type {
     TextColumnProps,
 } from '../core/contract'
 import { ownValue } from '../core/object'
+import { Badge } from './badge'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { FormContext, LocalFieldContext } from './form'
@@ -32,7 +33,15 @@ import { hasValidationErrors, refused } from './form-updates'
 import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
-import { Schema, useSchemaVisibility } from './schema'
+import { MethodError } from './method-error'
+import { sendNotification } from './notification-queue'
+import { denied } from './realtime'
+import {
+    RefuseRefreshContext,
+    RefreshNotice,
+    Schema,
+    useSchemaVisibility,
+} from './schema'
 import { fieldNames, shownValues } from './schema-values'
 import { flattenOptions, plainLabel, Select } from './select'
 
@@ -46,7 +55,8 @@ export function TextColumn({ state }: TextColumnProps) {
 
 type Filters = Record<string, FormValue>
 type Selection = Pick<TableProps, 'page' | 'perPage' | 'sort' | 'direction'> & {
-    filters: Filters
+    /** Omitted filters ask the server for the table's defaults. */
+    filters?: Filters
 }
 
 const emptyFilters: Filters = {}
@@ -58,6 +68,7 @@ function filterField(node: SchemaComponent): SchemaComponent {
 
     return {
         ...node,
+        ...(node.schema && { schema: node.schema.map(filterField) }),
         props: {
             ...node.props,
             extraInputAttributes: { ...extraInputAttributes, form: '' },
@@ -65,23 +76,132 @@ function filterField(node: SchemaComponent): SchemaComponent {
     }
 }
 
+function fields(value: FormValue | undefined): Filters {
+    return value && typeof value === 'object' && !Array.isArray(value)
+        ? value
+        : emptyFilters
+}
+
+function removeFilter(values: Filters, name: string, field: string | null) {
+    const next = { ...values }
+    if (field === null) {
+        delete next[name]
+    } else {
+        const remaining = { ...fields(ownValue(values, name)) }
+        delete remaining[field]
+        if (Object.keys(remaining).length) next[name] = remaining
+        else delete next[name]
+    }
+    return next
+}
+
 function TableFilters({
     componentKey,
     schema,
+    forms = {},
+    drafts,
+    indicators = [],
+    errors,
     applied,
+    resetVersion,
     loading,
     apply,
+    reset,
 }: {
     componentKey: string
     schema: SchemaComponent[]
+    forms: TableProps['filterForms']
+    drafts: TableProps['filterDrafts']
+    indicators: TableProps['filterIndicators']
+    errors: MethodError['errors']
     applied: Filters
+    resetVersion: number
     loading: boolean
     apply: (filters: Filters) => void
+    reset: () => void
 }) {
     const [open, setOpen] = useState(false)
     const trigger = useRef<HTMLButtonElement>(null)
-    const [values, setValues] = useState(emptyFilters)
+    const [values, setValues] = useState(() => ({ ...drafts, ...applied }))
+    const [shownReset, setShownReset] = useState(resetVersion)
+    // After a reset, show the defaults the server restored, including invalid ones.
+    if (shownReset !== resetVersion) {
+        setShownReset(resetVersion)
+        setValues({ ...drafts, ...applied })
+    }
     const shown = shownValues(values, fieldNames(schema))
+
+    useLayoutEffect(() => {
+        if (errors) setOpen(true)
+    }, [errors])
+
+    function renderFields(components: SchemaComponent[], name?: string) {
+        const data = name ? fields(ownValue(values, name)) : values
+        const prefix = name
+            ? `arguments.filters.${name}.`
+            : 'arguments.filters.'
+        return (
+            <LocalFieldContext.Provider
+                key={name}
+                value={{
+                    componentKey: name
+                        ? `${componentKey}.${name}`
+                        : componentKey,
+                    submitting: loading,
+                    values: data,
+                    shownValues: shownValues(data, fieldNames(components)),
+                    errors: Object.fromEntries(
+                        Object.entries(errors ?? {})
+                            .filter(([key]) => key.startsWith(prefix))
+                            .map(([key, value]) => [
+                                key.slice(prefix.length),
+                                value,
+                            ]),
+                    ),
+                    setValue(field, value) {
+                        setValues((current) =>
+                            name
+                                ? {
+                                      ...current,
+                                      [name]: {
+                                          ...fields(ownValue(current, name)),
+                                          [field]: value,
+                                      },
+                                  }
+                                : { ...current, [field]: value },
+                        )
+                        return undefined
+                    },
+                }}
+            >
+                <Schema schema={components.map(filterField)} />
+            </LocalFieldContext.Provider>
+        )
+    }
+
+    function remove(name: string, field: string | null = null) {
+        setValues((draft) => removeFilter(draft, name, field))
+        trigger.current?.focus()
+        apply(removeFilter(applied, name, field))
+    }
+
+    function applyDraft() {
+        const next = { ...shown }
+        for (const [name, components] of Object.entries(forms)) {
+            const data = shownValues(
+                fields(ownValue(values, name)),
+                fieldNames(components),
+            )
+            if (
+                Object.values(data).some(
+                    (value) =>
+                        value !== null && value !== '' && value !== false,
+                )
+            )
+                next[name] = data
+        }
+        applyFilters(next)
+    }
 
     function applyFilters(filters: Filters) {
         setOpen(false)
@@ -94,50 +214,62 @@ function TableFilters({
         )
     }
 
+    const badges = [...indicators]
+    for (const field of schema) {
+        if (field.hidden) continue
+        const { name, label, options } = field.props as FieldProps &
+            Partial<SelectFieldProps>
+        const value = ownValue(applied, name)
+        if (typeof value !== 'string') continue
+        const option =
+            options &&
+            flattenOptions(options).find((option) => option.value === value)
+        badges.push({
+            filter: name,
+            label: `${label}: ${option ? plainLabel(option.label) : value}`,
+            removable: true,
+            removeField: null,
+            color: null,
+        })
+    }
+    // List the badges in the order of their filters in the popover.
+    const order = [...fieldNames(schema), ...Object.keys(forms)]
+    badges.sort((a, b) => order.indexOf(a.filter) - order.indexOf(b.filter))
+
     return (
         <div className="fi-ta-header-toolbar">
-            {Object.keys(applied).length > 0 && (
+            {badges.length > 0 && (
                 <div className="fi-ta-filter-indicators">
-                    {schema.map((field) => {
-                        if (field.hidden) return null
-                        const { name, label, options } =
-                            field.props as FieldProps &
-                                Partial<SelectFieldProps>
-                        const value = ownValue(applied, name)
-                        if (typeof value !== 'string') return null
-                        const option =
-                            options &&
-                            flattenOptions(options).find(
-                                (option) => option.value === value,
-                            )
-                        const text = `${label}: ${option ? plainLabel(option.label) : value}`
-
-                        return (
-                            <Button
-                                key={name}
-                                variant="badge"
-                                aria-label={`Remove filter ${text}`}
-                                disabled={loading}
-                                onClick={() => {
-                                    const next = { ...applied }
-                                    delete next[name]
-                                    setValues((draft) => ({
-                                        ...draft,
-                                        [name]: null,
-                                    }))
-                                    trigger.current?.focus()
-                                    apply(next)
-                                }}
-                            >
-                                <bdi>{text}</bdi>
-                                <Icon
-                                    alias="badge.delete-button"
-                                    size="sm"
-                                    fallback="×"
-                                />
-                            </Button>
-                        )
-                    })}
+                    {badges.map(
+                        (
+                            { filter, label, removable, removeField, color },
+                            index,
+                        ) =>
+                            removable ? (
+                                <Button
+                                    key={`${filter}:${removeField}:${index}`}
+                                    variant="badge"
+                                    color={color ?? undefined}
+                                    aria-label={`Remove filter ${label}`}
+                                    disabled={loading}
+                                    onClick={() => remove(filter, removeField)}
+                                >
+                                    <bdi>{label}</bdi>
+                                    <Icon
+                                        alias="badge.delete-button"
+                                        size="sm"
+                                        fallback="×"
+                                    />
+                                </Button>
+                            ) : (
+                                <Badge
+                                    key={`${filter}:${removeField}:${index}`}
+                                    color={color ?? 'primary'}
+                                >
+                                    <bdi>{label}</bdi>
+                                </Badge>
+                            ),
+                    )}
                 </div>
             )}
             <Popover open={open} onOpenChange={setOpen}>
@@ -162,24 +294,10 @@ function TableFilters({
                             Filters
                         </PopoverTitle>
                         <FormContext.Provider value={null}>
-                            <LocalFieldContext.Provider
-                                value={{
-                                    componentKey,
-                                    submitting: loading,
-                                    values,
-                                    shownValues: shown,
-                                    errors: {},
-                                    setValue(name, value) {
-                                        setValues((current) => ({
-                                            ...current,
-                                            [name]: value,
-                                        }))
-                                        return undefined
-                                    },
-                                }}
-                            >
-                                <Schema schema={schema.map(filterField)} />
-                            </LocalFieldContext.Provider>
+                            {schema.length > 0 && renderFields(schema)}
+                            {Object.entries(forms).map(([name, components]) =>
+                                renderFields(components, name),
+                            )}
                         </FormContext.Provider>
                         <div className="fi-ta-filters-actions-ctn">
                             <Button
@@ -187,8 +305,8 @@ function TableFilters({
                                 disabled={loading}
                                 focusableWhenDisabled
                                 onClick={() => {
-                                    setValues(emptyFilters)
-                                    applyFilters(emptyFilters)
+                                    setOpen(false)
+                                    reset()
                                 }}
                             >
                                 Reset
@@ -196,7 +314,7 @@ function TableFilters({
                             <Button
                                 disabled={loading}
                                 focusableWhenDisabled
-                                onClick={() => applyFilters(shown)}
+                                onClick={applyDraft}
                             >
                                 Apply filters
                             </Button>
@@ -319,39 +437,65 @@ export function Table({
     componentKey,
     initial,
     schema,
+    retry,
 }: {
     componentKey: string
     initial: TableProps
     schema: SchemaComponent[]
+    retry?: () => Promise<void>
 }) {
     const { read } = useComponentMethod(componentKey)
     const form = useContext(FormContext)
     const isVisible = useSchemaVisibility()
     const [loaded, setLoaded] = useState<TableProps | null>(null)
-    const [filters, setFilters] = useState(emptyFilters)
+    const [filters, setFilters] = useState(
+        initial.appliedFilters ?? emptyFilters,
+    )
+    const [filterErrors, setFilterErrors] = useState<MethodError['errors']>()
+    const [filterResets, setFilterResets] = useState(0)
     const [status, setStatus] = useState('')
-    const [error, setError] = useState('')
+    const [stale, setStale] = useState<Selection>()
+    const refuseRefresh = useContext(RefuseRefreshContext)
     const request = useRef<AbortController | null>(null)
+    const refreshing = useRef(false)
+    const queued = useRef(false)
     const wanted = useRef<Selection | null>(null)
     const shownKey = useRef(componentKey)
     const loading = !!status
     const table = loaded ?? initial
     const emptyState = form ? schema : (table.emptyState ?? schema)
 
+    useLayoutEffect(
+        () => () => {
+            request.current?.abort()
+            request.current = null
+            refreshing.current = queued.current = false
+        },
+        [componentKey, form?.resetVersion],
+    )
+
     // Scoping IDs in a repeater copies the props, but only a new server
     // render replaces the initial records array. A new render or a form reset
     // reloads the selection the user chose instead of resetting it, so the
     // records and the form's empty state slot stay current.
     useLayoutEffect(() => {
+        // Let a slow automatic read finish under continuous writes.
+        if (refreshing.current) {
+            queued.current = true
+            return
+        }
+        request.current?.abort()
+        request.current = null
         const selection =
             shownKey.current === componentKey ? wanted.current : null
         shownKey.current = componentKey
+        setStale(undefined)
         setStatus('')
-        setError('')
 
         if (
             selection &&
-            (Object.keys(selection.filters).length ||
+            (Object.keys(selection.filters ?? emptyFilters).length ||
+                Object.keys(initial.appliedFilters ?? {}).length ||
                 selection.page !== initial.page ||
                 selection.perPage !== initial.perPage ||
                 selection.sort !== initial.sort ||
@@ -361,11 +505,6 @@ export function Table({
         } else {
             showInitial()
         }
-
-        return () => {
-            request.current?.abort()
-            request.current = null
-        }
     }, [componentKey, initial.records, form?.resetVersion])
 
     const { page, perPage, sort, direction, columns, records } = table
@@ -374,7 +513,7 @@ export function Table({
     function showInitial() {
         wanted.current = null
         setLoaded(null)
-        setFilters(emptyFilters)
+        setFilters(initial.appliedFilters ?? emptyFilters)
     }
 
     async function requestRecords(
@@ -382,9 +521,15 @@ export function Table({
         key?: string,
         reloading = false,
     ) {
-        if (request.current) return
+        const interrupted = refreshing.current
+        if (request.current) {
+            if (!interrupted || reloading) return
+            request.current.abort()
+            queued.current = false
+        }
         const controller = new AbortController()
         request.current = controller
+        refreshing.current = reloading && !form
         const { signal } = controller
         const finishSlotRead =
             key === undefined ? form?.beginSlotRead() : undefined
@@ -392,13 +537,25 @@ export function Table({
         let rejected = false
         const previous = wanted.current
         if (key === undefined) wanted.current = next
-        setStatus(key === undefined ? 'Loading records…' : 'Opening record…')
-        setError('')
+        if (!refreshing.current)
+            setStatus(
+                key === undefined ? 'Loading records…' : 'Opening record…',
+            )
+        setFilterErrors(undefined)
 
         try {
             const response =
                 key === undefined
-                    ? await read('getRecords', next, signal)
+                    ? await read(
+                          'getRecords',
+                          next,
+                          refreshing.current
+                              ? AbortSignal.any([
+                                    signal,
+                                    AbortSignal.timeout(15000),
+                                ])
+                              : signal,
+                      )
                     : await read('openRecord', { ...next, key }, signal)
             if (signal.aborted) return
             const { result } = response
@@ -410,8 +567,18 @@ export function Table({
             if (key === undefined) {
                 const page = result as TableProps
                 slot = page.emptyState?.[0]
+                const applied =
+                    page.appliedFilters ?? next.filters ?? emptyFilters
+                if (!queued.current)
+                    wanted.current = {
+                        ...next,
+                        page: page.page,
+                        filters: applied,
+                    }
+                setStale(undefined)
                 setLoaded(page)
-                setFilters(next.filters)
+                setFilters(applied)
+                if (!next.filters) setFilterResets((count) => count + 1)
             } else {
                 if (typeof result !== 'string' || !isSafeUrl(result))
                     throw new Error()
@@ -419,21 +586,60 @@ export function Table({
             }
         } catch (error) {
             if (signal.aborted) return
-            // The new render is current, so a reload falls back to it, and
-            // explains the fallback unless the server rejected the selection.
+            if (
+                (reloading || interrupted) &&
+                key === undefined &&
+                denied(error) &&
+                refuseRefresh
+            ) {
+                queued.current = false
+                refuseRefresh(componentKey)
+                return
+            }
+            if (
+                reloading &&
+                !form &&
+                !rejected &&
+                (!refused(error) ||
+                    (error instanceof MethodError && error.status >= 500))
+            ) {
+                setStale(next)
+                return
+            }
             if (reloading) showInitial()
-            else wanted.current = previous
-            if (!reloading || !(rejected || refused(error)))
-                setError(
-                    key === undefined
-                        ? 'Could not load records. Try again.'
-                        : 'Could not open this record. Try again.',
+            else {
+                wanted.current = previous
+                if (interrupted && previous) setStale(previous)
+            }
+            if (
+                !reloading &&
+                error instanceof MethodError &&
+                Object.keys(error.errors ?? {}).some((name) =>
+                    name.startsWith('arguments.filters.'),
                 )
+            ) {
+                setFilterErrors(error.errors)
+                return
+            }
+            if (!reloading || !(rejected || refused(error)))
+                sendNotification({
+                    title:
+                        key === undefined
+                            ? 'Could not load records. Try again.'
+                            : 'Could not open this record. Try again.',
+                    status: 'danger',
+                })
         } finally {
             finishSlotRead?.(slot)
             if (!signal.aborted) {
                 request.current = null
+                refreshing.current = false
                 setStatus('')
+                if (queued.current) {
+                    queued.current = false
+                    if (wanted.current)
+                        void requestRecords(wanted.current, undefined, true)
+                }
             }
         }
     }
@@ -519,29 +725,34 @@ export function Table({
         </tr>
     ))
 
+    const retryRead =
+        retry ?? (stale && (() => requestRecords(stale, undefined, true)))
+
     return (
         <div
             {...withAttributes(initial.extraAttributes, { className: 'fi-ta' })}
         >
             <div className="fi-ta-ctn">
-                {table.filters.length > 0 && (
+                {retryRead && <RefreshNotice retry={retryRead} />}
+                {(table.filters.length > 0 || table.filterForms) && (
                     <TableFilters
                         key={componentKey}
                         componentKey={componentKey}
                         schema={table.filters}
+                        forms={table.filterForms}
+                        drafts={table.filterDrafts}
+                        indicators={table.filterIndicators}
+                        errors={filterErrors}
                         applied={filters}
+                        resetVersion={filterResets}
                         loading={loading}
                         apply={(filters) => load({ filters })}
+                        reset={() => load({ filters: undefined })}
                     />
                 )}
                 <div className="fi-ta-table-loading-ctn" role="status">
                     {status && <span className="fi-sr-only">{status}</span>}
                 </div>
-                {error && (
-                    <div className="fi-ta-error" role="alert">
-                        {error}
-                    </div>
-                )}
                 <div className="fi-ta-content-ctn" aria-busy={loading}>
                     <table className="fi-ta-table" aria-label={componentKey}>
                         <thead>

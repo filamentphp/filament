@@ -122,11 +122,14 @@ test('a known failure permits correction but partial success stops the confirmed
     const dialog = page.getByRole('alertdialog')
     const confirm = dialog.getByRole('button', { name: 'Confirm' })
     await confirm.click()
-    await expect(dialog.getByRole('alert')).toHaveText('Order not saved.')
+    await expect(
+        page.getByRole('listitem', { name: 'Order not saved.' }),
+    ).toBeVisible()
+    await expect(confirm).toBeEnabled()
     await confirm.click()
-    await expect(dialog.getByRole('alert')).toHaveText(
-        'Order saved. Receipt not sent.',
-    )
+    await expect(
+        page.getByRole('listitem', { name: 'Order saved. Receipt not sent.' }),
+    ).toBeVisible()
     await expect(confirm).toBeDisabled()
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(trigger).toBeDisabled()
@@ -284,6 +287,99 @@ for (const { editor, response, warning, formOwned } of [
     })
 }
 
+test('a background action keeps its status outside a closed menu after remounting', async (context) => {
+    const page = await renderRepeater(context, (route) => route.fulfill({
+        json: route.request().postDataJSON().method === 'actionResult'
+            ? { result: { id: 'sync-1', outcome: 'failure' } }
+            : { result: null, outcome: 'accepted', requestId: 'sync-1' },
+    }), {
+        inForm: false,
+        component: {
+            type: 'conditional', props: {}, schema: [{
+                type: 'action-group', props: { label: 'More' }, schema: [{
+                    type: 'button', key: 'sync',
+                    props: { label: 'Sync', action: { method: 'action', writing: true } },
+                }],
+            }],
+        },
+    })
+    await page.getByRole('button', { name: 'More' }).press('Enter')
+    await page.getByRole('menuitem', { name: 'Sync' }).press('Enter')
+    const check = page.getByRole('button', { name: 'Check status' })
+    await expect(check).toBeVisible()
+    const toggle = page.getByRole('button', { name: 'Toggle content' })
+    await toggle.click()
+    await expect(check).toHaveCount(0)
+    await toggle.click()
+    await check.press('Enter')
+    await expect(page.getByRole('listitem', {name: 'Failed', includeHidden: true})).toBeVisible()
+})
+
+test('an uncommitted acceptance keeps its receipt to check', async (context) => {
+    const page = await renderRepeater(context, (route) => route.fulfill({
+        json: route.request().postDataJSON().method === 'actionResult'
+            ? { result: { id: 'sync-1', outcome: 'success' } }
+            : { result: null, outcome: 'unknown', message: 'The transaction has not committed yet. Check the result before continuing.', requestId: 'sync-1' },
+    }), {
+        inForm: false,
+        component: { type: 'button', key: 'sync', props: { label: 'Sync', action: { method: 'action', writing: true } } },
+    })
+    await page.getByRole('button', { name: 'Sync' }).click()
+    await expect(page.getByText('The transaction has not committed yet.')).toBeVisible()
+    await page.getByRole('button', { name: 'Check status' }).click()
+    await expect(page.getByRole('listitem', { name: 'Completed', includeHidden: true })).toBeVisible()
+})
+
+for (const modal of [false, true]) {
+    test(`checking accepted ${modal ? 'modal' : 'direct'} work never submits again`, async (context) => {
+        const action = modalButton('settings.sync', { label: 'Sync projects' })
+        if (modal) {
+            action.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [surfaceField()])
+        } else {
+            delete action.surfaces
+            delete action.props.surface
+            action.props.action = { method: 'action', writing: true }
+        }
+        action.props.successRedirectUrl = '#success'
+        const requests = []
+        const release = Promise.withResolvers()
+        context.after(() => release.resolve())
+        const accepted = { result: null, outcome: 'accepted', requestId: 'sync-1' }
+        const page = await renderRepeater(context, async (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            if (requests.length === 1) return route.fulfill({json: modal ? {result: accepted} : accepted})
+            await release.promise
+            if (requests.length === 2) return route.fulfill({status: 403})
+            return route.fulfill({json: {result: {id: 'sync-1', outcome: requests.length === 3 ? 'accepted' : 'partialSuccess'}}})
+        }, { state: {}, component: action })
+        const trigger = page.getByRole('button', { name: 'Sync projects' })
+        await trigger.click()
+        if (modal) await page.getByRole('button', { name: 'Apply' }).click()
+        const check = page.getByRole('button', {name: 'Check status'})
+        await expect(check).toBeVisible()
+        await expect(page.getByRole('listitem', {name: 'Accepted', includeHidden: true})).toBeVisible()
+        await expect(trigger).toBeDisabled()
+        await check.press('Enter')
+        await expect(page.getByRole('button', {name: 'Checking…'})).toBeDisabled()
+        release.resolve()
+        await expect(page.getByRole('listitem', {name: 'Unable to check the status', includeHidden: true})).toBeVisible()
+        await expect(check).toBeFocused()
+        await check.click()
+        await expect(page.getByRole('listitem', {name: 'Still processing', includeHidden: true})).toBeVisible()
+        await expect(check).toBeFocused()
+        await check.press('Enter')
+        await expect(page.getByRole('listitem', {name: 'Completed in part', includeHidden: true})).toBeVisible()
+        await expect(check).toHaveCount(0)
+        assert.equal(new URL(page.url()).hash, '')
+        assert.equal(requests.length, 4)
+        for (const request of requests.slice(1)) {
+            assert.equal(request.method, 'actionResult')
+            assert.deepEqual(request.arguments, {requestId: 'sync-1'})
+        }
+    })
+}
+
 for (const editor of [false, true]) {
     test(`a dropped ${editor ? 'modal' : 'direct'} retryable action response checks its receipt without repeating the write`, async (context) => {
         const action = editor
@@ -301,6 +397,8 @@ for (const editor of [false, true]) {
                 surfaceField(),
             ])
         action.props.retryable = true
+        action.props.successNotificationTitle = 'Order placed'
+        action.props.successRedirectUrl = '#placed'
         const calls = []
         const page = await renderRepeater(
             context,
@@ -331,6 +429,8 @@ for (const editor of [false, true]) {
                 .filter({ hasText: /The action completed\./ }),
         ).toBeVisible()
         await expect(submit).toBeDisabled()
+        await expect(page.locator('.fi-action-notification')).toHaveCount(0)
+        assert.equal(new URL(page.url()).hash, '')
         assert.deepEqual(
             calls.map(({ method }) => method),
             [editor ? 'applySurface' : 'action', 'actionResult'],
@@ -666,9 +766,11 @@ test('an action can retry a direct failure with confirmation after the draft cha
         name: 'Check availability',
         exact: true,
     })
-    const errors = page.getByRole('alert').filter({ hasText: /\S/ })
+    const errors = page
+        .getByRole('listitem')
+        .filter({ hasText: "aren't allowed" })
     await button.click()
-    await expect(errors).toContainText("aren't allowed")
+    await expect(errors).toBeVisible()
     await expect(button).toBeEnabled()
     await page.getByRole('textbox').fill('Private')
     await expect(button).toHaveAttribute('aria-haspopup', 'dialog')
@@ -680,7 +782,7 @@ test('an action can retry a direct failure with confirmation after the draft cha
     assert.equal(requests.length, 1)
     await dialog.getByRole('button', { name: 'Check' }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(errors).toHaveCount(0)
+    await expect(errors).toHaveCount(1)
     assert.equal(requests.length, 2)
     assert(
         requests.every(
@@ -784,8 +886,10 @@ test('standalone schema buttons preserve link semantics, accessible icon names, 
     ).toBeFocused()
     assert.equal(requests.length, 0)
     await dialog.getByRole('button', { name: 'Run', exact: true }).click()
-    await expect(dialog.getByRole('alert')).toContainText("aren't allowed")
-    await expect(dialog).not.toContainText('Internal secret')
+    await expect(
+        page.getByRole('listitem').filter({ hasText: "aren't allowed" }),
+    ).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('Internal secret')
     await dialog.getByRole('button', { name: 'Run', exact: true }).click()
     await expect(dialog).toHaveCount(0)
     await expect(trigger).toBeFocused()
@@ -843,6 +947,8 @@ test('a shortcut opens a confirmation and only success redirects', async (contex
                 json: {
                     result: 42,
                     outcome: ['halt', 'cancel'][calls.length - 1],
+                    message:
+                        calls.length === 1 ? 'Check your plan.' : undefined,
                 },
             })
         },
@@ -871,6 +977,7 @@ test('a shortcut opens a confirmation and only success redirects', async (contex
     const proceed = page.getByRole('button', { name: 'Proceed' })
     await trigger.press('Control+Shift+p')
     await proceed.click()
+    await expect(page.getByText('Check your plan.')).toBeVisible()
     await expect(proceed).toBeEnabled()
     assert.equal(new URL(page.url()).hash, '')
     await proceed.click()
@@ -907,16 +1014,40 @@ test('a repeat submitter retains selected values without leaking its arguments t
     })
     action.surfaces.modal.content = content
     action.props.arguments = { source: 'directory' }
+    action.props.successNotificationTitle = 'Fallback'
+    action.props.successRedirectUrl = '#fallback'
+    let halted = false
     const calls = []
     const page = await renderRepeater(
         context,
         (route) => {
             const { mount, request } = route.request().postDataJSON().arguments
+            if (!halted) {
+                halted = true
+                return route.fulfill({
+                    json: {
+                        result: {
+                            result: null,
+                            outcome: 'halt',
+                            message: 'Check your plan.',
+                        },
+                    },
+                })
+            }
             calls.push({ mount, state: request.state })
             return route.fulfill({
                 json: {
+                    notifications: [
+                        {
+                            title: `Invited ${request.state.name}`,
+                            status: 'success',
+                        },
+                    ],
                     result: {
                         result: null,
+                        actionSuccess: {
+                            redirectUrl: `#member-${calls.length}`,
+                        },
                         completion: { close: true },
                         submitted: {
                             state: request.state,
@@ -932,12 +1063,32 @@ test('a repeat submitter retains selected values without leaking its arguments t
     const name = page.getByLabel('Member name')
     await name.fill('Ada')
     await page.getByLabel('Role').fill('Editor')
-    await page.getByRole('button', { name: 'Repeat', exact: true }).click()
+    const repeat = page.getByRole('button', { name: 'Repeat', exact: true })
+    await repeat.click()
+    await expect(page.getByText('Check your plan.')).toBeVisible()
+    await expect(name).toHaveValue('Ada')
+    await expect(repeat).toBeFocused()
+    await expect(page.locator('.fi-no-notification')).toHaveCount(0)
+    await repeat.click()
     await expect(name).toHaveValue('')
+    await expect(name).toBeFocused()
+    await expect(page.getByText('Check your plan.')).toHaveCount(0)
     await expect(page.getByLabel('Role')).toHaveValue('Editor')
+    await expect(
+        page.getByRole('listitem', {
+            name: 'Invited Ada',
+            includeHidden: true,
+        }),
+    ).toBeVisible()
+    assert.equal(new URL(page.url()).hash, '')
     await name.fill('Grace')
     await page.getByRole('button', { name: 'Apply' }).click()
     await expect(name).toBeHidden()
+    await expect(page).toHaveURL(/#member-2$/)
+    await expect(
+        page.getByRole('listitem', { name: 'Invited Grace' }),
+    ).toBeVisible()
+    await expect(page.getByText('Fallback')).toHaveCount(0)
     assert.deepEqual(calls, [
         {
             mount: { source: 'directory', repeat: true },
@@ -948,6 +1099,94 @@ test('a repeat submitter retains selected values without leaking its arguments t
             state: { name: 'Grace', role: 'Editor' },
         },
     ])
+})
+
+test('a page form applies `actionSuccess` to the next draft without overwriting newer edits', async (context) => {
+    const field = surfaceField('settings')
+    const schema = [
+        {
+            ...field,
+            key: 'settings.reference',
+            props: {
+                ...field.props,
+                name: 'reference',
+                label: 'Reference',
+                readOnly: true,
+            },
+        },
+        field,
+        {
+            ...field,
+            key: 'settings.role',
+            props: { ...field.props, name: 'role', label: 'Role' },
+        },
+        {
+            ...field,
+            key: 'settings.pin',
+            props: { name: 'pin', label: 'PIN', type: 'password' },
+        },
+        {
+            type: 'button',
+            key: 'settings.repeat',
+            props: { label: 'Repeat', submit: true, resetFormAfterSubmit: [] },
+        },
+    ]
+    const release = Promise.withResolvers()
+    const calls = []
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const { state } = route.request().postDataJSON()
+            calls.push(state)
+            await release.promise
+            return route.fulfill({
+                json: {
+                    notifications: [
+                        { title: `Created ${state.name}`, status: 'success' },
+                    ],
+                    result: { actionSuccess: { redirectUrl: '#ignored' } },
+                    submitted: { state, schema },
+                    actionSuccess: {
+                        redirectUrl: `#member-${calls.length}`,
+                        preserve: {
+                            name: 'Suggested name',
+                            role: 'Editor',
+                            ['__proto__']: { polluted: true },
+                            constructor: 'unknown',
+                        },
+                    },
+                },
+            })
+        },
+        { component: schema, state: { name: '', role: 'Reader', pin: '' } },
+    )
+    const name = page.getByLabel('Member name')
+    await name.fill('Ada')
+    await page.getByLabel('PIN').fill('1234')
+    await page.getByRole('button', { name: 'Repeat', exact: true }).click()
+    await expect.poll(() => calls.length).toBe(1)
+    await name.fill('Grace')
+    await page.getByLabel('Role').focus()
+    release.resolve()
+    await expect(
+        page.getByRole('listitem', { name: 'Created Ada' }),
+    ).toBeVisible()
+    await expect(page.getByLabel('Role')).toBeFocused()
+    await expect(name).toHaveValue('Grace')
+    await expect(page.getByLabel('Role')).toHaveValue('Editor')
+    await expect(page.getByLabel('PIN')).toHaveValue('')
+    assert.equal(new URL(page.url()).hash, '')
+    await page.getByRole('button', { name: 'Repeat', exact: true }).click()
+    await expect(name).toHaveValue('Suggested name')
+    await expect(name).toBeFocused()
+    assert.deepEqual(calls[1], { name: 'Grace', role: 'Editor', pin: '' })
+    await name.fill('Linus')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page).toHaveURL(/#member-3$/)
+    await expect(
+        page.getByRole('listitem', { name: 'Created Linus' }),
+    ).toHaveCount(1)
+    await expect(name).toHaveValue('Linus')
 })
 
 for (const repeat of [true, false]) {
@@ -963,12 +1202,18 @@ for (const repeat of [true, false]) {
             (route) =>
                 route.fulfill({
                     json: {
+                        notifications: repeat
+                            ? undefined
+                            : [{ title: 'Invited Ada', status: 'success' }],
                         schema: [
                             surfaceField('settings'),
                             reviewAction('settings.review'),
                         ],
                         result: {
                             result: 42,
+                            actionSuccess: repeat
+                                ? undefined
+                                : { redirectUrl: '#member-42' },
                             replacement: { action: 'review' },
                             submitted: {
                                 state: { name: 'Ada' },
@@ -990,7 +1235,7 @@ for (const repeat of [true, false]) {
         await expect(page.getByRole('alertdialog')).toHaveCount(repeat ? 0 : 1)
         await expect(
             page.getByRole('listitem', {
-                name: 'Invitation prepared',
+                name: repeat ? 'Invitation prepared' : 'Invited Ada',
                 includeHidden: true,
             }),
         ).toBeVisible()
@@ -1023,7 +1268,7 @@ test('a confirmed submit action in a page form submits the enclosing draft with 
                 props: {
                     state: { name: 'Ada' },
                     submitActionLabel: null,
-                    successMessage: 'Saved.',
+                    successNotification: { title: 'Saved' },
                 },
                 schema: [
                     field,
@@ -1052,7 +1297,11 @@ test('a confirmed submit action in a page form submits the enclosing draft with 
     ).toBeVisible()
     assert.deepEqual(calls, [])
     await page.getByRole('button', { name: 'Proceed' }).click()
-    await expect(page.getByRole('status')).toHaveText('Saved.')
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText(['Saved'])
     assert.equal(calls.length, 1)
     assert.equal(calls[0].component, 'settings')
     assert.equal(calls[0].method, 'submit')
@@ -1075,6 +1324,9 @@ for (const defaultFooter of [true, false]) {
                 },
             },
         )
+        // The action reports applying its form, so the form's own popup stays closed.
+        content.schema[0].props.successNotification = { title: 'Saved' }
+        editor.props.successNotificationTitle = 'Published'
         editor.surfaces.modal.defaultFooter = defaultFooter
         editor.surfaces.modal.content = content
         const calls = []
@@ -1108,6 +1360,11 @@ for (const defaultFooter of [true, false]) {
         await confirmation.getByRole('button', { name: 'Proceed' }).click()
         await expect(page.getByRole('button', { name: 'Edit' })).toBeFocused()
         assert.deepEqual(calls, [{ publish: true }])
+        await expect(
+            page
+                .getByRole('region', { name: 'Notifications' })
+                .getByRole('listitem'),
+        ).toHaveText(['Published'])
     })
 }
 
@@ -1267,9 +1524,9 @@ test('parent validation blocks direct and modal actions and preserves the editor
     await page.getByRole('button', { name: 'Review' }).click()
     const confirmation = page.getByRole('alertdialog')
     await confirmation.getByRole('button', { name: 'Proceed' }).click()
-    await expect(confirmation.getByRole('alert')).toContainText(
-        'surrounding form',
-    )
+    await expect(
+        page.getByRole('listitem').filter({ hasText: 'surrounding form' }),
+    ).toBeVisible()
     await confirmation.getByRole('button', { name: 'Cancel' }).click()
     await page.getByRole('textbox').fill('Team')
     await page.getByRole('button', { name: 'Publish' }).click()
@@ -1698,8 +1955,12 @@ test('confirmation schemas support nested modals and confirmed custom footer but
     await inner
         .getByRole('button', { name: 'Archive now', exact: true })
         .click()
-    await expect(inner.getByRole('alert')).toContainText("aren't allowed")
-    await expect(inner).not.toContainText('Private server details')
+    await expect(
+        page.getByRole('listitem').filter({ hasText: "aren't allowed" }),
+    ).toBeVisible()
+    await expect(page.locator('body')).not.toContainText(
+        'Private server details',
+    )
     await inner
         .getByRole('button', { name: 'Archive now', exact: true })
         .click()
@@ -2123,6 +2384,30 @@ for (const cancelParentActions of [false, true]) {
     })
 }
 
+test('a triggerless replacement keeps its background status outside the menu', async (context) => {
+    const page = await renderRepeater(context, (route) => {
+        const {component, method} = route.request().postDataJSON()
+        if (component === 'settings.start') return route.fulfill({json: {result: null, replacement: {action: 'review'}}})
+        if (method === 'actionResult') return route.fulfill({json: {result: {id: 'publish-1', outcome: 'success'}}})
+        return route.fulfill({json: {result: null, outcome: 'accepted', requestId: 'publish-1'}})
+    }, {
+        inForm: false,
+        component: {
+            type: 'action-group',
+            props: {label: 'Drafts'},
+            schema: [
+                {type: 'button', key: 'settings.start', props: {label: 'Start', action: {method: 'action', writing: true}}},
+                reviewAction('settings.review'),
+            ],
+        },
+    })
+    await page.getByRole('button', {name: 'Drafts'}).click()
+    await page.getByRole('menuitem', {name: 'Start'}).click()
+    await page.getByRole('button', {name: 'Publish'}).click()
+    await page.getByRole('button', {name: 'Check status'}).click()
+    await expect(page.getByRole('listitem', {name: 'Completed', includeHidden: true})).toBeVisible()
+})
+
 test('a direct replacement uses the current row and never runs an unavailable destination', async (context) => {
     const calls = []
     const members = repeater(['ada', 'grace'])
@@ -2220,8 +2505,9 @@ test('a successful footer delete cancels the dirty editor without submitting it,
     await button('Delete').click()
     await button('Delete member').click()
     await expect(
-        page.getByRole('alertdialog').getByRole('alert'),
-    ).toContainText("aren't allowed")
+        page.getByRole('listitem').filter({ hasText: "aren't allowed" }),
+    ).toBeVisible()
+    await expect(page.getByRole('alertdialog')).toBeVisible()
     await button('Delete member').click()
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -2766,9 +3052,11 @@ for (const operation of ['submit', 'close']) {
         await child
             .getByRole('button', { name: 'Finish now', exact: true })
             .click()
-        await expect(child.getByRole('alert')).toContainText(
-            'Wait for the current change to finish.',
-        )
+        await expect(
+            page.getByRole('listitem', {
+                name: 'Wait for the current change to finish.',
+            }),
+        ).toBeVisible()
         assert.equal(requests.length, 1)
         release.resolve()
         await expect(

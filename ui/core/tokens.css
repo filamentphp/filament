@@ -245,6 +245,7 @@
 
 :where(
     .fi-action-group-menu,
+    .fi-panel-menu,
     .fi-modal,
     .fi-simple-main,
     .fi-ta-ctn,

@@ -754,7 +754,11 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
     await expect(names).toHaveCount(2)
     assert.deepEqual(requests, [])
     await button('Save').click()
-    await expect(page.getByText('Saved.')).toBeVisible()
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText(['Saved'])
     const [first, second] = requests[0].state.members
     assert.notEqual(first, second)
     assert.deepEqual(requests, [
@@ -1467,7 +1471,7 @@ test('`RepeaterField` does not delete the member who inherited a queued deleteâ€
     saving.resolve()
     await expect(remove).toBeEnabled()
     assert.equal(requests.length, 1)
-    await expect(page.getByRole('alert')).not.toBeEmpty()
+    await expect(page.getByRole('main').getByRole('alert')).not.toBeEmpty()
     await remove.click()
     await expect.poll(() => requests.length).toBe(2)
     assert.equal(requests[1].arguments.item, '0')
@@ -2659,12 +2663,19 @@ for (const outcome of ['no-op', 'failure']) {
             await expect(add).toBeEnabled()
             await expect(add).toBeFocused()
             await expect(page.getByRole('textbox')).toHaveCount(1)
-            await expect(page.getByRole('alert')).not.toBeEmpty()
+            // The form reports its failed write, and the action reports a no-op.
+            const failure =
+                outcome === 'failure'
+                    ? page.locator('.fi-fo-actions-error')
+                    : page
+                          .getByRole('listitem')
+                          .filter({ hasText: 'could not be applied' })
+            await expect(failure).not.toBeEmpty()
             const save = page.getByRole('button', { name: 'Save', exact: true })
             await save.click()
             await expect(page.getByRole('textbox')).toHaveCount(2)
             await expect(save).toBeFocused()
-            await expect(page.getByRole('alert')).toBeEmpty()
+            if (outcome === 'failure') await expect(failure).toBeEmpty()
             await add.click()
             await expect(page.getByRole('textbox')).toHaveCount(3)
             await expect(page.getByRole('textbox').nth(2)).toHaveValue('Linus')
@@ -2866,7 +2877,9 @@ test('delete confirmation opens and dismisses locally, retains draft expressions
     await expect(dialog).toBeVisible()
     assert.equal(requests.length, 1)
     release.resolve()
-    await expect(dialog.getByRole('alert')).toContainText("aren't allowed")
+    await expect(
+        page.getByRole('listitem').filter({ hasText: "aren't allowed" }),
+    ).toBeVisible()
     await expect(confirm).not.toHaveAttribute('aria-busy', 'true')
     await confirm.click()
     await expect(dialog).toHaveCount(0)

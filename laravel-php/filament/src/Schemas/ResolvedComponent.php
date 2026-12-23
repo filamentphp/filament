@@ -21,6 +21,11 @@ class ResolvedComponent
 {
     public ?SubjectScope $subject = null;
 
+    /** @var list<string> | false | null */
+    public array | false | null $displayPaths = false;
+
+    public ?bool $displayHidden = null;
+
     /** @var EntryScope | null */
     public ?array $entryScope = null;
 

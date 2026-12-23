@@ -5,6 +5,8 @@ mod api;
 #[cfg(feature = "database")]
 mod attribute;
 mod attribute_name;
+#[cfg(feature = "database")]
+mod display;
 pub mod filters;
 #[cfg(feature = "database")]
 pub mod pages;
@@ -20,7 +22,7 @@ use std::{
     future::IntoFuture,
     marker::PhantomData,
     pin::Pin,
-    sync::{Arc, OnceLock},
+    sync::{Arc, OnceLock, Weak},
 };
 
 use laravel::url::RouteParam;
@@ -40,17 +42,19 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 #[cfg(feature = "database")]
-use crate::actions::{Action, Actions, RegisteredAction};
+use crate::actions::{Action, Actions, Placement, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::forms::BoxFuture;
 #[cfg(feature = "database")]
 use crate::models::{TenantOwnership, TenantScope};
 #[cfg(feature = "database")]
-use crate::panel::Public;
-#[cfg(feature = "database")]
 use crate::panel::auth::PanelUser;
 #[cfg(feature = "database")]
 use crate::panel::tenancy::Verified;
+#[cfg(feature = "database")]
+use crate::panel::{Public, Settings};
+#[cfg(feature = "database")]
+use crate::realtime::{ListSubscription, Realtime};
 #[cfg(feature = "database")]
 use crate::subject::Instance;
 use crate::tables::Direction;
@@ -66,7 +70,11 @@ pub(crate) use api::{MEDIA_TYPE, open_api, valid_segment};
 use attribute::SelectedField;
 #[cfg(feature = "database")]
 pub use attribute::{Attribute, AttributeGroup, Attributes};
-pub use attribute_name::{AttributeName, IntoAttributeNames};
+pub use attribute_name::{AttributeName, IntoAttributeNames, IntoRequirements};
+#[cfg(feature = "database")]
+pub use display::IntoRelationships;
+#[cfg(feature = "database")]
+pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource};
 #[cfg(feature = "database")]
 pub(crate) use record_list::ListSource;
 #[cfg(feature = "database")]
@@ -202,17 +210,22 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
 /// A model query, reads and actions for callers with verified application access `A`.
 #[cfg(feature = "database")]
 pub struct Resource<M: Model, A> {
-    identity: Arc<()>,
+    pub(crate) identity: Arc<()>,
     pub(crate) slug: String,
     pages: pages::Pages<M, A>,
     query: fn() -> Builder<M>,
     is_scoped_to_tenant: bool,
     tenant_relationship: Option<String>,
-    requires_tenant: OnceLock<bool>,
+    tenant_registration: OnceLock<Option<Weak<Self>>>,
     scopes: Vec<Scope<M, A>>,
+    form: Schema,
+    create: Option<AuthorizeResource<A>>,
+    placements: BTreeMap<String, Placement<Self>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
+    delete: Option<AuthorizeRecord<M, A>>,
     attributes: Option<Attributes<A>>,
+    relationships: Option<Rule<A, display::Relationships<M>>>,
     table: Option<(Arc<Table<A>>, ConfigureTable<A>)>,
     embedded_table: Option<EmbeddedTable<M, A>>,
     table_access: Option<ResolveAccess<A>>,
@@ -238,11 +251,16 @@ impl<M: Model, A> Resource<M, A> {
             query,
             is_scoped_to_tenant: true,
             tenant_relationship: None,
-            requires_tenant: OnceLock::new(),
+            tenant_registration: OnceLock::new(),
             scopes: Vec::new(),
+            form: Schema::default(),
+            create: None,
+            placements: BTreeMap::new(),
             view_any: None,
             view: None,
+            delete: None,
             attributes: None,
+            relationships: None,
             table: None,
             embedded_table: None,
             table_access: None,
@@ -308,6 +326,60 @@ impl<M: Model, A> Resource<M, A> {
             Box::pin(authorize.check(Some(access), ()))
         }));
         self
+    }
+
+    /// Sets the default schema for record forms.
+    #[must_use]
+    pub fn form(mut self, schema: impl Into<Schema>) -> Self {
+        self.form = schema.into();
+        self
+    }
+
+    /// Returns the resource's default form schema.
+    #[must_use]
+    pub fn get_form(&self) -> Schema {
+        self.form.clone()
+    }
+
+    /// Checks the create policy in addition to resource access.
+    #[must_use]
+    pub fn authorize_create_using<Marker: 'static>(
+        mut self,
+        authorize: impl Ability<A, (), Marker> + 'static,
+    ) -> Self {
+        self.create = Some(Box::new(move |access| {
+            Box::pin(authorize.check(Some(access), ()))
+        }));
+        self
+    }
+
+    /// Returns the create decision, allowing creation if no create policy is configured.
+    ///
+    /// # Errors
+    /// Returns the policy error if it could not decide.
+    pub async fn create_authorization_response(&self, access: &A) -> laravel::Result<Access> {
+        match &self.create {
+            Some(authorize) => authorize(access).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the create policy allows this caller.
+    ///
+    /// # Errors
+    /// Returns the policy error if it could not decide.
+    pub async fn can_create(&self, access: &A) -> laravel::Result<bool> {
+        Ok(self.create_authorization_response(access).await?.allowed())
+    }
+
+    /// Enforces the create policy.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_create(&self, access: &A) -> laravel::Result<()> {
+        self.create_authorization_response(access)
+            .await?
+            .authorize()
     }
 
     /// Checks a policy method for each lookup by key. This does not filter lists.
@@ -386,6 +458,54 @@ impl<M: Model, A> Resource<M, A> {
     /// Returns the original denial or policy error.
     pub async fn authorize_view(&self, access: &A, record: &M) -> laravel::Result<()> {
         self.view_authorization_response(access, record)
+            .await?
+            .authorize()
+    }
+
+    /// Checks a policy method before deleting a record.
+    #[must_use]
+    pub fn authorize_delete_using<Marker: 'static>(
+        mut self,
+        authorize: impl for<'a> Ability<A, &'a M, Marker> + 'static,
+    ) -> Self {
+        self.delete = Some(Box::new(move |access, model| {
+            Box::pin(authorize.check(Some(access), model))
+        }));
+        self
+    }
+
+    /// Returns the delete decision, allowing deletion if no policy was configured.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn delete_authorization_response(
+        &self,
+        access: &A,
+        record: &M,
+    ) -> laravel::Result<Access> {
+        match &self.delete {
+            Some(authorize) => authorize(access, record).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the delete policy allows the caller to delete this record.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn can_delete(&self, access: &A, record: &M) -> laravel::Result<bool> {
+        Ok(self
+            .delete_authorization_response(access, record)
+            .await?
+            .allowed())
+    }
+
+    /// Enforces the delete policy independently of resource access.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_delete(&self, access: &A, record: &M) -> laravel::Result<()> {
+        self.delete_authorization_response(access, record)
             .await?
             .authorize()
     }
@@ -515,13 +635,47 @@ impl<M: Model, A> Resource<M, A> {
         table.named = list.map(|name| Arc::clone(&self.lists[name]));
         table.default_list.clone_from(&self.list);
         table.access = Some(access);
+        let slug = self.slug.clone();
+        let channel_slug = slug.clone();
+        table.component.list_subscription = Some(Arc::new(ListSubscription {
+            authorize: (move |context: Context| {
+                let slug = slug.clone();
+                async move {
+                    let resource = context.panel.resource::<M, A>(&slug)?;
+                    let caller = access(&context).await?;
+                    resource.authorize_view_any(&caller).await
+                }
+            })
+            .into(),
+            channel: (move |context: Context| {
+                let slug = channel_slug.clone();
+                async move { Realtime::list_channel::<M>(&context, &slug).await }
+            })
+            .into(),
+        }));
         table.read_resource::<M>(self.slug.clone(), list.map(str::to_owned))
     }
 
-    fn readable_attributes(&self) -> Option<&Attributes<A>> {
-        self.attributes
-            .as_ref()
-            .or_else(|| self.table.as_ref().map(|(table, _)| &table.attributes))
+    fn readable_attributes(&self) -> (Option<&Attributes<A>>, Option<&Table<A>>) {
+        let table = self.table.as_ref().map(|(table, _)| table.as_ref());
+        (
+            self.attributes
+                .as_ref()
+                .or_else(|| table.map(|table| &table.attributes)),
+            table,
+        )
+    }
+
+    pub(crate) fn readable_names(&self, access: &A, model: &M) -> laravel::Result<Vec<String>>
+    where
+        M: Serialize,
+    {
+        let attributes = Attributes::selected(self.readable_attributes(), access, None, |_| false)?;
+        Ok(project(model, &attributes.fields)?
+            .attributes
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect())
     }
 
     /// Configures the default list, whose settings named lists inherit.
@@ -616,6 +770,13 @@ impl<M: Model, A> Resource<M, A> {
     #[must_use]
     pub fn actions<const N: usize>(mut self, actions: [&dyn RegisteredAction<Self>; N]) -> Self {
         self.actions = Actions::new(actions);
+        self.placements = actions
+            .into_iter()
+            .filter_map(|action| {
+                let place = action.placement()?;
+                Some((action.definition().name().to_owned(), place))
+            })
+            .collect();
         self
     }
 
@@ -624,6 +785,9 @@ impl<M: Model, A> Resource<M, A> {
     /// # Errors
     /// Returns an error if the name is not registered.
     pub fn action(&self, name: &str) -> laravel::Result<Action> {
+        if let Some(place) = self.placements.get(name) {
+            return place(self);
+        }
         self.actions.get(name)
     }
 
@@ -647,24 +811,34 @@ impl<M: Model, A> Resource<M, A> {
         &self,
         access: &A,
         key: M::Key,
-        required: bool,
+        action: &Action,
         identifier: Option<&str>,
         run: impl AsyncFnOnce(M) -> laravel::Result<R>,
     ) -> laravel::Result<R> {
-        if !required && identifier.is_none() {
+        if !action.requires_record_lock && !action.requires_read_identifier && identifier.is_none()
+        {
             let query = self.scoped(access, Some(&key))?;
             return run(query.find_or_fail(key).await?).await;
         }
-        self.action_transaction(access, key, required, identifier, None, run)
-            .await
+        self.action_transaction(
+            access,
+            key,
+            RecordCheck {
+                required: action.requires_read_identifier,
+                identifier,
+                lock: action.requires_record_lock,
+            },
+            None,
+            run,
+        )
+        .await
     }
 
     pub(crate) async fn action_transaction<R>(
         &self,
         access: &A,
         key: M::Key,
-        required: bool,
-        identifier: Option<&str>,
+        read: RecordCheck<'_>,
         selection: Option<Builder<M>>,
         run: impl AsyncFnOnce(M) -> laravel::Result<R>,
     ) -> laravel::Result<R> {
@@ -673,7 +847,7 @@ impl<M: Model, A> Resource<M, A> {
             Some(query) => query,
             None => self.scoped(access, Some(&key))?,
         };
-        // Laravel 0.4 exposes the effective connection on hydrated models, not builders.
+        // Laravel exposes the effective connection on hydrated models, not builders.
         // Use this lookup only to locate the writer. Run on a fresh read inside the transaction.
         let source = query
             .clone()
@@ -693,8 +867,8 @@ impl<M: Model, A> Resource<M, A> {
         connection
             .transaction(async |_| {
                 let query = query.connection(connection.name());
-                let check = required || identifier.is_some();
-                let query = if bulk || check {
+                let check = read.required || read.identifier.is_some();
+                let query = if bulk || read.lock || check {
                     query.lock_for_update()
                 } else {
                     query
@@ -704,7 +878,7 @@ impl<M: Model, A> Resource<M, A> {
                     return run(model).await;
                 }
                 let Some((identifier, payload)) =
-                    identifier.zip(self.read_binding(access, &model)?)
+                    read.identifier.zip(self.read_binding(access, &model)?)
                 else {
                     return Err(laravel::Error::new(409, crate::actions::StaleRecord));
                 };
@@ -717,8 +891,12 @@ impl<M: Model, A> Resource<M, A> {
             .await
     }
 
+    pub(crate) fn tenant_resource(&self) -> Option<&Weak<Self>> {
+        self.tenant_registration.get()?.as_ref()
+    }
+
     pub(crate) fn tenant_ownership(&self) -> laravel::Result<Option<TenantOwnership<M>>> {
-        if self.requires_tenant.get() == Some(&true) {
+        if self.tenant_resource().is_some() {
             let verified = Verified::current().or_abort(403)?;
             if !verified
                 .panel
@@ -762,6 +940,13 @@ impl<M: Model, A> Resource<M, A> {
 }
 
 #[cfg(feature = "database")]
+pub(crate) struct RecordCheck<'a> {
+    pub(crate) required: bool,
+    pub(crate) identifier: Option<&'a str>,
+    pub(crate) lock: bool,
+}
+
+#[cfg(feature = "database")]
 impl<M: Model, A> fmt::Debug for Resource<M, A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
@@ -769,6 +954,17 @@ impl<M: Model, A> fmt::Debug for Resource<M, A> {
             .field("slug", &self.slug)
             .field("model", &M::META.name)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "database")]
+impl Context {
+    /// Looks up a resource on the current panel.
+    ///
+    /// # Errors
+    /// Returns an error if the slug isn't registered or either type differs.
+    pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
+        self.panel.resource(slug)
     }
 }
 
@@ -784,6 +980,7 @@ pub struct RegisteredResource<Tenant = Public> {
 #[derive(Clone, Debug)]
 pub(crate) struct Registration {
     pub(crate) slug: String,
+    pub(crate) register_list: fn(&Realtime, &Settings, &str),
     pub(crate) pages: Vec<Arc<Page>>,
     pub(crate) panels: pages::Panels,
     pub(crate) definition: Arc<dyn api::Definition>,
@@ -796,13 +993,30 @@ impl<T> RegisteredResource<T> {
     fn new<M: Model, A: 'static>(resource: Arc<Resource<M, A>>, scope: Option<Instance>) -> Self {
         // A shared action can capture this same Arc before the panel registers it.
         assert_eq!(
-            *resource.requires_tenant.get_or_init(|| scope.is_some()),
+            resource
+                .tenant_registration
+                .get_or_init(|| scope.as_ref().map(|_| Arc::downgrade(&resource)))
+                .is_some(),
             scope.is_some(),
             "use separate resources for tenant-scoped and non-tenant panels"
         );
         Self {
             registration: Registration {
                 slug: resource.slug.clone(),
+                register_list: |realtime, panel, slug| {
+                    let resource = panel.resource::<M, A>(slug).expect("registered resource");
+                    let column = if resource.tenant_resource().is_some() {
+                        let Ok(column) =
+                            panel.list_column::<M>(resource.tenant_relationship.as_deref())
+                        else {
+                            return;
+                        };
+                        Some(column)
+                    } else {
+                        None
+                    };
+                    realtime.register_list::<M>(&panel.id, slug, column);
+                },
                 pages: resource.register_pages(),
                 panels: Arc::clone(&resource.pages.panels),
                 is_scoped_to_tenant: resource.is_scoped_to_tenant,
@@ -874,22 +1088,13 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
 
     fn into_future(self) -> Self::IntoFuture {
         Box::pin(async move {
-            if !self.resource.can_view_any(self.access).await? {
-                return Ok(None);
-            }
-
-            let query = self.resource.scoped(self.access, Some(&self.key))?;
-            let query = if self.use_write_connection {
-                query.use_write_connection()
-            } else {
-                query
-            };
-            let Some(model) = query.find(self.key).await? else {
+            let Some(model) = self
+                .resource
+                .find_viewable(self.access, self.key, self.use_write_connection)
+                .await?
+            else {
                 return Ok(None);
             };
-            if !self.resource.can_view(self.access, &model).await? {
-                return Ok(None);
-            }
 
             let attributes = Attributes::selected(
                 self.resource.readable_attributes(),
@@ -965,7 +1170,7 @@ fn project<M: Model + Serialize>(
 }
 
 #[cfg(feature = "database")]
-fn attribute_value(value: DatabaseValue<'_>) -> laravel::Result<Value> {
+pub(crate) fn attribute_value(value: DatabaseValue<'_>) -> laravel::Result<Value> {
     Ok(match value {
         DatabaseValue::Boolean(value) => serde_json::to_value(value)?,
         DatabaseValue::SmallInteger(value) => serde_json::to_value(value)?,

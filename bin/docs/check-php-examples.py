@@ -29,6 +29,17 @@ for path in files(["laravel-php"]):
         if path == rating.path and source.startswith("public function validate("):
             source = rating.source.rstrip().removesuffix("}") + source + "}\n"
             contextual.append(example)
+        elif path.parent.name == "11-testing":
+            # Pest binds the test closure to the application's Laravel test case.
+            imports = re.match(r"(?:use [^;]+;\s*)*", source).group()
+            body = source[len(imports):]
+            if body.startswith("it("):
+                original = directory / "pest.php"
+                original.write_text("<?php\n" + source)
+                run(["php", "-l", original], repository, {original.name: example})
+                body = re.fullmatch(r"it\(.*?, function \(\): void \{\n(.*)\n\}\);\s*", body, re.S).group(1)
+            source = imports + r"abstract class Example extends \Illuminate\Foundation\Testing\TestCase" + "\n{\n    public function example(): void\n    {\n" + body + "\n    }\n}\n"
+            contextual.append(example)
         elif path.parent.name == "08-resources" and re.search(r"^(public|protected) function ", source, re.M):
             imports, method = source.split("\n\n", 1)
             source = imports + "\n\nclass ProjectResource extends \\Filament\\Resources\\Resource\n{\n" + method + "}\n"

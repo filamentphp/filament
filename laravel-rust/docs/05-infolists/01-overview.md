@@ -69,6 +69,64 @@ A slot adds its name to the path. A form starts fresh, even inside a section, so
 
 `inline_label(false)` overrides an inherited `true`. `without_subject()` clears the subject.
 
+## Reading a resource record
+
+Use `get_record_subject()` to share one authorized lookup across the entries in a schema. Declare [relationships](../tables/overview#displaying-data-from-relationships) on the resource and include the paths you need in its readable attributes:
+
+```rust
+use filament::Schema;
+use filament::infolists::TextEntry;
+use filament::resources::{Attribute, Resource};
+
+use crate::models::{Project, User};
+
+fn projects() -> Resource<Project, User> {
+    Resource::new(Project::query)
+        .relationships([Project::organization])
+        .attributes([
+            Attribute::new(Project::name),
+            Attribute::new(Project::budget),
+            Attribute::new("organization.slug"),
+        ])
+}
+
+fn details(projects: &Resource<Project, User>, id: u64) -> Schema {
+    Schema::new([
+        TextEntry::new("name"),
+        TextEntry::new("organization.slug"),
+    ])
+        .subject(projects.get_record_subject(id))
+}
+```
+
+Register the resource on the page's panel. A missing or unauthorized record returns a 404. For [verified middleware access](../resources/overview#reading-records-with-a-verified-membership), use `get_record_subject_from_extension()` instead.
+
+The first rendered entry that needs the record loads it. Fixed values and entries reading form state don't load the record unless you request attributes with `requires()`. Entries inside a lazy schema wait until that schema loads.
+
+### Loading attributes for a calculation
+
+Use `requires()` to select the readable attributes a calculation needs. Read them as JSON through `context.subject::<Value>()`:
+
+```rust
+use filament::Context;
+use filament::infolists::TextEntry;
+use serde_json::{Value, json};
+
+use crate::models::Project;
+
+TextEntry::new("funded")
+    .requires([Project::budget])
+    .state(|context: Context| async move {
+        let project = context.subject::<Value>()?;
+
+        Ok(json!(project.and_then(|record| record["budget"].as_i64()).map(|budget| budget > 0)))
+    })
+```
+
+<DynamicSetting language="rust" methods="requires()" expressions="none" />
+
+Without `requires()`, a state callback receives all readable attributes. Use `without_requires()` to restore that behavior.
+
 ## Setting defaults and placeholders
 
 `state()` sets an entry's value instead of looking it up, without writing to the form. `default()` sets it when the state is missing or blank, and `placeholder()` displays text when there's still no value:

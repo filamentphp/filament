@@ -151,9 +151,9 @@ The browser can change or omit any argument. Validate them separately from form 
 
 ### Sending notifications and redirecting
 
-Use `success_notification_title()` or `failure_notification_title()` to display a notification after the action runs.
+Use `success_notification_title()` or `failure_notification_title()` to display a notification after the action runs. To add a body or change its appearance, [pass a notification](../notifications/overview#customizing-action-feedback).
 
-To redirect instead, pass a trusted URL to `success_redirect_url()` or `failure_redirect_url()`. Validation errors leave the form open for corrections.
+To redirect with or without a notification, pass a trusted URL to `success_redirect_url()` or `failure_redirect_url()`. Validation errors leave the form open for corrections.
 
 <DynamicSetting language="rust" methods="success_notification_title() failure_notification_title() success_redirect_url() failure_redirect_url()" expressions="browser" />
 
@@ -194,7 +194,7 @@ Action::new("preview")
 
 ### Rate limiting actions
 
-Pass a trusted cache key and a Laravel `Limit` to `rate_limit()`. Include the authenticated user's ID in the key for a per-user limit.
+Pass a trusted cache key and a Laravel `Limit` to `rate_limit()`. Include the authenticated user's ID in the key for a per-user limit. For guests, include `context.request().ip_network()`, which counts an IPv6 `/64` network as one address, as in Laravel's own rate limits.
 
 ### Running code before or after an action
 
@@ -264,7 +264,7 @@ where
 
 Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `before()`, the handler and `after()`. Call `context.success()` to clear an earlier report.
 
-If a callback returns `Err`, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
+If a callback returns `Err`, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message in a [notification](../notifications/overview) and skips draft changes, configured notifications, redirects and action replacements.
 
 If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 
@@ -649,7 +649,7 @@ Use `select_records()` to choose records by key across pages. To select every ma
 
 ```rust
 use filament::actions::Action;
-use filament::resources::filters::Filter;
+use filament::resources::filters::TextFilter;
 use filament::resources::{Attribute, RecordList, Resource};
 
 use crate::models::{Project, User};
@@ -670,7 +670,7 @@ let projects = Resource::new(Project::query)
     })
     .attributes([Attribute::new(Project::status)])
     .list(RecordList::new()
-        .filters([Filter::new(Project::status)]))
+        .filters([TextFilter::new(Project::status)]))
     .actions([&archive]);
 
 let archive_projects = async |user: &User| {
@@ -734,6 +734,102 @@ let sync_products = async |user: &User| sync.run(&panel, user).await;
 For a handler that accepts input, use `sync.run(&panel, user, input).await?`. If you register `sync` on a resource instead, pass an `Arc` of that resource to `sync.for_user(&projects)?`. Both placements use the signed-in user and keep the result on the server.
 
 Each call to `actions()` replaces the previous registration. Use unique, nonblank names. A button bound to a panel handler only runs on panels where that handler is still registered.
+
+## Starting background work
+
+Use `Action::accept()` inside a registered resource handler to return a receipt while a Laravel job finishes the work. Run the [receipt migration](#retrying-an-action-safely), configure a Laravel queue other than `sync` and start a worker. Bulk actions can't accept work, so `run_bulk()` reports a record whose handler calls `Action::accept()` as `BulkStatus::Unknown`.
+
+```rust
+use filament::actions::{Action, ActionReceipt, ResultContext};
+
+use crate::models::{Project, User};
+
+async fn start_project_sync(user: &User, project: Project) -> laravel::Result<ActionReceipt> {
+    if !user.editor || project.organization_id != user.organization_id {
+        return Err(laravel::abort(403));
+    }
+
+    let receipt = Action::accept().await?;
+    SyncProject { receipt_id: receipt.id.clone() }.dispatch().await?;
+
+    Ok(receipt)
+}
+
+let sync = Action::new("sync")
+    .record_handler(start_project_sync)
+    .authorize_result_using(|user: &User, context: ResultContext<'_, Project>| {
+        context.record.is_some_and(|project| project.organization_id == user.organization_id)
+    });
+```
+
+A popup says the work was accepted, instead of running success notifications or redirects. **Check status** reads the receipt without submitting the action again and shows the outcome in a popup. Laravel defers dispatch until the transaction commits. Accepting work doesn't enable retries.
+
+### Reporting the result from a job
+
+Call `accepted_identity()` with the job's receipt ID. It returns `None` once the work is no longer accepted. Reload the requester and check their current access before processing records. This example serves the `staff` panel without tenancy. For a tenant-aware panel, verify membership and scope the project lookup to `tenant_type` and `tenant_id`.
+
+```rust
+use filament::actions::ActionReceipts;
+use laravel::queue::{Queueable, job};
+use serde_json::{Map, json};
+
+use crate::models::{Project, User};
+
+#[derive(Queueable)]
+struct SyncProject {
+    receipt_id: String,
+}
+
+#[job(tries = 1)]
+impl SyncProject {
+    async fn handle(self) -> laravel::Result<()> {
+        let id = &self.receipt_id;
+        let Some(identity) = ActionReceipts::accepted_identity(id).await? else {
+            return Ok(());
+        };
+
+        if identity.panel.as_deref() == Some("staff")
+            && identity.tenant_id.is_none()
+            && identity.requester_type == "users"
+            && let Ok(requester) = identity.requester_id.parse::<u64>()
+            && let Some(key) = identity.target.as_deref().and_then(|key| key.parse::<u64>().ok())
+            && let Some(user) = User::find(requester).await?
+            && let Some(project) = Project::find(key).await?
+            && user.editor
+            && user.organization_id == project.organization_id
+        {
+            // Synchronize the project here.
+
+            let data = Map::from_iter([("name".to_owned(), json!(project.name))]);
+            ActionReceipts::complete_with_data(id, &data).await?;
+        } else {
+            ActionReceipts::fail(id).await?;
+        }
+
+        Ok(())
+    }
+
+    async fn failed(self, _error: &laravel::Error) {
+        if let Err(error) = ActionReceipts::unknown(&self.receipt_id).await {
+            laravel::report(error);
+        }
+    }
+}
+```
+
+Use `partial_success()` when some work committed and some failed. Each outcome has a `_with_data()` variant that publishes result values. For large imports, store counts and a reference to a private report instead of every row. Check access again before serving the file.
+
+Only the first update to an accepted receipt returns `true`, which protects the result but not the job's side effects. Don't repeat uncertain work unless the operation itself is safe to retry. If you record history, identify the process separately from the person who requested the work.
+
+To tell the requester when the work finishes, [send a database notification](../notifications/database-notifications#sending-notifications-from-a-background-job) after an update returns `true`.
+
+### Checking background work
+
+The page or modal receives `outcome: "accepted"`, `requestId` and a null `result`. The built-in **Check status** button calls `actionResult` with that `requestId` without resubmitting the action.
+
+From Rust, keep the ID returned by `sync.run(&projects, &user, project_id).await?`. For a [retryable action](#retrying-an-action-safely), call `attempt()` instead. Repeating the same request doesn't dispatch a second job. The caller keeps its original request ID, while the job receives the server-issued ID from `Action::accept()`.
+
+Call `sync.result(&projects, &user, request_id).await?` in the original requester's scope. Each read checks `authorize_result_using()` and current attribute access. [API callers](../resources/api#checking-background-work) can check the same receipt over HTTP.
 
 ## Opening another action after success
 

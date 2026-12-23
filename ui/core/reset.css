@@ -2,6 +2,7 @@
    Include popup roots: the browser's top layer doesn't change CSS inheritance. */
 :where(
     .fi-layout,
+    .fi-tenant-menu,
     .fi-simple-layout,
     .fi-simple-header,
     .fi-sc,
@@ -10,6 +11,8 @@
     .fi-fieldset,
     .fi-section,
     .fi-empty-state,
+    .fi-inbox,
+    .fi-inbox-item,
     .fi-fo-field,
     .fi-fo-file-upload-item[data-drag-preview],
     .fi-fo-table-repeater-row[data-drag-preview],

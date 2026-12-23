@@ -35,6 +35,8 @@ This example allows every caller to read every project in the model's query. Wit
 
 When you omit `attributes()`, `table()` makes the attributes bound to its columns available to `find()` and `paginate()`. Calling `attributes()` replaces that selection, even when the list is empty or a callback returns no attributes.
 
+[Related values and aggregates](../tables/overview#displaying-data-from-relationships) and extra inputs declared with `requires()` don't become resource attributes. Filament decodes complete models for Serde and access checks before passing only the selected values to the display.
+
 The table also supplies the default list's `only()` selection, filters, sort order and page sizes. Settings on `list()` override those defaults individually, and named lists inherit the result. `without_list()` removes those defaults from named lists without changing the resource's attributes.
 
 ## Choosing attributes
@@ -115,6 +117,23 @@ This check doesn't filter lists or authorize writes. Put restrictions that apply
 
 For a loaded model, use `can_view(&user, &project).await?`, `authorize_view(&user, &project).await?` or `view_authorization_response(&user, &project).await?` on the resource. These methods check the record policy independently of resource access and query restrictions.
 
+### Checking delete access
+
+Use `authorize_delete_using()` to restrict the [delete action](../actions/delete). Without a delete policy, anyone with resource access can delete a record in the resource query. `authorize_record_using()` only controls reads.
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::new(Project::query)
+    .authorize_delete_using(|user: &User, project: &Project| {
+        user.editor && project.organization_id == user.organization_id
+    })
+```
+
+For a loaded model, use `can_delete(&user, &project).await?`, `authorize_delete(&user, &project).await?` or `delete_authorization_response(&user, &project).await?` to check, enforce or inspect the delete policy independently of resource access.
+
 ## Restricting attributes
 
 Use `readable()` on an attribute or on an `AttributeGroup` whose members share a rule. Both the group and the attribute must allow access.
@@ -127,31 +146,32 @@ You may pass a callback receiving `&User` to `attributes()`, `readable()` or `so
 
 Use `list()` to configure the default list, for example `projects().list(project_list())`. This example assumes `Project` also has a `budget: i64` field.
 
-`Filter` compares an attribute with a string, number or boolean. `SelectFilter` accepts only the string or integer keys of its options:
+`TextFilter` compares an attribute with a string, number or boolean. `SelectFilter` accepts only the string or integer keys of its options. To apply a [named condition or a custom filter form](../tables/filters), use `Filter` instead:
 
 ```rust
 use filament::resources::RecordList;
-use filament::resources::filters::{Filter, SelectFilter};
+use filament::resources::filters::{SelectFilter, TextFilter};
 
 use crate::models::Project;
 
 fn project_list<A>() -> RecordList<A> {
     RecordList::new()
-        .filters([
+        .filters((
             SelectFilter::new(Project::status)
-                .options([("open", "Open"), ("closed", "Closed")])
-                .into(),
-            Filter::new("cost")
+                .options([("open", "Open"), ("closed", "Closed")]),
+            TextFilter::new("cost")
                 .attribute(Project::budget),
-        ])
+        ))
         .sorts([Project::name])
         .default_sort(Project::name)
 }
 ```
 
-By default, both filters use the attribute of the same name. Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `Filter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
+Pass an array for filters of one type or a tuple to mix them, as above.
 
-For a typed `SelectFilter`, option keys must deserialize to the column's type. Use `Filter` for booleans. Typed numeric and boolean columns accept text from filter controls, while text columns preserve codes such as `"010"`.
+By default, both filters use the attribute of the same name. Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `TextFilter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
+
+For a typed `SelectFilter`, option keys must deserialize to the column's type. Use `TextFilter` for exact boolean matches. Typed numeric and boolean columns accept text from filter controls, while text columns preserve codes such as `"010"`.
 
 Use `attribute()` to target another attribute. Here, callers can filter by `cost` when the resource makes `budget` readable. Use `without_attribute()` to restore the attribute and type inferred by `new()`.
 
@@ -210,9 +230,27 @@ Tuples and arrays of model columns accept up to 12 items. For longer selections,
 
 Use `only([])` to return just the key or `without_only()` to restore the inherited selection. If `only()` excludes the inherited default sort field, choose another with `default_sort()` or clear it with `without_default_sort()`.
 
-To amend inherited filters on a `RecordList<User>`, pass a callback to `filters()` that receives `&User` and `Vec<Filter<User>>` and returns the new list. Use `filter.name()` to identify each filter and `SelectFilter::try_from(filter)` to change a select filter's options without losing its attribute mapping.
+To amend inherited filters on a `RecordList<User>`, pass a callback to `filters()` that receives `&User` and `Vec<BaseFilter<User>>` and returns the new list. Use `name()` to identify each filter, and match `BaseFilter::Filter`, `BaseFilter::Text` or `BaseFilter::Select` to change it without losing its attribute mapping:
 
-Pass an array to replace the inherited filters, including `[]` to remove them all.
+```rust
+use filament::resources::RecordList;
+use filament::resources::filters::BaseFilter;
+
+use crate::models::User;
+
+fn open_only(list: RecordList<User>) -> RecordList<User> {
+    list.filters(|_: &User, filters: Vec<BaseFilter<User>>| {
+        filters.into_iter().map(|filter| match filter {
+            BaseFilter::Select(status) if status.name() == "status" => status
+                .options([("open", "Open")])
+                .into(),
+            filter => filter,
+        })
+    })
+}
+```
+
+Pass an array or tuple to replace the inherited filters, or `Vec::new()` to remove them all.
 
 `without_list()` removes the default list and its settings. Named lists still use the resource's restrictions.
 

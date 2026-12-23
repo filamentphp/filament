@@ -76,6 +76,8 @@ type Select struct {
 	hasPlaceholder     bool
 	multiple           filament.Prop[bool]
 	searchable         filament.Prop[bool]
+	hasSearchable      bool
+	relationship       relationshipOptions
 	options            filament.Prop[[]SelectOption]
 	search             func(ctx *filament.Context, search *string) ([]SelectOption, error)
 	optionsPage        func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
@@ -186,6 +188,10 @@ func (s *Select) Options[V filament.SelectOptionSetting | func(ctx *filament.Con
 	case func(*filament.Context, *string, int, int) (SelectOptionPage, error):
 		s.optionsPage = options
 	}
+	if s.relationship.association != nil && !s.searchesServer() && !s.relationship.customLabels {
+		// A local list labels and validates its own options; saving still authorizes each related record.
+		s.optionLabels = nil
+	}
 
 	return s
 }
@@ -232,9 +238,17 @@ func (s *Select) LoadingPlaceholder[V string | func(ctx *filament.Context) (stri
 func (s *Select) WithoutLoadingPlaceholder() *Select { return s.LoadingPlaceholder("") }
 
 // Searchable sets whether the user can filter the options by typing: a
-// bool, a callback, or an [filament.Expression] the browser follows.
-func (s *Select) Searchable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](searchable V) *Select {
-	s.searchable = filament.NewProp[bool](searchable)
+// bool, a callback, or an [filament.Expression] the browser follows. A list of
+// columns enables search across those columns of a relationship.
+func (s *Select) Searchable[V bool | []string | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](searchable V) *Select {
+	s.hasSearchable = true
+	s.relationship.columns = nil
+	if columns, ok := any(searchable).([]string); ok {
+		s.relationship.columns = slices.Clone(columns)
+		s.searchable = filament.NewProp[bool](true)
+	} else {
+		s.searchable = filament.NewProp[bool](searchable)
+	}
 
 	return s
 }
@@ -293,6 +307,7 @@ func (s *Select) WrapOptionLabels[V bool | func(ctx *filament.Context) (bool, er
 // search.
 func (s *Select) GetOptionLabelsUsing(optionLabels func(ctx *filament.Context, values []string) ([]SelectOption, error)) *Select {
 	s.optionLabels = optionLabels
+	s.relationship.customLabels = true
 
 	return s
 }
@@ -535,6 +550,9 @@ func (s *Select) Methods() map[string]filament.Method {
 
 func (s *Select) checkSearchable(ctx *filament.Context) error {
 	searchable, err := s.searchable.Resolve(ctx)
+	if s.relationship.association != nil {
+		searchable, err = s.relationshipSearchable(ctx)
+	}
 	if err != nil {
 		return err
 	}
@@ -796,6 +814,14 @@ func (s *Select) ValidateState(ctx *filament.Context, value any, field filament.
 func (s *Select) Validate() error {
 	var problems []string
 
+	if s.relationship.association != nil {
+		if err := s.relationship.validate(); err != nil {
+			problems = append(problems, err.Error())
+		}
+	} else if setting := s.relationship.configuredSetting(); setting != "" {
+		problems = append(problems, setting+" requires a Relationship")
+	}
+
 	if s.searchesServer() != (s.optionLabels != nil) {
 		problems = append(problems, "it must configure remote Options and GetOptionLabelsUsing together; the label callback validates chosen values")
 	}
@@ -908,6 +934,13 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	}
 	if s.optionsPage != nil {
 		props["searchesPages"] = true
+	}
+	if s.relationship.association != nil {
+		enabled, err := s.relationshipSearchable(ctx)
+		if err != nil {
+			return nil, err
+		}
+		props["searchable"] = enabled
 	}
 	if s.disabling.configured() {
 		props["options"] = options

@@ -5,8 +5,16 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 )
+
+func init() {
+	fields.SetOptionKey = func(option any, value string, key any) {
+		choice := option.(*SelectOption)
+		choice.Value, choice.key = value, key
+	}
+}
 
 // SelectOption is a choice shared by attributes and form fields.
 type SelectOption struct {

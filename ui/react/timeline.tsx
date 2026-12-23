@@ -1,0 +1,297 @@
+import {
+    Timeline as Activity,
+    TimelineDescription,
+    TimelineItem,
+    TimelineTime,
+} from '@ui-sdk/react/timeline'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+
+import type { TimelineProps, TimelineSourcePage } from '../core/contract'
+import { Button } from './button'
+import { useComponentMethod } from './component-methods'
+import { HistoryEntry } from './history-entry'
+import { MethodError } from './method-error'
+import {
+    timelineEntryUrl,
+    timelineRenderers,
+    type TimelineEntryProps,
+} from './timeline-source'
+
+interface Target {
+    source: string
+    id: string
+}
+
+interface Load {
+    focus?: Target
+    older?: boolean
+}
+
+function TextEntry({ entry }: TimelineEntryProps) {
+    return <>{typeof entry.data.text === 'string' && entry.data.text}</>
+}
+
+timelineRenderers.set('text', { Entry: TextEntry })
+timelineRenderers.set('history', { Entry: HistoryEntry })
+
+function compare(left: string, right: string) {
+    return left < right ? -1 : left > right ? 1 : 0
+}
+
+function append(previous: TimelineSourcePage[], pages: TimelineSourcePage[]) {
+    const merged = []
+    for (const page of pages) {
+        const current = previous.find((source) => source.key === page.key)
+        if (!current) {
+            merged.push(page)
+            continue
+        }
+        if (
+            current.type !== page.type ||
+            current.props.scope !== page.props.scope
+        )
+            return undefined
+
+        const entries = new Map(
+            current.entries.map((entry) => [entry.id, entry]),
+        )
+        for (const entry of page.entries) entries.set(entry.id, entry)
+
+        merged.push({
+            ...page,
+            entries: [...entries.values()],
+            nextCursor: current.nextCursor === null ? null : page.nextCursor,
+        })
+    }
+    return merged
+}
+
+export function Timeline({
+    component,
+    disabled = false,
+    sources,
+}: TimelineProps & { component: string }) {
+    const method = useComponentMethod(component)
+    const owner = useRef<TimelineSourcePage[] | null>(null)
+    const pending = useRef<AbortController | null>(null)
+    const target = useRef<HTMLDivElement>(null)
+    const [result, setResult] = useState<{
+        initial: TimelineSourcePage[]
+        pages: TimelineSourcePage[]
+        focus?: Target
+        linked?: Target
+    }>()
+    const [error, setError] = useState<Load>()
+    const [loading, setLoading] = useState(false)
+    const current = result?.initial === sources ? result : undefined
+    const pages = current?.pages ?? sources
+
+    useLayoutEffect(() => {
+        owner.current = sources
+        setLoading(false)
+        setError(undefined)
+        return () => {
+            owner.current = null
+            pending.current?.abort()
+        }
+    }, [component, sources])
+
+    async function load({ focus, older }: Load = {}): Promise<void> {
+        if (owner.current !== sources) return
+        pending.current?.abort()
+        const controller = new AbortController()
+        const fragment = window.location.hash
+        pending.current = controller
+        setLoading(true)
+        setError(undefined)
+
+        const cursors = older
+            ? Object.fromEntries(
+                  pages
+                      .filter((page) => page.nextCursor !== null)
+                      .map((page) => [page.key, page.nextCursor]),
+              )
+            : undefined
+        try {
+            const response = await method.call<TimelineProps>(
+                'getTimeline',
+                { cursors, focus },
+                controller.signal,
+            )
+            if (
+                controller.signal.aborted ||
+                (focus && window.location.hash !== fragment)
+            )
+                return
+
+            const next = older
+                ? append(pages, response.sources)
+                : response.sources
+            if (!next) {
+                setResult({ initial: sources, pages: [] })
+                return load()
+            }
+            setResult({
+                initial: sources,
+                pages: next,
+                focus,
+                linked: focus ?? (older ? current?.linked : undefined),
+            })
+        } catch (failure) {
+            if (controller.signal.aborted) return
+            if (
+                failure instanceof MethodError &&
+                (failure.redirected ||
+                    [401, 403, 404, 410, 419].includes(failure.status))
+            ) {
+                setResult({ initial: sources, pages: [] })
+                return
+            }
+            if (!focus || window.location.hash === fragment)
+                setError({ focus, older })
+        } finally {
+            if (!controller.signal.aborted) setLoading(false)
+        }
+    }
+
+    const openLink = useRef<() => void>(null)
+    openLink.current = () => {
+        const hash = new URLSearchParams(window.location.hash.slice(1))
+        const source = hash.get('source')
+        const id = hash.get('entry')
+        if (hash.get('timeline') === component && source && id) {
+            void load({ focus: { source, id } })
+        } else if (current?.focus) void load()
+        else if (error?.focus) setError(undefined)
+    }
+
+    useEffect(() => {
+        const follow = () => openLink.current?.()
+        follow()
+        window.addEventListener('hashchange', follow)
+        return () => {
+            window.removeEventListener('hashchange', follow)
+        }
+    }, [component, sources])
+
+    useEffect(() => {
+        if (current?.focus) target.current?.focus()
+    }, [current])
+
+    const renderers = pages.map((page) => {
+        const renderer = timelineRenderers.get(page.type)
+        if (!renderer)
+            throw new Error(
+                `Filament has no timeline renderer for \`${page.type}\`.`,
+            )
+        return {
+            page,
+            renderer,
+            key: JSON.stringify([page.key, page.type, page.props.scope]),
+            context: {
+                component,
+                disabled,
+                sourceKey: page.key,
+                props: page.props,
+                refresh: () => load(),
+                entryUrl: (id: string) =>
+                    timelineEntryUrl(component, page.key, id),
+            },
+        }
+    })
+    // Don't show activity beyond the range covered by every paged source.
+    let cutoff = ''
+    if (!current?.focus) {
+        for (const page of pages) {
+            if (page.nextCursor === null || !page.entries.length) continue
+            const oldest = page.entries.reduce((left, right) =>
+                left.occurredAt < right.occurredAt ? left : right,
+            )
+            if (oldest.occurredAt > cutoff) cutoff = oldest.occurredAt
+        }
+    }
+    const entries = renderers
+        .flatMap(({ page, renderer, key, context }) =>
+            page.entries.map((entry) => ({
+                entry,
+                key: `${key}:${entry.id}`,
+                Entry: renderer.Entry,
+                context,
+            })),
+        )
+        .filter(
+            ({ entry, context }) =>
+                entry.occurredAt >= cutoff ||
+                (current?.linked?.source === context.sourceKey &&
+                    current.linked.id === entry.id),
+        )
+        .sort(
+            (left, right) =>
+                compare(right.entry.occurredAt, left.entry.occurredAt) ||
+                compare(left.context.sourceKey, right.context.sourceKey) ||
+                compare(left.entry.id, right.entry.id),
+        )
+
+    if (!pages.length && !error) return null
+
+    return (
+        <div className="fi-sc-timeline" aria-busy={loading}>
+            {renderers.map(({ renderer, key, context }) => {
+                const Controls = renderer.Controls
+                return Controls && <Controls key={key} {...context} />
+            })}
+            {error && (
+                <p role="alert">
+                    Could not load activity.{' '}
+                    <Button color="gray" onClick={() => load(error)}>
+                        Retry
+                    </Button>
+                </p>
+            )}
+            {entries.length ? (
+                <Activity aria-label="Activity">
+                    {entries.map(({ entry, key, Entry, context }) => {
+                        const focused =
+                            current?.focus?.source === context.sourceKey &&
+                            current.focus.id === entry.id
+                        return (
+                            <TimelineItem
+                                key={key}
+                                ref={focused ? target : undefined}
+                            >
+                                <TimelineTime
+                                    dateTime={entry.occurredAt}
+                                    dir="auto"
+                                >
+                                    {new Date(entry.occurredAt).toLocaleString(
+                                        undefined,
+                                        {
+                                            dateStyle: 'medium',
+                                            timeStyle: 'short',
+                                        },
+                                    )}
+                                </TimelineTime>
+                                <TimelineDescription>
+                                    <Entry {...context} entry={entry} />
+                                </TimelineDescription>
+                            </TimelineItem>
+                        )
+                    })}
+                </Activity>
+            ) : (
+                !renderers.some(({ renderer }) => renderer.Controls) && (
+                    <p>No activity yet</p>
+                )
+            )}
+            {pages.some((page) => page.nextCursor !== null) && (
+                <Button
+                    color="gray"
+                    disabled={loading}
+                    onClick={() => load({ older: true })}
+                >
+                    Show older activity
+                </Button>
+            )}
+        </div>
+    )
+}

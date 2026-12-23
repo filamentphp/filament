@@ -1,0 +1,118 @@
+{
+    "description": "Only the committed import appears. A new request can lose a field or access to the entire history.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/history",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "timeline",
+                                    "props": {
+                                        "disabled": false,
+                                        "sources": [
+                                            {
+                                                "key": "history",
+                                                "type": "history",
+                                                "props": { "scope": "$any" },
+                                                "nextCursor": null,
+                                                "entries": [
+                                                    {
+                                                        "id": "$any",
+                                                        "occurredAt": "$any",
+                                                        "data": {
+                                                            "source": "import",
+                                                            "group": "batch-7",
+                                                            "reason": "New brief",
+                                                            "requestedBy": null,
+                                                            "performedBy": {
+                                                                "$etc": true,
+                                                                "kind": "process",
+                                                                "name": "catalog"
+                                                            },
+                                                            "fields": [
+                                                                {
+                                                                    "name": "title",
+                                                                    "before": "Original",
+                                                                    "after": "Revised"
+                                                                },
+                                                                {
+                                                                    "name": "owner"
+                                                                }
+                                                            ]
+                                                        }
+                                                    }
+                                                ]
+                                            }
+                                        ]
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/history",
+                "headers": { "X-Hide-Title": "1" },
+                "json": {
+                    "component": "timeline",
+                    "method": "getTimeline",
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": {
+                        "sources": [
+                            {
+                                "$etc": true,
+                                "entries": [
+                                    {
+                                        "$etc": true,
+                                        "data": {
+                                            "$etc": true,
+                                            "fields": [{ "name": "owner" }]
+                                        }
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/history",
+                "headers": { "X-Hide-History": "1" },
+                "json": {
+                    "component": "timeline",
+                    "method": "getTimeline",
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "result": { "sources": [] } }
+            }
+        }
+    ]
+}

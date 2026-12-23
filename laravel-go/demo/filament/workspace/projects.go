@@ -13,11 +13,13 @@ import (
 	"app/models"
 )
 
-func projects(templates *filament.Resource[models.ProjectTemplate]) *filament.Page {
+func projects(projectList *filament.Resource[models.Project], templates *filament.Resource[models.ProjectTemplate]) *filament.Page {
 	return filament.NewPage("projects").Content([]filament.Component{
 		schemas.NewSection(func(ctx *filament.Context) (string, error) {
 			return str.UpperFirst(filament.Tenant[models.Organization](ctx).Slug), nil
-		}).Description("Only this organization can see the project and its brief.").Schema(projectForm),
+		}).Description("Only this organization can see the project and its brief.").Schema(func(ctx *filament.Context) ([]filament.Component, error) {
+			return projectForm(ctx, projectList)
+		}),
 		schemas.NewSection("Shared templates").
 			Description("These templates are available to every organization.").
 			Schema([]filament.Component{
@@ -37,16 +39,24 @@ func projects(templates *filament.Resource[models.ProjectTemplate]) *filament.Pa
 	})
 }
 
-func projectForm(ctx *filament.Context) ([]filament.Component, error) {
+func projectForm(ctx *filament.Context, projectList *filament.Resource[models.Project]) ([]filament.Component, error) {
 	query, err := ctx.NewQuery[models.Project]()
 	if err != nil {
 		return nil, err
 	}
+
+	var project models.Project
+	parameters := ctx.Request().URL.Query()
+	if parameters.Has("project") {
+		project, err = query.WhereEq("owner", auth.ID(ctx)).Find(ctx, parameters.Get("project"))
+	} else {
+		project, err = query.First(ctx)
+	}
+
 	subject := filament.NewSubject[models.Project]()
-	project, err := query.First(ctx)
 	if err == nil {
 		subject.ResolveUsing(func(*filament.Context) (*models.Project, error) { return &project, nil })
-	} else if !db.IsNotFound(err) {
+	} else if parameters.Has("project") || !db.IsNotFound(err) {
 		return nil, err
 	}
 	persistence := filament.NewModelPersistence[models.Project]().
@@ -60,12 +70,16 @@ func projectForm(ctx *filament.Context) ([]filament.Component, error) {
 		}).Value("owner", auth.ID(ctx))
 
 	return []filament.Component{
-		forms.NewForm("project").Subject(subject).Persistence(persistence).SubmitActionLabel("Save project").Schema([]filament.Component{
-			forms.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
-			schemas.NewSection("").StatePath("brief").Relationship[models.Project, models.ProjectBrief]("Brief").Contained(false).
-				Schema([]filament.Component{
-					forms.NewTextInput("summary").Label("Brief summary").Required(true).MaxLength(255),
-				}),
-		}),
+		forms.NewForm("project").Subject(subject).Persistence(persistence).SubmitActionLabel("Save project").Schema(projectList.GetForm()),
 	}, nil
+}
+
+func projectFields() *filament.Schema {
+	return filament.NewSchema(
+		forms.NewTextInput("name").Label("Project name").Required(true).MaxLength(100),
+		schemas.NewSection("").StatePath("brief").Relationship[models.Project, models.ProjectBrief]("Brief").Contained(false).
+			Schema([]filament.Component{
+				forms.NewTextInput("summary").Label("Brief summary").Required(true).MaxLength(255),
+			}),
+	)
 }

@@ -237,6 +237,7 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `modal.close-button` | `heroicon-m-x-mark` | Button to close a modal |
 | `pagination.next-button` | `heroicon-m-chevron-right` | Button to go to the next page |
 | `pagination.previous-button` | `heroicon-m-chevron-left` | Button to go to the previous page |
+| `panels::tenant-menu.toggle-button` | `heroicon-m-chevron-down` | Button to open the tenant menu |
 | `panels::topbar.group.toggle-button` | `heroicon-m-chevron-down` | Button to open a navigation group in the topbar |
 | `section.collapse-button` | `heroicon-m-chevron-down` | Button to collapse a section |
 | `tables::actions.filter` | `heroicon-m-funnel` | Button to open table filters |
