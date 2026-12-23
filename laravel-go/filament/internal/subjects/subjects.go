@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -157,6 +158,29 @@ func ModelDigest(ctx context.Context, typeOf reflect.Type, id string) (string, e
 }
 
 func databaseDigest(ctx context.Context, typeOf reflect.Type, kind string, identity ...string) (string, error) {
+	name, source, table, err := modelSource(ctx, typeOf)
+	if err != nil {
+		return "", err
+	}
+
+	return Digest(ctx, append([]string{kind, typeOf.PkgPath(), typeOf.Name(), name, cmp.Or(source.WriteURL, source.URL), table}, identity...)...)
+}
+
+// ModelIdentity identifies a durable target by its logical database, independently of its server and credentials.
+func ModelIdentity(ctx context.Context, typeOf reflect.Type, id string) ([]string, error) {
+	name, source, table, err := modelSource(ctx, typeOf)
+	if err != nil {
+		return nil, err
+	}
+	database, err := databaseIdentity(cmp.Or(source.WriteURL, source.URL))
+	if err != nil {
+		return nil, err
+	}
+
+	return []string{"model", typeOf.PkgPath(), typeOf.Name(), name, database, table, id}, nil
+}
+
+func modelSource(ctx context.Context, typeOf reflect.Type) (string, config.Connection, string, error) {
 	// Models don't retain a connection. Transactions and their outer contexts share the writer pool.
 	database := config.From(ctx).Database
 	var name string
@@ -172,7 +196,7 @@ func databaseDigest(ctx context.Context, typeOf reflect.Type, kind string, ident
 	if name == "" {
 		// A nil binding clears the context override so From resolves the application's default pool.
 		if pool == nil || db.From((*db.DB)(nil).Context(ctx)).Pool() != pool {
-			return "", errors.New("filament: model identity requires a configured database connection")
+			return "", source, "", errors.New("filament: model identity requires a configured database connection")
 		}
 		name = database.Default
 	}
@@ -182,7 +206,23 @@ func databaseDigest(ctx context.Context, typeOf reflect.Type, kind string, ident
 		table = named.TableName()
 	}
 
-	return Digest(ctx, append([]string{kind, typeOf.PkgPath(), typeOf.Name(), name, cmp.Or(source.WriteURL, source.URL), table}, identity...)...)
+	return name, source, table, nil
+}
+
+func databaseIdentity(writer string) (string, error) {
+	// SQLite names the database by its literal filename, including relative paths and :memory:.
+	if strings.HasPrefix(writer, "sqlite:") {
+		path, _, _ := strings.Cut(strings.TrimPrefix(writer, "sqlite:"), "?")
+
+		return path, nil
+	}
+	parsed, err := url.Parse(writer)
+	if err != nil || parsed.Scheme == "" || parsed.Opaque != "" {
+		return "", errors.New("filament: model identity requires a valid database URL")
+	}
+
+	// The logical database survives moving servers, so hosts, ports and credentials stay out.
+	return strings.TrimPrefix(parsed.Path, "/") + "\x00" + parsed.Query().Get("search_path"), nil
 }
 
 // Digest binds a sequence of values to this application's key without exposing them.

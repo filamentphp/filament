@@ -19,6 +19,8 @@ For application setup, see the [installation guide](../docs/01-introduction/02-i
 
 On first use, sign in at `/admin` with `admin@example.com` and `password`. The orb seeds this verified administrator on startup. Outside an orb, run `php artisan db:seed --class=AdminSeeder` after migrating.
 
+To try discussions, open `/admin/discussions` in two browser profiles. In a freshly seeded demo, sign in to the second profile with `colleague@example.com` and `password`. Reload to see the other participant's messages.
+
 All panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `auth` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
 
 Open `/admin/profile` to edit your name or request an email change. The mail log in `storage/logs/laravel.log` contains the confirmation and block links. Open `/account/profile` to try the full panel layout.

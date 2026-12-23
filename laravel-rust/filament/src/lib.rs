@@ -5,6 +5,8 @@
 pub mod actions;
 mod alignment;
 mod attribute;
+#[cfg(feature = "database")]
+pub mod collaboration;
 mod color;
 mod context;
 #[cfg(feature = "database")]

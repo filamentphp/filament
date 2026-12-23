@@ -72,6 +72,19 @@ pub async fn admin() -> laravel::Result<()> {
         .await?
     };
 
+    let colleague = "colleague@example.com";
+    if !User::query()
+        .filter(User::email.eq(colleague))
+        .exists()
+        .await?
+    {
+        create!(User::factory().admin() {
+            name: "Demo Colleague",
+            email: colleague,
+        })
+        .await?;
+    }
+
     for slug in slugs {
         Organization::first_or_create(
             Organization::slug.eq(slug) & Organization::user_id.eq(user.id),

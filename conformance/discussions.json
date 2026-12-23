@@ -1,0 +1,6 @@
+{
+    "first": "Can we confirm the date?",
+    "reply": "Friday works.",
+    "reader": { "following": true, "read": [true, false] },
+    "author": { "following": false, "read": [true, true] }
+}

@@ -72,6 +72,18 @@ class DatabaseNotifications
         return hash('sha256', json_encode([Auth::getDefaultDriver(), $panel, $tenant?->getMorphClass(), $tenant?->getKey()], JSON_THROW_ON_ERROR));
     }
 
+    public static function referenceComponentKey(Context $context): ?string
+    {
+        $path = $context->getComponentDefinitionPath();
+
+        // Another request cannot reconstruct a mounted surface or browser item keys.
+        if (count($path) !== 1 || str_contains($path[0], '*') || ! Panel::fromRequest($context->request)->canStoreDatabaseNotificationReferences()) {
+            return null;
+        }
+
+        return $path[0];
+    }
+
     /** @param array<string, mixed> $reference */
     public static function storeReference(Context $context, Model&Authenticatable $user, string $componentKey, string $sourceKey, array $reference): void
     {

@@ -474,15 +474,29 @@ pub(crate) struct Verified {
     pub(crate) model: Instance,
     pub(crate) key: String,
     pub(crate) identity: String,
+    pub(crate) allows:
+        for<'a> fn(&'a (dyn Any + Sync), &'a (dyn Any + Sync)) -> BoxFuture<'a, bool>,
 }
 
 impl Verified {
-    fn new<T: Model>(panel: &Arc<Settings>, tenant: &T) -> laravel::Result<Self> {
+    fn new<User: HasTenants<T>, T: Model>(
+        panel: &Arc<Settings>,
+        tenant: &T,
+    ) -> laravel::Result<Self> {
         Ok(Self {
             panel: Arc::clone(panel),
             model: Arc::new(tenant.clone()),
             key: T::META.key.get(tenant).to_string(),
             identity: serde_json::to_string(&(T::META.table, T::META.key.get(tenant)))?,
+            allows: |user, tenant| {
+                let user = (user as &dyn Any).downcast_ref::<User>();
+                let tenant = (tenant as &dyn Any).downcast_ref::<T>();
+                Box::pin(async move {
+                    user.or_abort(403)?
+                        .can_access_tenant(tenant.or_abort(403)?)
+                        .await
+                })
+            },
         })
     }
 
@@ -636,7 +650,7 @@ async fn identify<User: HasTenants<T>, T: Model + RouteModel + RouteParam>(
         return Err(laravel::abort(404));
     }
 
-    let verified = Verified::new(panel, &tenant)?;
+    let verified = Verified::new::<User, T>(panel, &tenant)?;
     if api {
         verified.remember(request)?;
         request.extensions_mut().insert(tenant);

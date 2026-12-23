@@ -56,6 +56,7 @@ type identifiedTenant struct {
 	key                     any
 	column, path, signature string
 	update                  func(context.Context, db.Values) error
+	allows                  func(context.Context, any) (bool, error)
 }
 
 type tenantKey struct{}
@@ -441,6 +442,15 @@ func identifyTenant[T any](r *web.Request, panel *Panel, user any, key string) (
 		return nil, err
 	}
 	tenant := &identifiedTenant{panel: panel, record: record, key: id, column: keyColumn, path: panel.path}
+	tenant.allows = func(ctx context.Context, user any) (bool, error) {
+		member, ok := user.(HasTenants[T])
+		if !ok {
+			return false, nil
+		}
+		candidate := *record
+
+		return member.CanAccessTenant(ctx, &candidate)
+	}
 	tenant.update = func(ctx context.Context, values db.Values) error {
 		current := *record
 

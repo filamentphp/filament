@@ -1000,6 +1000,12 @@ impl Context {
         {
             origin::remember(&mut request, page);
         }
+        #[cfg(feature = "database")]
+        request
+            .extensions_mut()
+            .insert(crate::collaboration::audience::PageSlug(
+                page.slug().to_owned(),
+            ));
         if let Some(resource) = &page.resource {
             request.extensions_mut().insert(resource.clone());
         }

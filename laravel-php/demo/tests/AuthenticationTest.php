@@ -49,7 +49,7 @@ it('returns the demo admin to the requested page and shares the login across pan
     $this->get('/admin/projects')->assertRedirect('/admin/login');
     $this->postJson('/admin/projects')->assertUnauthorized();
     $this->post('/admin/login', ['email' => 'admin@example.com', 'password' => 'password'])->assertRedirect('/admin/projects');
-    $this->assertAuthenticatedAs(User::sole());
+    $this->assertAuthenticatedAs(User::where('email', 'admin@example.com')->sole());
     $this->get('/admin/projects')->assertOk();
     $this->get('/app/dashboard')->assertOk();
     $this->get('/account/dashboard')->assertOk();
@@ -66,14 +66,14 @@ it('reports a conflicting demo email without promoting the member', function ():
 
 it('preserves the workspace administrator’s profile changes when reseeding', function (): void {
     $this->seed(AdminSeeder::class);
-    $admin = User::sole();
+    $admin = User::where('email', 'admin@example.com')->sole();
     $admin->forceFill(['password' => Hash::make('changed password')])->save();
     $this->seed(AdminSeeder::class);
 
     $admin->forceFill(['email' => 'updated@example.com', 'email_verified_at' => null])->save();
     $this->seed(AdminSeeder::class);
 
-    $this->assertDatabaseCount('users', 1);
+    $this->assertDatabaseCount('users', 2);
     $this->assertDatabaseHas('users', ['id' => $admin->id, 'email' => 'updated@example.com', 'email_verified_at' => null]);
     expect($admin->organizations()->orderBy('slug')->pluck('slug')->all())->toBe(['north', 'south']);
     $this->post('/admin/login', ['email' => 'updated@example.com', 'password' => 'changed password']);
@@ -82,13 +82,13 @@ it('preserves the workspace administrator’s profile changes when reseeding', f
 
 it('rejects conflicting workspace ownership without creating another administrator', function (): void {
     $this->seed(AdminSeeder::class);
-    $admin = User::sole();
+    $admin = User::where('email', 'admin@example.com')->sole();
     $admin->forceFill(['email' => 'updated@example.com'])->save();
     $member = User::forceCreate(['name' => 'Asha', 'email' => 'asha@example.com', 'password' => Hash::make('password')]);
     $admin->organizations()->where('slug', 'south')->update(['user_id' => $member->id]);
 
     expect(fn () => $this->seed(AdminSeeder::class))->toThrow(RuntimeException::class, 'before seeding admin@example.com');
-    $this->assertDatabaseCount('users', 2);
+    $this->assertDatabaseCount('users', 3);
     $this->assertDatabaseHas('organizations', ['slug' => 'south', 'user_id' => $member->id]);
     expect($member->refresh()->is_admin)->toBeFalse();
 });

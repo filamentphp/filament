@@ -401,8 +401,16 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
         #[cfg(feature = "database")]
         crate::database_notifications::identify(&mut request, &user, &self.panel)?;
         request.extensions_mut().insert(PanelUser(user));
+        request.extensions_mut().insert(Arc::clone(&self.accounts));
         Ok(next.run(request).await)
     }
+}
+
+#[cfg(feature = "database")]
+pub(crate) fn allows_participant<User: Authenticatable>(request: &Request, user: &User) -> bool {
+    request
+        .extension::<Arc<Accounts<User>>>()
+        .is_some_and(|accounts| accounts.allows(user) && !accounts.needs_verification(user))
 }
 
 #[cfg(feature = "database")]

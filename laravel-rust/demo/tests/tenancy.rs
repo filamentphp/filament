@@ -135,7 +135,10 @@ async fn the_demo_admin_shares_templates_but_keeps_projects_and_briefs_private(
         .json(json!({"email":"admin@example.com", "password":"password"}))
         .await;
     login.assert_authenticated().assert_redirect_to(north);
-    let admin = User::query().first_or_fail().await?;
+    let admin = User::query()
+        .filter(User::email.eq("admin@example.com"))
+        .first_or_fail()
+        .await?;
     let get = |path: &str| app.get(path).with_cookies_from(&login);
     get("/workspace").await.assert_redirect_to(north);
     let page = get(north).await;

@@ -1,0 +1,48 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::create('filament_discussions', static function (Blueprint $table): void {
+            $table->char('scope', 64)->primary();
+            $table->boolean('resolved')->default(false);
+        });
+
+        Schema::create('filament_discussion_messages', static function (Blueprint $table): void {
+            $table->id();
+            $table->char('scope', 64);
+            $table->text('author');
+            $table->unsignedBigInteger('reply_to')->nullable();
+            $table->text('body');
+            $table->json('mentions');
+            $table->dateTime('created_at', 6);
+            $table->index(['scope', 'id']);
+        });
+
+        Schema::create('filament_discussion_followers', static function (Blueprint $table): void {
+            $table->char('scope', 64);
+            $table->char('participant', 64);
+            $table->text('identity');
+            $table->primary(['scope', 'participant']);
+        });
+
+        Schema::create('filament_discussion_reads', static function (Blueprint $table): void {
+            $table->unsignedBigInteger('message_id');
+            $table->char('participant', 64);
+            $table->primary(['message_id', 'participant']);
+        });
+    }
+
+    public function down(): void
+    {
+        Schema::dropIfExists('filament_discussion_reads');
+        Schema::dropIfExists('filament_discussion_followers');
+        Schema::dropIfExists('filament_discussion_messages');
+        Schema::dropIfExists('filament_discussions');
+    }
+};

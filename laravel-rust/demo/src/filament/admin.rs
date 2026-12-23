@@ -42,6 +42,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
             pages::publishing::page(),
             pages::teams::page(),
             pages::projects::page(shared_project_id),
+            pages::discussions::page(),
             tables,
             pages::file_uploads::page(upload_documents_to_s3),
             pages::site::page().navigation_group("Settings"),

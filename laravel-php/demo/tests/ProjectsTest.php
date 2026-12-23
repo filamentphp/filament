@@ -15,7 +15,7 @@ it('rechecks the signed-in administrator on shared project joins and refreshes',
     ]);
     FilamentRealtime::observe(Project::class);
 
-    $admin = User::sole();
+    $admin = User::where('email', 'admin@example.com')->sole();
     $page = $this->get('/admin/projects')->assertOk()->viewData('page');
     $request = [
         'component' => 'summary',
@@ -46,7 +46,7 @@ it('rechecks the signed-in administrator on shared project joins and refreshes',
 });
 
 it('keeps workspace projects out of the shared summary and the session editor', function (): void {
-    $workspace = Project::forceCreate(['name' => 'Workspace plan', 'owner' => 'visitor', 'organization_id' => User::sole()->organizations()->firstOrFail()->id]);
+    $workspace = Project::forceCreate(['name' => 'Workspace plan', 'owner' => 'visitor', 'organization_id' => User::where('email', 'admin@example.com')->sole()->organizations()->firstOrFail()->id]);
     config(['app.shared_project' => $workspace->id]);
     $this->withSession(['project-owner' => 'visitor']);
     $this->get('/admin/projects')->assertOk()->assertDontSee('Workspace plan');

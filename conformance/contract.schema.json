@@ -8498,6 +8498,81 @@
             "additionalProperties": false,
             "description": "Text and icons shown before and after a field's input."
         },
+        "DiscussionProps": {
+            "type": "object",
+            "properties": {
+                "scope": {
+                    "type": "string"
+                },
+                "readOnly": {
+                    "type": "boolean"
+                },
+                "replyable": {
+                    "type": "boolean"
+                },
+                "resolvable": {
+                    "type": "boolean"
+                },
+                "mentionable": {
+                    "type": "boolean"
+                },
+                "following": {
+                    "type": "boolean"
+                },
+                "resolved": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "scope",
+                "readOnly",
+                "replyable",
+                "resolvable",
+                "mentionable",
+                "following",
+                "resolved"
+            ],
+            "additionalProperties": false,
+            "description": "Settings and viewer state for a discussion, including one with no messages."
+        },
+        "DiscussionMessage": {
+            "type": "object",
+            "properties": {
+                "author": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "body": {
+                    "type": "string"
+                },
+                "replyTo": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "mentions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "read": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "author",
+                "body",
+                "replyTo",
+                "mentions",
+                "read"
+            ],
+            "additionalProperties": false,
+            "description": "A message after checking the current audience for names and mentions."
+        },
         "MethodResponse": {
             "type": "object",
             "properties": {

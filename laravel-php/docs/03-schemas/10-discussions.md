@@ -1,0 +1,109 @@
+---
+title: Discussions
+---
+
+## Adding a discussion to a page
+
+Add `Discussion::forPage()` as a source of a [timeline](09-timeline.md) to give the page its own discussion. Participants can post messages, reply, copy a link to a message, and resolve or reopen the discussion.
+
+Each participant marks messages as read independently. Your own messages start as read.
+
+Keep the panel ID and page slug stable. Changing either starts a new page discussion.
+
+```php
+use App\Models\User;
+use Filament\Collaboration\Discussion;
+use Filament\Schemas\Components\Timeline;
+
+Timeline::make()
+    ->sources([
+        Discussion::forPage()
+            ->authorizeUsing(static fn (User $participant): bool => $participant->can('planProjects')),
+    ]);
+```
+
+Publish and run the migrations before opening the page:
+
+```bash
+php artisan vendor:publish --tag=filament-discussions-migrations
+php artisan migrate
+```
+
+Configure `canAccessPanel()` on the panel. Filament checks panel and tenant access before calling `authorizeUsing()`. Check the supplied `$participant` against the page and any record permissions, since Filament also checks people other than the signed-in user. You may return a boolean or an `Illuminate\Auth\Access\Response`.
+
+## Discussing a record
+
+Use `forRecord()` when the discussion should follow a saved Eloquent [subject](../forms/subjects) across pages in the same panel and tenant. You may include other sources alongside the discussion. Each source checks access independently.
+
+Keep the model's morph alias, connection name, database name and table stable. Moving the database to another server keeps its discussions.
+
+```php
+use App\Models\Project;
+use App\Models\User;
+use Filament\Collaboration\Discussion;
+use Filament\Schemas\Components\Timeline;
+
+Timeline::make()
+    ->sources([
+        Discussion::forRecord()
+            ->authorizeUsing(static fn (User $participant, Project $subject): bool => $participant->can('view', $subject)),
+    ]);
+```
+
+Use the same audience check everywhere you show the same discussion. To keep separate conversations for different audiences on the same record or page, give each source a distinct `name()`, such as `name('staff')`. Changing the name starts a separate discussion.
+
+The name also sets the timeline source key, which defaults to `discussion`. Use unique, nonblank keys without colons.
+
+## Mentioning people
+
+Use `mentionableUsersUsing()` to return users matching the search. Filament checks their access again before saving a mention and hides names when people lose access.
+
+Filament displays each user's `name` or `Participant` if it's missing. Pass `null` to `mentionableUsersUsing()` to disable mentions.
+
+```php
+use App\Models\User;
+use Filament\Collaboration\Discussion;
+
+Discussion::forPage()
+    ->authorizeUsing(static fn (User $participant): bool => $participant->can('planProjects'))
+    ->mentionableUsersUsing(static fn (string $search) => User::query()
+        ->whereLike('name', "%{$search}%")
+        ->orderBy('name')
+        ->limit(20)
+        ->get());
+```
+
+## Notifying followers and mentioned users
+
+Use Laravel's `Notifiable` trait on your user model and [set up database notifications](../10-notifications/02-database-notifications.md) on the panel. Each new message or reply notifies followers and mentioned users once, excluding the author.
+
+Use a page route that identifies the record without query parameters or submitted form data. Filament doesn't send notifications for posts inside a mounted modal or repeater item.
+
+The notification links to the message on the original page. Filament hides it from the list and unread count if the recipient can no longer view the discussion. Marking the notification as read doesn't mark the message as read.
+
+## Restricting participation
+
+Use `readOnly()` to prevent posting, replying and resolving. Participants can still follow or unfollow the discussion and mark individual messages as read.
+
+```php
+use App\Models\User;
+use Filament\Collaboration\Discussion;
+
+Discussion::forPage()
+    ->authorizeUsing(static fn (User $participant): bool => $participant->can('viewProjects'))
+    ->readOnly();
+```
+
+Resolving a discussion prevents new messages and replies until it is reopened. To allow new messages but prevent replies or limit who can resolve and reopen the discussion, use `replyable()` and `resolvable()`:
+
+```php
+use App\Models\User;
+use Filament\Collaboration\Discussion;
+
+Discussion::forPage()
+    ->authorizeUsing(static fn (User $participant): bool => $participant->can('planProjects'))
+    ->replyable(false)
+    ->resolvable(static fn (User $participant): bool => $participant->can('manageProjects'));
+```
+
+<DynamicSetting language="php" methods="readOnly() replyable() resolvable()" expressions="none" />

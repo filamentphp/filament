@@ -7,7 +7,11 @@ use serde_json::{Map, Value};
 
 use super::{Component, CustomComponent, InvalidArguments, Method};
 use crate::Context;
+#[cfg(feature = "database")]
+use crate::database_notifications::Resolver;
 use crate::forms::BoxFuture;
+#[cfg(feature = "database")]
+use crate::notifications::Notification;
 
 /// Displays entries from independently paginated sources in chronological order.
 #[derive(Clone, Debug)]
@@ -72,6 +76,23 @@ impl From<Timeline> for Component {
             }
         }
 
+        #[cfg(feature = "database")]
+        {
+            let sources = Arc::clone(&sources);
+            component.database_notification =
+                Some(Resolver(Arc::new(move |context, key, reference| {
+                    let sources = Arc::clone(&sources);
+                    Box::pin(async move {
+                        let Some(source) = sources.iter().find(|source| source.key() == key) else {
+                            return Ok(None);
+                        };
+                        source
+                            .resolve_database_notification(&context, &reference)
+                            .await
+                    })
+                })));
+        }
+
         let initial = Arc::clone(&sources);
         component
             .props(move |context: Context| {
@@ -104,6 +125,17 @@ pub trait TimelineSource: Debug + Send + Sync + 'static {
     /// Reading and writing methods, addressed as `sourceKey:methodName`.
     fn methods(&self) -> BTreeMap<String, Method> {
         BTreeMap::new()
+    }
+
+    /// Resolves a stored reference only while the recipient can still access the entry.
+    #[doc(hidden)]
+    #[cfg(feature = "database")]
+    fn resolve_database_notification<'a>(
+        &'a self,
+        _context: &'a Context,
+        _reference: &'a Value,
+    ) -> BoxFuture<'a, Option<Notification>> {
+        Box::pin(std::future::ready(Ok(None)))
     }
 }
 

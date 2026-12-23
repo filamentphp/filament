@@ -35,17 +35,26 @@ type notificationReference struct {
 	Reference json.RawMessage `json:"reference"`
 }
 
+// CanStoreNotificationReference excludes transient locations and panels that never store notifications.
+func CanStoreNotificationReference(ctx *Context) bool {
+	memo := memoOf(ctx)
+	if memo == nil || memo.panel == nil || len(memo.surfacePath) != 0 {
+		return false
+	}
+	// A callback decides access for the recipient, not the author.
+	enabled, fixed := memo.panel.databaseNotifications.Value()
+
+	return (!fixed || enabled) && ctx.where.tree != nil && !strings.Contains(ctx.where.surfaceOwnerKey(), "*")
+}
+
 // StoreNotificationReference is internal to Filament components. Store selectors
 // only; the component must authorize and rebuild the content for each read.
 func StoreNotificationReference(ctx *Context, user auth.Authenticatable, sourceKey string, reference any) error {
-	memo := memoOf(ctx)
-	if memo != nil && memo.panel != nil {
-		// A callback decides access for the recipient, not the author.
-		if enabled, fixed := memo.panel.databaseNotifications.Value(); fixed && !enabled {
-			return nil
-		}
+	if !CanStoreNotificationReference(ctx) {
+		return nil
 	}
-	if memo == nil || memo.panel == nil || memo.request == nil || !slices.Contains(memo.panel.pages, memo.page) || ctx.where.key == "" || sourceKey == "" {
+	memo := memoOf(ctx)
+	if memo.request == nil || !slices.Contains(memo.panel.pages, memo.page) || ctx.where.key == "" || sourceKey == "" {
 		return errors.New("filament: a notification reference needs a registered page, keyed component and source")
 	}
 	encoded, err := json.Marshal(reference)

@@ -3,12 +3,14 @@
 namespace Filament\Schemas\Components;
 
 use Filament\Context;
+use Filament\Notifications\Notification;
+use Filament\Notifications\ResolvesDatabaseNotifications;
 use Filament\Schemas\Contracts\RendersDisabledState;
 use Filament\Schemas\Contracts\TimelineSource;
 use Filament\Schemas\Method;
 use LogicException;
 
-class Timeline extends Component implements RendersDisabledState
+class Timeline extends Component implements RendersDisabledState, ResolvesDatabaseNotifications
 {
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
@@ -42,6 +44,18 @@ class Timeline extends Component implements RendersDisabledState
     public function getSources(): array
     {
         return $this->sources;
+    }
+
+    /** @internal */
+    public function resolveDatabaseNotification(Context $context, string $sourceKey, array $reference): ?Notification
+    {
+        foreach ($this->getSources() as $source) {
+            if ($source->getKey() === $sourceKey && $source instanceof ResolvesDatabaseNotifications) {
+                return $source->resolveDatabaseNotification($context, $sourceKey, $reference);
+            }
+        }
+
+        return null;
     }
 
     public function validate(): void

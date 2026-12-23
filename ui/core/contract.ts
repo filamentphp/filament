@@ -1447,3 +1447,23 @@ export interface RepeaterItemProps extends CollectionItemProps {
     /** The item's label from `itemLabel()`, or null when it has none. */
     label?: string | null
 }
+
+/** Settings and viewer state for a discussion, including one with no messages. */
+export type DiscussionProps = {
+    scope: string
+    readOnly: boolean
+    replyable: boolean
+    resolvable: boolean
+    mentionable: boolean
+    following: boolean
+    resolved: boolean
+}
+
+/** A message after checking the current audience for names and mentions. */
+export type DiscussionMessage = {
+    author: string | null
+    body: string
+    replyTo: string | null
+    mentions: string[]
+    read: boolean
+}

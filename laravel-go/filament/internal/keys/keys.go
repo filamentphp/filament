@@ -16,6 +16,15 @@ type textKey interface {
 
 // Model formats a model key for a round trip through Laravel's Find.
 func Model(value any) (string, error) {
+	return model(value, true)
+}
+
+// Identity requires a database key encoding, never a display label.
+func Identity(value any) (string, error) {
+	return model(value, false)
+}
+
+func model(value any, allowDisplay bool) (string, error) {
 	key := reflect.Indirect(reflect.ValueOf(value))
 	if !key.IsValid() {
 		return "", errors.New("filament: expected a non-nil model key")
@@ -30,6 +39,9 @@ func Model(value any) (string, error) {
 	}
 	if IsScalar(key.Kind()) {
 		return String(key), nil
+	}
+	if !allowDisplay {
+		return "", errors.New("filament: model identity requires a string, integer or text-marshaled primary key")
 	}
 
 	// Use Laravel's route formatting for non-scalar keys such as UUIDs.

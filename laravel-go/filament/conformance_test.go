@@ -37,6 +37,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/collaboration"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/realtime"
@@ -586,6 +587,11 @@ func conformanceFixture() *filament.Panel {
 		ScopeUsing(func(*filament.Context) (string, error) { return "", nil })
 
 	return filament.NewPanel("admin").Pages(
+		filament.NewPage("discussions").Content([]filament.Component{
+			schemas.NewTimeline().Sources([]filament.TimelineSource{
+				collaboration.ForPage[panelUser]().AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil }),
+			}),
+		}),
 		filament.NewPage("timeline").Content([]filament.Component{
 			schemas.NewTimeline().Sources([]filament.TimelineSource{
 				conformanceTimelineSource("updates"), conformanceTimelineSource("private"), conformanceTimelineSource("notes"),

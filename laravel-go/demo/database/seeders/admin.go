@@ -42,12 +42,25 @@ func admin(ctx context.Context) error {
 			return errors.New("resolve the conflicting account before seeding admin@example.com")
 		}
 	} else {
+		hasUsers, err := model.Query[models.User]().Exists(ctx)
+		if err != nil {
+			return err
+		}
 		user, err = factories.User.State(factories.Admin).Create(ctx, func(user *models.User) {
 			user.Name = "Demo Admin"
 			user.Email = email
 		})
 		if err != nil {
 			return err
+		}
+		if !hasUsers {
+			_, err = factories.User.State(factories.Admin).Create(ctx, func(user *models.User) {
+				user.Name = "Demo Colleague"
+				user.Email = "colleague@example.com"
+			})
+			if err != nil {
+				return err
+			}
 		}
 	}
 

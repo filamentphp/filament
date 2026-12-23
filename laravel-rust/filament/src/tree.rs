@@ -435,6 +435,24 @@ impl Tree {
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
         let entry = &self.entries[index];
         let mut context = self.root(&entry.context(context));
+        #[cfg(feature = "database")]
+        {
+            // A later request cannot reconstruct a mounted surface or browser item keys.
+            context.component_key = match entry.component.as_ref().map(|component| &*component.0) {
+                Some(Inner::Node(node))
+                    if node.database_notification.is_some()
+                        && !context.is_mounted()
+                        && entry.item_scope.is_none() =>
+                {
+                    entry
+                        .key
+                        .as_deref()
+                        .filter(|key| !key.contains('*'))
+                        .map(Arc::from)
+                }
+                _ => None,
+            };
+        }
         if entry
             .surfaces()
             .is_some_and(|surfaces| !surfaces.is_empty())

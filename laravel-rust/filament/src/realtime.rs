@@ -381,17 +381,8 @@ async fn send(channel: String) -> laravel::Result<()> {
 
 #[cfg(feature = "database")]
 fn destination<M: Model>(record: &M) -> laravel::Result<(Connection, String)> {
-    let key = serde_json::to_value(M::META.key.get(record))?;
-    if key.is_null() || key == "" {
-        return Err(laravel::Error::msg(
-            "real-time updates require a primary key",
-        ));
-    }
-    let connection = record
-        .__connection()
-        .name()
-        .or(M::META.connection)
-        .map_or_else(db::default_connection, db::connection)?;
+    let (connection, key) = model_binding(record)?
+        .ok_or_else(|| laravel::Error::msg("real-time updates require a primary key"))?;
     let channel = model_channel::<M>(&connection, "model", key)?;
     Ok((connection, channel))
 }
@@ -425,6 +416,20 @@ fn model_channel<M: Model>(
         M::META.table,
         key,
     ))
+}
+
+#[cfg(feature = "database")]
+pub(crate) fn model_binding<M: Model>(record: &M) -> laravel::Result<Option<(Connection, Value)>> {
+    let key = serde_json::to_value(M::META.key.get(record))?;
+    if key.is_null() || key == "" {
+        return Ok(None);
+    }
+    let connection = record
+        .__connection()
+        .name()
+        .or(M::META.connection)
+        .map_or_else(db::default_connection, db::connection)?;
+    Ok(Some((connection, key)))
 }
 
 fn channel(identity: impl Serialize) -> laravel::Result<String> {

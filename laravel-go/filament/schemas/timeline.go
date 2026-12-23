@@ -1,6 +1,7 @@
 package schemas
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -74,6 +75,20 @@ func (t *Timeline) Methods() map[string]filament.Method {
 	}
 
 	return methods
+}
+
+// ResolveDatabaseNotification lets the original source reauthorize its reference.
+func (t *Timeline) ResolveDatabaseNotification(ctx *filament.Context, componentKey, sourceKey string, reference json.RawMessage) (*filament.Notification, error) {
+	for _, source := range t.sources {
+		resolver, ok := source.(interface {
+			ResolveDatabaseNotification(*filament.Context, string, string, json.RawMessage) (*filament.Notification, error)
+		})
+		if ok && source.Key() == sourceKey {
+			return resolver.ResolveDatabaseNotification(ctx, componentKey, sourceKey, reference)
+		}
+	}
+
+	return nil, nil
 }
 
 type timelineArguments struct {

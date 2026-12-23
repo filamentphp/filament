@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 
 import type { TimelineEntry, TimelineSourcePage } from '../core/contract'
+import { DiscussionControls, DiscussionEntry } from './discussion'
 
 export interface TimelineSourceProps {
     component: string
@@ -21,6 +22,11 @@ export interface TimelineRenderer {
 }
 
 export const timelineRenderers = new Map<string, TimelineRenderer>()
+
+timelineRenderers.set('discussion', {
+    Controls: DiscussionControls,
+    Entry: DiscussionEntry,
+})
 
 export function timelineEntryUrl(
     component: string,

@@ -184,6 +184,8 @@ impl ItemSelector {
 #[derive(Clone, Debug)]
 pub struct Context {
     pub(crate) panel: Arc<Settings>,
+    #[cfg(feature = "database")]
+    pub(crate) component_key: Option<Arc<str>>,
     pub(crate) form_key: Option<Arc<str>>,
     pub(crate) upload_target: Option<Arc<UploadTarget>>,
     pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
@@ -242,6 +244,8 @@ impl Context {
     pub(crate) fn new(request: impl Into<Arc<Request>>, panel: Arc<Settings>) -> Self {
         Self {
             panel,
+            #[cfg(feature = "database")]
+            component_key: None,
             form_key: None,
             upload_target: None,
             form_uploads: None,

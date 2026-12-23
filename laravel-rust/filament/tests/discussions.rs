@@ -1,0 +1,768 @@
+//! Participant, tenant and target checks on interactive timeline sources.
+#![cfg(feature = "database")]
+
+mod common;
+#[path = "common/user.rs"]
+mod user;
+
+use std::fmt;
+use std::future::ready;
+use std::io;
+
+use filament::collaboration::Discussion;
+use filament::forms::{Form, Repeater};
+use filament::schemas::Timeline;
+use filament::{Context, HasTenants, Page, Panel, Subject};
+use laravel::auth::Access;
+use laravel::db::{self, col, values};
+use laravel::http::{Next, Request, Response, middleware};
+use laravel::model::{create, model};
+use laravel::testing::TestResponse;
+use laravel::testing::prelude::*;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use user::User;
+
+db::migrations!(fn users = "tests/fixtures/authentication");
+db::migrations!(fn tenancy = "tests/fixtures/tenancy");
+db::migrations!(fn discussions = "tests/fixtures/discussions");
+db::migrations!(fn notifications = "tests/fixtures/notifications");
+
+#[model]
+struct Organization {
+    id: u64,
+    handle: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, laravel::Newtype)]
+struct ProjectId(u64);
+
+impl fmt::Display for ProjectId {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("hidden")
+    }
+}
+
+#[model]
+struct Project {
+    id: ProjectId,
+    name: String,
+}
+
+impl HasTenants<Organization> for User {
+    async fn get_tenants(&self, _: &str) -> laravel::Result<Vec<Organization>> {
+        Organization::query().get().await
+    }
+
+    fn can_access_tenant(
+        &self,
+        tenant: &Organization,
+    ) -> impl Future<Output = laravel::Result<bool>> {
+        ready(Ok(tenant.handle != "north" || self.membership != "south"))
+    }
+}
+
+fn page(slug: &str, record: u64) -> Page {
+    let discussion = Discussion::for_record::<Project>()
+        .authorize_using(|context, participant: User| async move {
+            if participant.membership == "unavailable" {
+                return Err(io::Error::other("participant lookup failed").into());
+            }
+            Ok(Access::from(
+                participant.membership != "blocked" && context.subject::<Project>()?.is_some(),
+            ))
+        })
+        .mentionable_users_using(|context, _, term| async move {
+            context
+                .new_query::<User>()?
+                .filter(User::name.contains(term))
+                .get()
+                .await
+        })
+        .read_only(|_: Context, participant: User| async move {
+            Ok(participant.membership == "reader")
+        });
+    let primary = if slug == "edit" {
+        discussion.clone().name("staff").without_name()
+    } else {
+        discussion.clone()
+    };
+    let timeline = Timeline::new()
+        .subject(
+            Subject::of::<Project>().resolve_using(move |context| async move {
+                context
+                    .new_query::<Project>()?
+                    .find_or_fail(ProjectId(record))
+                    .await
+            }),
+        )
+        .sources([
+            primary,
+            discussion
+                .name("staff")
+                .without_mentionable_users()
+                .replyable(false)
+                .resolvable(|_: Context, participant: User| async move {
+                    Ok(participant.name == "Bob")
+                }),
+            Discussion::for_page()
+                .name("planning")
+                .authorize_using(|_, _| async { Ok(true) }),
+        ]);
+    let item = Timeline::new().sources([Discussion::for_page()
+        .name("planning")
+        .authorize_using(|_, _: User| async { Ok(true) })]);
+    Page::new(slug).content((
+        timeline,
+        Form::new("form").schema([Repeater::new("tasks").schema([item])]),
+    ))
+}
+
+#[middleware]
+async fn rollback_post(request: Request, next: Next) -> laravel::Result<Response> {
+    if request.header("rollback").is_none() {
+        return Ok(next.run(request).await);
+    }
+    db::transaction(async |_| {
+        assert!(next.run(request).await.status().is_success());
+        assert_eq!(db::table("filament_discussion_messages").count().await?, 1);
+        assert_eq!(db::table("filament_notifications").count().await?, 0);
+        Err(laravel::abort(409))
+    })
+    .await
+}
+
+async fn setup() -> (Application, User, User) {
+    let app = user::configure([])
+        .with_env("BCRYPT_ROUNDS", "4")
+        .with_migrations(users())
+        .with_migrations(tenancy())
+        .with_migrations(discussions())
+        .with_migrations(notifications())
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("app")
+                    .login::<User>()
+                    .can_access_panel(|user: &User| user.membership != "external")
+                    .middleware(rollback_post)
+                    .database_notifications(true)
+                    .tenant::<Organization>()
+                    .tenant_slug_attribute(Organization::handle)
+                    .pages([page("projects", 11), page("edit", 11), page("other", 13)]),
+            );
+        })
+        .create();
+    let (alice, bob) = app.scope(async || {
+        let cases: Value = serde_json::from_str(include_str!("../../../conformance/tenancy.json"))?;
+        for tenant in cases["organizations"].as_array().unwrap() {
+            db::table("organizations").insert(values! { id: tenant["id"].as_i64().unwrap(), handle: tenant["slug"].as_str().unwrap() }).await?;
+        }
+        for project in cases["projects"].as_array().unwrap() {
+            db::table("projects").insert(values! { id: project["id"].as_i64().unwrap(), name: "Launch" }).await?;
+        }
+        let alice = create!(User { name: "Alice", email: "alice@example.com", password: "password" }).await?;
+        let bob = create!(User { name: "Bob", email: "bob@example.com", password: "password" }).await?;
+        Ok::<_, laravel::Error>((alice, bob))
+    }).await.unwrap();
+    (app, alice, bob)
+}
+
+async fn methods(app: &Application, user: &User, path: &str) -> String {
+    app.get(path)
+        .acting_as(user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .prop("page.methodsUrl")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+async fn call(
+    app: &Application,
+    user: &User,
+    url: &str,
+    method: &str,
+    arguments: Value,
+) -> TestResponse {
+    app.post(url)
+        .acting_as(user)
+        .json(json!({"component":"timeline", "method":method, "arguments":arguments}))
+        .await
+}
+
+async fn sources(app: &Application, user: &User, url: &str) -> Value {
+    call(app, user, url, "getTimeline", json!({}))
+        .await
+        .assert_ok()
+        .json()["result"]["sources"]
+        .clone()
+}
+
+async fn membership(app: &Application, user: &User, membership: &'static str) {
+    let id = user.id;
+    app.scope(async move || {
+        db::table("users")
+            .filter(col("id").eq(id))
+            .update(values! { membership: membership })
+            .await
+    })
+    .await
+    .unwrap();
+}
+
+async fn inbox(app: &Application, user: &User, path: &str) -> Value {
+    let page = app
+        .get(path)
+        .acting_as(user)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
+    let scope = page.prop("panel.databaseNotifications.scope").unwrap();
+    let result = app
+        .post(url)
+        .acting_as(user)
+        .json(common::call(
+            "filament:databaseNotifications",
+            "getNotifications",
+            json!({"scope": scope}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .json()["result"]
+        .clone();
+    page.equals(
+        "panel.databaseNotifications.unreadCount",
+        result["unreadCount"].clone(),
+    );
+    result
+}
+
+#[laravel::test]
+async fn posts_notify_authorized_followers_and_mentions_once_after_commit() -> laravel::Result<()> {
+    let (app, alice, bob) = setup().await;
+    let url = methods(&app, &alice, "/app/north/projects").await;
+    let bob_url = methods(&app, &bob, "/app/north/projects").await;
+    let scope = sources(&app, &alice, &url).await[0]["props"]["scope"].clone();
+    let bob_scope = sources(&app, &bob, &bob_url).await[0]["props"]["scope"].clone();
+    for (user, path, token) in [(&alice, &url, &scope), (&bob, &bob_url, &bob_scope)] {
+        call(
+            &app,
+            user,
+            path,
+            "discussion:follow",
+            json!({"scope":token, "following":true}),
+        )
+        .await
+        .assert_ok();
+    }
+
+    let message = json!({"scope":scope, "body":"Private question"});
+    app.post(&url)
+        .acting_as(&alice)
+        .header("rollback", "1")
+        .json(common::call(
+            "timeline",
+            "discussion:post",
+            message.clone(),
+            json!({}),
+        ))
+        .await
+        .assert_status(409);
+    app.assert_database_count("filament_discussion_messages", 0)
+        .await;
+    let options = call(
+        &app,
+        &alice,
+        &url,
+        "discussion:searchMentions",
+        json!({"scope":scope, "search":"Bo"}),
+    )
+    .await
+    .assert_ok()
+    .json();
+    let post = async |arguments| {
+        call(&app, &alice, &url, "discussion:post", arguments)
+            .await
+            .assert_ok()
+            .json()["result"]
+            .clone()
+    };
+    let mut mention = message.clone();
+    mention["mentions"] = json!([{"key": options["result"][0]["key"], "search":"Bo"}]);
+    let id = post(mention.clone()).await;
+    let rows = app
+        .scope(async || {
+            db::table("filament_notifications")
+                .pluck::<String>("data")
+                .await
+        })
+        .await?;
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].contains("Private question"));
+    let data: Value = serde_json::from_str(&rows[0])?;
+    let reference = &data["reference"];
+    assert_eq!(reference.as_object().unwrap().len(), 2);
+    assert_eq!(reference["id"], id);
+    assert_eq!(reference["scope"].as_str().unwrap().len(), 64);
+
+    let mailbox = async || inbox(&app, &bob, "/app/north/other").await;
+    let result = mailbox().await;
+    assert_eq!(result["unreadCount"], 1);
+    let content = &result["items"][0]["content"];
+    assert_eq!(content["title"], "New discussion message");
+    assert_eq!(
+        content["body"]["html"],
+        format!(
+            "<a href=\"/app/north/projects#timeline=timeline&amp;source=discussion&amp;entry={}\">View message</a>",
+            id.as_str().unwrap()
+        )
+    );
+    assert_eq!(
+        inbox(&app, &alice, "/app/north/other").await["unreadCount"],
+        0
+    );
+    assert_eq!(
+        inbox(&app, &bob, "/app/south/other").await["unreadCount"],
+        0
+    );
+
+    let follow = async |following: bool| {
+        call(
+            &app,
+            &bob,
+            &bob_url,
+            "discussion:follow",
+            json!({"scope":bob_scope, "following":following}),
+        )
+        .await
+        .assert_ok();
+    };
+    post(message.clone()).await;
+    assert_eq!(mailbox().await["unreadCount"], 2);
+    follow(false).await;
+    post(message.clone()).await;
+    app.assert_database_count("filament_notifications", 2).await;
+    post(mention).await;
+    assert_eq!(mailbox().await["unreadCount"], 3);
+    follow(true).await;
+    membership(&app, &bob, "blocked").await;
+    let result = mailbox().await;
+    assert_eq!(result["unreadCount"], 0);
+    assert_eq!(result["items"], json!([]));
+    post(message).await;
+    app.assert_database_count("filament_notifications", 3).await;
+    Ok(())
+}
+
+#[laravel::test]
+async fn a_failing_follower_is_reported_without_failing_the_post_or_skipping_other_followers()
+-> laravel::Result<()> {
+    let (app, alice, bob) = setup().await;
+    let carol = app
+        .scope(async || {
+            create!(User {
+                name: "Carol",
+                email: "carol@example.com",
+                password: "password"
+            })
+            .await
+        })
+        .await?;
+    let path = "/app/north/projects";
+    for user in [&alice, &bob] {
+        let url = methods(&app, user, path).await;
+        let scope = sources(&app, user, &url).await[0]["props"]["scope"].clone();
+        call(
+            &app,
+            user,
+            &url,
+            "discussion:follow",
+            json!({"scope":scope, "following":true}),
+        )
+        .await
+        .assert_ok();
+    }
+    membership(&app, &alice, "unavailable").await;
+    let url = methods(&app, &carol, path).await;
+    let scope = sources(&app, &carol, &url).await[0]["props"]["scope"].clone();
+    call(
+        &app,
+        &carol,
+        &url,
+        "discussion:post",
+        json!({"scope":scope, "body":"Launch"}),
+    )
+    .await
+    .assert_ok()
+    .assert_reported::<io::Error>();
+    app.assert_database_count("filament_discussion_messages", 1)
+        .await;
+    app.assert_database_count("filament_notifications", 1).await;
+    assert_eq!(inbox(&app, &bob, path).await["unreadCount"], 1);
+    Ok(())
+}
+
+#[laravel::test]
+async fn page_notifications_require_the_original_page_scope_and_a_surviving_message()
+-> laravel::Result<()> {
+    let (app, alice, bob) = setup().await;
+    let url = methods(&app, &alice, "/app/north/projects").await;
+    let bob_url = methods(&app, &bob, "/app/north/projects").await;
+    let scope = sources(&app, &alice, &url).await[2]["props"]["scope"].clone();
+    let bob_scope = sources(&app, &bob, &bob_url).await[2]["props"]["scope"].clone();
+    call(
+        &app,
+        &bob,
+        &bob_url,
+        "planning:follow",
+        json!({"scope":bob_scope, "following":true}),
+    )
+    .await
+    .assert_ok();
+    app.post(&url)
+        .acting_as(&alice)
+        .json(json!({
+            "component":"form.tasks.transient.timeline", "method":"planning:post",
+            "arguments":{"scope":scope, "body":"From a repeater"}, "state":{"tasks":["transient"]}
+        }))
+        .await
+        .assert_ok();
+    assert_eq!(
+        app.scope(async || db::table("filament_notifications").count().await)
+            .await?,
+        0
+    );
+    call(
+        &app,
+        &alice,
+        &url,
+        "planning:post",
+        json!({"scope":scope, "body":"Launch"}),
+    )
+    .await
+    .assert_ok();
+    let mailbox = async || inbox(&app, &bob, "/app/north/edit").await;
+    assert_eq!(mailbox().await["unreadCount"], 1);
+    let original = app
+        .scope(async || {
+            db::table("filament_notifications")
+                .value::<String>("data")
+                .await
+        })
+        .await?
+        .unwrap();
+    let mut changed: Value = serde_json::from_str(&original)?;
+    changed["page"] = json!("edit");
+    app.scope(async || {
+        db::table("filament_notifications")
+            .update(values! {data: changed.to_string()})
+            .await
+    })
+    .await?;
+    assert_eq!(mailbox().await["unreadCount"], 0);
+    app.scope(async || {
+        db::table("filament_notifications")
+            .update(values! {data: original})
+            .await?;
+        db::table("filament_discussion_messages").delete().await
+    })
+    .await?;
+    let result = mailbox().await;
+    assert_eq!(result["unreadCount"], 0);
+    assert_eq!(result["items"], json!([]));
+    Ok(())
+}
+
+#[laravel::test]
+async fn removing_mention_search_hides_and_disables_the_lookup() {
+    let (app, alice, _) = setup().await;
+    let url = methods(&app, &alice, "/app/north/projects").await;
+    let page = sources(&app, &alice, &url).await;
+    assert_eq!(page[0]["props"]["mentionable"], true);
+    assert_eq!(page[1]["props"]["mentionable"], false);
+    call(
+        &app,
+        &alice,
+        &url,
+        "staff:searchMentions",
+        json!({ "scope": page[1]["props"]["scope"], "search": "Bob" }),
+    )
+    .await
+    .assert_forbidden();
+}
+
+#[laravel::test]
+async fn resolving_an_empty_discussion_blocks_the_first_post_until_reopened() {
+    let (app, alice, _) = setup().await;
+    let url = methods(&app, &alice, "/app/north/projects").await;
+    let scope = sources(&app, &alice, &url).await[0]["props"]["scope"].clone();
+
+    for resolved in [true, false] {
+        call(
+            &app,
+            &alice,
+            &url,
+            "discussion:resolve",
+            json!({ "scope": scope, "resolved": resolved }),
+        )
+        .await
+        .assert_ok();
+        let page = sources(&app, &alice, &url).await;
+        assert_eq!(page[0]["props"]["resolved"], resolved);
+        assert_eq!(page[0]["entries"], json!([]));
+        call(
+            &app,
+            &alice,
+            &url,
+            "discussion:post",
+            json!({ "scope": scope, "body": "First message" }),
+        )
+        .await
+        .assert_status(if resolved { 409 } else { 200 });
+    }
+}
+
+#[laravel::test]
+async fn only_the_reader_follows_and_marks_the_reply_read() {
+    let case: Value =
+        serde_json::from_str(include_str!("../../../conformance/discussions.json")).unwrap();
+    let (app, author, reader) = setup().await;
+    membership(&app, &reader, "reader").await;
+    let url = methods(&app, &author, "/app/north/projects").await;
+    let scope = sources(&app, &author, &url).await[0]["props"]["scope"].clone();
+    let first = call(
+        &app,
+        &author,
+        &url,
+        "discussion:post",
+        json!({"scope":scope, "body":case["first"]}),
+    )
+    .await
+    .assert_ok()
+    .json()["result"]
+        .clone();
+    let reply = call(
+        &app,
+        &author,
+        &url,
+        "discussion:post",
+        json!({"scope":scope, "body":case["reply"], "replyTo":first}),
+    )
+    .await
+    .assert_ok()
+    .json()["result"]
+        .clone();
+    let reader_url = methods(&app, &reader, "/app/north/projects").await;
+    let reader_scope = sources(&app, &reader, &reader_url).await[0]["props"]["scope"].clone();
+    assert_ne!(scope, reader_scope);
+    call(
+        &app,
+        &reader,
+        &reader_url,
+        "discussion:markRead",
+        json!({"scope":reader_scope, "ids":[reply]}),
+    )
+    .await
+    .assert_ok();
+    call(
+        &app,
+        &reader,
+        &reader_url,
+        "discussion:follow",
+        json!({"scope":reader_scope, "following":true}),
+    )
+    .await
+    .assert_ok();
+    for (user, path, role) in [(&reader, &reader_url, "reader"), (&author, &url, "author")] {
+        let source = &sources(&app, user, path).await[0];
+        let entries = &source["entries"];
+        assert_eq!(entries[0]["data"]["body"], case["reply"]);
+        assert_eq!(entries[1]["data"]["body"], case["first"]);
+        assert_eq!(entries[0]["data"]["replyTo"], first);
+        assert_eq!(
+            json!({"following":source["props"]["following"], "read":[entries[0]["data"]["read"],entries[1]["data"]["read"]]}),
+            case[role]
+        );
+    }
+    call(
+        &app,
+        &reader,
+        &reader_url,
+        "discussion:post",
+        json!({"scope": reader_scope,"body":"Denied"}),
+    )
+    .await
+    .assert_forbidden();
+    call(
+        &app,
+        &reader,
+        &reader_url,
+        "discussion:resolve",
+        json!({"scope":reader_scope, "resolved":true}),
+    )
+    .await
+    .assert_forbidden();
+    call(
+        &app,
+        &author,
+        &url,
+        "discussion:resolve",
+        json!({"scope":scope, "resolved":true}),
+    )
+    .await
+    .assert_ok();
+    call(
+        &app,
+        &author,
+        &url,
+        "discussion:post",
+        json!({"scope":scope, "body":"Late"}),
+    )
+    .await
+    .assert_status(409);
+}
+
+#[laravel::test]
+async fn stale_scopes_and_foreign_message_ids_cannot_cross_records_or_tenants() {
+    let (app, alice, bob) = setup().await;
+    let url = methods(&app, &alice, "/app/north/projects").await;
+    let original = sources(&app, &alice, &url).await;
+    let scope = &original[0]["props"]["scope"];
+    let id = call(
+        &app,
+        &alice,
+        &url,
+        "discussion:post",
+        json!({"scope":scope, "body":"Question"}),
+    )
+    .await
+    .assert_ok()
+    .json()["result"]
+        .clone();
+    let edit = methods(&app, &alice, "/app/north/edit").await;
+    let shared = sources(&app, &alice, &edit).await;
+    assert_eq!(shared[0]["key"], "discussion");
+    assert_eq!(shared[0]["entries"][0]["id"], id);
+    assert_ne!(shared[2]["props"]["scope"], original[2]["props"]["scope"]);
+    for path in ["/app/north/other", "/app/south/projects"] {
+        let other = methods(&app, &alice, path).await;
+        let page = call(
+            &app,
+            &alice,
+            &other,
+            "getTimeline",
+            json!({"focus":{"source":"discussion","id":id}}),
+        )
+        .await
+        .assert_ok()
+        .json();
+        let target = &page["result"]["sources"][0];
+        assert_eq!(target["entries"], json!([]));
+        call(
+            &app,
+            &alice,
+            &other,
+            "discussion:post",
+            json!({"scope":scope, "body":"Stale"}),
+        )
+        .await
+        .assert_not_found();
+        call(
+            &app,
+            &alice,
+            &other,
+            "discussion:post",
+            json!({"scope":target["props"]["scope"], "replyTo":id, "body":"Stale"}),
+        )
+        .await
+        .assert_not_found();
+    }
+    let staff = &original[1]["props"]["scope"];
+    call(
+        &app,
+        &alice,
+        &url,
+        "staff:post",
+        json!({"scope":staff, "body":"Reply", "replyTo":id}),
+    )
+    .await
+    .assert_forbidden();
+    call(
+        &app,
+        &alice,
+        &url,
+        "staff:resolve",
+        json!({"scope":staff, "resolved":true}),
+    )
+    .await
+    .assert_forbidden();
+    let bob_url = methods(&app, &bob, "/app/north/projects").await;
+    assert_eq!(
+        sources(&app, &bob, &bob_url).await[1]["props"]["resolvable"],
+        true
+    );
+}
+
+#[laravel::test]
+async fn losing_panel_tenant_or_application_access_invalidates_mentions_and_stale_requests() {
+    let (app, alice, bob) = setup().await;
+    let url = methods(&app, &alice, "/app/north/projects").await;
+    let bob_url = methods(&app, &bob, "/app/north/projects").await;
+    let bob_scope = sources(&app, &bob, &bob_url).await[0]["props"]["scope"].clone();
+    let scope = sources(&app, &alice, &url).await[0]["props"]["scope"].clone();
+    let search = json!({"scope":scope,"search":"Bo"});
+    let options = call(
+        &app,
+        &alice,
+        &url,
+        "discussion:searchMentions",
+        search.clone(),
+    )
+    .await
+    .assert_ok()
+    .json();
+    assert_eq!(options["result"][0]["name"], "Bob");
+    let post = json!({"scope":scope,"body":"Check?", "mentions":[{"search":"Bo","key":options["result"][0]["key"]}]});
+    call(&app, &alice, &url, "discussion:post", post.clone())
+        .await
+        .assert_ok();
+    assert_eq!(
+        sources(&app, &alice, &url).await[0]["entries"][0]["data"]["mentions"],
+        json!(["Bob"])
+    );
+    for status in ["external", "south", "blocked"] {
+        membership(&app, &bob, status).await;
+        call(
+            &app,
+            &alice,
+            &url,
+            "discussion:searchMentions",
+            search.clone(),
+        )
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!([]));
+        call(&app, &alice, &url, "discussion:post", post.clone())
+            .await
+            .assert_status(422);
+        call(
+            &app,
+            &bob,
+            &bob_url,
+            "discussion:post",
+            json!({"scope":bob_scope, "body":"Stale"}),
+        )
+        .await
+        .assert_not_found();
+        assert_eq!(
+            sources(&app, &alice, &url).await[0]["entries"][0]["data"]["mentions"],
+            json!([])
+        );
+    }
+}

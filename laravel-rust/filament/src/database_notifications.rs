@@ -204,13 +204,6 @@ struct StoredSource {
     reference: Value,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "internal entry point for components that store references"
-    )
-)]
 pub(crate) async fn store_reference(
     context: &Context,
     user: &impl Authenticatable,

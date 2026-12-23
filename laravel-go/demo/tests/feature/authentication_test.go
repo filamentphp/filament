@@ -39,6 +39,21 @@ func TestTheDemoAdminReturnsToTheRequestedPageAndSharesTheLoginAcrossPanels(t *t
 	client.Get("/account/dashboard").AssertRedirect("/account/login")
 }
 
+func TestFreshDemoSeedsASecondDiscussionParticipant(t *testing.T) {
+	client := tests.New(t)
+	client.Seed("admin").Seed("admin")
+	client.AssertDatabaseCount("users", 2)
+	client.Post("/admin/login", url.Values{"email": {"colleague@example.com"}, "password": {"password"}}).AssertAuthenticated()
+	client.Get("/admin/discussions").AssertOK()
+}
+
+func TestSeedingAnExistingDemoDoesNotPromoteAColleague(t *testing.T) {
+	client := tests.New(t)
+	member := client.Create(factories.User, func(user *models.User) { user.Email = "colleague@example.com" })
+	client.Seed("admin")
+	client.AssertDatabaseHas("users", db.Values{"id": member.ID, "is_admin": false})
+}
+
 func TestAConflictingDemoEmailIsReportedWithoutPromotingTheMember(t *testing.T) {
 	client := tests.New(t)
 	member := client.Create(factories.User, func(user *models.User) { user.Email = "admin@example.com" })
@@ -51,7 +66,7 @@ func TestReseedingPreservesTheWorkspaceAdministratorsProfileChanges(t *testing.T
 	client := tests.New(t)
 	client.Seed("admin")
 	ctx := client.Context()
-	admin, err := model.Query[models.User]().Sole(ctx)
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").Sole(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +85,7 @@ func TestReseedingPreservesTheWorkspaceAdministratorsProfileChanges(t *testing.T
 	}
 	client.Seed("admin")
 
-	client.AssertDatabaseCount("users", 1)
+	client.AssertDatabaseCount("users", 2)
 	client.AssertDatabaseHas("users", db.Values{"id": admin.ID, "email": "updated@example.com", "email_verified_at": nil})
 	for _, slug := range []string{"north", "south"} {
 		client.AssertDatabaseHas("organizations", db.Values{"user_id": admin.ID, "slug": slug})
@@ -82,7 +97,7 @@ func TestConflictingWorkspaceOwnershipIsRejectedWithoutCreatingAnotherAdministra
 	client := tests.New(t)
 	client.Seed("admin")
 	ctx := client.Context()
-	admin, err := model.Query[models.User]().Sole(ctx)
+	admin, err := model.Query[models.User]().WhereEq("email", "admin@example.com").Sole(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +111,7 @@ func TestConflictingWorkspaceOwnershipIsRejectedWithoutCreatingAnotherAdministra
 	}
 
 	client.Command("db:seed admin").AssertFailed().AssertErrorOutputContains("before seeding admin@example.com")
-	client.AssertDatabaseCount("users", 2)
+	client.AssertDatabaseCount("users", 3)
 	client.AssertDatabaseHas("organizations", db.Values{"slug": "south", "user_id": member.ID})
 	client.AssertDatabaseHas("users", db.Values{"id": member.ID, "is_admin": false})
 }

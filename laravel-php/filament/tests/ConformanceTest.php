@@ -507,6 +507,9 @@ class ConformanceFixture
             Page::make('timeline')->content([
                 Timeline::make()->sources([new ConformanceTimelineSource('updates'), new ConformanceTimelineSource('private'), new ConformanceTimelineSource('notes')]),
             ]),
+            Page::make('discussions')->content([
+                Timeline::make()->sources([\Filament\Collaboration\Discussion::forPage()->authorizeUsing(static fn (): bool => true)]),
+            ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')
                     ->columns([TextColumn::make('name'), ConformanceStatusColumn::make('status')])

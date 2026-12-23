@@ -8,6 +8,7 @@ use App\Filament\Auth\Register;
 use App\Filament\Billing;
 use App\Filament\Contact;
 use App\Filament\Dashboard;
+use App\Filament\Discussions;
 use App\Filament\EmptyStates;
 use App\Filament\FileUploads;
 use App\Filament\FollowUpCalls;
@@ -73,6 +74,7 @@ class FilamentServiceProvider extends ServiceProvider
                 Publishing::class,
                 Teams::class,
                 Projects::class,
+                Discussions::class,
                 Tables::class,
                 FileUploads::class,
                 Site::make()->navigationGroup('Settings'),
