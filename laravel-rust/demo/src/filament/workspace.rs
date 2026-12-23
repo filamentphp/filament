@@ -1,18 +1,39 @@
 mod follow_up_calls;
 mod projects;
 
-use filament::actions::Action;
+use filament::actions::{Action, CreateAction};
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::resources::pages::ListRecords;
 use filament::resources::{Attribute, Resource};
 use filament::schemas::Inbox;
 use filament::tables::TextColumn;
-use filament::{Context, Heroicon, Page, Panel};
+use filament::{Color, Context, Heroicon, Page, Panel};
 use laravel::{OrAbort, str};
 
 use crate::models::{Organization, Project, ProjectTemplate, User};
 
 pub fn panel() -> Panel<User, Organization> {
+    let create = CreateAction::new()
+        .mutate_data_using(|context, mut data| async move {
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+            data.set(Project::owner, user.id.to_string())?;
+            Ok(data)
+        })
+        .preserve_form_data_when_creating_another(["brief.summary"]);
+    let projects = Resource::<_, User>::new(Project::query)
+        .form(projects::schema())
+        .actions([&create]);
+    let create = projects
+        .action("create")
+        .expect("registered create action")
+        .success_redirect_url(|context: Context| async move {
+            context
+                .resource::<Project, User>("projects")?
+                .url()
+                .context(&context)
+                .absolute(false)
+                .build()
+        });
     let panel = Panel::new("workspace")
         .brand_name("Workspace")
         .login::<User>()
@@ -24,7 +45,7 @@ pub fn panel() -> Panel<User, Organization> {
         .can_access_panel(true)
         .tenant::<Organization>()
         .tenant_slug_attribute(Organization::slug)
-        .resources([Resource::<_, User>::new(Project::query)
+        .resources([projects
             .table(|table| {
                 table
                     .columns([TextColumn::new(Project::name).sortable(true)])
@@ -35,12 +56,16 @@ pub fn panel() -> Panel<User, Organization> {
                 ListRecords::route("/list")
                     .title("Project list")
                     .navigation_label("Project list")
-                    .header_actions([Action::new("openEditor").label("Open project editor").url(
-                        |context: Context| async move {
-                            let tenant = context.tenant::<Organization>()?;
-                            Ok(format!("/workspace/{}/projects", tenant.slug))
-                        },
-                    )]),
+                    .header_actions([
+                        create,
+                        Action::new("openEditor")
+                            .label("Open project editor")
+                            .color(Color::Gray)
+                            .url(|context: Context| async move {
+                                let tenant = context.tenant::<Organization>()?;
+                                Ok(format!("/workspace/{}/projects", tenant.slug))
+                            }),
+                    ]),
             )])])
         .resources([Resource::<_, User>::new(ProjectTemplate::query)
             .scope_to_tenant(false)

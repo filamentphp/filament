@@ -162,7 +162,7 @@ impl ActionReceipt {
         Err(match self.outcome.as_str() {
             "success" => return Ok(()),
             "accepted" => ActionStop::Accepted(self.id.clone()),
-            "halt" => ActionStop::Halt,
+            "halt" => ActionStop::Halt(String::new()),
             "cancel" => ActionStop::Cancel,
             "failure" => ActionStop::Failure("The action did not complete.".to_owned()),
             "partialSuccess" => {
@@ -1232,7 +1232,7 @@ impl BoundReceipts {
                     Ok(_) => "success",
                     Err(error) if !started && error.is::<InvalidInput>() => "failure",
                     Err(error) => match error.downcast_ref::<ActionStop>() {
-                        Some(ActionStop::Halt | ActionStop::Cancel) if started => {
+                        Some(ActionStop::Halt(_) | ActionStop::Cancel) if started => {
                             return result.map_err(uncertain);
                         }
                         Some(stop) => stop.feedback().0,

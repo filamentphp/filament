@@ -490,7 +490,7 @@ impl Page {
         if !tree.usable(index, context, context.state(), true).await? {
             return Err(laravel::abort(404));
         }
-        form.submit_once(context, key, input).await
+        form.submit_once(context, key, input).await.map(drop)
     }
 
     // An explicit form takes precedence over overlapping dotted keys. Otherwise prefer

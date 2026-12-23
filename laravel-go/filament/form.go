@@ -77,6 +77,8 @@ type formSettings struct {
 	subject                 subjectSetting
 	subjectKey              *Prop[string]
 	persistence             *persistentForm
+	createAction            *Action
+	createRecord            func(any)
 	protectAgainstConflicts bool
 	realtime                Prop[bool]
 	hidden                  Prop[bool]
@@ -557,9 +559,19 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	}
 	ctx = bound
 
+	if f.createAction != nil && f.createAction.create.beforeFill != nil {
+		if err := f.createAction.create.beforeFill(newContext(ctx, nil)); err != nil {
+			return wireNode{}, err
+		}
+	}
 	state, err := f.initialState(ctx, key)
 	if err != nil {
 		return wireNode{}, err
+	}
+	if f.createAction != nil && f.createAction.create.afterFill != nil {
+		if err := f.createAction.create.afterFill(at(ctx, whereOf(ctx), state)); err != nil {
+			return wireNode{}, err
+		}
 	}
 
 	resolved, err := f.tree(ctx, key, state)
@@ -655,6 +667,17 @@ func (f *formSettings) submitOnce(ctx context.Context, key string, input map[str
 // With only, it collects just the fields under one item's path, and skips
 // their rules unless only.validate is set.
 func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse, only *itemScope) (*submissionErrors, error) {
+	if f.createAction != nil && f.createAction.create.beforeValidate != nil && (response != nil || f.submitDirectly) && only == nil {
+		if err := f.createAction.create.beforeValidate(at(ctx, whereOf(ctx), state)); err != nil {
+			if response == nil {
+				return nil, err
+			}
+			result, err := resolveActionOutcome(nil, err)
+			response.setResult(result, request.Method)
+
+			return nil, err
+		}
+	}
 	resolved, err := f.tree(ctx, key, state)
 	if err != nil {
 		return nil, err
@@ -1005,6 +1028,18 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	var result any
 	writing := newContext(ctx, values).writing()
 	writing.where.tree = resolved
+	if f.createAction != nil {
+		err = f.submitCreate(writing, state, declared, request, response)
+		if response != nil {
+			if request.saved {
+				request.applied = surface != nil && surface.applying
+			} else if failure := paths.validationErrors(err); failure != nil {
+				return failure, nil
+			}
+		}
+
+		return nil, err
+	}
 	if f.persistence != nil {
 		err = f.persistence.save(writing, declared, f.submitDirectly)
 	} else if f.submitUsing != nil {

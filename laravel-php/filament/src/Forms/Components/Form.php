@@ -51,6 +51,10 @@ class Form extends Component
     /** @var Closure(mixed ...): mixed | null */
     protected ?Closure $submitUsing = null;
 
+    protected ?Closure $submitActionUsing = null;
+
+    protected ?Closure $formHook = null;
+
     protected ?ModelPersistence $persistence = null;
 
     protected bool $shouldProtectAgainstConflicts = false;
@@ -264,6 +268,15 @@ class Form extends Component
         return $this;
     }
 
+    /** @internal */
+    public function submitActionUsing(Closure $callback, ?Closure $formHook = null): static
+    {
+        $this->submitActionUsing = $callback;
+        $this->formHook = $formHook ?? $this->formHook;
+
+        return $this;
+    }
+
     /**
      * Submit without refreshing the draft.
      *
@@ -271,7 +284,7 @@ class Form extends Component
      *
      * @param  array<string, mixed>  $input
      */
-    public function submitOnce(Context $context, string $key, array $input): void
+    public function submitOnce(Context $context, string $key, array $input): mixed
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $initial = null;
@@ -284,6 +297,8 @@ class Form extends Component
                 ...isset($errors['formErrors']) ? [$key => $errors['formErrors']] : [],
             ]);
         }
+
+        return $result;
     }
 
     /** @param string | Expression<string> | Closure | null $label */
@@ -373,7 +388,9 @@ class Form extends Component
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $snapshot = $this->shouldProtectAgainstConflicts() && $context->getSubject() !== null ? new EditSnapshot($context, $key) : null;
+        $this->formHook?->__invoke('beforeFormFilled', $context);
         $state = $this->initialState($context, $key, $snapshot);
+        $this->formHook?->__invoke('afterFormFilled', $context->at($state));
 
         if ($snapshot !== null && $context->editSnapshot !== null && $context->request->attributes->get('filament.savedForm') === $key && ! $context->editSnapshot->matchesOriginalSubject($snapshot)) {
             throw new AfterSaveException("Form [{$key}] resolved a different subject after saving.");
@@ -1460,7 +1477,7 @@ class Form extends Component
             }
 
             if ($errors === []) {
-                if ($isMounted) {
+                if ($isMounted || $this->submitActionUsing !== null) {
                     $response = [...$response, ...ActionResult::response($result)];
                 }
 
@@ -1768,6 +1785,10 @@ class Form extends Component
     protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true, ?PendingUploadMoves $moves = null, ?Closure &$handoff = null): array
     {
         $wireState = (array) ($context->wireRequest->state ?? $input);
+        if ($validateOnly === null) {
+            $this->formHook?->__invoke('beforeFormValidated', $context->at($state));
+        }
+
         $tree = $this->tree($context, $state, $key);
 
         if ($context->editSnapshot?->changesMapping($state, $tree)) {
@@ -1935,10 +1956,10 @@ class Form extends Component
 
         $collections = [];
         $submittedLocations = [];
-        $isSubmitting = $validateOnly === null && ($this->submitUsing !== null || $this->persistence !== null);
+        $isSubmitting = $validateOnly === null && ($this->submitUsing !== null || $this->submitActionUsing !== null || $this->persistence !== null);
 
         foreach ($submitted as [$entry, $value]) {
-            if ($this->persistence !== null || $afterSubmit !== null) {
+            if ($this->persistence !== null || $this->submitActionUsing !== null || $afterSubmit !== null) {
                 foreach ([...$entry->ancestors, $entry] as $owner) {
                     $submittedLocations[$owner->location] = true;
                 }
@@ -2009,6 +2030,9 @@ class Form extends Component
 
                 if ($this->persistence !== null) {
                     $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations);
+                } elseif ($this->submitActionUsing !== null) {
+                    $this->formHook?->__invoke('afterFormValidated', $writing);
+                    $submittedResult = ($this->submitActionUsing)($writing->withArguments($arguments, merge: true), $state, $tree, $submittedLocations);
                 } else {
                     $submittedResult = $this->evaluate($this->submitUsing, $writing->withArguments($arguments, merge: true), ['data' => $values->all()]);
                 }

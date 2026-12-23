@@ -18,5 +18,8 @@ func (h *Hidden) LocalItemSupport() LocalItemSupport {
 	return LocalItemSupport{Component: h, FixedDefault: true}
 }
 
+// CanPreserveValue excludes hidden inputs from the next draft.
+func (h *Hidden) CanPreserveValue(*Context) (bool, error) { return false, nil }
+
 // Props uses only the shared field props.
 func (h *Hidden) Props(*Context, ResolvedField) (any, error) { return nil, nil }

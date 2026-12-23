@@ -27,6 +27,8 @@ import type {
 import { sameValue } from '../core/expression'
 import { validationMessages } from '../core/object'
 import { ButtonScopeContext } from './action'
+import { navigationUrl } from './action-effects'
+import { redirectWithNotifications } from './notification-queue'
 import { Button } from './button'
 import {
     callMethod,
@@ -58,7 +60,7 @@ import {
     type WriteOptions,
 } from './form-updates'
 import { withAttributes } from './input-attributes'
-import { Modal } from './modal'
+import { Modal, modalFieldSelector } from './modal'
 import { OperationScopeContext } from './operation-scope'
 import { subscribeToForm } from './realtime'
 import { replaceNodes } from './replace-nodes'
@@ -142,6 +144,7 @@ export interface FormWriteOptions extends WriteOptions {
 interface FocusRequest {
     focused: Element | null
     trigger?: HTMLElement | null
+    repeat?: boolean
 }
 
 // A named control can shadow the form's own DOM methods.
@@ -900,6 +903,34 @@ export function Form({
         return active === request.focused || active === request.trigger
     }
 
+    // A modal disables its fieldset until the submission settles.
+    useLayoutEffect(() => {
+        const form = element.current
+        if (
+            status !== 'saved' ||
+            !form ||
+            !pendingFocus.current?.repeat ||
+            !ownsFocus()
+        )
+            return
+        for (const field of formElements<HTMLElement>(
+            form,
+            `${modalFieldSelector}:not([readonly], [aria-readonly="true"])`,
+        )) {
+            field.focus()
+            if (form.ownerDocument.activeElement === field) break
+        }
+    }, [status])
+
+    const completed = (response: SurfaceResponse, repeat: boolean) => {
+        if (activity) return activity.completed(componentKey, response, repeat)
+        if (!response.actionSuccess) return
+
+        const redirect = navigationUrl(response.actionSuccess.redirectUrl)
+        if (redirect && !repeat && !response.replacement)
+            redirectWithNotifications(redirect)
+    }
+
     useEffect(() => {
         const request = revealsInvalidFields.current
         if (!request || request !== pendingFocus.current) return
@@ -1236,10 +1267,12 @@ export function Form({
                         // and saves in one request, which waits for the updates
                         // before it. When it fails, the form shows the failure.
                         const submitter = submitters.get(event.currentTarget)
+                        const retained = submitter?.resetFormAfterSubmit
                         const focus = {
                             focused:
                                 event.currentTarget.ownerDocument.activeElement,
                             trigger: submitter?.trigger,
+                            repeat: !!retained,
                         }
                         pendingFocus.current = focus
                         submitting.current = true
@@ -1247,7 +1280,6 @@ export function Form({
                         setFailure(null)
                         const releaseSubmit =
                             activity?.beginSubmit(componentKey)
-                        const retained = submitter?.resetFormAfterSubmit
                         void pending
                             .submit(
                                 submitter?.arguments,
@@ -1308,8 +1340,7 @@ export function Form({
                                                 setStatus('idle')
                                                 return
                                             }
-                                            activity?.completed(
-                                                componentKey,
+                                            completed(
                                                 response as SurfaceResponse,
                                                 !!retained,
                                             )

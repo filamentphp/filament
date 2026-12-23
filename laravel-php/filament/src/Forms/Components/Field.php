@@ -62,6 +62,11 @@ abstract class Field extends Component implements RendersDisabledState
         return false;
     }
 
+    public function canPreserveValue(Context $context): bool
+    {
+        return true;
+    }
+
     /**
      * The context is inside the item; `null` checks fixed configuration without running callbacks.
      * Override `hasDynamicSchema()` too if you build children from context outside `schema()`.

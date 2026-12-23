@@ -42,7 +42,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 #[cfg(feature = "database")]
-use crate::actions::{Action, Actions, RegisteredAction};
+use crate::actions::{Action, Actions, Placement, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::forms::BoxFuture;
 #[cfg(feature = "database")]
@@ -218,6 +218,9 @@ pub struct Resource<M: Model, A> {
     tenant_relationship: Option<String>,
     tenant_registration: OnceLock<Option<Weak<Self>>>,
     scopes: Vec<Scope<M, A>>,
+    form: Schema,
+    create: Option<AuthorizeResource<A>>,
+    placements: BTreeMap<String, Placement<Self>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
     delete: Option<AuthorizeRecord<M, A>>,
@@ -250,6 +253,9 @@ impl<M: Model, A> Resource<M, A> {
             tenant_relationship: None,
             tenant_registration: OnceLock::new(),
             scopes: Vec::new(),
+            form: Schema::default(),
+            create: None,
+            placements: BTreeMap::new(),
             view_any: None,
             view: None,
             delete: None,
@@ -320,6 +326,60 @@ impl<M: Model, A> Resource<M, A> {
             Box::pin(authorize.check(Some(access), ()))
         }));
         self
+    }
+
+    /// Sets the default schema for record forms.
+    #[must_use]
+    pub fn form(mut self, schema: impl Into<Schema>) -> Self {
+        self.form = schema.into();
+        self
+    }
+
+    /// Returns the resource's default form schema.
+    #[must_use]
+    pub fn get_form(&self) -> Schema {
+        self.form.clone()
+    }
+
+    /// Checks the create policy in addition to resource access.
+    #[must_use]
+    pub fn authorize_create_using<Marker: 'static>(
+        mut self,
+        authorize: impl Ability<A, (), Marker> + 'static,
+    ) -> Self {
+        self.create = Some(Box::new(move |access| {
+            Box::pin(authorize.check(Some(access), ()))
+        }));
+        self
+    }
+
+    /// Returns the create decision, allowing creation if no create policy is configured.
+    ///
+    /// # Errors
+    /// Returns the policy error if it could not decide.
+    pub async fn create_authorization_response(&self, access: &A) -> laravel::Result<Access> {
+        match &self.create {
+            Some(authorize) => authorize(access).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the create policy allows this caller.
+    ///
+    /// # Errors
+    /// Returns the policy error if it could not decide.
+    pub async fn can_create(&self, access: &A) -> laravel::Result<bool> {
+        Ok(self.create_authorization_response(access).await?.allowed())
+    }
+
+    /// Enforces the create policy.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_create(&self, access: &A) -> laravel::Result<()> {
+        self.create_authorization_response(access)
+            .await?
+            .authorize()
     }
 
     /// Checks a policy method for each lookup by key. This does not filter lists.
@@ -698,6 +758,13 @@ impl<M: Model, A> Resource<M, A> {
     #[must_use]
     pub fn actions<const N: usize>(mut self, actions: [&dyn RegisteredAction<Self>; N]) -> Self {
         self.actions = Actions::new(actions);
+        self.placements = actions
+            .into_iter()
+            .filter_map(|action| {
+                let place = action.placement()?;
+                Some((action.definition().name().to_owned(), place))
+            })
+            .collect();
         self
     }
 
@@ -706,6 +773,9 @@ impl<M: Model, A> Resource<M, A> {
     /// # Errors
     /// Returns an error if the name is not registered.
     pub fn action(&self, name: &str) -> laravel::Result<Action> {
+        if let Some(place) = self.placements.get(name) {
+            return place(self);
+        }
         self.actions.get(name)
     }
 
@@ -872,6 +942,17 @@ impl<M: Model, A> fmt::Debug for Resource<M, A> {
             .field("slug", &self.slug)
             .field("model", &M::META.name)
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(feature = "database")]
+impl Context {
+    /// Looks up a resource on the current panel.
+    ///
+    /// # Errors
+    /// Returns an error if the slug isn't registered or either type differs.
+    pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
+        self.panel.resource(slug)
     }
 }
 

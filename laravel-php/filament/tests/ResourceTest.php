@@ -663,6 +663,21 @@ it('allows a missing `delete` policy or method but preserves gate and policy den
     expect($projects->canDelete($open))->toBeFalse();
 });
 
+it('allows a missing `create` method but cannot widen a gate denial with `authorizeCreateUsing()`', function (): void {
+    $this->actingAs(new GenericUser(['id' => 1]));
+    Gate::policy(Project::class, (new class {})::class);
+    $projects = ProjectResource::make();
+    expect($projects->canCreate())->toBeTrue();
+
+    $denial = Response::denyAsNotFound('Creation disabled.');
+    Gate::before(static fn (GenericUser $user, string $ability): ?Response => $ability === 'create' ? $denial : null);
+    $projects->authorizeCreateUsing(static fn (): bool => true);
+
+    expect($projects->getCreateAuthorizationResponse())->toBe($denial)
+        ->and($projects->canCreate())->toBeFalse()
+        ->and(fn () => $projects->authorizeCreate())->toThrow(AuthorizationException::class, 'Creation disabled.');
+});
+
 it('honors `Gate::before()` without a `view` method and leaves other gate checks alone', function (): void {
     $this->actingAs(new GenericUser(['id' => 1]));
     Gate::policy(Project::class, (new class {})::class);

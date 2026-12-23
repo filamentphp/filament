@@ -92,6 +92,11 @@ class TextInput extends Field
         return $this->getInputType($context) !== 'password';
     }
 
+    public function canPreserveValue(Context $context): bool
+    {
+        return $this->getInputType($context) !== 'password';
+    }
+
     public function supportsLocalItems(bool $fromState): bool
     {
         return static::class === self::class && $this->hasFixedItemSettings();

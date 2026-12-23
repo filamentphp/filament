@@ -273,6 +273,7 @@ type methodResponse struct {
 	Outcome            string                     `json:"outcome,omitempty"`
 	RequestID          string                     `json:"requestId,omitempty"`
 	Message            string                     `json:"message,omitempty"`
+	ActionSuccess      *actionSuccess             `json:"actionSuccess,omitempty"`
 	Replacement        *actionReplacement         `json:"replacement,omitempty"`
 	Surfaces           map[string]modalDefinition `json:"surfaces,omitempty"`
 	Completion         *completion                `json:"completion,omitempty"`

@@ -307,6 +307,14 @@ impl Modal {
         Ok(())
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn with_submit_defaults(&mut self, label: &'static str, another: Option<Action>) {
+        self.submit_action_label.get_or_insert_with(|| label.into());
+        if let Some(another) = another {
+            self.extra_footer_actions.push(another.into());
+        }
+    }
+
     pub(crate) fn with_default_heading(&mut self, heading: &Prop<String>) {
         if self.heading.is_none() {
             self.heading = Some(heading.clone());

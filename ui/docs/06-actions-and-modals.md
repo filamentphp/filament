@@ -70,6 +70,8 @@ Use `Action` in a custom renderer to get the built-in feedback and submission co
 
 Skip success effects if `response.outcome` is set, including `halt` and `cancel`, or if `errors` or `formErrors` contain messages. The application `result` doesn't tell you whether the action succeeded.
 
+For `halt`, keep the draft open and show `message` as plain text if supplied. A halt without a message is silent.
+
 For `accepted`, keep the trigger disabled and use `response.requestId` to check the work. The **Check status** button calls the same component's `actionResult` read method with `{ requestId }`. Check that the returned `id` matches before showing its `outcome` in a popup. A failed read doesn't mean the job failed.
 
 Show `message` as plain text for `failure`, `partialSuccess` and `unknown`, with a fallback if the message is missing or blank. Allow corrections after a failure. After partial success or an unknown outcome, including a lost response, disable the action until reload and don't repeat the write.

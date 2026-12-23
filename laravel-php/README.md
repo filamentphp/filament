@@ -24,7 +24,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Timelines](docs/03-schemas/09-timeline.md) for activity from independently authorized sources
 - [Discussions](docs/03-schemas/10-discussions.md) for conversations on pages and records
 - [Infolists](docs/05-infolists/01-overview.md) with text entries, [key-value entries](docs/05-infolists/05-key-value-entry.md) and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
-- [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md), [action groups](docs/06-actions/03-grouping-actions.md) and a [delete action](docs/06-actions/07-delete.md)
+- [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md), [action groups](docs/06-actions/03-grouping-actions.md), a [create action](docs/06-actions/04-create.md) and a [delete action](docs/06-actions/07-delete.md)
 - [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Bulk actions](docs/06-actions/01-overview.md#running-an-action-on-selected-records) for selected resource records with a separate transaction and result for each key
 - [Resources](docs/08-resources/01-overview.md) with [list pages](docs/08-resources/03-listing-records.md), scoped lookups, readable attributes, named lists, filtering, sorting and pagination

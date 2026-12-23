@@ -8045,6 +8045,20 @@
                     "type": "string",
                     "description": "The action's plain-text feedback for a failure, partial success or unknown outcome."
                 },
+                "actionSuccess": {
+                    "type": "object",
+                    "properties": {
+                        "redirectUrl": {
+                            "type": "string"
+                        },
+                        "preserve": {
+                            "type": "object",
+                            "additionalProperties": {}
+                        }
+                    },
+                    "additionalProperties": false,
+                    "description": "The redirect and repeat values resolved after a successful form submission."
+                },
                 "replacement": {
                     "$ref": "#/definitions/ActionReplacement"
                 },
@@ -8664,6 +8678,20 @@
                 "message": {
                     "type": "string",
                     "description": "The action's plain-text feedback for a failure, partial success or unknown outcome."
+                },
+                "actionSuccess": {
+                    "type": "object",
+                    "properties": {
+                        "redirectUrl": {
+                            "type": "string"
+                        },
+                        "preserve": {
+                            "type": "object",
+                            "additionalProperties": {}
+                        }
+                    },
+                    "additionalProperties": false,
+                    "description": "The redirect and repeat values resolved after a successful form submission."
                 },
                 "replacement": {
                     "$ref": "#/definitions/ActionReplacement"

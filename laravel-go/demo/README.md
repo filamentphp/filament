@@ -33,7 +33,7 @@ Sign out and open `/account/register` to try [registration](../docs/02-panels/05
 
 Open `/app/project-templates` and click **Name** to sort the shared templates. Any signed-in user can see this list. Only administrators can open `/app/organizations`, which lists the workspaces they own.
 
-Select **north** or **south** to open that workspace’s project list. Click **Open project editor**, save a project and brief, then choose **Project list** in the sidebar. Switch workspaces to see the other organization’s list.
+Select **north** or **south** to open that workspace’s project list. Click **New project**, enter a name and brief, then click **Create & create another**. The name clears and the brief stays in the form. Enter another name and click **Create** to return to the list. Switch workspaces to see the other organization’s list.
 
 ## Trying real-time updates
 

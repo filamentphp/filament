@@ -122,6 +122,7 @@ type ActionBase[Self any] struct {
 	hiddenTrigger                                   bool
 	requiresConfirmation                            *Prop[bool]
 	actionSchema                                    *Prop[*Schema]
+	create                                          *createSettings
 	fill                                            map[string]any
 	fillUsing                                       func(*Context) (any, error)
 }
@@ -430,6 +431,9 @@ func (a *ActionBase[Self]) ParentForm[V bool | string](target V) Self {
 // RequiresConfirmation controls whether a simple operation opens its modal.
 // It never bypasses a schema or removes presentation settings.
 func (a *ActionBase[Self]) RequiresConfirmation[V bool | func(ctx *Context) (bool, error) | Expression[bool]](required V) Self {
+	if action, ok := any(a.self).(*Action); ok && action.create != nil {
+		panic("filament: a create action always opens its form, so it cannot require confirmation")
+	}
 	condition := NewProp[bool](required)
 	a.requiresConfirmation = &condition
 
@@ -750,11 +754,17 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 			modal.persistsForm = a.handler.persistsForm
 			modal.fillUsing = a.fillUsing
 			modal.applyForm = "form"
-			modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
-				return a.execute(ctx, data.All())
-			}
 			if len(a.fill) > 0 {
 				modal.fill = map[string]map[string]any{"form": a.fill}
+			}
+			if a.create != nil {
+				if err := a.createModal(&modal); err != nil {
+					return nil, err
+				}
+			} else {
+				modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
+					return a.execute(ctx, data.All())
+				}
 			}
 		}
 	} else {

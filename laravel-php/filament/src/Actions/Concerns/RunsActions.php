@@ -109,7 +109,10 @@ trait RunsActions
 
     public function halt(bool $shouldRollBackDatabaseTransaction = true): never
     {
-        throw new ActionInterrupted('halt', $shouldRollBackDatabaseTransaction);
+        // A halt shows a reported failure's message, such as one from a create action's `before()`.
+        $message = $this->feedback?->outcome === 'failure' ? $this->feedback->getMessage() : '';
+
+        throw new ActionInterrupted('halt', $shouldRollBackDatabaseTransaction, $message);
     }
 
     public function cancel(bool $shouldRollBackDatabaseTransaction = true): never
@@ -329,7 +332,7 @@ trait RunsActions
         return $result;
     }
 
-    private function runInTransaction(Closure $run, ?ConnectionInterface $connection = null): mixed
+    protected function runInTransaction(Closure $run, ?ConnectionInterface $connection = null): mixed
     {
         $result = null;
 

@@ -394,6 +394,8 @@ for (const editor of [false, true]) {
                 surfaceField(),
             ])
         action.props.retryable = true
+        action.props.successNotificationTitle = 'Order placed'
+        action.props.successRedirectUrl = '#placed'
         const calls = []
         const page = await renderRepeater(
             context,
@@ -424,6 +426,8 @@ for (const editor of [false, true]) {
                 .filter({ hasText: /The action completed\./ }),
         ).toBeVisible()
         await expect(submit).toBeDisabled()
+        await expect(page.locator('.fi-action-notification')).toHaveCount(0)
+        assert.equal(new URL(page.url()).hash, '')
         assert.deepEqual(
             calls.map(({ method }) => method),
             [editor ? 'applySurface' : 'action', 'actionResult'],
@@ -936,6 +940,8 @@ test('a shortcut opens a confirmation and only success redirects', async (contex
                 json: {
                     result: 42,
                     outcome: ['halt', 'cancel'][calls.length - 1],
+                    message:
+                        calls.length === 1 ? 'Check your plan.' : undefined,
                 },
             })
         },
@@ -964,6 +970,7 @@ test('a shortcut opens a confirmation and only success redirects', async (contex
     const proceed = page.getByRole('button', { name: 'Proceed' })
     await trigger.press('Control+Shift+p')
     await proceed.click()
+    await expect(page.getByText('Check your plan.')).toBeVisible()
     await expect(proceed).toBeEnabled()
     assert.equal(new URL(page.url()).hash, '')
     await proceed.click()
@@ -1000,16 +1007,40 @@ test('a repeat submitter retains selected values without leaking its arguments t
     })
     action.surfaces.modal.content = content
     action.props.arguments = { source: 'directory' }
+    action.props.successNotificationTitle = 'Fallback'
+    action.props.successRedirectUrl = '#fallback'
+    let halted = false
     const calls = []
     const page = await renderRepeater(
         context,
         (route) => {
             const { mount, request } = route.request().postDataJSON().arguments
+            if (!halted) {
+                halted = true
+                return route.fulfill({
+                    json: {
+                        result: {
+                            result: null,
+                            outcome: 'halt',
+                            message: 'Check your plan.',
+                        },
+                    },
+                })
+            }
             calls.push({ mount, state: request.state })
             return route.fulfill({
                 json: {
+                    notifications: [
+                        {
+                            title: `Invited ${request.state.name}`,
+                            status: 'success',
+                        },
+                    ],
                     result: {
                         result: null,
+                        actionSuccess: {
+                            redirectUrl: `#member-${calls.length}`,
+                        },
                         completion: { close: true },
                         submitted: {
                             state: request.state,
@@ -1025,12 +1056,32 @@ test('a repeat submitter retains selected values without leaking its arguments t
     const name = page.getByLabel('Member name')
     await name.fill('Ada')
     await page.getByLabel('Role').fill('Editor')
-    await page.getByRole('button', { name: 'Repeat', exact: true }).click()
+    const repeat = page.getByRole('button', { name: 'Repeat', exact: true })
+    await repeat.click()
+    await expect(page.getByText('Check your plan.')).toBeVisible()
+    await expect(name).toHaveValue('Ada')
+    await expect(repeat).toBeFocused()
+    await expect(page.locator('.fi-no-notification')).toHaveCount(0)
+    await repeat.click()
     await expect(name).toHaveValue('')
+    await expect(name).toBeFocused()
+    await expect(page.getByText('Check your plan.')).toHaveCount(0)
     await expect(page.getByLabel('Role')).toHaveValue('Editor')
+    await expect(
+        page.getByRole('listitem', {
+            name: 'Invited Ada',
+            includeHidden: true,
+        }),
+    ).toBeVisible()
+    assert.equal(new URL(page.url()).hash, '')
     await name.fill('Grace')
     await page.getByRole('button', { name: 'Apply' }).click()
     await expect(name).toBeHidden()
+    await expect(page).toHaveURL(/#member-2$/)
+    await expect(
+        page.getByRole('listitem', { name: 'Invited Grace' }),
+    ).toBeVisible()
+    await expect(page.getByText('Fallback')).toHaveCount(0)
     assert.deepEqual(calls, [
         {
             mount: { source: 'directory', repeat: true },
@@ -1041,6 +1092,94 @@ test('a repeat submitter retains selected values without leaking its arguments t
             state: { name: 'Grace', role: 'Editor' },
         },
     ])
+})
+
+test('a page form applies `actionSuccess` to the next draft without overwriting newer edits', async (context) => {
+    const field = surfaceField('settings')
+    const schema = [
+        {
+            ...field,
+            key: 'settings.reference',
+            props: {
+                ...field.props,
+                name: 'reference',
+                label: 'Reference',
+                readOnly: true,
+            },
+        },
+        field,
+        {
+            ...field,
+            key: 'settings.role',
+            props: { ...field.props, name: 'role', label: 'Role' },
+        },
+        {
+            ...field,
+            key: 'settings.pin',
+            props: { name: 'pin', label: 'PIN', type: 'password' },
+        },
+        {
+            type: 'button',
+            key: 'settings.repeat',
+            props: { label: 'Repeat', submit: true, resetFormAfterSubmit: [] },
+        },
+    ]
+    const release = Promise.withResolvers()
+    const calls = []
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const { state } = route.request().postDataJSON()
+            calls.push(state)
+            await release.promise
+            return route.fulfill({
+                json: {
+                    notifications: [
+                        { title: `Created ${state.name}`, status: 'success' },
+                    ],
+                    result: { actionSuccess: { redirectUrl: '#ignored' } },
+                    submitted: { state, schema },
+                    actionSuccess: {
+                        redirectUrl: `#member-${calls.length}`,
+                        preserve: {
+                            name: 'Suggested name',
+                            role: 'Editor',
+                            ['__proto__']: { polluted: true },
+                            constructor: 'unknown',
+                        },
+                    },
+                },
+            })
+        },
+        { component: schema, state: { name: '', role: 'Reader', pin: '' } },
+    )
+    const name = page.getByLabel('Member name')
+    await name.fill('Ada')
+    await page.getByLabel('PIN').fill('1234')
+    await page.getByRole('button', { name: 'Repeat', exact: true }).click()
+    await expect.poll(() => calls.length).toBe(1)
+    await name.fill('Grace')
+    await page.getByLabel('Role').focus()
+    release.resolve()
+    await expect(
+        page.getByRole('listitem', { name: 'Created Ada' }),
+    ).toBeVisible()
+    await expect(page.getByLabel('Role')).toBeFocused()
+    await expect(name).toHaveValue('Grace')
+    await expect(page.getByLabel('Role')).toHaveValue('Editor')
+    await expect(page.getByLabel('PIN')).toHaveValue('')
+    assert.equal(new URL(page.url()).hash, '')
+    await page.getByRole('button', { name: 'Repeat', exact: true }).click()
+    await expect(name).toHaveValue('Suggested name')
+    await expect(name).toBeFocused()
+    assert.deepEqual(calls[1], { name: 'Grace', role: 'Editor', pin: '' })
+    await name.fill('Linus')
+    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect(page).toHaveURL(/#member-3$/)
+    await expect(
+        page.getByRole('listitem', { name: 'Created Linus' }),
+    ).toHaveCount(1)
+    await expect(name).toHaveValue('Linus')
 })
 
 for (const repeat of [true, false]) {
@@ -1056,12 +1195,18 @@ for (const repeat of [true, false]) {
             (route) =>
                 route.fulfill({
                     json: {
+                        notifications: repeat
+                            ? undefined
+                            : [{ title: 'Invited Ada', status: 'success' }],
                         schema: [
                             surfaceField('settings'),
                             reviewAction('settings.review'),
                         ],
                         result: {
                             result: 42,
+                            actionSuccess: repeat
+                                ? undefined
+                                : { redirectUrl: '#member-42' },
                             replacement: { action: 'review' },
                             submitted: {
                                 state: { name: 'Ada' },
@@ -1083,7 +1228,7 @@ for (const repeat of [true, false]) {
         await expect(page.getByRole('alertdialog')).toHaveCount(repeat ? 0 : 1)
         await expect(
             page.getByRole('listitem', {
-                name: 'Invitation prepared',
+                name: repeat ? 'Invitation prepared' : 'Invited Ada',
                 includeHidden: true,
             }),
         ).toBeVisible()

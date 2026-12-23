@@ -61,7 +61,7 @@ pub(crate) enum ActionStop {
     /// Accepted work whose enclosing transaction hasn't committed yet.
     #[cfg(feature = "database")]
     Uncommitted(String),
-    Halt,
+    Halt(String),
     Cancel,
     Failure(String),
     PartialSuccess(String),
@@ -70,7 +70,7 @@ pub(crate) enum ActionStop {
 
 impl ActionStop {
     pub(crate) fn is_terminal(&self) -> bool {
-        !matches!(self, Self::Halt | Self::Cancel | Self::Failure(_))
+        !matches!(self, Self::Halt(_) | Self::Cancel | Self::Failure(_))
     }
 
     pub(crate) fn feedback(&self) -> (&'static str, &str) {
@@ -79,7 +79,7 @@ impl ActionStop {
             Self::Accepted(_) => ("accepted", ""),
             #[cfg(feature = "database")]
             Self::Uncommitted(_) => ("unknown", UNCOMMITTED),
-            Self::Halt => ("halt", ""),
+            Self::Halt(message) => ("halt", message),
             Self::Cancel => ("cancel", ""),
             Self::Failure(message) => ("failure", message),
             Self::PartialSuccess(message) => ("partialSuccess", message),
@@ -372,7 +372,12 @@ impl Context {
 
     /// Returns an error that stops this action without closing its dialog.
     pub fn halt(&self) -> laravel::Error {
-        ActionStop::Halt.into()
+        self.halt_with_message("")
+    }
+
+    /// Stops the action and keeps its draft open with a message.
+    pub fn halt_with_message(&self, message: impl Into<String>) -> laravel::Error {
+        ActionStop::Halt(message.into()).into()
     }
 
     /// Returns an error that stops this action and dismisses its dialog.

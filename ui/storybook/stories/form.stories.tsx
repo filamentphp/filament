@@ -100,6 +100,54 @@ export const WithoutMessages: Story = {
     args: { successMessage: undefined, failureMessage: undefined },
 }
 
+const projectFields = [
+    textInput('name', 'Project name', { required: true }),
+    textInput('team', 'Team'),
+    {
+        ...slot('footer', [
+            button('Create & create another', {
+                color: 'gray',
+                submit: true,
+                arguments: { another: true },
+                resetFormAfterSubmit: [],
+            }),
+        ]),
+        schemaLayout: { alignment: 'start' as const },
+    },
+]
+
+/** Create another project for the same team. */
+export const CreateAnother: Story = {
+    parameters: {
+        server: ((request) => {
+            if (request.method !== 'submit' || !request.state.name)
+                return server(request)
+
+            return {
+                result: null,
+                notifications: [{ title: 'Created', status: 'success' }],
+                submitted: { state: { name: '', team: '' }, schema: projectFields },
+                actionSuccess: {
+                    preserve: request.arguments.another
+                        ? { team: request.state.team }
+                        : undefined,
+                },
+            }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            schema={[
+                component(
+                    'form',
+                    { state: { name: '', team: '' }, submitActionLabel: 'Create' },
+                    { key: 'project', schema: projectFields },
+                ),
+            ]}
+        />
+    ),
+}
+
 const headerActionForms = ['Profile', 'Workspace'].map((title) => {
     const key = title.toLowerCase()
 

@@ -410,6 +410,11 @@ export interface MethodResponse<Result = unknown> {
     requestId?: string
     /** The action's plain-text feedback for a failure, partial success or unknown outcome. */
     message?: string
+    /** The redirect and repeat values resolved after a successful form submission. */
+    actionSuccess?: {
+        redirectUrl?: string
+        preserve?: Record<string, unknown>
+    }
     replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>

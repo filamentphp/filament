@@ -284,6 +284,23 @@ An action with `refreshForm` or a form with `realtime` uses the same queue as th
 
 `filament:refreshForm` sends the draft, pending paths and `editBaseline` without running pending update hooks. A successful refresh returns `state`, `schema` and a new `editBaseline`.
 
+### Returning feedback after a form submission
+
+To use the saved record in a redirect, return `actionSuccess` alongside `submitted` and, for a dialog, `completion`. Return a notification about the saved record in `notifications`. Keep the application's `result` separate:
+
+```json
+{
+    "result": null,
+    "notifications": [{ "title": "Created Acme", "status": "success" }],
+    "submitted": { "state": {}, "schema": [] },
+    "actionSuccess": { "redirectUrl": "/customers/42" }
+}
+```
+
+The redirect overrides the action's `successRedirectUrl`, and Filament keeps the notifications open through the redirect. Filament skips the redirect when repeating the submission or opening a replacement action.
+
+When a submit action sets `resetFormAfterSubmit`, you may return `actionSuccess.preserve` with raw values keyed by opening form state path, such as `{ "country": "GB" }`. These values override the reset defaults and retained fields, but not newer edits. Never return passwords.
+
 ### Reviewing concurrent edits
 
 Give each field a descriptive `label`. When the backend supplies `FormProps.editBaseline`, Filament sends this opaque value with every queued form write and draft refresh, including inside a modal. Only form submissions include `resolutions`.

@@ -95,6 +95,9 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		action.recordBinding = registered.binding
 		action.receipts = registered.receipts
 	}
+	if action.create != nil {
+		action.create.inherit(action)
+	}
 
 	return action, nil
 }

@@ -41,6 +41,8 @@ class Modal extends Surface
 
     protected bool $hasActionForm = false;
 
+    protected ?Form $submitForm = null;
+
     /** @var Closure(mixed ...): array<string, mixed> | null */
     protected ?Closure $fillActionForm = null;
 
@@ -273,6 +275,30 @@ class Modal extends Surface
     }
 
     /**
+     * @param array<string, mixed> | Closure | null $fill
+     * @internal
+     */
+    public function withSubmitForm(Form $form, ?Action $another, string $label, array | Closure | null $fill): static
+    {
+        if ($this->hasBody()) {
+            throw new LogicException('Configure the form on the action or the modal, not both.');
+        }
+
+        $modal = clone $this;
+        $modal->isLazy ??= true;
+        $modal->submitActionLabel ??= $label;
+
+        if ($another !== null) {
+            $modal->extraFooterActions[] = $another;
+        }
+
+        $modal->submitForm = $form;
+        $modal->fillAction($fill);
+
+        return $modal->applyUsing('form', static fn (mixed $result): mixed => $result);
+    }
+
+    /**
      * @param  array<string, mixed> | Closure | null  $fill
      *
      * @internal
@@ -294,25 +320,30 @@ class Modal extends Surface
         $modal->hasActionForm = true;
         $modal->applyForm = 'form';
         $modal->applyUsing = $handler;
-
-        if ($fill instanceof Closure) {
-            $modal->fillActionForm = $fill;
-        } elseif ($fill !== null && $fill !== []) {
-            $modal->fill(['form' => $fill]);
-        }
+        $modal->fillAction($fill);
 
         return $modal;
+    }
+
+    /** @param array<string, mixed> | Closure | null $fill */
+    private function fillAction(array | Closure | null $fill): void
+    {
+        if ($fill instanceof Closure) {
+            $this->fillActionForm = $fill;
+        } elseif ($fill !== null && $fill !== []) {
+            $this->fill(['form' => $fill]);
+        }
     }
 
     protected function resolveSchema(Component $owner, ?Context $context = null): Schema
     {
         $schema = parent::resolveSchema($owner, $context);
 
-        if (! $this->hasActionForm) {
+        if (! $this->hasActionForm && $this->submitForm === null) {
             return $schema;
         }
 
-        $form = Form::make('form')->schema($schema)->submitAction(false);
+        $form = $this->submitForm === null ? Form::make('form')->schema($schema)->submitAction(false) : clone $this->submitForm;
         $fill = $this->fillActionForm;
 
         if ($context !== null && $fill !== null) {

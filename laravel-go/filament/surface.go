@@ -97,16 +97,26 @@ func (r *footerActionReference) Node() Node {
 func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
 	body := schema.snapshot()
 	if m.hasActionForm {
-		form := NewForm("form").Schema(schema).SubmitAction(false)
+		var fillUsing func(*Context) (any, error)
 		if m.fillUsing != nil && owner != nil {
-			form.FillUsing(func(*Context) (any, error) {
+			fillUsing = func(*Context) (any, error) {
 				here := owner.Clone()
 				here.actionFields = schema.children()
 
 				return m.fillUsing(here)
-			})
+			}
 		}
-		body = NewSchema(form)
+		var form *Form
+		if m.createAction != nil {
+			// The browser applies modal bindings. Only the mounted callback
+			// supplies initial values on the server, unlike a standalone form.
+			button := *m.createAction
+			button.fill, button.fillUsing = nil, fillUsing
+			form = button.createForm("form")
+		} else {
+			form = NewForm("form").Schema(schema).FillUsing(fillUsing)
+		}
+		body = NewSchema(form.SubmitAction(false))
 	}
 
 	// Leave only references in the footer so each action is resolved, rendered

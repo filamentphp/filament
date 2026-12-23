@@ -162,6 +162,11 @@ impl Notification {
         self
     }
 
+    pub(crate) fn or_status(mut self, status: Status) -> Self {
+        self.status.get_or_insert(status);
+        self
+    }
+
     pub(crate) fn popup(&self) -> laravel::Result<Value> {
         let mut data = serde_json::to_value(self)?;
         if let Some(id) = &self.id {

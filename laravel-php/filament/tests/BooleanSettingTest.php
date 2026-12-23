@@ -2,6 +2,7 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionTrigger;
+use Filament\Actions\CreateAction;
 use Filament\Actions\ResourceAction;
 use Filament\Context;
 use Filament\Expression;
@@ -102,6 +103,11 @@ function booleanSettings(): array
     foreach (booleanSettingOwners() as $class) {
         foreach (new ReflectionClass($class)->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             if ($method->isStatic()) {
+                continue;
+            }
+
+            // A create action always opens its form, so it rejects `requiresConfirmation()`.
+            if ($method->getName() === 'requiresConfirmation' && is_a($class, CreateAction::class, true)) {
                 continue;
             }
 

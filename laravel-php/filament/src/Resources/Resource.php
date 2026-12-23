@@ -7,6 +7,7 @@ use Filament\Actions\Concerns\HasActions;
 use Filament\Auth\ModelAuthorization;
 use Filament\Context;
 use Filament\Panel;
+use Filament\Schema;
 use Filament\Subject\DisplaySubject;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
@@ -47,6 +48,10 @@ class Resource
     protected array $queryModifiers = [];
 
     protected ?Closure $authorizeResourceUsing = null;
+
+    protected ?Closure $authorizeCreateUsing = null;
+
+    protected ?Schema $form = null;
 
     protected ?Closure $authorizeRecordUsing = null;
 
@@ -184,6 +189,28 @@ class Resource
         $this->getViewAnyAuthorizationResponse()->authorize();
     }
 
+    public function authorizeCreateUsing(Closure $callback): static
+    {
+        $this->authorizeCreateUsing = $callback;
+
+        return $this;
+    }
+
+    public function getCreateAuthorizationResponse(): Response
+    {
+        return $this->authorizationResponse('create', $this->authorizeCreateUsing);
+    }
+
+    final public function canCreate(): bool
+    {
+        return $this->getCreateAuthorizationResponse()->allowed();
+    }
+
+    final public function authorizeCreate(): void
+    {
+        $this->getCreateAuthorizationResponse()->authorize();
+    }
+
     public function getViewAuthorizationResponse(Model $record): Response
     {
         return $this->authorizationResponse('view', $this->authorizeRecordUsing, $record);
@@ -295,6 +322,23 @@ class Resource
         }
 
         return $this->visibleAttributes($model, $readable);
+    }
+
+    public function form(?Schema $form): static
+    {
+        $this->form = $form;
+
+        return $this;
+    }
+
+    public function getForm(): Schema
+    {
+        return $this->configureForm($this->form === null ? Schema::make() : Schema::forConfiguration($this->form));
+    }
+
+    public function configureForm(Schema $schema): Schema
+    {
+        return $schema;
     }
 
     public function table(?Table $table): static

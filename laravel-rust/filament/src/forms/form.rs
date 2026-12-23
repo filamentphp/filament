@@ -24,6 +24,10 @@ use super::{
     get_path, item_keys, join, relative, set_path,
 };
 use crate::actions::Action;
+#[cfg(feature = "database")]
+use crate::actions::ActionForm;
+#[cfg(feature = "database")]
+use crate::context::ActionStop;
 use crate::context::{FilledState, ItemStateResolver, PersistenceMode};
 use crate::infolists::EntryScope;
 use crate::panel::MethodRequest;
@@ -83,14 +87,16 @@ pub struct Form {
     failure_message: Option<Prop<String>>,
     pub(crate) submits_directly: bool,
     pub(crate) max_items_for_processing: Limit,
-    fill_using: Option<FillUsingFn>,
+    pub(crate) fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
     subject_key: Option<Arc<Prop<String>>>,
     realtime: Option<Arc<Prop<bool>>>,
-    pub(crate) persistence: Option<PersistentForm>,
+    pub(crate) persistence: Option<Box<PersistentForm>>,
     #[cfg(feature = "database")]
     pub(crate) action_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
+    #[cfg(feature = "database")]
+    pub(crate) action: Option<Arc<ActionForm>>,
     pub(crate) protects_against_conflicts: bool,
     pub(crate) hidden: Prop<bool>,
     pub(crate) grow: Option<Prop<bool>>,
@@ -128,6 +134,8 @@ impl Form {
             persistence: None,
             #[cfg(feature = "database")]
             action_persistence: None,
+            #[cfg(feature = "database")]
+            action: None,
             protects_against_conflicts: false,
             hidden: Prop::fixed(false),
             grow: None,
@@ -292,7 +300,7 @@ impl Form {
         mut self,
         persistence: ModelPersistence<M>,
     ) -> Self {
-        self.persistence = Some(persistence.into_form());
+        self.persistence = Some(Box::new(persistence.into_form()));
         self
     }
 
@@ -436,6 +444,11 @@ impl Form {
             }
 
             (persistence.check)()?;
+            #[cfg(feature = "database")]
+            if self.action.is_some() {
+                context.persistence = PersistenceMode::Bound;
+                return Ok(context.for_instance(persistence.model, None));
+            }
             let subject = self.subject.as_ref().unwrap_or(&persistence.subject);
             let mut bound = subject.context(&context, key).await?;
             if bound.subject_type() != Some(persistence.model) {
@@ -734,7 +747,23 @@ impl Form {
             }
             filling
         };
+        #[cfg(feature = "database")]
+        if let Some(hook) = self
+            .action
+            .as_ref()
+            .and_then(|action| action.before_fill.as_ref())
+        {
+            hook(context.clone()).await?;
+        }
         let state = self.initial_state(context, key).await?;
+        #[cfg(feature = "database")]
+        if let Some(hook) = self
+            .action
+            .as_ref()
+            .and_then(|action| action.after_fill.as_ref())
+        {
+            hook(context.sharing(&state)).await?;
+        }
         let tree = self.tree(context, key, &state).await?;
         let displayed = Self::browser_flat(&tree, context, &state).await?;
         if let Some(snapshot) = &context.edit {
@@ -906,13 +935,13 @@ impl Form {
         context: &Context,
         key: &str,
         input: &Map<String, Value>,
-    ) -> laravel::Result<()> {
+    ) -> laravel::Result<Context> {
         let (bound, state, _) = self.resolve_request(context, key, input).await?;
         match self
             .handle_submit(&bound, key, &state, input, Some(Submit::Direct), None)
             .await?
         {
-            Submission::Accepted(_) => Ok(()),
+            Submission::Accepted(_) => Ok(bound),
             Submission::Conflict(_) | Submission::Rejected => {
                 unreachable!("direct submissions cannot use conflict protection")
             }
@@ -1011,6 +1040,15 @@ impl Form {
         mut submit: Option<Submit<'_>>,
         only: Option<(&str, bool)>,
     ) -> laravel::Result<Submission> {
+        #[cfg(feature = "database")]
+        if submit.is_some()
+            && let Some(hook) = self
+                .action
+                .as_ref()
+                .and_then(|action| action.before_validate.as_ref())
+        {
+            hook(context.sharing(state)).await?;
+        }
         let tree = self.tree(context, key, state).await?;
         let should_validate = only.is_none_or(|(_, validate)| validate);
         let mut invalid = SubmissionErrors::default();
@@ -1319,14 +1357,61 @@ impl Form {
         let result = async {
             let result = match (&self.persistence, &self.submit_using) {
                 (Some(persistence), _) => {
-                    if let Some(error) = (persistence.save)(
+                    #[cfg(feature = "database")]
+                    let writing = if let Some(action) = &self.action {
+                        // The next draft must not inherit the newly created subject.
+                        let writing = if direct {
+                            writing.clone()
+                        } else {
+                            writing.with_arguments(arguments).writing()
+                        };
+                        action.authorize_submit(&writing).await?;
+                        if let Some(hook) = &action.after_validate {
+                            hook(writing.clone()).await?;
+                        }
+                        writing
+                    } else {
+                        writing.clone()
+                    };
+                    let outcome = (persistence.save)(
                         writing.clone(),
                         Arc::clone(&tree),
                         submitted,
                         conditions,
                     )
-                    .await?
+                    .await;
+                    #[cfg(feature = "database")]
+                    if let Some(action) = &self.action
+                        && !direct
                     {
+                        match outcome {
+                            Ok(None) => {
+                                context.mark_saved(key, true);
+                                let record = writing
+                                    .for_instance(persistence.model, writing.subject_instance());
+                                let success =
+                                    Box::pin(action.success(record, context, &tree, state)).await;
+                                return Ok(match success {
+                                    Ok(success) => Submission::Accepted(success.into()),
+                                    Err(error) => Submission::AfterCommitFailed(error),
+                                });
+                            }
+                            Ok(Some(error)) => return Ok(Submission::AfterCommitFailed(error)),
+                            Err(error)
+                                if !error.status().is_client_error()
+                                    && !error.is::<ActionStop>()
+                                    && !error.is::<InvalidInput>() =>
+                            {
+                                laravel::report(error);
+                                return Err(ActionStop::Failure(
+                                    "The record could not be created.".to_owned(),
+                                )
+                                .into());
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    if let Some(error) = outcome? {
                         return Ok(Submission::AfterCommitFailed(error));
                     }
                     // The owner handoff runs only after the edit transaction has committed.
@@ -2482,15 +2567,22 @@ impl Form {
     ) -> laravel::Result<bool> {
         let dispatch = submit.dispatch;
         let mut moves = Vec::new();
-        let result = self
-            .submit_request(context, key, after, input, submit, &mut moves)
-            .await;
+        let result =
+            Box::pin(self.submit_request(context, key, after, input, submit, &mut moves)).await;
         let saved = matches!(
             result,
             Ok(Submission::Accepted(_) | Submission::AfterCommitFailed(_))
         );
         for pending in moves {
             pending.finish(saved).await;
+        }
+        #[cfg(feature = "database")]
+        if self.action.is_some()
+            && let Err(error) = &result
+            && let Some(stop) = context.action_stop(error)
+        {
+            stop.write_to(response);
+            return Ok(true);
         }
         match result? {
             Submission::Rejected => unreachable!("a rejected write is compared again"),
@@ -2516,6 +2608,10 @@ impl Form {
                 return Err(error);
             }
             Submission::Accepted(mut result) => {
+                #[cfg(feature = "database")]
+                if self.action.is_some() {
+                    response["actionSuccess"] = mem::replace(&mut result.result, json!({}));
+                }
                 if self.persistence.is_some() {
                     context.mark_saved(key, true);
                     let Value::Object(values) = result.result else {

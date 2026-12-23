@@ -20,6 +20,14 @@ var (
 	ErrCancel = errors.New("filament: action cancelled")
 )
 
+type actionHalt string
+
+func (h actionHalt) Error() string { return string(h) }
+func (h actionHalt) Unwrap() error { return ErrHalt }
+
+// Halt rolls back the action and keeps its editor open with a user-facing message.
+func Halt(message string) error { return actionHalt(message) }
+
 // AuthorizeUsing hides denied actions and checks access again on requests.
 func (a *ActionBase[Self]) AuthorizeUsing(authorize func(ctx *Context) error) Self {
 	a.authorize = authorize
@@ -373,7 +381,8 @@ func resolveActionOutcome(result any, err error) (any, error) {
 
 	switch {
 	case errors.Is(err, ErrHalt):
-		return actionOutcome{outcome: "halt"}, nil
+		message, _ := errors.AsType[actionHalt](err)
+		return actionOutcome{outcome: "halt", message: string(message)}, nil
 	case errors.Is(err, ErrCancel):
 		return actionOutcome{outcome: "cancel"}, nil
 	}

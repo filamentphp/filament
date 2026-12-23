@@ -386,7 +386,7 @@ func collect(resolved *tree, from *FormState, except string) *FormState {
 func (f *formSettings) initialState(ctx context.Context, key string) (*FormState, error) {
 	var source fieldSource
 	var loaded map[relatedKey]any
-	if f.persistence != nil {
+	if f.persistence != nil && f.createAction == nil {
 		if err := f.persistence.read(newContext(ctx, nil)); err != nil {
 			return nil, err
 		}
@@ -992,6 +992,12 @@ func flat(ctx context.Context, resolved *tree, state *FormState) (map[string]any
 // numbers as `json.Number`, so large IDs keep their digits.
 func (f *formSettings) filledValues(ctx context.Context, key string) (map[string]any, error) {
 	fillUsing := f.fillUsing
+	if f.createAction != nil {
+		fillUsing = f.createAction.fillUsing
+		if fillUsing == nil {
+			return f.createAction.fill, nil
+		}
+	}
 	if fillUsing == nil {
 		return nil, nil
 	}

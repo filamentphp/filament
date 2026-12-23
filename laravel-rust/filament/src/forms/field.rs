@@ -142,6 +142,12 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async { Ok(false) })
     }
 
+    /// Whether a create action may send the submitted value back for the next draft.
+    #[doc(hidden)]
+    fn can_preserve_value<'a>(&'a self, _: &'a Context) -> BoxFuture<'a, bool> {
+        Box::pin(async { Ok(true) })
+    }
+
     /// Whether the browser can reuse this field's rendering across collection items.
     /// Opt in only when rendering (including slots and item settings) needs no application
     /// callbacks or server data, and all changing settings use browser expressions.

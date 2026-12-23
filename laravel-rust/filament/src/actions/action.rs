@@ -308,9 +308,13 @@ where
 {
     fn from(fill: F) -> Self {
         Self(
-            Fill::Server(Box::new(
-                Form::new("form").fill_using(move |context| fill(context.mount_owner())),
-            )),
+            Fill::Server(Box::new(Form::new("form").fill_using(move |context| {
+                fill(if context.is_mounted() {
+                    context.mount_owner()
+                } else {
+                    context
+                })
+            }))),
             PhantomData,
         )
     }
@@ -323,7 +327,7 @@ enum Fill {
 }
 
 #[derive(Clone, Debug)]
-enum Feedback {
+pub(super) enum Feedback {
     Title(Prop<String>),
     Message(Prop<Notification>),
 }
@@ -342,6 +346,40 @@ async fn render_feedback(
         };
     }
     Ok(props)
+}
+
+#[cfg(feature = "database")]
+impl Fill {
+    fn apply_to_create(self, form: &mut Form, modal: Option<&mut crate::schemas::Modal>) {
+        let persistence = form.persistence.as_mut().expect("create mapping");
+        match self {
+            Self::Server(loader) => {
+                let fill = loader.fill_using.expect("action form loader");
+                persistence.load = Arc::new(move |context, _| fill(context));
+            }
+            Self::Browser(mut bindings) => {
+                if let Some(modal) = modal {
+                    // Owner expressions read the live browser draft, even for eager dialogs.
+                    // Fixed values remain server defaults, including for hidden fields and resets.
+                    let expressions = bindings
+                        .extract_if(.., |_, operand| {
+                            !matches!(operand.0, crate::expression::Node::Value(_))
+                        })
+                        .collect::<BTreeMap<_, _>>();
+                    if !expressions.is_empty() {
+                        modal.surface.fill.insert(form.key.clone(), expressions);
+                    }
+                }
+                persistence.load = Arc::new(move |context, _| {
+                    let mut values = Map::new();
+                    for (path, operand) in &bindings {
+                        crate::forms::set_path(&mut values, path, operand.0.evaluate(&context));
+                    }
+                    Box::pin(async move { Ok(Value::Object(values)) })
+                });
+            }
+        }
+    }
 }
 
 /// A named schema button. Its trigger, operation and modal settings are independent.
@@ -384,6 +422,8 @@ pub struct Action {
     color: Option<Prop<Color>>,
     hidden_trigger: bool,
     operation: Option<Operation>,
+    #[cfg(feature = "database")]
+    submit_form: Option<Box<(Form, Option<Action>)>>,
     pub(super) schema: Option<Prop<Schema>>,
     #[cfg(feature = "database")]
     pub(crate) form_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
@@ -486,6 +526,8 @@ impl Action {
             color: None,
             hidden_trigger: false,
             operation: None,
+            #[cfg(feature = "database")]
+            submit_form: None,
             schema: None,
             #[cfg(feature = "database")]
             form_persistence: None,
@@ -607,6 +649,27 @@ impl Action {
             Call::Shared(Arc::new(is_registered)),
         ));
         action
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn with_submit_form(mut self, mut form: Form, another: Option<Self>) -> Self {
+        // Start the placement with the definition's defaults so an explicit removal
+        // is distinct from leaving the placement unchanged.
+        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
+        match action.notification.take() {
+            Some(notification) => self.feedback.insert("successNotification", notification),
+            None => self.feedback.remove("successNotification"),
+        };
+        self.settings.success_redirect_url = action.redirect.take();
+        self.submit_form = Some(Box::new((form, another)));
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn fill_create_form(&self, form: &mut Form) {
+        if let Some(fill) = self.fill.clone() {
+            fill.apply_to_create(form, None);
+        }
     }
 
     /// Sets public defaults sent back by the browser. Never trust their values.
@@ -1039,7 +1102,10 @@ impl Action {
         {
             return Err("only an independent action can cancel parent actions on success");
         }
-        if self.fill.is_some() && (self.schema.is_none() || self.operation.is_none()) {
+        let has_form = self.schema.is_some();
+        #[cfg(feature = "database")]
+        let has_form = has_form || self.submit_form.is_some();
+        if self.fill.is_some() && (!has_form || self.operation.is_none()) {
             return Err("filling an action form requires a schema and a writing action");
         }
         Ok(())
@@ -1234,8 +1300,54 @@ impl Action {
         }
     }
 
+    #[cfg(feature = "database")]
+    fn configure_create_form(
+        &mut self,
+        mut form: Form,
+        another: Option<Self>,
+    ) -> Result<(), &'static str> {
+        let Some(Operation::Call(method, Call::Shared(_))) = self.operation.take() else {
+            return Err("a bound create action requires its registered handler");
+        };
+        // Persistence writes before the modal handoff, so wrapping the handoff would
+        // run a halting hook after commit. Hooks belong to the registered transaction.
+        if self.lifecycle.before.is_some() || self.lifecycle.after.is_some() {
+            return Err("configure before() and after() on CreateAction before registration");
+        }
+        if self.lifecycle.validate_parent || self.lifecycle.transaction {
+            return Err("a create action owns its validation and database transaction");
+        }
+        if self.requires_confirmation.is_some() {
+            return Err("a create action always opens its form, so it cannot require confirmation");
+        }
+        let modal = self.component.surfaces.modal();
+        if self.schema.is_some()
+            || modal.surface.has_body()
+            || modal.surface.apply.is_some()
+            || !modal.surface.fill.is_empty()
+        {
+            return Err("configure the form, fill and handler on CreateAction before registration");
+        }
+        if let Some(fill) = self.fill.take() {
+            fill.apply_to_create(&mut form, Some(modal));
+        }
+        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
+        action.limit = self.lifecycle.limit.take();
+        action.notification = self.feedback.remove("successNotification");
+        action.redirect = self.settings.success_redirect_url.take();
+        modal.surface.apply = Some(("form".to_owned(), method));
+        modal.surface.schema = Prop::fixed(Schema::new([form.submit_action(false)]));
+        modal.with_submit_defaults("Create", another);
+        Ok(())
+    }
+
     fn configure_operation(&mut self) -> Result<(), &'static str> {
         self.reject_browser_modal()?;
+        #[cfg(feature = "database")]
+        if let Some(bound) = self.submit_form.take() {
+            let (form, another) = *bound;
+            return self.configure_create_form(form, another);
+        }
         self.configure_call();
         if let Some(schema) = self.schema.take() {
             self.requires_confirmation = None;

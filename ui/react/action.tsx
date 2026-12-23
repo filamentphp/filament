@@ -290,6 +290,7 @@ export function Action({
     const succeeded = async (
         skipRedirect: boolean,
         refresh?: ReturnType<typeof bindRefresh>,
+        success?: MethodResponse['actionSuccess'],
     ) => {
         if (successNotification || successNotificationTitle) {
             sendNotification({
@@ -308,7 +309,9 @@ export function Action({
                 )
             }
         }
-        const redirect = navigationUrl(successRedirectUrl)
+        const redirect = navigationUrl(
+            success?.redirectUrl ?? successRedirectUrl,
+        )
         if (redirect && !skipRedirect) redirectWithNotifications(redirect)
     }
     const failed = (invalid: boolean) => {
@@ -548,8 +551,6 @@ export function Action({
                     'Correct the errors in the surrounding form before continuing.',
                 )
             }
-            if (response.outcome === 'halt' || response.outcome === 'cancel')
-                return response.outcome
             if (response.outcome === 'accepted' && response.requestId) {
                 targets?.block(address, { requestId: response.requestId })
                 notifyAccepted(response.requestId)
@@ -570,6 +571,8 @@ export function Action({
                 else setError(message)
                 return
             }
+            if (response.outcome === 'halt' || response.outcome === 'cancel')
+                return response.outcome
             if (safeUrl)
                 await navigate(
                     safeUrl,
@@ -710,8 +713,8 @@ export function Action({
                     (!refresh || refresh.current()) &&
                     (dialogs?.get(address)?.canApply() ??
                         !latest.current.blocked),
-                succeeded: (skipRedirect) =>
-                    void succeeded(skipRedirect, refresh),
+                succeeded: (skipRedirect, success) =>
+                    void succeeded(skipRedirect, refresh, success),
                 failed: () => failed(false),
                 action:
                     action || safeUrl || submit || refresh || close

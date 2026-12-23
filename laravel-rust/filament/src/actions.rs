@@ -8,6 +8,7 @@ mod api;
 mod bulk;
 #[cfg(feature = "database")]
 mod delete_action;
+mod create_action;
 mod handle;
 #[cfg(feature = "database")]
 mod receipts;
@@ -24,7 +25,12 @@ pub(crate) use api::{ActionResponse, Endpoint};
 pub use bulk::{ActionFailed, BulkResult, BulkStatus, RunBulk};
 #[cfg(feature = "database")]
 pub use delete_action::DeleteAction;
+pub(crate) use create_action::ActionForm;
+#[cfg(feature = "database")]
+pub use create_action::{CreateAction, CreateData, PreservedData};
 pub(crate) use handle::Actions;
+#[cfg(feature = "database")]
+pub(crate) use handle::Placement;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
 #[cfg(feature = "database")]
 pub(crate) use receipts::Pending;

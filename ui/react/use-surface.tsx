@@ -89,7 +89,10 @@ interface Invocation extends OpeningAction {
     cancelParent?: (replacement?: ActionReplacement) => void
     color?: string | null
     canStart?: () => boolean
-    succeeded?: (skipRedirect: boolean) => void
+    succeeded?: (
+        skipRedirect: boolean,
+        success?: SurfaceResponse['actionSuccess'],
+    ) => void
     failed?: () => void
     action?: (
         signal: AbortSignal,
@@ -635,9 +638,11 @@ function MountedSurface({
                 if (response.outcome === 'cancel')
                     closeWhenSettled.current = 'cancelled'
                 else {
-                    if (!response.completion || response.outcome === 'halt')
-                        return
-                    invocation.succeeded?.(repeat || !!response.replacement)
+                    if (!response.completion || response.outcome) return
+                    invocation.succeeded?.(
+                        repeat || !!response.replacement,
+                        response.actionSuccess,
+                    )
                     if (
                         repeat ||
                         (!response.completion.close && !response.replacement)
@@ -808,6 +813,7 @@ function MountedSurface({
                                         if (applied.completion) {
                                             invocation.succeeded?.(
                                                 repeat || !!applied.replacement,
+                                                applied.actionSuccess,
                                             )
                                             if (
                                                 !repeat &&

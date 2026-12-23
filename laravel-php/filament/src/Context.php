@@ -239,6 +239,15 @@ class Context
         return $context;
     }
 
+    /**
+     * @return array<string, mixed>
+     * @internal
+     */
+    public function getArguments(): array
+    {
+        return $this->arguments;
+    }
+
     /** @internal */
     public function forSurface(?string $name = null): static
     {

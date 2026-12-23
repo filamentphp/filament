@@ -416,7 +416,7 @@ impl RecordBinding {
                                                 if matches!(
                                                     error.downcast_ref::<ActionStop>(),
                                                     None | Some(
-                                                        ActionStop::Halt | ActionStop::Cancel
+                                                        ActionStop::Halt(_) | ActionStop::Cancel
                                                     )
                                                 ) =>
                                             {
@@ -497,10 +497,19 @@ ui_handler!([M model], [], _, IgnoredAny);
 #[cfg(feature = "database")]
 ui_handler!([M model], [I data], data, I);
 
+#[cfg(feature = "database")]
+pub(crate) type Placement<Owner> = Arc<dyn Fn(&Owner) -> laravel::Result<Action> + Send + Sync>;
+
 /// A shared action compatible with a particular panel or resource.
 pub trait RegisteredAction<Owner> {
     #[doc(hidden)]
     fn definition(&self) -> Arc<Action>;
+
+    #[cfg(feature = "database")]
+    #[doc(hidden)]
+    fn placement(&self) -> Option<Placement<Owner>> {
+        None
+    }
 }
 
 impl<F, Target, Input, R, Owner: HasActions<Target>> RegisteredAction<Owner>
