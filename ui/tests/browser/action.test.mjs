@@ -284,6 +284,99 @@ for (const { editor, response, warning, formOwned } of [
     })
 }
 
+test('a background action keeps its status outside a closed menu after remounting', async (context) => {
+    const page = await renderRepeater(context, (route) => route.fulfill({
+        json: route.request().postDataJSON().method === 'actionResult'
+            ? { result: { id: 'sync-1', outcome: 'failure' } }
+            : { result: null, outcome: 'accepted', requestId: 'sync-1' },
+    }), {
+        inForm: false,
+        component: {
+            type: 'conditional', props: {}, schema: [{
+                type: 'action-group', props: { label: 'More' }, schema: [{
+                    type: 'button', key: 'sync',
+                    props: { label: 'Sync', action: { method: 'action', writing: true } },
+                }],
+            }],
+        },
+    })
+    await page.getByRole('button', { name: 'More' }).press('Enter')
+    await page.getByRole('menuitem', { name: 'Sync' }).press('Enter')
+    const check = page.getByRole('button', { name: 'Check status' })
+    await expect(check).toBeVisible()
+    const toggle = page.getByRole('button', { name: 'Toggle content' })
+    await toggle.click()
+    await expect(check).toHaveCount(0)
+    await toggle.click()
+    await check.press('Enter')
+    await expect(page.getByRole('listitem', {name: 'Failed', includeHidden: true})).toBeVisible()
+})
+
+test('an uncommitted acceptance keeps its receipt to check', async (context) => {
+    const page = await renderRepeater(context, (route) => route.fulfill({
+        json: route.request().postDataJSON().method === 'actionResult'
+            ? { result: { id: 'sync-1', outcome: 'success' } }
+            : { result: null, outcome: 'unknown', message: 'The transaction has not committed yet. Check the result before continuing.', requestId: 'sync-1' },
+    }), {
+        inForm: false,
+        component: { type: 'button', key: 'sync', props: { label: 'Sync', action: { method: 'action', writing: true } } },
+    })
+    await page.getByRole('button', { name: 'Sync' }).click()
+    await expect(page.getByText('The transaction has not committed yet.')).toBeVisible()
+    await page.getByRole('button', { name: 'Check status' }).click()
+    await expect(page.getByRole('listitem', { name: 'Completed', includeHidden: true })).toBeVisible()
+})
+
+for (const modal of [false, true]) {
+    test(`checking accepted ${modal ? 'modal' : 'direct'} work never submits again`, async (context) => {
+        const action = modalButton('settings.sync', { label: 'Sync projects' })
+        if (modal) {
+            action.surfaces.modal.content = surfaceContent({ name: 'Ada' }, [surfaceField()])
+        } else {
+            delete action.surfaces
+            delete action.props.surface
+            action.props.action = { method: 'action', writing: true }
+        }
+        action.props.successRedirectUrl = '#success'
+        const requests = []
+        const release = Promise.withResolvers()
+        context.after(() => release.resolve())
+        const accepted = { result: null, outcome: 'accepted', requestId: 'sync-1' }
+        const page = await renderRepeater(context, async (route) => {
+            const request = route.request().postDataJSON()
+            requests.push(request)
+            if (requests.length === 1) return route.fulfill({json: modal ? {result: accepted} : accepted})
+            await release.promise
+            if (requests.length === 2) return route.fulfill({status: 403})
+            return route.fulfill({json: {result: {id: 'sync-1', outcome: requests.length === 3 ? 'accepted' : 'partialSuccess'}}})
+        }, { state: {}, component: action })
+        const trigger = page.getByRole('button', { name: 'Sync projects' })
+        await trigger.click()
+        if (modal) await page.getByRole('button', { name: 'Apply' }).click()
+        const check = page.getByRole('button', {name: 'Check status'})
+        await expect(check).toBeVisible()
+        await expect(page.getByRole('listitem', {name: 'Accepted', includeHidden: true})).toBeVisible()
+        await expect(trigger).toBeDisabled()
+        await check.press('Enter')
+        await expect(page.getByRole('button', {name: 'Checking…'})).toBeDisabled()
+        release.resolve()
+        await expect(page.getByRole('listitem', {name: 'Unable to check the status', includeHidden: true})).toBeVisible()
+        await expect(check).toBeFocused()
+        await check.click()
+        await expect(page.getByRole('listitem', {name: 'Still processing', includeHidden: true})).toBeVisible()
+        await expect(check).toBeFocused()
+        await check.press('Enter')
+        await expect(page.getByRole('listitem', {name: 'Completed in part', includeHidden: true})).toBeVisible()
+        await expect(check).toHaveCount(0)
+        assert.equal(new URL(page.url()).hash, '')
+        assert.equal(requests.length, 4)
+        for (const request of requests.slice(1)) {
+            assert.equal(request.method, 'actionResult')
+            assert.deepEqual(request.arguments, {requestId: 'sync-1'})
+        }
+    })
+}
+
 for (const editor of [false, true]) {
     test(`a dropped ${editor ? 'modal' : 'direct'} retryable action response checks its receipt without repeating the write`, async (context) => {
         const action = editor
@@ -2122,6 +2215,30 @@ for (const cancelParentActions of [false, true]) {
         assert.deepEqual(calls[1].arguments, { source: 'draft', record: 42 })
     })
 }
+
+test('a triggerless replacement keeps its background status outside the menu', async (context) => {
+    const page = await renderRepeater(context, (route) => {
+        const {component, method} = route.request().postDataJSON()
+        if (component === 'settings.start') return route.fulfill({json: {result: null, replacement: {action: 'review'}}})
+        if (method === 'actionResult') return route.fulfill({json: {result: {id: 'publish-1', outcome: 'success'}}})
+        return route.fulfill({json: {result: null, outcome: 'accepted', requestId: 'publish-1'}})
+    }, {
+        inForm: false,
+        component: {
+            type: 'action-group',
+            props: {label: 'Drafts'},
+            schema: [
+                {type: 'button', key: 'settings.start', props: {label: 'Start', action: {method: 'action', writing: true}}},
+                reviewAction('settings.review'),
+            ],
+        },
+    })
+    await page.getByRole('button', {name: 'Drafts'}).click()
+    await page.getByRole('menuitem', {name: 'Start'}).click()
+    await page.getByRole('button', {name: 'Publish'}).click()
+    await page.getByRole('button', {name: 'Check status'}).click()
+    await expect(page.getByRole('listitem', {name: 'Completed', includeHidden: true})).toBeVisible()
+})
 
 test('a direct replacement uses the current row and never runs an unavailable destination', async (context) => {
     const calls = []

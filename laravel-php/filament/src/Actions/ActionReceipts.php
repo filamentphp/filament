@@ -30,7 +30,7 @@ class ActionReceipts
      */
     public function claim(array $identity, array $data, ?string $requestId = null, bool $accepted = false): array
     {
-        if (DB::transactionLevel() !== 0) {
+        if (! $accepted && DB::transactionLevel() !== 0) {
             throw new LogicException('Claim the receipt before starting a transaction so a rollback cannot erase it.');
         }
 
@@ -77,17 +77,44 @@ class ActionReceipts
         return [$this->receipt($row), $this->decode($row->identity)];
     }
 
-    /**
-     * @internal
-     *
-     * @return array<string, mixed> | null
-     */
-    public function acceptedIdentity(string $id): ?array
+    public function acceptedIdentity(string $id): ?ActionReceiptIdentity
     {
         /** @var string | null $identity */
         $identity = $this->table()->where('id', $id)->where('outcome', 'accepted')->value('identity');
 
-        return $identity === null ? null : $this->decode($identity);
+        return $identity === null ? null : app(ActionReceiptIdentity::class, $this->decode($identity));
+    }
+
+    /** @internal */
+    public function accept(string $id): bool
+    {
+        return $this->table()->where('id', $id)->where('outcome', 'unknown')->update([
+            'outcome' => 'accepted',
+            'updated_at' => now(),
+        ]) === 1;
+    }
+
+    /** @param array<string, mixed> $data */
+    public function complete(string $id, array $data = []): bool
+    {
+        return $this->settle($id, 'success', $data, accepted: true);
+    }
+
+    /** @param array<string, mixed> $data */
+    public function fail(string $id, array $data = []): bool
+    {
+        return $this->settle($id, 'failure', $data, accepted: true);
+    }
+
+    /** @param array<string, mixed> $data */
+    public function partialSuccess(string $id, array $data = []): bool
+    {
+        return $this->settle($id, 'partialSuccess', $data, accepted: true);
+    }
+
+    public function unknown(string $id): bool
+    {
+        return $this->settle($id, 'unknown', accepted: true);
     }
 
     /** @param array<string, mixed> $data */

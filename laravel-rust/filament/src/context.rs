@@ -5,6 +5,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use laravel::http::Request;
 use serde_json::{Map, Value, json};
 
+#[cfg(feature = "database")]
+use crate::actions::Pending;
 use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
 use crate::infolists::EntryScope;
 use crate::panel::Settings;
@@ -17,6 +19,7 @@ use crate::upload::UploadTarget;
 #[cfg(feature = "database")]
 #[derive(Debug, Default)]
 pub(crate) struct ReceiptState {
+    pub(crate) pending: Option<Arc<Pending>>,
     pub(crate) target: Option<Value>,
     pub(crate) handler_started: bool,
     pub(crate) data: Map<String, Value>,
@@ -29,8 +32,16 @@ pub(crate) struct ActionState {
     pub(crate) serialization_error: Option<serde_json::Error>,
 }
 
+pub(crate) const UNCOMMITTED: &str =
+    "The transaction has not committed yet. Check the result before continuing.";
+
 #[derive(Clone, Debug)]
 pub(crate) enum ActionStop {
+    #[cfg(feature = "database")]
+    Accepted(String),
+    /// Accepted work whose enclosing transaction hasn't committed yet.
+    #[cfg(feature = "database")]
+    Uncommitted(String),
     Halt,
     Cancel,
     Failure(String),
@@ -40,11 +51,15 @@ pub(crate) enum ActionStop {
 
 impl ActionStop {
     pub(crate) fn is_terminal(&self) -> bool {
-        matches!(self, Self::PartialSuccess(_) | Self::Unknown(_))
+        !matches!(self, Self::Halt | Self::Cancel | Self::Failure(_))
     }
 
     pub(crate) fn feedback(&self) -> (&'static str, &str) {
         match self {
+            #[cfg(feature = "database")]
+            Self::Accepted(_) => ("accepted", ""),
+            #[cfg(feature = "database")]
+            Self::Uncommitted(_) => ("unknown", UNCOMMITTED),
             Self::Halt => ("halt", ""),
             Self::Cancel => ("cancel", ""),
             Self::Failure(message) => ("failure", message),
@@ -56,6 +71,10 @@ impl ActionStop {
     pub(crate) fn write_to(&self, response: &mut Value) {
         let (outcome, message) = self.feedback();
         response["outcome"] = Value::from(outcome);
+        #[cfg(feature = "database")]
+        if let Self::Accepted(id) | Self::Uncommitted(id) = self {
+            response["requestId"] = Value::from(id.clone());
+        }
         if !message.is_empty() {
             response["message"] = Value::from(message);
         }

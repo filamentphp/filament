@@ -3,6 +3,7 @@
 namespace Filament\Http;
 
 use Filament\Actions\Action;
+use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionReceipts;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
@@ -118,8 +119,12 @@ class ActionController
             return $this->unknown($exception);
         }
 
+        if ($result instanceof ActionReceipt && $result->outcome === 'accepted') {
+            $requestId = $result->id;
+        }
+
         if ($requestId !== null) {
-            return $this->receiptResponse($action, $requestId, $panel->getResourceApi($slug)->getRecordOnly());
+            return $this->receiptResponse($action, $requestId, $panel->getResourceApi($slug)->getRecordOnly(), submitted: true);
         }
 
         // Even a validation exception from a result mapper may follow a committed write.
@@ -131,12 +136,16 @@ class ActionController
     }
 
     /** @param list<string> | null $only */
-    private function receiptResponse(Action $action, string $requestId, ?array $only): JsonResponse
+    private function receiptResponse(Action $action, string $requestId, ?array $only, bool $submitted = false): JsonResponse
     {
         try {
             $receipt = $action->result($requestId);
         } catch (StaleRecord | ValidationException $exception) {
             return $this->unknown($exception);
+        }
+
+        if ($submitted && $receipt->outcome === 'accepted') {
+            return $this->response(['meta' => ['outcome' => 'accepted', 'requestId' => $requestId]], 202);
         }
 
         $data = array_filter($receipt->data, static fn (string $name): bool => JsonApi::isAttribute($name) && ($only === null || in_array($name, $only, true)), ARRAY_FILTER_USE_KEY);

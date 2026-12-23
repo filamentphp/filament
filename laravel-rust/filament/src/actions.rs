@@ -27,7 +27,9 @@ pub use delete_action::DeleteAction;
 pub(crate) use handle::Actions;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
 #[cfg(feature = "database")]
-pub use receipts::{ActionReceipt, ActionReceipts, ResultContext};
+pub(crate) use receipts::Pending;
+#[cfg(feature = "database")]
+pub use receipts::{ActionReceipt, ActionReceiptIdentity, ActionReceipts, ResultContext};
 
 /// Adds the methods that choose how an action or an action group is drawn.
 macro_rules! trigger_methods {

@@ -1028,7 +1028,7 @@ export function Form({
                 onFinish: () => {
                     if (awaitingResult) {
                         setErrors({})
-                        block(componentKey, unknownOutcome.message)
+                        block(componentKey, { message: unknownOutcome.message })
                         setStatus('idle')
                     }
                     submitting.current = awaitingResult
@@ -1278,14 +1278,13 @@ export function Form({
                                             response,
                                             failureMessage,
                                         )
-                                        if (stop)
-                                            block(
-                                                componentKey,
-                                                message!,
-                                                recovered in response &&
-                                                    response[recovered] ===
-                                                        true,
-                                            )
+                                        if (response.outcome === 'accepted')
+                                            block(componentKey, { requestId: response.requestId })
+                                        else if (stop)
+                                            block(componentKey, {
+                                                message: message!,
+                                                completed: recovered in response && response[recovered] === true,
+                                            })
                                         else setFailure(message)
                                         activity?.completed(
                                             componentKey,
@@ -1293,10 +1292,9 @@ export function Form({
                                         )
                                         setStatus('idle')
                                     } else if (response.savedWithoutReload) {
-                                        block(
-                                            componentKey,
-                                            "Changes saved, but the form couldn't refresh. Reload the page before making more changes.",
-                                        )
+                                        block(componentKey, {
+                                            message: "Changes saved, but the form couldn't refresh. Reload the page before making more changes.",
+                                        })
                                         baseline.current = latestValues.current
                                         setStatus('idle')
                                     } else if (hasValidationErrors(response)) {

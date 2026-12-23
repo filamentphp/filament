@@ -22,7 +22,7 @@ use super::receipts::BoundReceipts;
 use super::resource_action::Prebuilt;
 use super::{ActionHandle, Actions, Handler, RegisteredAction};
 #[cfg(feature = "database")]
-use crate::context::{ActionState, ActionStop};
+use crate::context::{ActionState, ActionStop, UNCOMMITTED};
 use crate::expression::Operand;
 use crate::forms::Form;
 use crate::notifications::Notification;
@@ -95,6 +95,13 @@ impl Lifecycle {
                     #[cfg(feature = "database")]
                     let execute = lifecycle.execute(execute);
                     let (mut response, state) = execute.await?;
+                    #[cfg(feature = "database")]
+                    if let Some(receipt) = &context.receipt
+                        && let Some(pending) = &lock(receipt).pending
+                        && pending.accepted()
+                    {
+                        return Err(ActionStop::Accepted(pending.request_id().to_owned()).into());
+                    }
                     let Some(feedback) = state.feedback else {
                         // Only direct actions need this fallback; a submitted form tracks its own save.
                         if !validated && method.mode.writes() {
@@ -130,8 +137,11 @@ impl Lifecycle {
                     match transaction.outcome() {
                         Some(TransactionOutcome::Committed) => {}
                         None => {
-                            let message = "The transaction has not committed yet. Check the result before continuing.";
-                            return Err(ActionStop::Unknown(message.to_owned()).into());
+                            #[cfg(feature = "database")]
+                            if let Some(ActionStop::Accepted(id)) = error.downcast_ref() {
+                                return Err(ActionStop::Uncommitted(id.clone()).into());
+                            }
+                            return Err(ActionStop::Unknown(UNCOMMITTED.to_owned()).into());
                         }
                         Some(outcome) => {
                             return Err(laravel::Error::msg(format!(
@@ -1065,9 +1075,6 @@ impl Action {
                     "retryable actions require a registered resource handler with authorize_result_using()",
                 );
             }
-            if !self.retryable {
-                self.lifecycle.receipts = None;
-            }
         }
         if let Some(refresh) = &self.component.action_node().refresh_form {
             if matches!(
@@ -1209,7 +1216,14 @@ impl Action {
             }
             #[cfg(feature = "database")]
             if let Call::Shared(registered) = call {
-                BoundReceipts::wrap(method, receipts, validated, Arc::clone(registered), limit);
+                BoundReceipts::wrap(
+                    method,
+                    receipts,
+                    self.retryable,
+                    validated,
+                    Arc::clone(registered),
+                    limit,
+                );
             }
             #[cfg(feature = "database")]
             if let Some(prebuilt) = &self.prebuilt {

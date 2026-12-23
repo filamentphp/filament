@@ -4,6 +4,7 @@ namespace Filament\Actions\Concerns;
 
 use Closure;
 use Filament\Actions\ActionInterrupted;
+use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionReceipts;
 use Filament\Actions\ActionResult;
 use Filament\Actions\ResourceAction;
@@ -215,6 +216,7 @@ trait RunsActions
 
         $receipt = null;
         $target = null;
+        $requestId = null;
 
         if ($this->isRetryable()) {
             $requestId = $arguments['requestId'] ?? null;
@@ -231,6 +233,7 @@ trait RunsActions
 
                 return match ($outcome) {
                     'success' => null,
+                    'accepted' => throw new ActionInterrupted('accepted', false, requestId: $requestId),
                     'halt', 'cancel' => throw new ActionInterrupted($outcome, false),
                     'failure' => throw new ActionInterrupted('failure', false, 'The action did not complete.'),
                     'partialSuccess' => throw new ActionInterrupted('partialSuccess', false, 'The action completed in part.'),
@@ -241,7 +244,7 @@ trait RunsActions
 
         $started = false;
         $handlerResult = null;
-        $run = static function (self $action) use ($context, $arguments, $parameters, $receipt, $target, &$started, &$handlerResult): mixed {
+        $run = static function (self $action) use ($context, $arguments, $parameters, $receipt, $requestId, $target, &$started, &$handlerResult): mixed {
             $parameters['action'] = $action;
             $isShared = $action->handler !== null;
 
@@ -254,6 +257,10 @@ trait RunsActions
                     ? $action->action?->call($context, $arguments, $action, $parameters)
                     : $action->invokeHandler($target, $parameters['data'], null, $receipt);
                 $action->evaluate($action->after, $context, [...$parameters, 'result' => $result]);
+            }
+
+            if ($isShared && $result instanceof ActionReceipt && $result->outcome === 'accepted') {
+                return new ActionInterrupted('accepted', false, requestId: $requestId ?? $result->id);
             }
 
             if ($action->feedback !== null) {
@@ -286,6 +293,10 @@ trait RunsActions
                 $receipt = null;
                 $result = new ActionInterrupted('failure', true, $exception->getMessage());
             } catch (ActionInterrupted $interruption) {
+                if ($interruption->outcome === 'unknown' && $handlerResult instanceof ActionReceipt && $handlerResult->outcome === 'accepted') {
+                    app(ActionReceipts::class)->unknown($handlerResult->id);
+                }
+
                 $result = $interruption;
             }
 
@@ -320,10 +331,12 @@ trait RunsActions
 
     private function runInTransaction(Closure $run, ?ConnectionInterface $connection = null): mixed
     {
+        $result = null;
+
         try {
-            return ($connection ?? DB::connection())->transaction(function () use ($run): mixed {
+            return ($connection ?? DB::connection())->transaction(function () use ($run, &$result): mixed {
                 try {
-                    return $run();
+                    return $result = $run();
                 } catch (Throwable $exception) {
                     if ($exception instanceof ActionInterrupted && ! $exception->rollBack) {
                         return $exception;
@@ -338,6 +351,10 @@ trait RunsActions
             // A commit listener can throw the same type after the write is permanent.
             if ($exception === $this->rejection) {
                 throw $exception;
+            }
+
+            if ($result instanceof ActionReceipt && $result->outcome === 'accepted') {
+                app(ActionReceipts::class)->unknown($result->id);
             }
 
             report($exception);

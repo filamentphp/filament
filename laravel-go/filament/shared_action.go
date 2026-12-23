@@ -202,7 +202,9 @@ func (h *recordHandler[T, Input, Result]) run(ctx context.Context, resource *Res
 			return zero, err
 		}
 
-		return h.call(ctx, &record, input)
+		return h.binding(resource).invoke(ctx, key, "", func(ctx context.Context) (Result, error) {
+			return h.call(ctx, &record, input)
+		})
 	}
 	// A rejected API request must not leave writes behind, even without a freshness check.
 	if viaAPI || check {
@@ -222,9 +224,8 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 		if err != nil {
 			return nil, err
 		}
-		_, err = h.Run(ctx.Context, resource, key, input)
 
-		return nil, err
+		return pageHandlerResult(h.Run(ctx.Context, resource, key, input))
 	})
 	binding := &recordBinding{
 		required:   h.template.requiresReadIdentifier,
@@ -243,8 +244,9 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 			}
 
 			return NewWriteMethod(func(ctx *Context, input Input) (any, error) {
-				_, err := h.call(ctx.Context, &record, input)
-				return nil, err
+				return pageHandlerResult(h.binding(resource).invoke(ctx.Context, key, "", func(ctx context.Context) (Result, error) {
+					return h.call(ctx, &record, input)
+				}))
 			}), nil
 		},
 	}
@@ -339,14 +341,24 @@ func (h *inputHandler[Input, Result]) Run(ctx context.Context, source ActionSour
 		return zero, err
 	}
 
-	return h.call(ctx, input)
+	resource, _ := source.(ResourceReader)
+
+	return h.binding(resource).invoke(ctx, nil, "", func(ctx context.Context) (Result, error) {
+		return h.call(ctx, input)
+	})
+}
+
+func pageHandlerResult(result any, err error) (any, error) {
+	if receipt, ok := result.(ActionReceipt); ok && receipt.Outcome == "accepted" {
+		return actionOutcome{outcome: "accepted", requestID: receipt.ID, workerID: receipt.ID}, err
+	}
+
+	return nil, err
 }
 
 func (h *inputHandler[Input, Result]) registration(source ActionSource) registeredAction {
 	method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
-		_, err := h.Run(ctx.Context, source, input)
-
-		return nil, err
+		return pageHandlerResult(h.Run(ctx.Context, source, input))
 	})
 
 	registered := registeredAction{template: h.template, method: method, owner: source}

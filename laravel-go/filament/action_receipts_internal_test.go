@@ -80,11 +80,14 @@ func TestActionReceiptsAllowOneWorkerToSettleAcceptedWork(t *testing.T) {
 	if err != nil || !fresh {
 		t.Fatalf("claim %v, %v", fresh, err)
 	}
-	if stored, err := acceptedIdentity(ctx, row.ID); err != nil || stored != identity {
+	if stored, err := AcceptedActionIdentity(ctx, row.ID); err != nil || stored == nil || *stored != (ActionReceiptIdentity{RequesterID: "7", Action: "export"}) {
 		t.Fatalf("identity %+v, %v", stored, err)
 	}
 	if changed, err := settleReceipt(ctx, row.ID, "accepted", "partialSuccess", nil, ""); err != nil || !changed {
 		t.Fatalf("first worker %v, %v", changed, err)
+	}
+	if stored, err := AcceptedActionIdentity(ctx, row.ID); err != nil || stored != nil {
+		t.Fatalf("settled identity %+v, %v, want nil, nil", stored, err)
 	}
 	if changed, err := settleReceipt(ctx, row.ID, "accepted", "success", nil, ""); err != nil || changed {
 		t.Fatalf("second worker %v, %v", changed, err)

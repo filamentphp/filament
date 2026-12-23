@@ -12,7 +12,9 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 
 use super::Action;
 #[cfg(feature = "database")]
-use super::receipts::{BoundReceipts, Guard, Target};
+use super::ActionReceipts;
+#[cfg(feature = "database")]
+use super::receipts::{BoundReceipts, Guard, Pending, Target};
 use crate::Panel;
 #[cfg(feature = "database")]
 use crate::resources::Resource;
@@ -70,7 +72,7 @@ impl<F, S: Signature> ActionHandle<F, S> {
     }
 }
 
-impl<F, A, R> ActionHandle<F, ((A,), (), R)>
+impl<F, A: 'static, R: 'static> ActionHandle<F, ((A,), (), R)>
 where
     F: AsyncFn(&A) -> laravel::Result<R>,
 {
@@ -83,11 +85,16 @@ where
         Owner: HasActions<(A,)>,
     {
         self.require(owner)?;
-        (self.handler)(access).await
+        let handler = (self.handler)(access);
+        #[cfg(feature = "database")]
+        let pending = self.pending_receipt(owner, access, ())?;
+        #[cfg(feature = "database")]
+        let handler = Pending::run(pending.as_ref(), handler);
+        handler.await
     }
 }
 
-impl<F, A, I, R> ActionHandle<F, ((A,), (I,), R)>
+impl<F, A: 'static, I, R: 'static> ActionHandle<F, ((A,), (I,), R)>
 where
     F: AsyncFn(&A, I) -> laravel::Result<R>,
 {
@@ -100,7 +107,12 @@ where
         Owner: HasActions<(A,)>,
     {
         self.require(owner)?;
-        (self.handler)(access, input).await
+        let handler = (self.handler)(access, input);
+        #[cfg(feature = "database")]
+        let pending = self.pending_receipt(owner, access, ())?;
+        #[cfg(feature = "database")]
+        let handler = Pending::run(pending.as_ref(), handler);
+        handler.await
     }
 }
 
@@ -126,14 +138,9 @@ impl<F, A: Authenticatable, Input: 'static, R: 'static> ActionHandle<F, ((A,), I
             async move {
                 let user = context.request().user::<A>().await?.or_abort(401)?;
                 #[cfg(feature = "database")]
-                if let Some(receipt) = &context.receipt {
-                    lock(receipt).handler_started = true;
-                }
-                let result = handler.invoke(&user, (), input).await?;
-                #[cfg(feature = "database")]
-                project(&context, &result);
+                Pending::invoke(&context, handler.invoke(&user, (), input), project).await?;
                 #[cfg(not(feature = "database"))]
-                drop(result);
+                drop(handler.invoke(&user, (), input).await?);
                 Ok(())
             }
         });
@@ -149,7 +156,36 @@ impl<F, A: Authenticatable, Input: 'static, R: 'static> ActionHandle<F, ((A,), I
 }
 
 #[cfg(feature = "database")]
-impl<F, A, M: Model, R> ActionHandle<F, ((A, M), (), R)>
+impl<F, A: 'static, M: Model, Input, R: 'static> ActionHandle<F, ((A, M), Input, R)> {
+    async fn run_record(
+        &self,
+        resource: &Resource<M, A>,
+        access: &A,
+        key: M::Key,
+        identifier: Option<&str>,
+        handler: impl AsyncFnOnce(M) -> laravel::Result<R>,
+    ) -> laravel::Result<R> {
+        self.require(resource)?;
+        let mut pending = None;
+        let result = resource
+            .with_action_record(access, key, &self.action, identifier, async |model| {
+                pending =
+                    self.pending_receipt::<(A, M)>(resource, access, M::META.key.get(&model))?;
+                Pending::run(pending.as_ref(), handler(model)).await
+            })
+            .await;
+        // Laravel can report a failed deferred queue push after the record transaction commits.
+        if result.is_err()
+            && let Some(pending) = pending.filter(|pending| pending.accepted())
+        {
+            ActionReceipts::unknown(pending.id()).await?;
+        }
+        result
+    }
+}
+
+#[cfg(feature = "database")]
+impl<F, A: 'static, M: Model, R: 'static> ActionHandle<F, ((A, M), (), R)>
 where
     F: AsyncFn(&A, M) -> laravel::Result<R>,
 {
@@ -163,12 +199,10 @@ where
         access: &A,
         key: M::Key,
     ) -> laravel::Result<R> {
-        self.require(resource)?;
-        resource
-            .with_action_record(access, key, &self.action, None, async |model| {
-                (self.handler)(access, model).await
-            })
-            .await
+        self.run_record(resource, access, key, None, async |model| {
+            (self.handler)(access, model).await
+        })
+        .await
     }
 
     /// Runs only if the scoped record still matches this read.
@@ -182,17 +216,15 @@ where
         key: M::Key,
         identifier: &str,
     ) -> laravel::Result<R> {
-        self.require(resource)?;
-        resource
-            .with_action_record(access, key, &self.action, Some(identifier), async |model| {
-                (self.handler)(access, model).await
-            })
-            .await
+        self.run_record(resource, access, key, Some(identifier), async |model| {
+            (self.handler)(access, model).await
+        })
+        .await
     }
 }
 
 #[cfg(feature = "database")]
-impl<F, A, M: Model, I, R> ActionHandle<F, ((A, M), (I,), R)>
+impl<F, A: 'static, M: Model, I, R: 'static> ActionHandle<F, ((A, M), (I,), R)>
 where
     F: AsyncFn(&A, M, I) -> laravel::Result<R>,
 {
@@ -207,12 +239,10 @@ where
         key: M::Key,
         input: I,
     ) -> laravel::Result<R> {
-        self.require(resource)?;
-        resource
-            .with_action_record(access, key, &self.action, None, async |model| {
-                (self.handler)(access, model, input).await
-            })
-            .await
+        self.run_record(resource, access, key, None, async |model| {
+            (self.handler)(access, model, input).await
+        })
+        .await
     }
 
     /// Runs only if the scoped record still matches this read.
@@ -227,12 +257,10 @@ where
         input: I,
         identifier: &str,
     ) -> laravel::Result<R> {
-        self.require(resource)?;
-        resource
-            .with_action_record(access, key, &self.action, Some(identifier), async |model| {
-                (self.handler)(access, model, input).await
-            })
-            .await
+        self.run_record(resource, access, key, Some(identifier), async |model| {
+            (self.handler)(access, model, input).await
+        })
+        .await
     }
 }
 
@@ -299,11 +327,12 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input: 'static, R: 'static>
                 }
                 context.replacement = None;
                 let subject = context.subject::<M>()?.or_abort(404)?;
-                if let Some(receipt) = &context.receipt {
-                    lock(receipt).handler_started = true;
-                }
-                let result = handler.invoke(&user, ((*subject).clone(),), input).await?;
-                project(&context, &result);
+                Pending::invoke(
+                    &context,
+                    handler.invoke(&user, ((*subject).clone(),), input),
+                    project,
+                )
+                .await?;
                 Ok(())
             }
         });
@@ -498,13 +527,26 @@ where
     }
 }
 
+#[cfg(feature = "database")]
+type ReceiptResource<'a> = (&'a str, Box<dyn Fn() -> laravel::Result<()> + Send + Sync>);
+
 pub trait HasActions<Target> {
     fn actions(&self) -> &Actions;
+
+    #[cfg(feature = "database")]
+    fn receipt_resource(&self) -> Option<ReceiptResource<'_>> {
+        None
+    }
 }
 
 impl<Target, Owner: HasActions<Target>> HasActions<Target> for Arc<Owner> {
     fn actions(&self) -> &Actions {
         self.as_ref().actions()
+    }
+
+    #[cfg(feature = "database")]
+    fn receipt_resource(&self) -> Option<ReceiptResource<'_>> {
+        self.as_ref().receipt_resource()
     }
 }
 
@@ -515,9 +557,22 @@ impl<A, User, Tenant> HasActions<(A,)> for Panel<User, Tenant> {
 }
 
 #[cfg(feature = "database")]
-impl<A, M: Model> HasActions<(A,)> for Resource<M, A> {
+impl<A: 'static, M: Model> HasActions<(A,)> for Resource<M, A> {
     fn actions(&self) -> &Actions {
         &self.actions
+    }
+
+    fn receipt_resource(&self) -> Option<ReceiptResource<'_>> {
+        let resource = self.tenant_resource().cloned();
+        Some((
+            &self.slug,
+            Box::new(move || {
+                if let Some(resource) = &resource {
+                    resource.upgrade().or_abort(403)?.tenant_ownership()?;
+                }
+                Ok(())
+            }),
+        ))
     }
 }
 
@@ -525,6 +580,10 @@ impl<A, M: Model> HasActions<(A,)> for Resource<M, A> {
 impl<A, M: Model> HasActions<(A, M)> for Resource<M, A> {
     fn actions(&self) -> &Actions {
         &self.actions
+    }
+
+    fn receipt_resource(&self) -> Option<ReceiptResource<'_>> {
+        Some((&self.slug, Box::new(|| Ok(()))))
     }
 }
 

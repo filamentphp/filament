@@ -55,7 +55,7 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 
 		ctx := a.panel.withMemo(r, nil)
 		if requested {
-			return a.receipt(action.binding.attemptAPI(ctx, r.PathValue("key"), input, identifier, requestID))
+			return a.submittedReceipt(action.binding.attemptAPI(ctx, r.PathValue("key"), input, identifier, requestID))
 		}
 		result, err := action.binding.runAPI(ctx, r.PathValue("key"), input, identifier)
 		if rejectedStaleRecord(err) {
@@ -65,6 +65,9 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 			return web.Fail(err)
 		}
 
+		if receipt, ok := result.(ActionReceipt); ok && receipt.Outcome == "accepted" {
+			return a.submittedReceipt(action.receipts.read(ctx, receipt.ID))
+		}
 		output := map[string]any{"outcome": "success"}
 		if project := action.template.api.resultUsing; project != nil {
 			here := newContext(ctx, nil)
@@ -85,6 +88,14 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 
 		return web.JSON(map[string]any{"meta": output})
 	}
+}
+
+func (a resourceAPI) submittedReceipt(receipt ActionReceipt, err error) *web.Response {
+	if err == nil && receipt.Outcome == "accepted" {
+		return web.JSON(map[string]any{"meta": map[string]string{"outcome": "accepted", "requestId": receipt.ID}}).WithStatus(http.StatusAccepted)
+	}
+
+	return a.receipt(receipt, err)
 }
 
 func (a resourceAPI) result(action registeredAction) web.Handler {

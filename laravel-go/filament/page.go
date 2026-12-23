@@ -271,6 +271,7 @@ type methodResponse struct {
 	SavedWithoutReload bool                       `json:"savedWithoutReload,omitzero"`
 	Notifications      []popup                    `json:"notifications,omitempty"`
 	Outcome            string                     `json:"outcome,omitempty"`
+	RequestID          string                     `json:"requestId,omitempty"`
 	Message            string                     `json:"message,omitempty"`
 	Replacement        *actionReplacement         `json:"replacement,omitempty"`
 	Surfaces           map[string]modalDefinition `json:"surfaces,omitempty"`
@@ -295,6 +296,7 @@ func (r *methodResponse) setResult(result any, method string) {
 	case actionResult:
 		r.Result, r.Replacement = value.result, value.replacement
 	case actionOutcome:
+		r.RequestID = value.requestID
 		r.Outcome, r.Message, r.submissionErrors = value.outcome, value.message, value.errors
 	case *submissionErrors:
 		r.submissionErrors = value

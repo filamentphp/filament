@@ -7975,8 +7975,13 @@
                         "cancel",
                         "failure",
                         "partialSuccess",
-                        "unknown"
+                        "unknown",
+                        "accepted"
                     ]
+                },
+                "requestId": {
+                    "type": "string",
+                    "description": "The reference for checking work accepted by the action."
                 },
                 "message": {
                     "type": "string",
@@ -8590,8 +8595,13 @@
                         "cancel",
                         "failure",
                         "partialSuccess",
-                        "unknown"
+                        "unknown",
+                        "accepted"
                     ]
+                },
+                "requestId": {
+                    "type": "string",
+                    "description": "The reference for checking work accepted by the action."
                 },
                 "message": {
                     "type": "string",

@@ -1,0 +1,3 @@
+.fi-action-status {
+    @apply gap-fi-action flex flex-wrap items-center;
+}

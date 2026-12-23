@@ -1,5 +1,7 @@
 //! Reads and actions on registered resources from panel requests and trusted application code.
 
+#[path = "resources/accepted.rs"]
+mod accepted;
 #[path = "resources/api.rs"]
 mod api;
 #[path = "resources/bulk.rs"]

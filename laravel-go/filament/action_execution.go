@@ -57,9 +57,11 @@ func (a *ActionBase[Self]) After(after func(ctx *Context) error) Self {
 }
 
 type actionOutcome struct {
-	outcome string
-	message string
-	errors  *submissionErrors
+	outcome   string
+	requestID string
+	workerID  string
+	message   string
+	errors    *submissionErrors
 }
 
 type actionReplacement struct {
@@ -131,6 +133,8 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 			markActionUncertain(ctx)
 		case "success":
 			return nil, nil
+		case "accepted":
+			return actionOutcome{outcome: "accepted", requestID: attempt.previous.ID}, nil
 		case "halt", "cancel":
 			return actionOutcome{outcome: attempt.previous.Outcome}, nil
 		case "failure":
@@ -183,10 +187,19 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		}
 
 		result, err := a.process(&here, handler, arguments)
+		if err == nil && attempt != nil {
+			if receipt, ok := attempt.result().(ActionReceipt); ok && receipt.Outcome == "accepted" {
+				requestID, _ := ctx.mount["requestId"].(string)
+				result = actionOutcome{outcome: "accepted", requestID: requestID, workerID: receipt.ID}
+			}
+		}
 		if err != nil {
 			return nil, err
 		}
 
+		if feedback, ok := result.(actionOutcome); ok && feedback.outcome == "accepted" {
+			return feedback, nil
+		}
 		if here.actionFeedback.outcome != "" {
 			return *here.actionFeedback, nil
 		}
@@ -234,7 +247,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	}
 
 	feedback, reported := result.(actionOutcome)
-	if attempt != nil && err == nil && feedback.outcome != "unknown" {
+	if attempt != nil && err == nil && feedback.outcome != "unknown" && feedback.outcome != "accepted" {
 		outcome := "success"
 		if reported {
 			outcome = feedback.outcome
@@ -252,7 +265,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	}
 	// Releasing a savepoint doesn't commit the enclosing transaction.
 	if db.InTransaction(ctx) {
-		feedback = actionOutcome{outcome: "unknown", message: "The transaction has not committed yet. Check the result before continuing."}
+		feedback = actionOutcome{outcome: "unknown", requestID: feedback.requestID, message: "The transaction has not committed yet. Check the result before continuing."}
 	}
 	request, _ := memoOf(ctx).method.innermost()
 	request.terminal = &feedback
@@ -313,6 +326,22 @@ func runActionTransaction[R any](ctx context.Context, run func(context.Context) 
 		return result, err
 	}
 	if err := transaction.Commit(ctx); err != nil {
+		// A queue push can fail after the receipt commits. Never overwrite a
+		// worker that already reported a result before a later callback failed.
+		var workerID string
+		switch value := any(result).(type) {
+		case ActionReceipt:
+			if value.Outcome == "accepted" {
+				workerID = value.ID
+			}
+		case actionOutcome:
+			workerID = value.workerID
+		}
+		if workerID != "" {
+			if _, failure := MarkActionReceiptUnknown(ctx, workerID); failure != nil {
+				err = errors.Join(err, failure)
+			}
+		}
 		if here, ok := ctx.(*Context); ok && memoOf(here) != nil && memoOf(here).method != nil {
 			markActionUncertain(here)
 		}

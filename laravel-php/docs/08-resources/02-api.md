@@ -229,7 +229,18 @@ If you lose the response, call `GET /api/staff/orders/actions/refund/results/ref
 
 Repeating the same POST returns the receipt without running the handler again. Include the original `meta.readIdentifier` if you sent one. Filament checks freshness only for a new write. Changing the record, input or read identifier with the same request ID returns `409`.
 
-For retryable actions, both responses use `resultDataUsing()` for `meta.result`, restricted to attributes still readable through the API. `resultUsing()` can set the outcome, but its message and return value aren't saved. A stale read or invalid input rejected before the handler starts leaves a `failure` receipt. An exception once the handler starts leaves the outcome `unknown`, even if the database transaction rolls back.
+For synchronous retryable actions, both responses use `resultDataUsing()` for `meta.result`, restricted to attributes still readable through the API. `resultUsing()` can set the outcome, but its message and return value aren't saved. A stale read or invalid input rejected before the handler starts leaves a `failure` receipt. An exception once the handler starts leaves the outcome `unknown`, even if the database transaction rolls back.
+
+## Checking background work
+
+When an action [accepts background work](../actions/overview#starting-background-work), HTTP `202` means the job hasn't reported its result yet. Keep `meta.requestId` from the response. For a retryable action, this is the ID you sent, separate from the job's server-issued ID.
+
+```http
+GET /api/staff/projects/actions/sync/results/{requestId}
+Accept: application/vnd.api+json
+```
+
+Use the same panel, tenant and user as the original request. Each read checks current permissions. `meta.outcome` stays `accepted` until the job reports `success`, `failure`, `partialSuccess` or `unknown`. `meta.result` contains only the values the job supplied that you can still read through the API.
 
 ## Generating an OpenAPI document
 

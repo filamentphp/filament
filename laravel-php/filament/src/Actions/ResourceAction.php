@@ -132,7 +132,7 @@ abstract class ResourceAction extends Action
             'parentData' => $context->getParentData(),
             'receiptId' => $receipt?->id,
         ];
-        $result = $this->process($context, $parameters, $started);
+        $result = $this->process($context, $parameters, $started, $receipt);
 
         if (! $isPage && $this->feedback !== null) {
             throw $this->feedback;
@@ -142,12 +142,12 @@ abstract class ResourceAction extends Action
     }
 
     /** @param array<string, mixed> $parameters */
-    protected function process(Context $context, array $parameters, bool &$started = false): mixed
+    protected function process(Context $context, array $parameters, bool &$started = false, ?ActionReceipt $receipt = null): mixed
     {
         $this->evaluate($this->before, $context, $parameters);
         $started = true;
         $result = $this->using === null
-            ? parent::invokeHandler(null, $parameters['data'], $context)
+            ? parent::invokeHandler(null, $parameters['data'], $context, $receipt)
             : $this->evaluate($this->using, $context, $parameters);
         $this->evaluate($this->after, $context, [...$parameters, 'result' => $result]);
 

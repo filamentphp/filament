@@ -31,6 +31,8 @@ export function isMethodResponse(
     response: MethodResponse | null,
 ): response is MethodResponse {
     if (!response || !Object.hasOwn(response, 'result')) return false
+    if (response.outcome === 'accepted')
+        return typeof response.requestId === 'string' && !!response.requestId.trim()
     return (
         response.outcome === undefined ||
         ['halt', 'cancel', 'failure', 'partialSuccess', 'unknown'].includes(

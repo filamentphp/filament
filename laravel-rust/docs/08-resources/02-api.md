@@ -299,9 +299,24 @@ If you lose the response, call `GET /api/staff/orders/actions/refund/results/ref
 
 Repeating the same POST returns the receipt without running the handler again. Include the original `meta.readIdentifier` if you sent one. Changing the record, input or read identifier with the same request ID returns `409`.
 
-Both responses use `result_data_using()` for `meta.result`, restricted to attributes still readable through the API. `result_using()` can set the outcome, but its message and return value aren't saved.
+For synchronous actions, both responses use `result_data_using()` for `meta.result`, restricted to attributes still readable through the API. `result_using()` can set the outcome, but its message and return value aren't saved.
 
 A stale read or invalid input rejected before the handler starts leaves a `failure` receipt. An error once the handler starts leaves the outcome `unknown`, even if the database transaction rolls back.
+
+## Checking background work
+
+When a handler [starts background work](../actions/overview#starting-background-work), the POST returns `202` with a server-generated request ID, or the original `meta.requestId` for a retryable action:
+
+```json
+{
+    "meta": {
+        "outcome": "accepted",
+        "requestId": "archive-2026-84"
+    }
+}
+```
+
+Call `GET /api/staff/projects/actions/archive/results/archive-2026-84` with the same credentials and tenant to check the result without submitting again. The response is `200` with `meta.outcome` set to `accepted` until the worker reports an outcome. `meta.result` includes only the values the worker published that you can still read through the API.
 
 ## Generating an OpenAPI document
 

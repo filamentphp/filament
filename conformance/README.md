@@ -48,6 +48,8 @@ The native database tests use [shared action cases](shared-actions.json) to rena
 
 The [delete action cases](delete-action.json) check the confirmation dialog, the current tenant's list URL and the remaining projects after each deletion.
 
+The [background action cases](accepted-actions.json) distinguish acceptance from the result reported by a native queue worker. Check the pending receipt before running the job, then check the outcome and permitted data without repeating the action. Revoking access must prevent later reads.
+
 The [bulk action cases](bulk-actions.json) select open projects across two-row pages by key or by exclusion. For the mixed run, project 3 leaves the filter and 9 enters it after selection. The handler denies 4, writes then reports a confirmed failure for 5 and loses an external response for 7. Continue after failure but stop on uncertainty. Check the committed writes as well as each result.
 
 The [action API cases](api-actions.json) run in order against the same project. Post `meta.input` and, when specified, `meta.readIdentifier` to the named record action. `current` uses the latest read and `original` uses the first. The `rename` action requires an identifier and maps `display_name` to `name`. The `optional` action infers `name` and returns no application data. Check the stored name after each request, including rejections.

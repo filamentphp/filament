@@ -405,7 +405,9 @@ export interface ActionReplacement {
 export interface MethodResponse<Result = unknown> {
     result: Result
     notifications?: Notification[]
-    outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown'
+    outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown' | 'accepted'
+    /** The reference for checking work accepted by the action. */
+    requestId?: string
     /** The action's plain-text feedback for a failure, partial success or unknown outcome. */
     message?: string
     replacement?: ActionReplacement

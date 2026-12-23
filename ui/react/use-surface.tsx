@@ -25,6 +25,7 @@ import { evaluate } from '../core/expression'
 import { ButtonScopeContext } from './action'
 import { notifyError } from './action-effects'
 import { recovered, writeAction } from './action-receipt'
+import { notifyAccepted } from './action-status'
 import { sendNotification } from './notification-queue'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
@@ -491,9 +492,9 @@ function MountedSurface({
         } else disposeCurrent(reason)
         return true
     }
-    const blockOpening = () => {
+    const blockOpening = (requestId?: string) => {
         targets?.block(JSON.stringify([componentKey, invocation.name]))
-        if (invocation.source) targets?.block(invocation.source)
+        if (invocation.source) targets?.block(invocation.source, { requestId })
     }
     const activity = useMemo<SurfaceActivity>(
         () => ({
@@ -623,7 +624,12 @@ function MountedSurface({
                 )
                     return
                 if (blocksResubmission(response)) {
-                    blockOpening()
+                    blockOpening(response.requestId)
+                    if (response.outcome === 'accepted' && response.requestId) {
+                        notifyAccepted(response.requestId)
+                        closeWhenSettled.current = 'cancelled'
+                        finish()
+                    }
                     return
                 }
                 if (response.outcome === 'cancel')
@@ -760,11 +766,19 @@ function MountedSurface({
                                     onDetached: (response) => {
                                         const applied =
                                             response.result as SurfaceResponse
+                                        if (
+                                            applied?.outcome === 'accepted' &&
+                                            applied.requestId
+                                        ) {
+                                            blockOpening(applied.requestId)
+                                            notifyAccepted(applied.requestId)
+                                            return
+                                        }
                                         const message =
                                             applied && outcomeMessage(applied)
                                         if (message) {
                                             if (blocksResubmission(applied))
-                                                blockOpening()
+                                                blockOpening(applied.requestId)
                                             if (
                                                 recovered in applied &&
                                                 applied[recovered] === true

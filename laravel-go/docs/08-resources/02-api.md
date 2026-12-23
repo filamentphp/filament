@@ -269,7 +269,9 @@ Use 1–255 letters (`A–Z`, `a–z`), digits, dots, underscores, colons or hyp
 
 Check the result with `GET /api/staff/orders/actions/refund/results/refund-2026-84` in the same panel and tenant as the original caller. To retry the `POST`, keep the same target, input and original read identifier. Changing any of them for a claimed ID returns `409`.
 
-The first response, retries and result reads use the same receipt. `ResultUsing()` may set the outcome, but only `ResultDataUsing()` supplies `meta.result`, filtered by current permissions and the resource API's `Only()` and `RecordOnly()` settings. Without visible values, the receipt contains only `meta.outcome`.
+The first response, retries and result reads use the same receipt. For synchronous handlers, `ResultUsing()` may set the outcome, but only `ResultDataUsing()` supplies `meta.result`. For queued work, the worker supplies the values when it records the outcome.
+
+Filament filters `meta.result` by current permissions and the resource API's `Only()` and `RecordOnly()` settings. A result read without visible values returns only `meta.outcome`.
 
 If a stale read or validation error rejects a claimed request before the handler runs, the first response reports `rejected` (`409` or `422`). Checking the result or repeating that request returns `200` with `failure`. Use a new ID after correcting the input or reviewing a fresh record.
 
@@ -292,6 +294,18 @@ In `ResultUsing()`, use `ctx.Failure()` if nothing completed, `ctx.PartialSucces
 ```
 
 If the response is lost, unreadable or reports `unknown`, check the result before continuing. Never automatically repeat an uncertain write. A later `404` doesn't tell you whether the first attempt succeeded.
+
+## Checking background work
+
+When a handler [accepts background work](../actions/overview#starting-background-work), the `POST` returns `202` with a request ID. For a retryable action, this is the ID you sent, separate from the job's server-issued ID:
+
+```json
+{
+    "meta": { "outcome": "accepted", "requestId": "7de61666-95e6-49f4-b187-18f6a9a7943f" }
+}
+```
+
+Use `GET /api/staff/imports/actions/start/results/{requestId}` in the same panel and tenant as the original requester. Each read checks current permissions. `meta.outcome` stays `accepted` until the job reports `success`, `failure`, `partialSuccess` or `unknown`. `meta.result` contains only the values the job supplied that you can still read through the API.
 
 ## Generating an OpenAPI document
 

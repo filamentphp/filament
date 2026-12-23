@@ -272,6 +272,22 @@ export const Pending: Story = {
     },
 }
 
+export const BackgroundWork: Story = {
+    parameters: {
+        server: async ({ method }: MethodRequest) => {
+            await delay()
+            return method === 'actionResult'
+                ? { result: { id: 'sync-1', outcome: 'success' } }
+                : { result: null, outcome: 'accepted', requestId: 'sync-1' }
+        },
+    },
+    render: () => (
+        <SchemaStory layout={inline} schema={[methodButton('Sync projects', 'sync', {
+            action: { method: 'action', writing: true },
+        })]} />
+    ),
+}
+
 /** `requiresConfirmation` opens a modal before running the method. */
 export const RequiresConfirmation: Story = {
     render: () => (

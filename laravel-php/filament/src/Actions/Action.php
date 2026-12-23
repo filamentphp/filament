@@ -557,7 +557,9 @@ class Action extends ActionTrigger
                 return $result;
             }
 
-            $this->finishReceipt($receipt, $result, $this->apiResult($context, $result)['outcome']);
+            if (! ($result instanceof ActionReceipt && $result->outcome === 'accepted')) {
+                $this->finishReceipt($receipt, $result, $this->apiResult($context, $result)['outcome']);
+            }
         } catch (Throwable $exception) {
             if ($receipt === null) {
                 throw $exception;
@@ -689,6 +691,12 @@ class Action extends ActionTrigger
         foreach (new ReflectionMethod($handler, '__invoke')->getParameters() as $parameter) {
             $name = $parameter->getName();
 
+            if (Reflector::getParameterClassName($parameter) === self::class) {
+                $arguments[$name] = $this;
+
+                continue;
+            }
+
             if (array_key_exists($name, $named)) {
                 $arguments[$name] = $named[$name];
 
@@ -730,7 +738,50 @@ class Action extends ActionTrigger
             throw new LogicException("Action [{$this->key}] does not take a record.");
         }
 
-        return app()->call($handler, $arguments);
+        $accepted = null;
+        $target = $record?->getKey();
+        $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, &$accepted): ActionReceipt {
+            $receipts = app(ActionReceipts::class);
+            if ($receipt !== null) {
+                if (! $receipts->accept($receipt->id)) {
+                    throw new LogicException('The action receipt was already resolved.');
+                }
+
+                return $accepted = new ActionReceipt($receipt->id, 'accepted');
+            }
+
+            if ($this->isRetryable()) {
+                throw new LogicException('Use `attempt()` to accept retryable work.');
+            }
+
+            $resource = $this->receiptResource();
+            $identity = $this->receiptIdentity($resource);
+            $identity['target'] = match (true) {
+                $record === null => null,
+                is_string($target), is_int($target) => (string) $target,
+                default => throw new LogicException('Accepting work requires a saved record.'),
+            };
+            [$accepted] = $receipts->claim($identity, [], accepted: true);
+
+            return $accepted;
+        };
+
+        try {
+            $result = app()->call($handler, $arguments);
+            if (($accepted !== null || ($result instanceof ActionReceipt && $result->outcome === 'accepted')) && $result !== $accepted) {
+                throw new LogicException('Return the receipt from `accept()` in the action handler.');
+            }
+
+            return $result;
+        } catch (Throwable $exception) {
+            if ($accepted !== null) {
+                app(ActionReceipts::class)->unknown($accepted->id);
+            }
+
+            throw $exception;
+        } finally {
+            $this->acceptWork = null;
+        }
     }
 
     /** @param Builder<Model> | null $query */

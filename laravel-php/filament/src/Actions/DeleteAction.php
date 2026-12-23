@@ -47,10 +47,10 @@ class DeleteAction extends ResourceAction
         return $resource->getDeleteAuthorizationResponse($record);
     }
 
-    protected function process(Context $context, array $parameters, bool &$started = false): mixed
+    protected function process(Context $context, array $parameters, bool &$started = false, ?ActionReceipt $receipt = null): mixed
     {
         try {
-            $result = parent::process($context, $parameters, $started);
+            $result = parent::process($context, $parameters, $started, $receipt);
         } catch (QueryException $exception) {
             throw new ActionFailed('The record could not be deleted.', previous: $exception);
         }

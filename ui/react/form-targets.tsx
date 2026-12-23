@@ -50,6 +50,12 @@ interface Transition {
     unavailable: () => void
 }
 
+interface SubmissionBlock {
+    message?: string
+    completed?: boolean
+    requestId?: string
+}
+
 interface Targets {
     actions: {
         dialogs: Map<string, Dialog>
@@ -65,10 +71,8 @@ interface Targets {
     schema?: SchemaComponent[]
     directPending: boolean
     setDirectPending: (pending: boolean) => void
-    getBlock: (
-        key: string,
-    ) => { message?: string; completed?: boolean } | undefined
-    block: (key: string, message?: string, completed?: boolean) => void
+    getBlock: (key: string) => SubmissionBlock | undefined
+    block: (key: string, details?: SubmissionBlock) => void
 }
 
 export const FormTargetsContext = createContext<Targets | null>(null)
@@ -211,7 +215,7 @@ export function FormTargets({
     // Remounting a form or action doesn't make the last write safe to repeat.
     // Scope page-owned blocks by dialog so siblings can reuse local keys.
     const [blocks, update] = useState(
-        () => new Map<string, { message?: string; completed?: boolean }>(),
+        () => new Map<string, SubmissionBlock>(),
     )
     const targets = useMemo<Targets>(() => {
         const path = (key: string) => `${owner}:${key}`
@@ -227,11 +231,11 @@ export function FormTargets({
             setDirectPending,
             getBlock: (key) =>
                 surrounding ? surrounding.getBlock(path(key)) : blocks.get(key),
-            block: (key, message, completed) =>
+            block: (key, details = {}) =>
                 surrounding
-                    ? surrounding.block(path(key), message, completed)
+                    ? surrounding.block(path(key), details)
                     : update((current) =>
-                          new Map(current).set(key, { message, completed }),
+                          new Map(current).set(key, details),
                       ),
         }
     }, [

@@ -22,7 +22,7 @@ use std::{
     future::IntoFuture,
     marker::PhantomData,
     pin::Pin,
-    sync::{Arc, OnceLock},
+    sync::{Arc, OnceLock, Weak},
 };
 
 use laravel::url::RouteParam;
@@ -216,7 +216,7 @@ pub struct Resource<M: Model, A> {
     query: fn() -> Builder<M>,
     is_scoped_to_tenant: bool,
     tenant_relationship: Option<String>,
-    requires_tenant: OnceLock<bool>,
+    tenant_registration: OnceLock<Option<Weak<Self>>>,
     scopes: Vec<Scope<M, A>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
@@ -248,7 +248,7 @@ impl<M: Model, A> Resource<M, A> {
             query,
             is_scoped_to_tenant: true,
             tenant_relationship: None,
-            requires_tenant: OnceLock::new(),
+            tenant_registration: OnceLock::new(),
             scopes: Vec::new(),
             view_any: None,
             view: None,
@@ -809,8 +809,12 @@ impl<M: Model, A> Resource<M, A> {
             .await
     }
 
+    pub(crate) fn tenant_resource(&self) -> Option<&Weak<Self>> {
+        self.tenant_registration.get()?.as_ref()
+    }
+
     pub(crate) fn tenant_ownership(&self) -> laravel::Result<Option<TenantOwnership<M>>> {
-        if self.requires_tenant.get() == Some(&true) {
+        if self.tenant_resource().is_some() {
             let verified = Verified::current().or_abort(403)?;
             if !verified
                 .panel
@@ -896,7 +900,10 @@ impl<T> RegisteredResource<T> {
     fn new<M: Model, A: 'static>(resource: Arc<Resource<M, A>>, scope: Option<Instance>) -> Self {
         // A shared action can capture this same Arc before the panel registers it.
         assert_eq!(
-            *resource.requires_tenant.get_or_init(|| scope.is_some()),
+            resource
+                .tenant_registration
+                .get_or_init(|| scope.as_ref().map(|_| Arc::downgrade(&resource)))
+                .is_some(),
             scope.is_some(),
             "use separate resources for tenant-scoped and non-tenant panels"
         );
@@ -905,7 +912,7 @@ impl<T> RegisteredResource<T> {
                 slug: resource.slug.clone(),
                 register_list: |realtime, panel, slug| {
                     let resource = panel.resource::<M, A>(slug).expect("registered resource");
-                    let column = if resource.requires_tenant.get() == Some(&true) {
+                    let column = if resource.tenant_resource().is_some() {
                         let Ok(column) =
                             panel.list_column::<M>(resource.tenant_relationship.as_deref())
                         else {

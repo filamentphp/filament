@@ -16,6 +16,7 @@ import {
     useRef,
     useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 
 import type {
     ActionProps,
@@ -32,6 +33,7 @@ import {
 } from './notification-queue'
 import { useActionGroup } from './action-group'
 import { recovered, writeAction } from './action-receipt'
+import { ActionStatus, notifyAccepted } from './action-status'
 import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
 import { Button, type ButtonProps } from './button'
 import { useComponentMethod } from './component-methods'
@@ -191,6 +193,8 @@ export function Action({
     const [validating, setValidating] = useState(false)
     const validation = useRef<AbortController | null>(null)
     const [error, setError] = useState<string | null>(null)
+    const block = targets?.getBlock(address)
+    const requestId = block?.requestId
     const running = useRef(false)
     const controller = useRef<{
         execution: AbortController
@@ -232,7 +236,7 @@ export function Action({
     const blocked =
         disabled ||
         operation.disabled ||
-        !!targets?.getBlock(address) ||
+        !!block ||
         (submit && !formKey && scope.submitBlocked) ||
         (targetKey &&
             targetKey === enclosingForm?.componentKey &&
@@ -546,12 +550,17 @@ export function Action({
             }
             if (response.outcome === 'halt' || response.outcome === 'cancel')
                 return response.outcome
+            if (response.outcome === 'accepted' && response.requestId) {
+                targets?.block(address, { requestId: response.requestId })
+                notifyAccepted(response.requestId)
+                return 'cancel' as const
+            }
             const message = outcomeMessage(response)
             if (message) {
                 const blocked = blocksResubmission(response)
                 const completed =
                     recovered in response && response[recovered] === true
-                if (blocked) targets?.block(address, message, completed)
+                if (blocked) targets?.block(address, { message, completed, requestId: response.requestId })
                 if (signal && !detached) return { blocked, message, completed }
                 if (group || detached)
                     sendNotification({
@@ -800,7 +809,11 @@ export function Action({
         [actions, formKey, submitKey, formSubmitter, scopedRef],
     )
 
-    if (hiddenTrigger) return null
+    const receipt = requestId ? (
+        <ActionStatus key={requestId} requestId={requestId} componentKey={action?.component ?? componentKey} />
+    ) : null
+    const status = receipt && group?.tooltips ? createPortal(receipt, group.tooltips) : receipt
+    if (hiddenTrigger) return status
 
     const look = actionTrigger(
         {
@@ -906,7 +919,8 @@ export function Action({
                 ),
                 false,
             )}
-            {error && targets?.getBlock(address)?.completed ? (
+            {status}
+            {error && block?.completed ? (
                 <p className="fi-fo-actions-message" role="status">
                     <bdi>{error}</bdi>
                 </p>

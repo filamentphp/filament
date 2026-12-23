@@ -111,6 +111,7 @@ function isSubmitResponse(response: MethodResponse | null) {
 
 export function blocksResubmission(response: MethodResponse) {
     return (
+        response.outcome === 'accepted' ||
         response.outcome === 'partialSuccess' || response.outcome === 'unknown'
     )
 }

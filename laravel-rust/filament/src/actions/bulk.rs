@@ -10,6 +10,7 @@ use serde::de::IgnoredAny;
 use serde_json::Value;
 
 use super::handle::UiHandler;
+use super::receipts::Pending;
 use super::{ActionHandle, StaleRecord};
 use crate::forms::BoxFuture;
 use crate::resources::{AttributeName, RecordSelection, Resource};
@@ -126,7 +127,7 @@ impl<'a> IntoFuture for RunBulk<'a> {
     }
 }
 
-impl<F, A: Authenticatable, M: Model + Serialize, R> ActionHandle<F, ((A, M), (), R)>
+impl<F, A: Authenticatable, M: Model + Serialize, R: 'static> ActionHandle<F, ((A, M), (), R)>
 where
     F: for<'u> UiHandler<'u, A, (M,), (), IgnoredAny, R> + Send + Sync,
 {
@@ -141,7 +142,7 @@ where
     }
 }
 
-impl<F, A: Authenticatable, M: Model + Serialize, I: Clone + Send + Sync, R>
+impl<F, A: Authenticatable, M: Model + Serialize, I: Clone + Send + Sync, R: 'static>
     ActionHandle<F, ((A, M), (I,), R)>
 where
     F: for<'u> UiHandler<'u, A, (M,), (I,), I, R> + Send + Sync,
@@ -158,7 +159,9 @@ where
     }
 }
 
-impl<F, A: Authenticatable, M: Model + Serialize, Args, R> ActionHandle<F, ((A, M), Args, R)> {
+impl<F, A: Authenticatable, M: Model + Serialize, Args, R: 'static>
+    ActionHandle<F, ((A, M), Args, R)>
+{
     fn bulk<'a, I: Clone + Send + Sync + 'a>(
         &'a self,
         resource: &'a Resource<M, A>,
@@ -194,7 +197,10 @@ impl<F, A: Authenticatable, M: Model + Serialize, Args, R> ActionHandle<F, ((A, 
                             };
                             let outcome = selection
                                 .run(resource, access, key, required, identifier, async |model| {
-                                    self.handler.invoke(access, (model,), input.clone()).await?;
+                                    Pending::bulk(async {
+                                        self.handler.invoke(access, (model,), input.clone()).await
+                                    })
+                                    .await?;
                                     Ok(())
                                 })
                                 .await;

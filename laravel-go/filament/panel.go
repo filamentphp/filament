@@ -999,7 +999,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 						response.SavedWithoutReload = true
 					} else {
 						r.Report(web.Errorf(http.StatusInternalServerError, "filament: could not render the action response: %w", failure))
-						response = methodResponse{Outcome: request.terminal.outcome, Message: request.terminal.message}
+						response = methodResponse{Outcome: request.terminal.outcome, RequestID: request.terminal.requestID, Message: request.terminal.message}
 					}
 					for range depth {
 						response = methodResponse{Result: response}
