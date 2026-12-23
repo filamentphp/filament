@@ -3,6 +3,7 @@
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Enums\IconPosition;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 use Illuminate\Support\HtmlString;
 
@@ -376,4 +377,29 @@ describe('exclude query when resolving record', function (): void {
 
         expect($tab->shouldExcludeQueryWhenResolvingRecord())->toBeFalse();
     });
+});
+
+it('only validates the fields of a tab natively while the tab is visible', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/tab-validation-browser-test');
+
+    $page
+        ->assertMissing('[data-testid=vat-number]')
+        ->assertDontSee('Billing')
+        ->click('[data-testid=save]')
+        ->assertSee('Submissions: 1')
+        ->click('[data-testid=is-company]')
+        ->assertSee('Billing')
+        ->assertMissing('[data-testid=vat-number]')
+        ->click('[data-testid=save]')
+        ->assertVisible('[data-testid=vat-number]')
+        ->assertPresent('[data-testid=vat-number]:focus')
+        ->fill('[data-testid=vat-number]', 'FR123')
+        ->click('[data-testid=save]')
+        ->assertSee('Submissions: 2')
+        ->assertNoSmoke()
+        ->assertNoAccessibilityIssues();
+
+    $page->inDarkMode()->assertNoAccessibilityIssues();
 });

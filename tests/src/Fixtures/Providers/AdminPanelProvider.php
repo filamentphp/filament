@@ -84,6 +84,7 @@ use Filament\Tests\Fixtures\Pages\TableQuerySelectionBrowserTest;
 use Filament\Tests\Fixtures\Pages\TableRenderHooksBrowserTest;
 use Filament\Tests\Fixtures\Pages\TableReorderingBrowserTest;
 use Filament\Tests\Fixtures\Pages\TabsBrowserTest;
+use Filament\Tests\Fixtures\Pages\TabValidationBrowserTest;
 use Filament\Tests\Fixtures\Pages\TagsInputBrowserTest;
 use Filament\Tests\Fixtures\Pages\TextareaBrowserTest;
 use Filament\Tests\Fixtures\Pages\TextInputBrowserTest;
@@ -222,6 +223,7 @@ class AdminPanelProvider extends PanelProvider
                 TableRenderHooksBrowserTest::class,
                 TableReorderingBrowserTest::class,
                 TabsBrowserTest::class,
+                TabValidationBrowserTest::class,
                 TagsInputBrowserTest::class,
                 TextareaBrowserTest::class,
                 TextInputBrowserTest::class,
