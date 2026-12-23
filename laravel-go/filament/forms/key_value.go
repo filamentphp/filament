@@ -17,10 +17,10 @@ import (
 //
 // It fills from a map, in key order since Go maps have none, or from a list
 // of rows with "key" and "value", in their order. The submit handler receives
-// a map[string]any of keys to values, without the blank rows. A number, bool or nil the user
-// leaves alone keeps its type, an edited value is text, and an emptied one is
-// nil. Every row with a value needs a key, and no two rows can have the same
-// key.
+// a map[string]any of keys to values, without the blank rows, or a list of
+// rows with [KeyValue.SubmitAsList]. A number, bool or nil the user leaves
+// alone keeps its type, an edited value is text, and an emptied one is nil.
+// Every row with a value needs a key, and no two rows can have the same key.
 type KeyValue struct {
 	filament.ItemsBase[*KeyValue]
 
@@ -38,6 +38,7 @@ type KeyValue struct {
 	addable            filament.Prop[bool]
 	deletable          filament.Prop[bool]
 	reorderable        filament.Prop[bool]
+	submitAsList       bool
 	defaults           defaultItems
 	invalidActions     invalidActions
 }
@@ -122,7 +123,7 @@ func (k *KeyValue) ValuePlaceholder[V string | func(ctx *filament.Context) (stri
 // EditableKeys sets whether the user can edit the keys, true until it's set: a
 // bool, a callback, or an [filament.Expression] the browser follows. It only
 // makes the inputs read-only: the server accepts any key a request sends, so
-// check the submitted rows when a user must not change them.
+// check the submitted values when a user must not change them.
 func (k *KeyValue) EditableKeys[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](editable V) *KeyValue {
 	k.editableKeys = filament.NewProp[bool](editable)
 
@@ -162,6 +163,14 @@ func (k *KeyValue) Deletable[V bool | func(ctx *filament.Context) (bool, error) 
 // server checks it again before reordering, not when the form submits the rows.
 func (k *KeyValue) Reorderable[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](reorderable V) *KeyValue {
 	k.reorderable = filament.NewProp[bool](reorderable)
+
+	return k
+}
+
+// SubmitAsList submits a list of rows with "key" and "value" in their order,
+// instead of a map, which has none.
+func (k *KeyValue) SubmitAsList(condition bool) *KeyValue {
+	k.submitAsList = condition
 
 	return k
 }
@@ -305,8 +314,15 @@ func (k *KeyValue) FilledItems(value any) (any, error) {
 	return rows, nil
 }
 
-// MapItem submits the rows as a map of their keys to their values.
-func (k *KeyValue) MapItem() (key, value string) { return "key", "value" }
+// MapItem submits the rows as a map of their keys to their values, unless
+// [KeyValue.SubmitAsList] keeps them as a list.
+func (k *KeyValue) MapItem() (key, value string) {
+	if k.submitAsList {
+		return "", ""
+	}
+
+	return "key", "value"
+}
 
 // ShouldSubmitItem leaves out fully blank rows, such as the one a new field
 // starts with. 0, false and spaces are values.
