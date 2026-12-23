@@ -13,6 +13,7 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use League\Csv\Reader as CsvReader;
 use League\Csv\Statement;
+use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\XLSX\Writer;
@@ -58,7 +59,7 @@ class CreateXlsxFile implements ShouldQueue
             $csvResults = (new Statement)->process($csvReader);
 
             foreach ($csvResults->getRecords() as $row) {
-                $writer->addRow(Row::fromValues($row, $style));
+                $writer->addRow($this->makeRow($row, $style));
             }
         };
 
@@ -91,5 +92,25 @@ class CreateXlsxFile implements ShouldQueue
         );
 
         unlink($temporaryFile);
+    }
+
+    /**
+     * @param  array<mixed>  $values
+     */
+    protected function makeRow(array $values, ?Style $style): Row
+    {
+        if (! $style) {
+            return Row::fromValues($values);
+        }
+
+        // OpenSpout v4 accepts a style for the row, while v5 only supports styles on cells.
+        if (method_exists(Row::class, 'setStyle')) { /** @phpstan-ignore function.alreadyNarrowedType, function.impossibleType */
+            return Row::fromValues($values, $style); /** @phpstan-ignore argument.type */
+        }
+
+        return new Row(array_map(
+            static fn (mixed $value): Cell => Cell::fromValue($value, $style),
+            array_values($values),
+        ));
     }
 }

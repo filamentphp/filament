@@ -18,7 +18,7 @@
         "illuminate/database": "^10.45|^11.0|^12.0|^13.0",
         "illuminate/support": "^10.45|^11.0|^12.0|^13.0",
         "league/csv": "^9.16",
-        "openspout/openspout": "^4.23",
+        "openspout/openspout": "^4.23|^5.16",
         "spatie/laravel-package-tools": "^1.9"
     },
     "autoload": {
