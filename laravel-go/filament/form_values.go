@@ -3,6 +3,7 @@ package filament
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -516,20 +517,19 @@ func (i Items) withEdits(edits Items, identity string) Items {
 // keys, and returns them as items. A value that isn't made of items has the
 // shape field fills from.
 func setItems(field Field, value any) (Items, bool, error) {
+	switch value.(type) {
+	case nil, Items, []string:
+		return nil, false, nil
+	}
+
+	value, err := writtenCollection(value)
+	if err != nil {
+		return nil, false, err
+	}
+
 	isObject := func(item any) bool { _, ok := item.(map[string]any); return ok }
 	isKey := func(item any) bool { _, ok := item.(string); return ok }
 	var values []any
-
-	switch value.(type) {
-	case nil, Items, []string, []any, map[string]any:
-	default:
-		// Such as []map[string]any or map[string]string.
-		var err error
-		value, err = normalize(value)
-		if err != nil {
-			return nil, false, err
-		}
-	}
 
 	switch value := value.(type) {
 	case []any:
@@ -544,17 +544,55 @@ func setItems(field Field, value any) (Items, bool, error) {
 	}
 
 	if slices.ContainsFunc(values, func(item any) bool { return !isObject(item) }) {
-		decoded, err := normalize(value)
-		if err != nil {
-			return nil, false, err
-		}
-		value, err = field.FilledItems(decoded)
+		value, err = field.FilledItems(value)
 		if err != nil {
 			return nil, false, err
 		}
 	}
 
 	return keyedItems(value, ""), true, nil
+}
+
+// writtenCollection returns a map or slice of any type, such as
+// map[string]string, as map[string]any or []any, with its entries as JSON
+// decodes them. An entry that's already a map stays as it is, so [Items]
+// inside it keep their order.
+func writtenCollection(value any) (any, error) {
+	entry := func(value reflect.Value) (any, error) {
+		if values, ok := value.Interface().(map[string]any); ok {
+			return values, nil
+		}
+
+		return normalize(value.Interface())
+	}
+	collection := reflect.ValueOf(value)
+	_, encodes := value.(json.Marshaler)
+
+	switch {
+	case !encodes && collection.Kind() == reflect.Slice && collection.Type().Elem().Kind() != reflect.Uint8:
+		entries := make([]any, collection.Len())
+		for index := range entries {
+			var err error
+			if entries[index], err = entry(collection.Index(index)); err != nil {
+				return nil, err
+			}
+		}
+
+		return entries, nil
+	case !encodes && collection.Kind() == reflect.Map && collection.Type().Key().Kind() == reflect.String:
+		entries := make(map[string]any, collection.Len())
+		for key, item := range collection.Seq2() {
+			decoded, err := entry(item)
+			if err != nil {
+				return nil, err
+			}
+			entries[key.String()] = decoded
+		}
+
+		return entries, nil
+	}
+
+	return normalize(value)
 }
 
 func (f *formSettings) submittedSource(input map[string]any, browser bool) fieldSource {

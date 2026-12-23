@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -1011,4 +1012,30 @@ func TestParentRepeaterItemStateValidatesOnlyTheActionsItemAndItsSnapshotSkipsVa
 	assertJSONEqual(t, cleanedEmails, nil)
 	assertJSONEqual(t, submittedNames, []string{"ada"})
 	assertErrors(t, submit(client, state), "team", "members.ada.email", "members.ada.name", "members.grace.name", "members.ada.code", "members.grace.code")
+}
+
+func TestAHookSetsTypedRowsWithoutReorderingNestedItems(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("source").AfterStateUpdated(func(ctx *filament.Context) error {
+			ctx.Set("members", []map[string]any{{"links": ctx.Get("links")}})
+
+			return nil
+		}),
+		forms.NewRepeater("links").Schema([]filament.Component{forms.NewTextInput("url")}),
+		forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{
+			forms.NewRepeater("links").Schema([]filament.Component{forms.NewTextInput("url")}),
+		}),
+	}))
+	response := client.PostJSON(methodsURL, map[string]any{
+		"component": "form", "method": "afterStateUpdated", "updated": []string{"source"},
+		"state": map[string]any{"source": "a", "links": []string{"z", "a"}, "links.z.url": "first", "links.a.url": "second", "members": []string{}},
+	}).AssertOK().JSON[map[string]any]()
+
+	expected := map[string]any{
+		"members": []any{"0"}, "members.0.links": []any{"z", "a"},
+		"members.0.links.z.url": "first", "members.0.links.a.url": "second",
+	}
+	if state := response["state"]; !reflect.DeepEqual(state, expected) {
+		t.Fatalf("got %#v, expected %#v", state, expected)
+	}
 }
