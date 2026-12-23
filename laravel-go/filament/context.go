@@ -56,6 +56,9 @@ type Context struct {
 	itemIndex    int
 	repeater     parentRepeater
 	uploadScope  string
+	// collections are the form's fields with items by state path, which
+	// convert what Get returns, or nil when State holds submitted values.
+	collections map[string]Field
 }
 
 // parentRepeater is the nearest field with items around a component, and the
@@ -258,9 +261,17 @@ func (c *Context) Request() *web.Request {
 // container, such as a sibling field's name, or nil when the form has none.
 // Each leading `../` leaves one level of the container, such as a repeater
 // item, and a leading `/` starts from the form. Outside repeaters and
-// components with a state path, it reads the same as State.
+// components with a state path, it reads the same as State, except that a
+// field can convert its value, as a key-value field reads as a map of its
+// keys to their values.
 func (c *Context) Get(path string) any {
-	return c.State.Get(relative(c.where.container, nil, path))
+	path = relative(c.where.container, nil, path)
+	value := c.State.Get(path)
+	if field := c.collections[path]; field != nil {
+		return field.CallbackState(value)
+	}
+
+	return value
 }
 
 // String returns the text value at the state path path relative to the
@@ -298,16 +309,18 @@ func at(ctx context.Context, where where, state *FormState) *Context {
 	var itemIndex int
 	var repeater parentRepeater
 	var itemState func(string, bool) (map[string]any, error)
+	var collections map[string]Field
 	if parent, ok := ctx.(*Context); ok {
 		subject = parent.subject
 		mount = parent.mount
 		itemKey, itemIndex = parent.itemKey, parent.itemIndex
 		repeater = parent.repeater
 		itemState = parent.itemState
+		collections = parent.collections
 		ctx = parent.Context
 	}
 
-	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, repeater: repeater, mount: mount, itemState: itemState}
+	return &Context{Context: ctx, State: state, where: where, subject: subject, itemKey: itemKey, itemIndex: itemIndex, repeater: repeater, mount: mount, itemState: itemState, collections: collections}
 }
 
 // whereOf returns where the component that ctx is for is, or nothing when

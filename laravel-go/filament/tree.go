@@ -251,6 +251,7 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 	}
 
 	resolved.index()
+	resolved.keepCollections(mode.ctx)
 	if err := resolved.appendSuffixActions(mode); err != nil {
 		return nil, err
 	}
@@ -401,6 +402,55 @@ func (t *tree) index() {
 	}
 }
 
+// keepCollections lets callbacks read the fields with items through
+// [Field.CallbackState]. Fields can share a path. The first one decides what
+// callbacks read there.
+func (t *tree) keepCollections(ctx context.Context) {
+	here, ok := ctx.(*Context)
+	if !ok || here.collections == nil {
+		return
+	}
+
+	for path, indexes := range t.byPath {
+		if field := t.entries[indexes[0]].field; field.ItemSchema() != nil {
+			here.collections[path] = field.Field
+		} else {
+			delete(here.collections, path)
+		}
+	}
+}
+
+// expectCollections lets a schema or visibility callback read a field with
+// items that comes after it.
+func expectCollections(ctx context.Context, schema *Schema, container []string) {
+	here, ok := ctx.(*Context)
+	if !ok || here.collections == nil {
+		return
+	}
+
+	for _, component := range schema.children() {
+		if field, ok := component.(Field); ok {
+			path := strings.Join(with(container, field.base().name), ".")
+			if here.collections[path] == nil && field.ItemSchema() != nil {
+				here.collections[path] = field
+			}
+
+			continue
+		}
+		settings := settingsOf(component)
+		if settings == nil {
+			continue
+		}
+		if children, fixed := settings.schema.Value(); fixed {
+			inner := container
+			if settings.statePath != "" {
+				inner = with(container, settings.statePath)
+			}
+			expectCollections(ctx, children, inner)
+		}
+	}
+}
+
 // settle walks components and keeps the values they were walked for. A walk
 // keys items a callback set, which a dynamic component before them read
 // unkeyed, so the components are walked again until the values stop
@@ -474,6 +524,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			return errors.New("filament: a lazy child schema requires a keyed owner in an ordinary page or form")
 		}
 		t.entries[parent].lazySchema = schema
+	}
+	if inherited.live {
+		expectCollections(inherited.ctx, schema, statePath)
 	}
 	body := inherited
 	// A dynamic body doesn't build its owner's independently declared slots.

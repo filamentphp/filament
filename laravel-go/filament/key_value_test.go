@@ -101,3 +101,38 @@ func TestKeyValueButtonsCustomizeLikeOtherActions(t *testing.T) {
 		})
 	}
 }
+
+func TestHooksReadAKeyValueMapAndTheSubmitHandlerReadsTheSubmittedList(t *testing.T) {
+	var read []any
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("source"),
+		forms.NewKeyValue("meta").SubmitAsList(true),
+	}).AfterStateUpdated(func(ctx *filament.Context) error {
+		read = append(read, ctx.Get("meta"))
+		ctx.Set("meta", []map[string]string{{"key": "b", "value": "B"}})
+		read = append(read, ctx.Get("meta"))
+		ctx.Set("meta", map[string]string{"c": "C"})
+		read = append(read, ctx.Get("meta"))
+
+		return nil
+	}).SubmitUsing(func(ctx *filament.Context, _ map[string]any) error {
+		read = append(read, ctx.Get("meta"))
+
+		return nil
+	}))
+	state := map[string]any{
+		"source": "a", "meta": []string{"x", "y"}, "meta.x.key": "a", "meta.x.value": "A", "meta.y.key": "", "meta.y.value": "",
+	}
+	hook := call("form", "afterStateUpdated", nil, state)
+	hook["updated"] = []string{"source"}
+	client.PostJSON(methodsURL, hook).AssertOK()
+	client.PostJSON(methodsURL, call("form", "submit", nil, state)).AssertOK()
+
+	expected := []any{
+		map[string]any{"a": "A"}, map[string]any{"b": "B"}, map[string]any{"c": "C"},
+		[]any{map[string]any{"key": "a", "value": "A"}},
+	}
+	if !reflect.DeepEqual(read, expected) {
+		t.Errorf("the callbacks read %#v, expected %#v", read, expected)
+	}
+}

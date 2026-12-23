@@ -1,6 +1,7 @@
 package forms
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // KeyValue edits named values, such as metadata, as rows of a key and its
@@ -312,6 +314,62 @@ func (k *KeyValue) FilledItems(value any) (any, error) {
 	}
 
 	return rows, nil
+}
+
+// CallbackState returns a map of keys to values, without rows that have a
+// blank key. The last row with a key wins.
+func (k *KeyValue) CallbackState(value any) any {
+	items, isItems := value.(filament.Items)
+	if !isItems {
+		// A callback just set this value.
+		normalized, err := wire.Normalize(value)
+		if err != nil {
+			return value
+		}
+
+		isRow := func(row any) bool { _, ok := row.(map[string]any); return ok }
+		switch rows := normalized.(type) {
+		case map[string]any:
+			if len(rows) == 0 || slices.ContainsFunc(slices.Collect(maps.Values(rows)), func(row any) bool { return !isRow(row) }) {
+				return rows
+			}
+			for _, key := range slices.Sorted(maps.Keys(rows)) {
+				items = append(items, filament.Item{Key: key, Values: rows[key].(map[string]any)})
+			}
+		case []any:
+			if len(rows) > 0 && !slices.ContainsFunc(rows, func(key any) bool { _, ok := key.(string); return !ok }) {
+				// The items' keys.
+				return value
+			}
+			if slices.ContainsFunc(rows, func(row any) bool { return !isRow(row) }) {
+				values := make(map[string]any, len(rows))
+				for index, row := range rows {
+					values[strconv.Itoa(index)] = row
+				}
+
+				return values
+			}
+			for index, row := range rows {
+				items = append(items, filament.Item{Key: strconv.Itoa(index), Values: row.(map[string]any)})
+			}
+		}
+	}
+
+	values := make(map[string]any, len(items))
+	for _, item := range items {
+		if !hasKey(item.Values) {
+			continue
+		}
+		// An unvalidated key can hold anything.
+		switch key := item.Values["key"].(type) {
+		case string:
+			values[key] = item.Values["value"]
+		case json.Number:
+			values[key.String()] = item.Values["value"]
+		}
+	}
+
+	return values
 }
 
 // MapItem submits the rows as a map of their keys to their values, unless

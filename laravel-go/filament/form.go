@@ -261,6 +261,7 @@ func (f *formSettings) checkHandlers() error {
 
 func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
+	here.collections = memoOf(ctx).collectionsOf(key)
 	if f.persistence != nil {
 		if err := f.checkHandlers(); err != nil {
 			return nil, err
@@ -1099,6 +1100,8 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	var result any
 	writing := newContext(ctx, values).writing()
 	writing.where.tree = resolved
+	// The values already have their submitted shape.
+	writing.collections = nil
 	if f.createAction != nil {
 		err = f.submitCreate(writing, state, declared, request, response)
 		if response != nil {

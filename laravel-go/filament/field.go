@@ -121,6 +121,10 @@ type Field interface {
 	// with an ItemSchema whose stored value has another shape. Unchanged by
 	// default.
 	FilledItems(value any) (any, error)
+	// CallbackState returns what [Context.Get] returns for a field with an
+	// ItemSchema, from its [Items] or what a callback just set. Unchanged by
+	// default.
+	CallbackState(value any) any
 	// MapItem returns the names of the two fields each item holds, its key
 	// and its value, for a field with an ItemSchema that submits a map, such
 	// as a key-value field, or "" twice for a list, as by default. The form
@@ -896,6 +900,9 @@ func (f *FieldBase[Self]) ShouldRenderWithItem() bool { return false }
 
 // FilledItems returns value unchanged, as fields do by default.
 func (f *FieldBase[Self]) FilledItems(value any) (any, error) { return value, nil }
+
+// CallbackState returns value unchanged, as fields do by default.
+func (f *FieldBase[Self]) CallbackState(value any) any { return value }
 
 // MapItem returns no names, as fields submit a list of their items by default.
 func (f *FieldBase[Self]) MapItem() (key, value string) { return "", "" }
