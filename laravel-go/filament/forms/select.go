@@ -78,7 +78,7 @@ type Select struct {
 	searchable         filament.Prop[bool]
 	options            filament.Prop[[]SelectOption]
 	search             func(ctx *filament.Context, search *string) ([]SelectOption, error)
-	optionsPage         func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
+	optionsPage        func(ctx *filament.Context, search *string, page, perPage int) (SelectOptionPage, error)
 	optionLabels       func(ctx *filament.Context, values []string) ([]SelectOption, error)
 	disabling          optionDisabling
 	searchDebounce     filament.Prop[time.Duration]
