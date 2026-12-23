@@ -82,7 +82,7 @@ class Range extends Summarizer
             $timezone = $summarizer->evaluate($timezone);
             $column = $summarizer->getColumn();
 
-            if (($timezone === null) && ($column instanceof TextColumn) && $column->isDateTime()) {
+            if (($timezone === null) && ($column instanceof TextColumn) && ($column->isDateTime() || $column->isTime())) {
                 $timezone = FilamentTimezone::get();
             }
 
