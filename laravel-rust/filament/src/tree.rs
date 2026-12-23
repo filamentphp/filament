@@ -430,6 +430,19 @@ pub(crate) struct Tree {
 }
 
 impl Tree {
+    pub(crate) fn definition_key(&self, index: usize) -> Option<String> {
+        let mut key = self.entries[index].key.clone()?;
+        // Browser item keys don't distinguish definitions. Replace them from the
+        // inside out so earlier offsets stay valid.
+        for ancestor in self.ancestors(index) {
+            let ancestor = &self.entries[ancestor];
+            if let (Some(item), Some(path)) = (&ancestor.item, &ancestor.key) {
+                key.replace_range(path.len() - item.len()..path.len(), "*");
+            }
+        }
+        Some(key)
+    }
+
     /// The context for the component at `index`, inside its container, which reads the values
     /// of fields with items, and those the browser doesn't get, as expressions do.
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
@@ -456,16 +469,8 @@ impl Tree {
         if entry
             .surfaces()
             .is_some_and(|surfaces| !surfaces.is_empty())
-            && let Some(mut key) = entry.key.clone()
+            && let Some(key) = self.definition_key(index)
         {
-            // Browser item keys don't distinguish surface definitions. Replace them
-            // from the inside out so earlier offsets stay valid.
-            for ancestor in self.ancestors(index) {
-                let ancestor = &self.entries[ancestor];
-                if let (Some(item), Some(path)) = (&ancestor.item, &ancestor.key) {
-                    key.replace_range(path.len() - item.len()..path.len(), "*");
-                }
-            }
             context.surface_owner_key = Some(Arc::from(key));
         }
         if entry.upload_policy().is_some()
@@ -1666,6 +1671,17 @@ impl Tree {
                     props = props.insert("extraAttributes", attributes);
                 }
 
+                #[cfg(feature = "database")]
+                if let Some(presence) = &node.presence
+                    && !own.hidden
+                    && !inherited.hidden
+                    && let Some(key) = self.definition_key(index)
+                    && let Some(subscription) =
+                        presence.subscription(&at.sharing(state), &key).await?
+                {
+                    props = props.insert("subscription", subscription);
+                }
+
                 if node.renders_disabled_state {
                     props = props.insert("disabled", own.disabled || inherited.disabled);
                     if let Some(expression) = inherited.disabled_expression(&own) {
@@ -1683,24 +1699,33 @@ impl Tree {
                     ..result
                 })
             }),
-            Inner::Form(form) => Box::pin(async move {
-                let own = self.own(index, context, state).await?;
-                let inherited = self.inherited(index, context, state).await?;
-                if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
-                    return Ok(entry.hidden_node());
-                }
-                let mut node = form
-                    .render(
-                        &context.disabled_around(inherited.disabled || own.disabled),
-                        entry.key.as_deref().unwrap_or_default(),
-                    )
-                    .await?;
-                node.hidden_when = own.hidden_when;
-                node.with_growth(form.grow.as_ref(), &self.at(context, index), state)
-                    .await
-            }),
+            Inner::Form(form) => Box::pin(self.render_form(index, form, context, state)),
             Inner::Field(field) => Box::pin(self.render_field(index, &**field, context, state)),
         }
+    }
+
+    async fn render_form(
+        &self,
+        index: usize,
+        form: &Form,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Node> {
+        let entry = &self.entries[index];
+        let own = self.own(index, context, state).await?;
+        let inherited = self.inherited(index, context, state).await?;
+        if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
+            return Ok(entry.hidden_node());
+        }
+        let mut node = form
+            .render(
+                &context.disabled_around(inherited.disabled || own.disabled),
+                entry.key.as_deref().unwrap_or_default(),
+            )
+            .await?;
+        node.hidden_when = own.hidden_when;
+        node.with_growth(form.grow.as_ref(), &self.at(context, index), state)
+            .await
     }
 
     async fn render_field(

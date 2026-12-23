@@ -25,6 +25,7 @@ use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Presence;
 use Filament\Schemas\Components\Text;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -202,6 +203,23 @@ it('keeps menu, switching and automatic search independent', function (): void {
     $visit()->assertJsonPath('props.panel.tenantMenu.tenants', [])->assertJsonPath('props.panel.tenantMenu.current.name', 'north');
     $panel->tenantMenu(false);
     $visit()->assertJsonMissingPath('props.panel.tenantMenu');
+});
+
+it('binds presence to the current tenant even for a member of both tenants', function (): void {
+    config(['auth.providers.users.model' => Member::class]);
+    DB::statement('create table members (id integer primary key, name text)');
+    DB::table('members')->insert(['id' => 7, 'name' => 'Ada']);
+    Panel::make('app')->login()->canAccessPanel(true)->tenant(Organization::class, 'slug')->pages([
+        Page::make('settings')->content([Presence::forPage()->authorizeUsing(static fn (): bool => true)]),
+    ])->register();
+
+    $page = fn (string $tenant) => $this->get("/app/{$tenant}/settings", ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+    $north = $page('north')['schema'][0]['props']['subscription'];
+    $south = $page('south');
+    expect($south['schema'][0]['props']['subscription']['channel'])->not->toBe($north['channel']);
+    $this->postJson($south['methodsUrl'], [
+        'component' => 'presence', 'method' => 'filament:presence', 'arguments' => ['scope' => $north['scope']],
+    ])->assertForbidden();
 });
 
 it('serves the registered resource pages and rechecks access on every request', function (): void {

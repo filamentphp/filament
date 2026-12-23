@@ -256,7 +256,7 @@ impl fmt::Debug for Realtime {
 
 #[derive(Serialize)]
 pub(crate) struct Subscription {
-    channel: String,
+    pub(crate) channel: String,
     pub(crate) scope: String,
 }
 
@@ -369,7 +369,7 @@ async fn after_commit<M: Model>(record: &M, changes: Option<&Changes<M>>) -> lar
         .await
 }
 
-async fn send(channel: String) -> laravel::Result<()> {
+pub(crate) async fn send(channel: String) -> laravel::Result<()> {
     if let Err(error) = broadcast::private(channel)
         .send_now("filament.subject.changed", json!({}))
         .await
@@ -436,7 +436,7 @@ fn channel(identity: impl Serialize) -> laravel::Result<String> {
     Ok(format!("filament.subject.{}", signature(identity)?))
 }
 
-fn signature(binding: impl Serialize) -> laravel::Result<String> {
+pub(crate) fn signature(binding: impl Serialize) -> laravel::Result<String> {
     let encrypter = Encrypter::from_config(&laravel::config().app)?;
     Ok(hmac::sign(encrypter.key(), [serde_json::to_vec(&binding)?]))
 }

@@ -1,5 +1,7 @@
 # Filament conformance cases
 
+The [presence cases](presence.json) use two signed-in sessions on one page. Ada (1) and Ben (2) each keep one tab open. Every request returns only other participants and their visible focused fields. Native HTTP tests resolve each participant's own subscription before replaying the steps.
+
 The [record attributes](attributes.json) describe an order independently of any resource. Each host lists the fields in declaration order and checks their settings, accumulated rule count, inferred nullability and enum choices.
 
 The [tenancy cases](tenancy.json) use a member of North and South visiting a tenant panel by slug. Three resources for the same project model show owned projects, sponsored projects and a shared catalogue. Each host checks membership, list keys, totals and individual lookups over HTTP. A query from the page context returns the owned projects regardless of the other resources' settings.

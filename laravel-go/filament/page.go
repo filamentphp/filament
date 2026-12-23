@@ -375,6 +375,9 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, true, err
 	}
 
+	if request.Method == "filament:presence" {
+		return resolved.callPresence(ctx, request)
+	}
 	if request.Method == "filament:authorizeRealtime" || request.Method == "filament:refreshSubject" {
 		return resolved.callRealtime(ctx, request)
 	}

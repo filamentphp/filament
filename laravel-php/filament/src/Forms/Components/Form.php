@@ -466,6 +466,19 @@ class Form extends Component
         ];
     }
 
+    /**
+     * @internal
+     *
+     * @return array{Context, FormState, Tree}
+     */
+    public function resolveForPresence(Context $context, string $key): array
+    {
+        $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
+        $state = $this->initialState($context, $key);
+
+        return [$context, $state, $this->tree($context, $state, $key)];
+    }
+
     protected function initialState(Context $context, string $key, ?EditSnapshot $snapshot = null, ?FormState $shape = null): FormState
     {
         $persistence = $this->getPersistence($context);

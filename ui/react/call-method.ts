@@ -45,6 +45,7 @@ export async function callMethod<Result>(
     ].includes(body.method)
         ? 'manual'
         : 'follow',
+    { keepalive = false }: Pick<RequestInit, 'keepalive'> = {},
 ): Promise<MethodResponse<Result>> {
     if (methodsUrl === null) {
         throw new Error('Filament components with methods must be on a page.')
@@ -56,6 +57,7 @@ export async function callMethod<Result>(
     const token = xsrfToken()
     const response = await fetch(methodsUrl, {
         method: 'POST',
+        keepalive,
         signal,
         redirect,
         headers: {

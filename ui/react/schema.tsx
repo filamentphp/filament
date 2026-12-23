@@ -63,6 +63,7 @@ import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { SchemaIcon } from './schema-icon'
+import { Presence, PresenceScope } from './presence'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
@@ -141,6 +142,10 @@ export const builtInRenderers: {
     timeline: (props: SchemaComponentProps['timeline'], { key }) => (
         <Timeline {...props} component={key} />
     ),
+    presence: (
+        props: SchemaComponentProps['presence'],
+        { key }: ComponentRendererContext,
+    ) => <Presence {...props} componentKey={key} />,
     icon: (props: SchemaComponentProps['icon']) => <SchemaIcon {...props} />,
     image: (props: SchemaComponentProps['image']) => <Image {...props} />,
     'footer-action': (props: SchemaComponentProps['footer-action']) => (
@@ -609,7 +614,9 @@ export function Schema(props: SchemaProps) {
         )
     return (
         <FormTargets schema={props.schema}>
-            <PageSchema {...props} />
+            <PresenceScope>
+                <PageSchema {...props} />
+            </PresenceScope>
         </FormTargets>
     )
 }

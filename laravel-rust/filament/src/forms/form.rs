@@ -430,7 +430,7 @@ impl Form {
             .then_some("persistence cannot be combined with a form's fill or submit handler")
     }
 
-    async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
+    pub(crate) async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
         let mut context = context
             .with_subject(None)
             .with_entry_scope(&EntryScope::default());

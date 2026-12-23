@@ -24,6 +24,7 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 	client := tests.AsAdmin(t)
 
 	client.Get(settingsPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.key", "settings.presence").
 		AssertProp("page.schema.0.props.state.site_name", "Filament Demo").
 		AssertProp("page.schema.0.props.state.contact_by", "email").
 		AssertProp("page.schema.0.props.state.mail_authentication", "password")
@@ -85,8 +86,8 @@ func TestTheSettingsSaveAndShowTheirNewValues(t *testing.T) {
 			"mail_authentication": "token",
 			"mail_secret":         "",
 		}).
-		AssertProp("page.schema.0.schema.3.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"}).
-		AssertProp("page.schema.0.schema.5.schema.1.key", "settings.billing.company_name")
+		AssertProp("page.schema.0.schema.4.schema.0.props.optionLabels", map[string]any{"3": "Grace Hopper"}).
+		AssertProp("page.schema.0.schema.6.schema.1.key", "settings.billing.company_name")
 
 	// Empty optional fields save as nothing.
 	submit(client, map[string]any{
@@ -163,13 +164,13 @@ func TestChangingTheCountryClearsTheCityAndRendersItsCities(t *testing.T) {
 	})).
 		AssertOK().
 		AssertJSONPath("state", map[string]any{"city": nil}).
-		AssertJSONPath("schema.2.schema.1.props.options", []map[string]any{
+		AssertJSONPath("schema.3.schema.1.props.options", []map[string]any{
 			{"value": "Chicago", "label": "Chicago"},
 			{"value": "New York", "label": "New York"},
 			{"value": "San Francisco", "label": "San Francisco"},
 		})
 
-	client.PostJSON(settingsMethods, update(nil)).AssertOK().AssertJSONPath("schema.2.schema.1.props.options", []any{})
+	client.PostJSON(settingsMethods, update(nil)).AssertOK().AssertJSONPath("schema.3.schema.1.props.options", []any{})
 }
 
 func TestTheOwnerSearchFindsPeople(t *testing.T) {
@@ -210,5 +211,5 @@ func TestAMemberIsAddedAndTheBillingFieldsFollowTheBillingType(t *testing.T) {
 		"component": "settings", "method": "afterStateUpdated", "state": state("company"), "updated": []string{"billing_type"},
 	}).AssertOK().
 		AssertJSONPath("state", map[string]any{"company_name": "", "vat_number": ""}).
-		AssertJSONPath("schema.5.schema.1.props.label", "Company name")
+		AssertJSONPath("schema.6.schema.1.props.label", "Company name")
 }

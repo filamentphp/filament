@@ -12,6 +12,8 @@ use crate::forms::BoxFuture;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::resources::pages::Kind;
+#[cfg(feature = "database")]
+use crate::schemas::presence;
 use crate::schemas::{
     Component, Dispatch, Flex, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
 };
@@ -656,6 +658,13 @@ impl Page {
     ) -> laravel::Result<Option<Value>> {
         let empty = context.state();
         let component = request.component.as_str();
+        #[cfg(feature = "database")]
+        if request.method == "filament:presence" {
+            dispatch.target(None)?;
+            dispatch.check(MethodMode::Read)?;
+            let result = presence::handle(tree, context, request).await?;
+            return Ok(Some(json!({ "result": result })));
+        }
         // A removed page target must not move its batch into a same-prefix form.
         let automatic_read = matches!(
             request.method.as_str(),

@@ -18,6 +18,8 @@ mod inbox_item;
 mod layout;
 mod link;
 mod modal;
+#[cfg(feature = "database")]
+pub(crate) mod presence;
 mod section;
 mod simple_header;
 mod surface;
@@ -73,6 +75,8 @@ pub use layout::{Breakpoint, Responsive, Span};
 pub use link::Link;
 pub(crate) use modal::DefaultAction;
 pub use modal::{FooterAction, Modal, ModalConfiguration};
+#[cfg(feature = "database")]
+pub use presence::Presence;
 pub use section::{HeadingLevel, Section};
 pub use simple_header::SimpleHeader;
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
@@ -827,6 +831,8 @@ pub struct CustomComponent {
     #[cfg(feature = "database")]
     pub(crate) database_notification: Option<crate::database_notifications::Resolver>,
     #[cfg(feature = "database")]
+    pub(crate) presence: Option<Arc<presence::Settings>>,
+    #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
     pub(crate) relationship_binding: crate::persistence::model::RelationshipBinding,
@@ -969,6 +975,8 @@ impl CustomComponent {
         Self {
             #[cfg(feature = "database")]
             database_notification: None,
+            #[cfg(feature = "database")]
+            presence: None,
             #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]

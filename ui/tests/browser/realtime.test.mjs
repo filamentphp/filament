@@ -80,6 +80,190 @@ function setup(page) {
     })
 }
 
+test('presence sends only focus and clears indicators on disconnection and lost access', async (context) => {
+    const requests = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'form',
+                key: 'project',
+                props: {
+                    state: { title: 'Private' },
+                    submitActionLabel: 'Save',
+                },
+                schema: [
+                    {
+                        type: 'presence',
+                        key: 'project.presence',
+                        props: {
+                            subscription: {
+                                channel: 'private-project',
+                                scope: 'member',
+                            },
+                        },
+                    },
+                    {
+                        type: 'text-input',
+                        key: 'project.title',
+                        props: { name: 'title', label: 'Title', type: 'text' },
+                    },
+                ],
+            },
+        ],
+        (request) => {
+            requests.push(request)
+            if (request.arguments.socketId)
+                return { result: { auth: 'member' } }
+            return {
+                result: [
+                    {
+                        name: 'Ada',
+                        fields: [{ form: 'project', path: 'title' }],
+                    },
+                ],
+            }
+        },
+        setup,
+    )
+    await page.waitForFunction(() => window.grant?.auth === 'member')
+    const signal = (event) =>
+        page.evaluate((name) => window.signal(name), event)
+    await signal('pusher:subscription_succeeded')
+    const indicator = page.locator('.fi-presence-focus')
+    await expect(indicator).toContainText('Ada')
+    const title = page.getByLabel('Title')
+    await title.fill('Unpublished')
+    await expect
+        .poll(() => requests.at(-1)?.arguments.focus)
+        .toEqual({ form: 'project', path: 'title' })
+    await title.blur()
+    await expect.poll(() => requests.at(-1)?.arguments.focus).toBeNull()
+    for (const request of requests) {
+        expect(request.method).toBe('filament:presence')
+        expect(request.state).toEqual({})
+        expect(JSON.stringify(request)).not.toMatch(/Private|Unpublished/)
+    }
+    await signal('disconnected')
+    await expect(indicator).toHaveCount(0)
+    const before = requests.length
+    await page.clock.install()
+    await title.focus()
+    await page.clock.fastForward(11000)
+    await expect(page.getByText('Presence unavailable')).toBeVisible()
+    expect(requests).toHaveLength(before)
+    await signal('pusher:subscription_succeeded')
+    await expect(indicator).toContainText('Ada')
+    await expect(page.getByText('Presence unavailable')).toHaveCount(0)
+    const tab = requests.at(-1).arguments.tab
+    await page.evaluate(() =>
+        window.dispatchEvent(
+            new PageTransitionEvent('pagehide', { persisted: true }),
+        ),
+    )
+    await expect.poll(() => requests.at(-1).arguments.leave).toBe(true)
+    expect(requests.at(-1).arguments.tab).toBe(tab)
+    await expect(indicator).toHaveCount(0)
+    await page.evaluate(() =>
+        window.dispatchEvent(
+            new PageTransitionEvent('pageshow', { persisted: true }),
+        ),
+    )
+    await expect(indicator).toContainText('Ada')
+    expect(requests.at(-1).arguments.tab).not.toBe(tab)
+    await page.route('http://filament.test/', (route) =>
+        route.fulfill({ status: 403 }),
+    )
+    await signal('filament.subject.changed')
+    await expect(page.getByText(/Ada/)).toHaveCount(0)
+    await expect(title).toHaveValue('Unpublished')
+})
+
+test('presence retries a failed channel join without a visibility change', async (context) => {
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'presence',
+                key: 'presence',
+                props: {
+                    subscription: {
+                        channel: 'private-project',
+                        scope: 'member',
+                    },
+                },
+            },
+        ],
+        (request) => ({
+            result: request.arguments.socketId
+                ? { auth: 'member' }
+                : [{ name: 'Ada', fields: [] }],
+        }),
+        async (page) => {
+            await page.clock.install()
+            await setup(page)
+            await page.addInitScript(() => {
+                const fetch = window.fetch
+                window.fetch = () => {
+                    window.fetch = fetch
+                    return Promise.resolve(new Response(null, { status: 503 }))
+                }
+            })
+        },
+    )
+    await page.waitForFunction(() => window.joinFailed)
+    await page.clock.fastForward(11000)
+    await page.waitForFunction(() => window.grant?.auth === 'member')
+    await page.evaluate(() => window.signal('pusher:subscription_succeeded'))
+    await expect(page.getByText('Also here: Ada')).toBeVisible()
+})
+
+test('presence keeps a modal with the same form and field names separate', async (context) => {
+    const edit = modalButton('editor.edit')
+    edit.surfaces.modal.content = surfaceContent({ name: 'Second' }, [
+        surfaceField(),
+    ])
+    const [editor] = surfaceContent({ name: 'First' }, [
+        surfaceField(),
+        edit,
+    ]).schema
+    const requests = []
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'presence',
+                key: 'presence',
+                props: {
+                    subscription: {
+                        channel: 'private-project',
+                        scope: 'member',
+                    },
+                },
+            },
+            editor,
+        ],
+        (request) => {
+            requests.push(request.arguments.focus)
+            return {
+                result: [
+                    { name: 'Ada', fields: [{ form: 'editor', path: 'name' }] },
+                ],
+            }
+        },
+    )
+    await expect(page.locator('.fi-presence-focus')).toContainText('Ada')
+    await page.getByRole('textbox').focus()
+    await expect
+        .poll(() => requests.at(-1))
+        .toEqual({ form: 'editor', path: 'name' })
+    await page.getByRole('button', { name: 'Edit' }).click()
+    const modal = page.getByRole('dialog')
+    await modal.getByRole('textbox').focus()
+    await expect(modal.locator('.fi-presence-focus')).toHaveCount(0)
+    await expect.poll(() => requests.at(-1)).toBeNull()
+})
+
 test('a live editor keeps focus, pending clears and conflict protection through a failed read and reconnect', async (context) => {
     const schema = ['name', 'brief'].map((name) => ({
         type: 'text-input',

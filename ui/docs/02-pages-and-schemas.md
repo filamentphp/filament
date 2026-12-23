@@ -184,6 +184,10 @@ const resolve = createPageResolver(
 
 Enable real-time updates on the server for [Laravel PHP](../../laravel-php/docs/03-schemas/07-realtime.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/07-realtime.md) or [Laravel Go](../../laravel-go/docs/03-schemas/07-realtime.md).
 
+## Showing who is present
+
+Configure presence in [Laravel PHP](../../laravel-php/docs/03-schemas/09-presence.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/09-presence.md) or [Laravel Go](../../laravel-go/docs/03-schemas/09-presence.md). The `presence` component uses its own `props.subscription` to receive updates without refreshing a form. Eligible fields using `FieldWrapper` with their full `name` show who's focused on them automatically.
+
 ## Refreshing data at an interval
 
 Configure polling on the server for [Laravel PHP](../../laravel-php/docs/03-schemas/08-polling.md), [Laravel Rust](../../laravel-rust/docs/03-schemas/08-polling.md) or [Laravel Go](../../laravel-go/docs/03-schemas/08-polling.md). Built-in and custom components use the same setting and need no polling code in their renderers.

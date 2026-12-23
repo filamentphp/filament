@@ -1,0 +1,34 @@
+.fi-presence {
+    @apply text-fi-muted text-fi-tight flex min-h-7 min-w-0 items-center gap-2;
+    overflow-wrap: anywhere;
+}
+
+.fi-presence-avatars {
+    @apply flex shrink-0;
+
+    & > span {
+        @apply text-fi-caption text-fi-label grid size-7 place-items-center rounded-full;
+        background: var(--fi-selected-fill);
+        box-shadow: 0 0 0 2px var(--fi-surface-bg);
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    & > span + span {
+        @apply -ms-1;
+    }
+}
+
+.fi-presence-focus {
+    @apply text-fi-caption text-fi-muted inline-flex min-w-0 items-center gap-1.5;
+    overflow-wrap: anywhere;
+
+    & > .fi-sr-only {
+        @apply sr-only;
+    }
+
+    &::before {
+        @apply size-1.5 shrink-0 rounded-full;
+        content: '';
+        background: var(--fi-focus-ring-color);
+    }
+}

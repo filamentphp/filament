@@ -204,6 +204,7 @@ export interface SchemaComponentProps {
     }
     text: TextProps
     timeline: TimelineProps
+    presence: { subscription?: RealtimeSubscription }
     icon: SchemaIconProps
     image: ImageProps
     button: ActionProps

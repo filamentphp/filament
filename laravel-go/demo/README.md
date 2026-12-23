@@ -15,6 +15,8 @@ In an Amp orb, run this command from the monorepo root:
 
 For application setup, see the [installation guide](../docs/01-introduction/02-installation.md).
 
+Open `/admin/settings` as two different administrators to try [presence and field focus](../docs/03-schemas/09-presence.md).
+
 ## Trying authentication
 
 On first use, sign in at `/admin` with `admin@example.com` and `password`. The orb seeds this verified administrator on startup. Outside an orb, run `go run . db:seed admin` after migrating.

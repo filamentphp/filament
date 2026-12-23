@@ -18,6 +18,7 @@ async fn the_settings_start_with_their_defaults(app: Application) {
         .await
         .assert_ok()
         .assert_inertia()
+        .equals("page.schema.0.schema.0.type", "presence")
         .equals("page.schema.0.props.state.site_name", "Filament Demo")
         .equals("page.schema.0.props.state.contact_by", "email")
         .equals("page.schema.0.props.state.mail_authentication", "password");
@@ -94,11 +95,11 @@ async fn saved_settings_show_when_the_page_reloads(app: Application) {
             }),
         )
         .equals(
-            "page.schema.0.schema.5.schema.1.key",
+            "page.schema.0.schema.6.schema.1.key",
             "settings.billing.company_name",
         )
         .equals(
-            "page.schema.0.schema.3.schema.0.props.optionLabels",
+            "page.schema.0.schema.4.schema.0.props.optionLabels",
             json!({ "3": "Grace Hopper" }),
         );
 
@@ -188,7 +189,7 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
         .assert_ok()
         .assert_json_path("state", json!({ "city": null }))
         .assert_json_path(
-            "schema.2.schema.1.props.options.1",
+            "schema.3.schema.1.props.options.1",
             json!({ "value": "New York", "label": "New York" }),
         );
 
@@ -196,7 +197,7 @@ async fn changing_the_country_clears_the_city_and_renders_its_cities(app: Applic
         .json(json!({ "component": "settings", "method": "afterStateUpdated", "state": { "country": null, "satisfaction": null }, "updated": ["country"] }))
         .await
         .assert_ok()
-        .assert_json_path("schema.2.schema.1.props.options", json!([]));
+        .assert_json_path("schema.3.schema.1.props.options", json!([]));
 }
 
 #[laravel::test]
@@ -248,5 +249,5 @@ async fn a_member_is_added_and_the_billing_fields_follow_the_billing_type(app: A
         .await
         .assert_ok()
         .assert_json_path("state", json!({ "company_name": "", "vat_number": "" }))
-        .assert_json_path("schema.5.schema.1.props.label", "Company name");
+        .assert_json_path("schema.6.schema.1.props.label", "Company name");
 }

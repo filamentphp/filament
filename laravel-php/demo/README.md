@@ -37,6 +37,10 @@ Select **north** or **south** to open that workspace’s project list. Click **O
 
 ## Trying real-time updates
 
+In a separate browser session, register a second account at `/account/register` and set `is_admin` to `true` for that user in the demo database.
+
+Open `/admin/settings` as each administrator to try [presence and field focus](../docs/03-schemas/09-presence.md). Focus **Site name** in one session. The other shows the administrator's name beside the field without showing what they type.
+
 Save a test project at `/admin/projects` and open it in two tabs of the same session. Edit the brief in one tab, rename the project and save in the other, then click **Refresh** in the first tab. The name changes without replacing your draft.
 
 Set `FILAMENT_DEMO_SHARED_PROJECT_ID` in `.env` to the ID next to “Editing project” to share **that project's name with all administrators**. Only the original session can edit it.

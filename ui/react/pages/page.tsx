@@ -7,6 +7,7 @@ import { DisclosureScope } from '../disclosure'
 import { sendNotification } from '../notification-queue'
 import { Notifications } from '../notifications'
 import { PageHeader, PanelLayout } from '../panel-layout'
+import { PresenceScope } from '../presence'
 import { Schema } from '../schema'
 import { SimpleLayout } from '../simple-layout'
 
@@ -54,10 +55,10 @@ export default function Page({ panel, page }: PageProps) {
                         {page.simple ? (
                             content
                         ) : (
-                            <>
+                            <PresenceScope>
                                 <PageHeader page={page} />
                                 <div className="fi-page-content">{content}</div>
-                            </>
+                            </PresenceScope>
                         )}
                     </DisclosureScope>
                 </MethodsUrlContext.Provider>

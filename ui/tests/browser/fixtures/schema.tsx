@@ -6,6 +6,7 @@ import {
     Schema,
     type SchemaComponent,
     type TextColumnProps,
+    Notifications,
     UnorderedList,
     useSchemaVisibility,
 } from '@filament-hq/ui/react'
@@ -111,13 +112,15 @@ registerComponents({
 })
 
 createRoot(document.getElementById('root')!).render(
-    <MethodsUrlContext.Provider value="/">
-        <main>
-            <h1>Workspace settings</h1>
-            <Schema
-                schema={window.exampleSchema}
-                layout={{ columns: { lg: 2 } }}
-            />
-        </main>
-    </MethodsUrlContext.Provider>,
+    <Notifications>
+        <MethodsUrlContext.Provider value="/">
+            <main>
+                <h1>Workspace settings</h1>
+                <Schema
+                    schema={window.exampleSchema}
+                    layout={{ columns: { lg: 2 } }}
+                />
+            </main>
+        </MethodsUrlContext.Provider>
+    </Notifications>,
 )

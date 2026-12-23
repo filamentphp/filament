@@ -900,6 +900,58 @@ test('changing initial direct form state resets only that form on a preserved pa
     )
 })
 
+test('header presence follows a direct-submit field without sending its value', async (context) => {
+    const page = await start(context, {
+        component: 'filament/Page',
+        url: '/admin/profile',
+        version: null,
+        props: {
+            panel,
+            errors: {},
+            page: {
+                title: 'Profile',
+                heading: 'Profile',
+                methodsUrl: '/admin/profile',
+                header: [
+                    {
+                        type: 'presence',
+                        key: 'header.presence',
+                        props: {
+                            subscription: {
+                                channel: 'private-profile',
+                                scope: 'viewer',
+                            },
+                        },
+                    },
+                ],
+                schema: [
+                    form('Save', { name: 'Private' }, [
+                        input('name', 'Name', 'text'),
+                    ]),
+                ],
+            },
+        },
+    })
+    const focus = { form: 'form', path: 'name' }
+    const requests = []
+    await page.route('https://filament.test/admin/profile', (route) => {
+        requests.push(route.request().postDataJSON())
+        return route.fulfill({
+            json: { result: [{ name: 'Ada', fields: [focus] }] },
+        })
+    })
+    await page.getByRole('textbox').focus()
+    await expect(page.locator('header')).toContainText('Ada')
+    await expect(page.locator('.fi-presence-focus')).toContainText('Ada')
+    await expect
+        .poll(() => requests.at(-1))
+        .toMatchObject({
+            method: 'filament:presence',
+            arguments: { focus },
+            state: {},
+        })
+})
+
 for (const custom of [false, true]) {
     test(`a ${custom ? 'custom' : 'standard'} page header keeps the heading and calls the page method`, async (context) => {
         const key = custom ? 'header.export' : 'headerActions.export'

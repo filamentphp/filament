@@ -375,6 +375,15 @@ func (n *wireNode) resolveGrowth(ctx *Context, setting *Prop[bool]) error {
 // by its value and its [Expression] sent to the browser, or the node its Node
 // returns.
 func renderNode(component Component, ctx *Context) (wireNode, error) {
+	if participant, ok := component.(presenceComponent); ok {
+		session, err := presenceFor(ctx, participant.PresenceAudience())
+		props := map[string]any{}
+		if session != nil && session.identity != "" {
+			props["subscription"] = session.subscription
+		}
+
+		return wireNode{Type: component.Node().Type, Props: props}, err
+	}
 	renderer, ok := component.(Renderer)
 	if !ok {
 		node := component.Node()

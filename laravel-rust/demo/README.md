@@ -47,6 +47,8 @@ Rebuild the frontend and restart the demo. Reopen `/admin/projects` in two side-
 
 In a separate browser session, register a second account at `/account/register` and set `is_admin` to `true` for that user in the demo database.
 
+Open `/admin/settings` as each administrator to try [presence and field focus](../docs/03-schemas/09-presence.md). Focus **Site name** in one session. The other shows the administrator's name beside the field without showing what they type.
+
 Open `/admin/projects` as each administrator, keeping both windows visible. Rename the project and click **Save project** in the owner's original session. **Shared project** should update in the other window without reloading. Remove `FILAMENT_DEMO_SHARED_PROJECT_ID` and restart to stop sharing.
 
 ## Trying tenancy
