@@ -48,7 +48,7 @@ use crate::{Context, Schema, Subject};
 use hooks::{Changed, last_changes};
 use values::{Input, inside};
 
-pub(crate) use values::{RESOLVE_LIMIT, keyed_items, within};
+pub(crate) use values::{RESOLVE_LIMIT, within, written_items};
 
 type FillUsingFn = Arc<dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync>;
 type SubmitUsingFn =

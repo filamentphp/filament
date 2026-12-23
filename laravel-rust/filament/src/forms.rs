@@ -874,7 +874,7 @@ pub(crate) use form::disabled_component;
 #[cfg(feature = "database")]
 pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
-pub(crate) use form::{RESOLVE_LIMIT, keyed_items, within};
+pub(crate) use form::{RESOLVE_LIMIT, within, written_items};
 pub use hidden::Hidden;
 #[cfg(feature = "database")]
 pub(crate) use item_actions::ItemPermissions;

@@ -22,7 +22,7 @@ use crate::context::{BrowserPaths, ItemScope, ItemSelector, ParentRepeater, Pers
 use crate::forms::get_path;
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component,
-    item_keys, join, keyed_items,
+    item_keys, join, written_items,
 };
 use crate::infolists::EntryScope;
 use crate::props::{Prop, Props, attributes};
@@ -2170,12 +2170,12 @@ async fn settle(
 
 /// The item keys of the repeater at `path` in `values`. Items a callback set as a list or an
 /// object of their values get keys first, so their fields find their values.
-fn live_items(values: &FormState, path: &str) -> Vec<String> {
-    if let Some(items) = keyed_items(values.get(path)) {
+fn live_items(field: &dyn Field, values: &FormState, path: &str) -> laravel::Result<Vec<String>> {
+    if let Some(items) = written_items(field, values.get(path))? {
         values.set(path, items);
     }
 
-    item_keys(&values.get(path)).collect()
+    Ok(item_keys(&values.get(path)).collect())
 }
 
 /// `levels` and then `level`.
@@ -2735,7 +2735,7 @@ async fn walk_items(
     let location = entries[index].location.clone();
     let items: Vec<String> = match mode {
         Mode::Static => vec!["*".to_owned()],
-        Mode::Live { state, .. } => live_items(state, &path.join(".")),
+        Mode::Live { state, .. } => live_items(field, state, &path.join("."))?,
     };
     // An opt-in needs the same protected fields during fill, updates and submission.
     let hidden = dynamic

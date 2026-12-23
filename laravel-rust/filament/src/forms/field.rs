@@ -321,9 +321,9 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         None
     }
 
-    /// The items for a value the form filled, after `fill_using()`, for a field with
-    /// [`Field::item_schema`]: a list or an object of items. Unchanged by default. Override it
-    /// when the field's stored value has another shape.
+    /// The items for a value the form filled, after `fill_using()`, or for one a callback set
+    /// that isn't made of items, for a field with [`Field::item_schema`]: a list or an object of
+    /// items. Unchanged by default. Override it when the field's stored value has another shape.
     ///
     /// # Errors
     ///

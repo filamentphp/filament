@@ -143,23 +143,28 @@ impl Input<'_> {
         }
     }
 
-    fn value(&self, field: &dyn Field, path: &str) -> Option<Value> {
-        match self {
+    fn value(&self, field: &dyn Field, path: &str) -> laravel::Result<Option<Value>> {
+        Ok(match self {
             Self::State { state, .. } => {
                 // When the parent changed, the browser's list belongs to the old
                 // owner. Load the new owner's rows before applying child writes.
                 if field.base().has_relationship() && self.implicit(path) {
-                    return None;
+                    return Ok(None);
                 }
-                let value = get_path(&state.snapshot(), path)?.clone();
+                let Some(value) = get_path(&state.snapshot(), path).cloned() else {
+                    return Ok(None);
+                };
                 if field.item_schema().is_none() {
-                    return Some(value);
+                    return Ok(Some(value));
                 }
                 // A hook may have set rows before their field appeared. Key them for child lookups.
-                let value = keyed_items(value.clone()).map_or(value, |items| {
-                    state.set(path, items.clone());
-                    items
-                });
+                let value = match written_items(field, value.clone())? {
+                    Some(items) => {
+                        state.set(path, items.clone());
+                        items
+                    }
+                    None => value,
+                };
                 Some(if field.item_identity().is_some() {
                     field.item_skeleton(&value)
                 } else {
@@ -184,7 +189,7 @@ impl Input<'_> {
                 _ if field.item_schema().is_some() => Value::Array(Vec::new()),
                 _ => value.clone(),
             }),
-        }
+        })
     }
 }
 
@@ -211,7 +216,7 @@ impl Form {
         browser: bool,
         input: Option<Input<'_>>,
         shape: Option<&FormState>,
-        mut source: impl FnMut(&Tree, usize, &dyn Field, &str) -> Option<Value> + Send,
+        mut source: impl FnMut(&Tree, usize, &dyn Field, &str) -> laravel::Result<Option<Value>> + Send,
         protected: Option<&BTreeMap<String, Value>>,
     ) -> laravel::Result<Arc<Tree>> {
         let form_max = self.max_items_for_processing.resolve(context).await?;
@@ -270,7 +275,7 @@ impl Form {
                     let value = if from_fill {
                         get_path(&filled, path).cloned()
                     } else {
-                        source(&tree, index, field, path)
+                        source(&tree, index, field, path)?
                             .or_else(|| loaded.and_then(|values| get_path(values, path)).cloned())
                     };
                     let filling = convert || from_fill || value.is_none();
@@ -411,7 +416,12 @@ impl Form {
                 false,
                 None,
                 Some(draft),
-                |_, _, _, path| get_path(filled.as_object()?, path).cloned(),
+                |_, _, _, path| {
+                    Ok(filled
+                        .as_object()
+                        .and_then(|values| get_path(values, path))
+                        .cloned())
+                },
                 None,
             )
             .await?;
@@ -473,7 +483,7 @@ impl Form {
                 false,
                 None,
                 None,
-                |_, _, _, path| get_path(&filled, path).cloned(),
+                |_, _, _, path| Ok(get_path(&filled, path).cloned()),
                 None,
             )
             .await?;
@@ -532,7 +542,7 @@ impl Form {
                             && originals.contains_key(path)
                             && let Some(value) = get_path(&projected, path)
                         {
-                            return Some(value.clone());
+                            return Ok(Some(value.clone()));
                         }
 
                         if let Input::State { sent, .. } = input
@@ -540,16 +550,19 @@ impl Form {
                             && input.reopens(tree, index, field, path, &reopened)
                         {
                             reopened.insert(path.to_owned());
-                            return locked.get(path).cloned().or_else(|| {
-                                let mut value = Input::Flat(sent).value(field, path)?;
-                                Input::overlay_items(Some(input), field, path, &mut value);
-                                Some(value)
-                            });
+                            if let Some(value) = locked.get(path) {
+                                return Ok(Some(value.clone()));
+                            }
+                            let mut value = Input::Flat(sent).value(field, path)?;
+                            if let Some(value) = &mut value {
+                                Input::overlay_items(Some(input), field, path, value);
+                            }
+                            return Ok(value);
                         }
-                        locked
-                            .get(path)
-                            .cloned()
-                            .or_else(|| input.value(field, path))
+                        match locked.get(path) {
+                            Some(value) => Ok(Some(value.clone())),
+                            None => input.value(field, path),
+                        }
                     },
                     Some(&originals),
                 )
@@ -747,16 +760,14 @@ impl Form {
             None,
             None,
             |_, _, _, path| {
-                let original = sources.get(path)?;
-
-                Some(
+                Ok(sources.get(path).map(|original| {
                     originals
                         .get(path)
                         .filter(|previous| *previous == original)
                         .and_then(|_| get_path(projected, path))
                         .unwrap_or(original)
-                        .clone(),
-                )
+                        .clone()
+                }))
             },
             Some(&sources),
         )
@@ -1081,13 +1092,33 @@ fn keyed(value: Value, simple: Option<&str>) -> Value {
     }
 }
 
+/// The keyed items for a `value` a callback set, or `None` when it's already keyed, as
+/// [`keyed_items`] says. A value that isn't made of items has the shape the field fills from.
+pub(crate) fn written_items(field: &dyn Field, value: Value) -> laravel::Result<Option<Value>> {
+    let has_only_items = match &value {
+        Value::Array(list) => {
+            list.iter().all(Value::is_string) || list.iter().all(Value::is_object)
+        }
+        Value::Object(items) => items.values().all(Value::is_object),
+        _ => true,
+    };
+
+    if has_only_items {
+        return Ok(keyed_items(value));
+    }
+
+    let items = field.filled_items(value)?;
+
+    Ok(Some(keyed_items(items.clone()).unwrap_or(items)))
+}
+
 /// A repeater's value as items keyed in order, when it isn't already: a list of item values,
 /// such as a callback sets, gets the keys `0`, `1` and so on, and an object keeps its order. An
 /// item that isn't an object is empty, and a key that can't key an item, such as one with a
 /// `.`, gets the first unused number instead, so the same value gets the same keys each time.
 /// `None` for items already keyed, a list of item keys as the browser sends it, or anything
 /// else.
-pub(crate) fn keyed_items(value: Value) -> Option<Value> {
+fn keyed_items(value: Value) -> Option<Value> {
     match value {
         Value::Array(list) if list.iter().any(|item| !item.is_string()) => {
             Some(keyed(Value::Array(list), None))
