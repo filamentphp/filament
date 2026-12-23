@@ -2538,6 +2538,18 @@ describe('rendering', function (): void {
             ->assertSuccessful();
     });
 
+    it('does not show escaped line breaks in SVG editing confirmation translations', function (): void {
+        foreach (glob(__DIR__ . '/../../../../packages/forms/resources/lang/*/components.php') as $translationFile) {
+            $locale = basename(dirname($translationFile));
+
+            expect(__('filament-forms::components.file_upload.editor.svg.messages.confirmation', [], $locale))
+                ->not->toContain('\\n');
+        }
+
+        expect(__('filament-forms::components.file_upload.editor.svg.messages.confirmation', [], 'en'))
+            ->toContain("\n");
+    });
+
     it('can render with `imageEditorViewportWidth()` and `imageEditorViewportHeight()`', function (): void {
         livewire(RenderFileUploadWithImageEditorViewport::class)
             ->assertSuccessful();

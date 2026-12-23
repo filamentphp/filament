@@ -226,7 +226,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => 'Выбрана 1 запись|Выбрано :count записей',
+        'selected_count' => 'Выбрана :count запись|Выбраны :count записи|Выбрано :count записей',
 
         'actions' => [
 

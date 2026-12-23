@@ -18,7 +18,9 @@ use Filament\Support\Enums\TextSize;
 use Filament\Tables;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Company;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Team;
@@ -656,6 +658,17 @@ it('keeps inherited one-argument callers of `toOptimizedHtml()` compatible', fun
         ->toContain('Title');
 });
 describe('label formatting compatibility', function (): void {
+    it('renders plain backed enums with rich formatting', function (BackedEnum $state, string $mode, string $expected): void {
+        $column = TextColumn::make('status');
+        $column->{$mode}();
+
+        expect(e($column->formatState($state)))->toBe($expected);
+    })->with([
+        [StringBackedEnum::Two, 'html', 'two'],
+        [IntegerBackedEnum::Zero, 'html', '0'],
+        [StringBackedEnum::Two, 'markdown', "<p>two</p>\n"],
+    ]);
+
     it('resolves enum labels after the formatter but before rich formatting', function (string $mode, string $expected): void {
         $column = TextColumn::make('status')
             ->{$mode}()
@@ -760,11 +773,17 @@ it('renders labels and wrapper URLs accessibly in light and dark modes', functio
     Post::factory()->create(['title' => 'Quarterly report', 'content' => 'Review summary']);
     $this->actingAs(User::factory()->create());
 
-    $page = visit('/columns-browser-test');
+    $page = visit('/columns-browser-test', [
+        'permissions' => ['clipboard-read', 'clipboard-write'],
+    ]);
 
     $page
         ->assertNoSmoke()
         ->assertSeeIn('[data-testid="enum-label-column"]', 'User Management')
+        ->assertSeeIn('[data-testid="enum-value-column"]', 'Value: tw...')
+        ->assertSeeIn('[data-testid="enum-zero-column"]', '0')
+        ->click('[data-testid="enum-zero-column"] [role="button"]')
+        ->assertScript('navigator.clipboard.readText()', '0')
         ->assertCount('[data-testid="linked-column"] a', 1)
         ->assertMissing('[data-testid="disabled-column"] a')
         ->assertNoAccessibilityIssues()

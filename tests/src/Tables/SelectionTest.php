@@ -125,3 +125,32 @@ it('preserves disabled row checkboxes at the selection limit', function (): void
         ->assertScript('JSON.parse(document.querySelector(\'[data-testid="submitted-keys"]\').textContent).sort((first, second) => Number(first) - Number(second))', array_values(array_map(strval(...), $posts->skip(1)->modelKeys())))
         ->assertNoSmoke();
 });
+
+it('uses the plural form of the locale for the count of selected records', function (string $locale, int $recordsCount, array $expectedLabels): void {
+    Artisan::call('filament:assets');
+    app()->setLocale($locale);
+    $this->actingAs(User::factory()->create());
+    $posts = Post::factory()->count($recordsCount)->create(['is_published' => true]);
+    $page = visit('/table-query-selection-browser-test?pageSize=' . $recordsCount);
+
+    $page->click('thead input[type="checkbox"]')
+        ->assertSee($expectedLabels[0]);
+
+    foreach ($posts->take($recordsCount - 4) as $post) {
+        $page->click('tbody input[type="checkbox"][value="' . $post->id . '"]');
+    }
+
+    $page->assertSee($expectedLabels[1]);
+
+    foreach ($posts->slice($recordsCount - 4, 3) as $post) {
+        $page->click('tbody input[type="checkbox"][value="' . $post->id . '"]');
+    }
+
+    $page->assertSee($expectedLabels[2])
+        ->assertNoSmoke();
+})->with([
+    'Russian plural' => ['ru', 5, ['Выбрано 5 записей', 'Выбраны 4 записи', 'Выбрана 1 запись']],
+    'Russian singular ending' => ['ru', 21, ['Выбрана 21 запись', 'Выбраны 4 записи', 'Выбрана 1 запись']],
+    'Japanese' => ['ja', 5, ['5件選択済み', '4件選択済み', '1件選択済み']],
+    'Macedonian singular ending' => ['mk', 21, ['21 запис избран', '4 записи избрани', '1 запис избран']],
+]);

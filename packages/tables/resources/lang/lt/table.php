@@ -222,7 +222,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 įrašas pasirinktas|:count įrašai pasirinkti',
+        'selected_count' => ':count įrašas pasirinktas|:count įrašai pasirinkti|:count įrašai pasirinkti',
 
         'actions' => [
 
