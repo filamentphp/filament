@@ -1,10 +1,12 @@
 mod projects;
 
 use filament::actions::Action;
+use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::resources::pages::ListRecords;
 use filament::resources::{Attribute, Resource};
 use filament::tables::TextColumn;
-use filament::{Context, Panel};
+use filament::{Context, Heroicon, Panel};
+use laravel::{OrAbort, str};
 
 use crate::models::{Organization, Project, ProjectTemplate, User};
 
@@ -43,5 +45,45 @@ pub fn panel() -> Panel<User, Organization> {
             .attributes([Attribute::new(ProjectTemplate::name)])]);
 
     let page = projects::page(panel.clone());
-    panel.pages([page])
+    let workspace = panel.clone();
+    let register = RegisterTenant::new(Organization::name)
+        .label("Create workspace")
+        .persistence(|persistence| {
+            persistence
+                .value(Organization::user_id, |context: Context| async move {
+                    Ok(context.request().user::<User>().await?.or_abort(401)?.id)
+                })
+                .value(Organization::slug, |_| async {
+                    Ok(str::ulid().to_string())
+                })
+        })
+        .redirect_url(move |context: Context| {
+            let workspace = workspace.clone();
+            async move {
+                let tenant = context.subject::<Organization>()?.or_abort(403)?;
+                workspace
+                    .resource::<Project, User>("projects")?
+                    .url()
+                    .context(&context)
+                    .tenant(tenant.as_ref())
+                    .absolute(false)
+                    .build()
+            }
+        });
+    panel
+        .pages([page])
+        .tenant_registration(register)
+        .tenant_profile(EditTenantProfile::new(Organization::name).label("Workspace profile"))
+        .searchable_tenant_menu(true)
+        .tenant_menu_items([Action::new("workspaces")
+            .icon(Heroicon::Squares2x2)
+            .url("/app/organizations")
+            .visible(|context: Context| async move {
+                Ok(context
+                    .request()
+                    .user::<User>()
+                    .await?
+                    .or_abort(401)?
+                    .is_admin)
+            })])
 }

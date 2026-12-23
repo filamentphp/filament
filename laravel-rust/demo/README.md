@@ -51,6 +51,8 @@ Open `/admin/projects` as each administrator, keeping both windows visible. Rena
 
 As the demo administrator, open `/workspace/north/projects` and `/workspace/south/projects` in separate tabs. Save a project and brief in each. The two [organizations](../docs/02-panels/06-tenancy.md) share templates but keep their projects separate.
 
+Use the workspace menu to search for another workspace, rename the current one in **Workspace profile**, or choose **Create workspace**. A new account visiting `/workspace` goes straight to the creation form. Saving opens the new workspace's project list.
+
 ## Trying direct uploads to private S3
 
 The **File uploads** page uses the private `local` disk by default. To send PDFs directly to a disposable private bucket, set `FILAMENT_DEMO_S3=true` and configure Laravel Rust's `s3` disk with `AWS_BUCKET`, `AWS_DEFAULT_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For path-style S3-compatible storage set `AWS_ENDPOINT` to an origin both the app and browser can reach and `AWS_USE_PATH_STYLE_ENDPOINT=true`. Leave `AWS_URL` unset. Configure [bucket access, CORS and cleanup](../docs/04-forms/11-upload-policies.md#using-private-s3-storage), including a lifecycle rule to abort incomplete multipart uploads. Don't expose this public demo with production credentials or data.

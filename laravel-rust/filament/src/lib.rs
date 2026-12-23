@@ -59,7 +59,12 @@ pub use icon_size::IconSize;
 pub use models::associate_with_tenant;
 pub use page::Page;
 #[cfg(feature = "database")]
-pub use panel::tenancy::HasTenants;
+pub use panel::tenancy::{HasTenants, TenantMenuItems};
+/// Built-in panel pages.
+#[cfg(feature = "database")]
+pub mod pages {
+    pub use crate::panel::tenancy::pages as tenancy;
+}
 pub use panel::{Panel, auth};
 pub use realtime::Realtime;
 pub use schemas::Schema;

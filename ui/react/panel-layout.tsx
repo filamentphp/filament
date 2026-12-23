@@ -6,6 +6,7 @@ import type { Page, Panel } from '../core/contract'
 import { ButtonScopeContext } from './action'
 import { Icon } from './icon'
 import { Schema } from './schema'
+import { TenantMenu, tenantMenus } from './tenant-menu'
 
 export interface PanelLayoutProps {
     panel: Panel
@@ -93,6 +94,7 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
     // Group menus render outside the topbar, like Classic's teleported dropdowns,
     // so they don't inherit a theme's topbar colors.
     const [layout, setLayout] = useState<HTMLDivElement | null>(null)
+    const Switcher = tenantMenus.get(panel.id) ?? TenantMenu
 
     return (
         <div className="fi-layout" data-panel={panel.id} ref={setLayout}>
@@ -106,6 +108,9 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                         <Link href={panel.path} className="fi-logo">
                             {panel.brandName}
                         </Link>
+                        {panel.tenantMenu && (
+                            <Switcher {...panel.tenantMenu} container={layout} />
+                        )}
                     </div>
                     <ul className="fi-topbar-nav-groups">
                         {panel.navigation.map((group) => {

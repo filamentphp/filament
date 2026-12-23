@@ -21,6 +21,7 @@ pub struct User {
 pub struct Organization {
     pub id: u64,
     pub user_id: u64,
+    pub name: String,
     pub slug: String,
 }
 

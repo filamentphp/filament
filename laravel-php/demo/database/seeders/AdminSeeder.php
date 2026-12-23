@@ -44,7 +44,7 @@ class AdminSeeder extends Seeder
         }
 
         foreach ($slugs as $slug) {
-            $user->organizations()->firstOrCreate(['slug' => $slug]);
+            $user->organizations()->firstOrCreate(['slug' => $slug], ['name' => ucfirst($slug)]);
         }
 
         foreach (['Product launch', 'Design review', 'Team retreat'] as $name) {

@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/model"
+	"go.laravel.com/str"
 
 	"app/database/factories"
 	"app/models"
@@ -51,7 +52,7 @@ func admin(ctx context.Context) error {
 	}
 
 	for _, slug := range slugs {
-		if _, _, err := model.FirstOrCreate[models.Organization](ctx, db.Values{"user_id": user.ID, "slug": slug}, nil); err != nil {
+		if _, _, err := model.FirstOrCreate[models.Organization](ctx, db.Values{"user_id": user.ID, "slug": slug}, db.Values{"name": str.Title(slug)}); err != nil {
 			return err
 		}
 	}

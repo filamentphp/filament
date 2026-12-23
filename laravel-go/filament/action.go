@@ -16,6 +16,8 @@ import (
 type Action struct {
 	ActionBase[*Action]
 	registered bool
+	sort       Prop[int]
+	tenantPage func(*Panel) *tenantScreen
 }
 
 // Retryable enables durable attempts for a registered handler with result authorization.
@@ -33,6 +35,13 @@ func (a *Action) checkReceiptSettings() {
 	if a.registered {
 		panic("filament: configure receipts before registering the action")
 	}
+}
+
+// Sort orders menu actions, with negative values before the tenant switcher.
+func (a *Action) Sort[V int | func(*Context) (int, error)](sort V) *Action {
+	a.sort = NewProp[int](sort)
+
+	return a
 }
 
 // NewAction uses its local key as the source of its default label.

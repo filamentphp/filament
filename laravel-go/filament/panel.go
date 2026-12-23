@@ -239,6 +239,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	if err := p.bootTenancy(); err != nil {
 		return err
 	}
+	if err := p.bootTenantMenu(); err != nil {
+		return err
+	}
 	// Laravel may register the same package in more than one application.
 	p.pages = slices.Clip(p.panelPages)
 	for _, resource := range p.orderedResources {
@@ -309,7 +312,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				p.auth.registerProfileRoutes(route, profileScreen, uploadLimits[profileScreen.page])
 			}
 		}
-		if len(p.pages) == 0 {
+		if len(p.pages) == 0 && !p.HasTenantRegistration() && !p.HasTenantProfile() {
 			route, path := p.tenantGroup(route, p.path)
 			p.schemaRoutes(route, path)
 
@@ -317,8 +320,14 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		name := "filament." + p.id
 		assets := p.assets()
+		if screen := p.tenancy.registration; screen != nil {
+			p.registerTenantScreen(route, p.path, name+".tenant.registration", screen, uploadLimits[screen.page])
+		}
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
 		p.schemaRoutes(route, path)
+		if screen := p.tenancy.profile; screen != nil {
+			p.registerTenantScreen(route, path, name+".tenant.profile", screen, uploadLimits[screen.page])
+		}
 
 		for _, page := range p.pages {
 			url := pageURL(path, page)
@@ -487,6 +496,7 @@ func methodsSignature(r *web.Request) (string, bool) {
 }
 
 type panelProps struct {
+	TenantMenu *tenantMenuProps  `json:"tenantMenu,omitempty"`
 	ID         string            `json:"id"`
 	Path       string            `json:"path"`
 	BrandName  string            `json:"brandName"`
@@ -530,6 +540,12 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		panel.Navigation, err = p.navigation(ctx, view.current)
 		if err != nil {
 			return web.Fail(err)
+		}
+		if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && tenant.panel == p {
+			panel.TenantMenu, err = p.tenancy.menuProps(newContext(ctx, nil), view.current, tenant)
+			if err != nil {
+				return web.Fail(err)
+			}
 		}
 	}
 	if view.actions != nil {
@@ -580,6 +596,15 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 				destination = pageURL(p.requestPath(ctx), page)
 				break
 			}
+		}
+	}
+	if screen := p.tenancy.profile; destination == "" && screen != nil {
+		allowed, err := resourceAllowed(screen.authorize(newContext(ctx, nil)))
+		if err != nil {
+			return web.Fail(err)
+		}
+		if allowed {
+			destination = pageURL(p.requestPath(ctx), screen.page)
 		}
 	}
 	if destination == "" {

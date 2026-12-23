@@ -43,13 +43,13 @@ pub struct AuthPage<Fields, Body = Form> {
     submit_action_label: Option<Prop<String>>,
     form_content_component: Arc<dyn Fn(Form) -> Form + Send + Sync>,
     content: Option<Arc<Content<Body>>>,
-    simple: bool,
+    pub(in crate::panel) simple: bool,
     #[cfg(feature = "database")]
     redirect_url: Option<Prop<String>>,
 }
 
 impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<Fields, Body> {
-    fn new(title: &str) -> Self {
+    pub(in crate::panel) fn new(title: &str) -> Self {
         Self {
             title: title.to_owned(),
             header: Arc::new(|header| header),
@@ -168,7 +168,7 @@ impl<Fields: Into<Schema> + 'static> AuthPage<Fields> {
         self.build_form(slug, subheading, fields, |form| form.submit_using(submit))
     }
 
-    fn build_form(
+    pub(in crate::panel) fn build_form(
         &self,
         slug: &str,
         subheading: Schema,
@@ -232,7 +232,7 @@ macro_rules! fields {
         }
     };
 }
-use fields;
+pub(in crate::panel) use fields;
 
 #[derive(Clone, Default)]
 pub(super) struct Pages {
@@ -381,7 +381,7 @@ async fn user_provider<User: Authenticatable>(
     (definition.provider)(services).await
 }
 
-fn flash_status(context: &Context, message: &str) -> laravel::Result<()> {
+pub(in crate::panel) fn flash_status(context: &Context, message: &str) -> laravel::Result<()> {
     context
         .request()
         .session()?

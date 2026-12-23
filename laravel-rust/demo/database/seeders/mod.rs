@@ -1,6 +1,7 @@
 use laravel::db::seeder;
 use laravel::hash;
 use laravel::model::create;
+use laravel::str::Str;
 
 use crate::models::{Organization, Post, ProjectTemplate, User};
 
@@ -76,6 +77,7 @@ pub async fn admin() -> laravel::Result<()> {
             Organization::slug.eq(slug) & Organization::user_id.eq(user.id),
             create!(Organization {
                 user_id: user.id,
+                name: slug.headline(),
                 slug
             }),
         )

@@ -480,7 +480,7 @@ impl Tree {
             Some((action, group)) => context.with_default_triggers(action.clone(), group.clone()),
             None => context.without_default_triggers(),
         };
-        context.in_menu(self.in_menu(index))
+        context.in_menu((entry.parent.is_none() && context.in_menu) || self.in_menu(index))
     }
 
     /// Whether the action or action group `index` is drawn in a dropdown menu: its group draws

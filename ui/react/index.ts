@@ -56,6 +56,7 @@ export type {
     SelectOptionGroup,
     TableColumn,
     TableProps,
+    TenantMenuProps,
     TextColumnProps,
     TextContent,
     TextEntryProps,
@@ -70,6 +71,11 @@ export type {
     UploadFile,
 } from '../core/contract'
 export { UploadError } from '../core/upload'
+export {
+    registerTenantMenu,
+    TenantMenu,
+    type TenantMenuComponentProps,
+} from './tenant-menu'
 export { Image } from './image'
 export { FileUpload } from './file-upload'
 export { Flex } from './flex'

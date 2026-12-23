@@ -15,6 +15,7 @@ use App\Filament\Posts;
 use App\Filament\ProjectResource;
 use App\Filament\Projects;
 use App\Filament\Publishing;
+use App\Filament\RegisterOrganization;
 use App\Filament\Sections;
 use App\Filament\Settings;
 use App\Filament\Site;
@@ -30,6 +31,7 @@ use Filament\Facades\FilamentRealtime;
 use Filament\Heroicon;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
+use Filament\Pages\Tenancy\EditTenantProfile;
 use Filament\Panel;
 use Filament\Resources\Attribute;
 use Filament\Resources\Pages\ListRecords;
@@ -37,6 +39,7 @@ use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\ServiceProvider;
@@ -105,6 +108,14 @@ class FilamentServiceProvider extends ServiceProvider
             ->login(Login::class)
             ->canAccessPanel(true)
             ->tenant(Organization::class, slugAttribute: 'slug')
+            ->tenantRegistration(RegisterOrganization::make()
+                ->redirectUrl(static fn (Organization $tenant): string => $workspace->getResource('projects')->getUrl(tenant: $tenant)))
+            ->tenantProfile(EditTenantProfile::make()->label('Workspace profile'))
+            ->searchableTenantMenu()
+            ->tenantMenuItems([
+                Action::make('workspaces')->icon(Heroicon::Squares2x2)->url('/app/organizations')
+                    ->visible(static fn (#[CurrentUser] User $user): bool => $user->is_admin),
+            ])
             ->resources([
                 Resource::make(Project::class)
                     ->table(Table::make()->columns([TextColumn::make('name')->sortable()])->emptyStateHeading('No projects'))

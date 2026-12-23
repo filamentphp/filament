@@ -38,6 +38,10 @@ impl HasTenants<Organization> for User {
     async fn can_access_tenant(&self, tenant: &Organization) -> laravel::Result<bool> {
         Ok(tenant.user_id == self.id)
     }
+
+    fn get_current_tenant_label(&self, _: &Organization) -> Option<String> {
+        Some("Workspace".to_owned())
+    }
 }
 
 impl From<&User> for Address {

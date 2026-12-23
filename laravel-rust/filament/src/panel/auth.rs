@@ -2,7 +2,7 @@
 
 #[cfg(feature = "database")]
 mod email_change;
-mod pages;
+pub(super) mod pages;
 mod verification;
 
 use std::fmt::{self, Write as _};

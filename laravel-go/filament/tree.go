@@ -19,6 +19,7 @@ import (
 // item's. Rendering, method calls, hooks, validation and the startup checks
 // all walk it, so they agree on where every component is.
 type tree struct {
+	menuRoots   bool
 	entries     []entry
 	fillTargets map[string]map[string]any
 	// Display rows resolve separately but preview fields from the original tree.
@@ -1072,7 +1073,7 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 func (t *tree) inMenu(index int) bool {
 	parent := t.entries[index].parent
 	if parent < 0 {
-		return false
+		return t.menuRoots
 	}
 	group, ok := t.entries[parent].component.(interface{ opensMenu() bool })
 

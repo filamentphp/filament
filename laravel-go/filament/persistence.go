@@ -42,6 +42,7 @@ type ModelPersistence[T any] struct {
 	related       []persistedRelation[T]
 	create        func(*Context, *T, db.Values) error
 	save          func(*Context) (*T, error)
+	beforeCommit  func(*Context, *T) error
 	afterSave     func(*Context) error
 	afterCreate   func(*Context, map[string]any, *T) error
 	afterUpdate   func(*Context, map[string]any, *T) error
@@ -578,6 +579,11 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 				saved, err := local.write(&here, record, ctx.State, create)
 				if err != nil {
 					return nil, err
+				}
+				if p.beforeCommit != nil {
+					if err := p.beforeCommit(&here, saved); err != nil {
+						return nil, err
+					}
 				}
 				if p.afterSave != nil {
 					after := recordContext(rootPersistenceContext(ctx), saved)

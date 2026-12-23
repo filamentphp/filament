@@ -98,21 +98,25 @@ func (u *ResourceURL) Build(ctx context.Context) (string, error) {
 		}
 		params["record"] = key
 	}
+
+	return panel.routeURL(ctx, resourceRouteName(panel.id, u.slug, u.page), params, u.tenant, u.query, u.absolute)
+}
+
+func (p *Panel) routeURL(ctx context.Context, name string, params urls.Params, tenant any, extra url.Values, absolute bool) (string, error) {
 	var domain string
-	if panel.HasTenancy() {
-		tenant := u.tenant
+	if p.HasTenancy() {
 		if current, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && tenant == nil {
 			tenant = current.record
 		}
 		value := reflect.Indirect(reflect.ValueOf(tenant))
-		if !value.IsValid() || value.Type() != panel.tenancy.model {
-			return "", fmt.Errorf("filament: supply a %s tenant for panel %q", panel.tenancy.model, panel.id)
+		if !value.IsValid() || value.Type() != p.tenancy.model {
+			return "", fmt.Errorf("filament: supply a %s tenant for panel %q", p.tenancy.model, p.id)
 		}
-		key, err := resourceRouteKey(tenant, panel.tenancy.slugAttribute())
+		key, err := resourceRouteKey(tenant, p.tenancy.slugAttribute())
 		if err != nil {
 			return "", err
 		}
-		if tenantParameter.ReplaceAllString(panel.tenancy.domain, "{tenant}") == "{tenant}" {
+		if tenantParameter.ReplaceAllString(p.tenancy.domain, "{tenant}") == "{tenant}" {
 			// A whole-host tenant has no route parameter in Laravel's router.
 			domain = key
 			if strings.ContainsAny(domain, "@:#? ") {
@@ -122,7 +126,7 @@ func (u *ResourceURL) Build(ctx context.Context) (string, error) {
 			params["tenant"] = key
 		}
 	}
-	link, err := urls.Route(ctx, resourceRouteName(panel.id, u.slug, u.page), params)
+	link, err := urls.Route(ctx, name, params)
 	if err != nil {
 		return "", err
 	}
@@ -134,11 +138,11 @@ func (u *ResourceURL) Build(ctx context.Context) (string, error) {
 		parsed.Host = domain
 	}
 	query := parsed.Query()
-	for name, values := range u.query {
+	for name, values := range extra {
 		query[name] = values
 	}
 	parsed.RawQuery = query.Encode()
-	if !u.absolute && (!panel.HasTenancy() || panel.tenancy.domain == "") {
+	if !absolute && (!p.HasTenancy() || p.tenancy.domain == "") {
 		return parsed.RequestURI(), nil
 	}
 

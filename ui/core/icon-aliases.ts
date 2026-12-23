@@ -64,6 +64,7 @@ export const iconAliases = {
     'modal.close-button': 'heroicon-m-x-mark',
     'pagination.next-button': 'heroicon-m-chevron-right',
     'pagination.previous-button': 'heroicon-m-chevron-left',
+    'panels::tenant-menu.toggle-button': 'heroicon-m-chevron-down',
     'panels::topbar.group.toggle-button': 'heroicon-m-chevron-down',
     'section.collapse-button': 'heroicon-m-chevron-down',
     'tables::actions.filter': 'heroicon-m-funnel',

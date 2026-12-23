@@ -4,11 +4,11 @@ namespace Filament\Resources;
 
 use Closure;
 use Filament\Actions\Concerns\HasActions;
+use Filament\Auth\ModelAuthorization;
 use Filament\Context;
 use Filament\Panel;
 use Filament\Subject\DisplaySubject;
 use Filament\Tables\Table;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -17,12 +17,10 @@ use Illuminate\Database\Query\Grammars\SQLiteGrammar;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 use LogicException;
 use ReflectionMethod;
-use ReflectionProperty;
 
 class Resource
 {
@@ -193,45 +191,11 @@ class Resource
 
     private function authorizationResponse(string $ability, ?Closure $callback, ?Model $record = null): Response
     {
-        $user = Context::currentUser();
-        $gate = Gate::forUser($user);
-        $subject = $record ?? $this->getModel();
-        $policy = $gate->getPolicyFor($subject);
-
-        if (is_object($policy) && method_exists($policy, $ability)) {
-            $response = $gate->inspect($ability, $subject);
-        } else {
-            // Honor `Gate::before()` without reporting a policy evaluation when the method is missing.
-            try {
-                $result = new ReflectionMethod($gate, 'callBeforeCallbacks')->invoke($gate, $user, $ability, [$subject]);
-            } catch (AuthorizationException $exception) {
-                return $exception->toResponse();
-            }
-
-            if (($result !== null) && (! $result)) {
-                $denial = new ReflectionProperty($gate, 'defaultDenialResponse')->getValue($gate);
-
-                return $denial instanceof Response ? $denial : Response::deny();
-            }
-
-            $response = $result instanceof Response ? $result : Response::allow();
-        }
-
-        if ($response->denied() || ($callback === null)) {
-            return $response;
-        }
-
-        try {
-            $result = $this->evaluate($callback, $record === null ? [] : ['record' => $record]);
-        } catch (AuthorizationException $exception) {
-            return $exception->toResponse();
-        }
-
-        if ($result instanceof Response) {
-            return $result;
-        }
-
-        return $result === true ? $response : Response::deny();
+        return ModelAuthorization::inspect(
+            $ability,
+            $record ?? $this->getModel(),
+            $callback === null ? null : fn (): mixed => $this->evaluate($callback, $record === null ? [] : ['record' => $record]),
+        );
     }
 
     final public function canView(Model $record): bool

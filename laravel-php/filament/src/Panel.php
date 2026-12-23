@@ -15,6 +15,7 @@ use Filament\Panel\Concerns\HasAuth;
 use Filament\Panel\Concerns\HasProfile;
 use Filament\Panel\Concerns\HasResourceApi;
 use Filament\Panel\Concerns\HasTenancy;
+use Filament\Panel\Concerns\HasTenantMenu;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Model;
@@ -34,6 +35,7 @@ class Panel
     use HasProfile;
     use HasResourceApi;
     use HasTenancy;
+    use HasTenantMenu;
 
     protected string $path;
 
@@ -206,6 +208,8 @@ class Panel
 
         $slugs = $this->validateAuth();
         $this->validateProfile($slugs);
+        $this->validateTenantPages($slugs);
+        $this->validateTenantMenu();
 
         // Register literal paths before record parameters, regardless of declaration order.
         $recordPages = [];
@@ -281,7 +285,14 @@ class Panel
             Route::middleware($middleware)->prefix($this->path)->name('filament.' . $this->id . '.auth.')->group($this->registerProfileRoutes(...));
         }
 
-        if ($this->pages === [] && $this->resources === [] && $this->embeddableSchemas === []) {
+        if ($registration = $this->getTenantRegistrationPage()) {
+            Route::match(['GET', 'POST'], rtrim($this->path, '/') . '/' . $registration->getSlug(), static fn (Request $request) => Panel::fromRequest($request)->tenantForm($request))
+                ->middleware($middleware)
+                ->defaults('filamentPanel', $this->id)
+                ->name("filament.{$this->id}.tenant.registration");
+        }
+
+        if ($this->getHomeUrl() === null && $this->resources === [] && $this->embeddableSchemas === []) {
             return;
         }
 
@@ -296,13 +307,19 @@ class Panel
                 SchemaController::routes($resource, $this);
             }
 
-            if ($this->pages === []) {
+            if ($this->getHomeUrl() === null) {
                 return;
             }
 
             Route::get('/', static fn (Request $request): HttpResponse => Panel::fromRequest($request)->redirectToFirstPage($request))
                 ->defaults('filamentPanel', $this->id)
                 ->name($this->hasTenancy() ? '.tenant' : '.home');
+
+            if ($profile = $this->getTenantProfilePage()) {
+                Route::match(['GET', 'POST'], $profile->getSlug(), static fn (Request $request) => Panel::fromRequest($request)->tenantForm($request))
+                    ->defaults('filamentPanel', $this->id)
+                    ->name('.tenant.profile');
+            }
 
             foreach ($this->pages as $page) {
                 $name = $page instanceof ResourcePage
@@ -321,7 +338,7 @@ class Panel
             }
         });
 
-        if ($this->hasTenancy() && $this->pages !== []) {
+        if ($this->hasTenancy() && $this->getHomeUrl() !== null) {
             Route::get($this->path, static fn (Request $request): HttpResponse => Panel::fromRequest($request)->redirectToFirstPage($request))
                 ->middleware([...$middleware, IdentifyTenant::class])
                 ->defaults('filamentPanel', $this->id)
@@ -331,13 +348,14 @@ class Panel
 
     public function getHomeUrl(): ?string
     {
-        return $this->pages === [] ? null : $this->currentPath();
+        return $this->pages === [] && ! $this->hasTenantRegistration() && ! $this->hasTenantProfile() ? null : $this->currentPath();
     }
 
     protected function redirectToFirstPage(Request $request): HttpResponse
     {
         $first = $this->getNavigation()[0]['pages'][0]
             ?? array_find($this->pages, static fn (Page $page): bool => ! ($page instanceof ResourcePage) || ($page->getName() === 'index' && $page->getResource()->canViewAny()))
+            ?? ($this->getTenantProfilePage()?->canView() ? $this->getTenantProfilePage() : null)
             ?? abort(403);
         $tenant = $request->attributes->get('filament.tenant');
         $path = $tenant instanceof Model ? $this->tenantPath($tenant, $this->hasTenantDomain()) : $this->path;
@@ -587,6 +605,7 @@ class Panel
             'id' => $this->id,
             'path' => $this->currentPath(),
             'brandName' => $this->getBrandName(),
+            ...$this->tenantMenuProps($current),
             ...($actions === [] ? [] : ['actions' => Schema::render($actions, app(Context::class))]),
             'navigation' => $navigation,
         ];

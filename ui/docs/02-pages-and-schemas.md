@@ -10,12 +10,39 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 Every panel page renders the Inertia page `filament/Page` with these props:
 
-- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
+- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
 
 Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
 
 Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.
+
+### Replacing the tenant menu
+
+When the server sends `panel.tenantMenu`, Filament displays the current tenant beside the logo in the topbar. To replace the menu for one panel, call `registerTenantMenu()` with the panel ID and a React component before `createInertiaApp()`:
+
+```tsx
+import {
+    registerTenantMenu,
+    TenantMenu,
+    type TenantMenuComponentProps,
+} from '@filament-hq/ui/react'
+
+function WorkspaceMenu(props: TenantMenuComponentProps) {
+    return (
+        <TenantMenu
+            {...props}
+            current={{ ...props.current, label: 'Workspace' }}
+        />
+    )
+}
+
+registerTenantMenu('admin', WorkspaceMenu)
+```
+
+`current` has a plain-text `name` and optional `label` and `avatarUrl`. The default menu uses initials when an avatar is unavailable. `tenants` contains only the other tenants, each with a `name`, `url` and optional `avatarUrl`. Use ordinary links for tenant URLs, which may point to another domain.
+
+`searchable` enables local filtering of the tenant list. `before` is a schema of URL actions above the list, and `groups` contains one schema per group below it. These actions have the same restrictions as panel actions.
 
 ### Rendering page headers
 

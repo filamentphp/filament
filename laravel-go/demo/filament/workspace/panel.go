@@ -5,6 +5,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/str"
 	"go.laravel.com/urls"
 
 	"app/models"
@@ -37,6 +38,25 @@ func Panel() *filament.Panel {
 		}).
 		Tenant[models.Organization]().
 		TenantSlugAttribute("slug").
+		TenantRegistration(func(page *filament.RegisterTenant[models.Organization]) {
+			page.Label("Create workspace").RedirectURL(func(ctx *filament.Context) (string, error) {
+				tenant, err := ctx.Subject[models.Organization]()
+				if err != nil {
+					return "", err
+				}
+
+				return projectList.URL().Tenant(tenant).Absolute(false).Build(ctx)
+			})
+			page.Persistence.
+				Value("user_id", func(ctx *filament.Context) (any, error) { return models.CurrentUser(ctx).ID, nil }).
+				Value("slug", func(*filament.Context) (any, error) { return str.ULID(), nil })
+		}).
+		TenantProfile(func(page *filament.EditTenantProfile[models.Organization]) {
+			page.Label("Workspace profile")
+		}).
+		SearchableTenantMenu(true).
+		TenantMenuItems(actions.NewAction("workspaces").Icon(filament.HeroiconSquares2x2).URL("/app/organizations").
+			Visible(func(ctx *filament.Context) (bool, error) { return models.CurrentUser(ctx).IsAdmin, nil })).
 		Resources(projectList, templates).
 		Pages(projects(templates))
 }

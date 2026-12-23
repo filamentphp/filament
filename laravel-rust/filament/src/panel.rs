@@ -420,7 +420,7 @@ impl Settings {
     }
 
     fn home(self: &Arc<Self>, route: &mut Router, path: &str) {
-        if !self.pages.is_empty() {
+        if !self.pages.is_empty() || self.has_tenancy() {
             let panel = Arc::clone(self);
             route.get(path, move |request: Request| async move {
                 let context = Context::new(request, Arc::clone(&panel));
@@ -440,6 +440,12 @@ impl Settings {
                             break;
                         }
                     }
+                }
+                #[cfg(feature = "database")]
+                if first.is_none()
+                    && let Some(tenancy) = &panel.tenancy
+                {
+                    first = tenancy.pages.home(&context).await?;
                 }
                 let slug = first.or_abort(403)?.slug();
                 let request = context.request();
@@ -572,10 +578,9 @@ impl Settings {
         current: Option<&Page>,
         protected: bool,
     ) -> laravel::Result<Response> {
-        let profile = self
-            .profile_action
-            .get()
-            .filter(|_| current.is_some_and(|page| page.slug() != auth::PROFILE));
+        let profile = self.profile_action.get().filter(|_| {
+            current.is_some_and(|page| page.slug() != auth::PROFILE || self.has_tenancy())
+        });
         let mut actions = Vec::new();
         for schema in [profile, self.actions.get()]
             .into_iter()
@@ -598,6 +603,13 @@ impl Settings {
                 None => Vec::new(),
             },
             actions: (!actions.is_empty()).then_some(actions),
+            #[cfg(feature = "database")]
+            tenant_menu: match &self.tenancy {
+                Some(tenancy) if context.tenant_viewer().is_some() => {
+                    (tenancy.render_menu)(context).await?
+                }
+                _ => None,
+            },
         };
         let mut response = inertia::render("filament/Page", props! { panel, page })
             .with_view_data("filament", self.view_data());
@@ -679,6 +691,15 @@ impl Settings {
             for problem in page.problems(filesystems).await? {
                 problems.push(format!("{location}{problem}"));
             }
+        }
+
+        #[cfg(feature = "database")]
+        if let Some(tenancy) = &self.tenancy {
+            tenancy
+                .pages
+                .validate(self, filesystems, &mut slugs, &mut problems)
+                .await?;
+            tenancy.menu.validate(self, &mut problems).await?;
         }
 
         let mut seen = BTreeSet::new();
@@ -1296,6 +1317,9 @@ struct PanelProps {
     navigation: Vec<NavigationGroupProps>,
     #[serde(skip_serializing_if = "Option::is_none")]
     actions: Option<Vec<Node>>,
+    #[cfg(feature = "database")]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tenant_menu: Option<tenancy::MenuProps>,
 }
 
 #[derive(Serialize)]

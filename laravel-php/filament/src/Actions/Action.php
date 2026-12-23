@@ -35,6 +35,8 @@ class Action extends ActionTrigger
     use RunsActions;
     use RunsBulkActions;
 
+    protected int | Closure | null $sort = null;
+
     /** @var Schema | Closure(mixed ...): (list<Component | string | Htmlable> | Schema) | null */
     protected Schema | Closure | null $actionSchema = null;
 
@@ -103,6 +105,20 @@ class Action extends ActionTrigger
         }
 
         return $copy;
+    }
+
+    public function sort(int | Closure | null $sort): static
+    {
+        $this->sort = $sort;
+
+        return $this;
+    }
+
+    public function getSort(): int
+    {
+        $sort = app(Context::class)->evaluate($this->sort, $this) ?? 0;
+
+        return is_int($sort) ? $sort : throw new LogicException('An action sort must be an integer.');
     }
 
     public function requiresEnabledOwner(bool $condition = true): static

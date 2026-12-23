@@ -62,6 +62,190 @@ Filament checks `canAccessTenant()` on every tenant page request, including subm
 
 When users visit `/app`, Filament opens the first tenant returned by `getTenants()`. Implement `Filament\Models\Contracts\HasDefaultTenant` on your user model and return a tenant from `getDefaultTenant(Panel $panel)` to choose another default. Returning `null` uses the first tenant.
 
+## Adding a tenant registration page
+
+Use `tenantRegistration()` to let signed-in users create an organization at `/app/new`. If a user has no tenants and can register one, Filament redirects them from `/app` to this page.
+
+Extend `RegisterTenant` and add the user to the organization in `handleRegistration()`. Filament rolls back the transaction if `canAccessTenant()` doesn't allow the user to access the new organization:
+
+```php
+use App\Models\Organization;
+use Filament\Forms\Components\TextInput;
+use Filament\Pages\Tenancy\RegisterTenant;
+use Filament\Panel;
+use Filament\Schema;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+
+class RegisterOrganization extends RegisterTenant
+{
+    public function getLabel(): string
+    {
+        return 'Create organization';
+    }
+
+    public function configureForm(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('name')
+                ->required(),
+            TextInput::make('slug')
+                ->required()
+                ->alphaDash()
+                ->notIn(['new', 'login', 'logout', 'profile'])
+                ->unique(),
+        ]);
+    }
+
+    protected function handleRegistration(array $data): Model
+    {
+        $organization = parent::handleRegistration($data);
+
+        DB::table('organization_user')->insert([
+            'organization_id' => $organization->getKey(),
+            'user_id' => Auth::id(),
+        ]);
+
+        return $organization;
+    }
+}
+
+Panel::make('app')
+    ->tenant(Organization::class, slugAttribute: 'slug')
+    ->tenantRegistration(RegisterOrganization::class);
+```
+
+Reserve slugs used by other panel routes, or set a [tenant route prefix](#customizing-the-tenant-url). Filament opens the new tenant after registration. To choose another destination, pass a page instance and call `redirectUrl()` with a URL or a callback that receives the saved `$tenant`.
+
+## Adding a tenant profile page
+
+Use `tenantProfile()` to let users edit the current organization at `/app/north/profile`. The user's own profile stays at `/app/profile`:
+
+```php
+use App\Models\Organization;
+use Filament\Pages\Tenancy\EditTenantProfile;
+use Filament\Panel;
+
+Panel::make('app')
+    ->tenant(Organization::class, slugAttribute: 'slug')
+    ->tenantProfile(EditTenantProfile::make()
+        ->label('Organization profile'));
+```
+
+Both pages have a required `name` field by default. Pass a page class to `tenantProfile()` and override `configureForm()` to change the fields. Use `configurePersistence()` to customize [model persistence](../forms/persistence) on either page.
+
+Saving a profile redirects to the saved tenant's profile and keeps the query string. Use `redirectUrl()` on either page to change the destination. If no other page is available, the panel opens the tenant profile when the user may edit it.
+
+Use `tenantRegistration(null)` or `tenantProfile(null)` to remove a page.
+
+Use `getTenantRegistrationUrl()` and `getTenantProfileUrl()` on the panel to link to these pages. When using tenant domains with a personal profile, give the tenant profile a distinct slug, for example `EditTenantProfile::make('organization-profile')`.
+
+## Authorizing tenant pages
+
+Filament checks the tenant model policy's `create()` method for registration and `update()` for the current tenant's profile, including on submission. A missing policy or method allows access unless a `Gate::before()` callback or the page's `authorizeUsing()` check denies it.
+
+Use `authorizeUsing()` on a page instance to restrict access further. The callback may return a boolean or a Laravel authorization response:
+
+```php
+use App\Models\Organization;
+use App\Models\User;
+use Filament\Pages\Tenancy\EditTenantProfile;
+
+EditTenantProfile::make()
+    ->authorizeUsing(static fn (User $user, Organization $tenant): bool => $user->can('manage-settings', $tenant));
+```
+
+## Customizing the tenant menu
+
+The topbar shows the current tenant and lists the other tenants returned by `getTenants()` that pass `canAccessTenant()`. Switching from a resource opens its index for the other tenant, or the tenant's home page if there's no index.
+
+Use `tenantMenuItems()` to add [actions](../actions/overview) that link to URLs. Use `postToUrl()` to send a POST request to a URL on the same origin. Hiding an item doesn't restrict access to its destination:
+
+```php
+use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Heroicon;
+use Filament\Panel;
+use Illuminate\Container\Attributes\CurrentUser;
+
+Panel::make('app')
+    ->tenantMenuItems([
+        Action::make('settings')
+            ->icon(Heroicon::Cog6Tooth)
+            ->url('/settings')
+            ->visible(static fn (#[CurrentUser] User $user): bool => $user->can('manage-settings')),
+        Action::make('lockSession')
+            ->url('/lock-session')
+            ->postToUrl(),
+    ]);
+```
+
+### Grouping and sorting items
+
+Pass an array of arrays to separate groups with a divider. Use `sort()` to order items within each group. Negative values place items above the switcher.
+
+By default, the profile link appears first and registration appears last. Use the `profile` and `register` keys to customize these actions or put them in a different group:
+
+```php
+use Filament\Actions\Action;
+use Filament\Panel;
+
+Panel::make('app')
+    ->tenantMenuItems([
+        [
+            'profile' => static fn (Action $action): Action => $action->label('Edit organization'),
+            Action::make('settings')
+                ->url('/settings')
+                ->sort(-1),
+        ],
+        [
+            Action::make('help')
+                ->url('/help'),
+            'register' => static fn (Action $action): Action => $action->label('Create organization'),
+        ],
+    ]);
+```
+
+To replace a built-in link entirely, pass `Action::make('profile')` or `Action::make('register')` with its own URL. The replacement uses its own visibility rules.
+
+### Searching and switching tenants
+
+Filament shows a search field when there are at least 10 other tenants. Use `searchableTenantMenu()` to show it for shorter lists, `searchableTenantMenu(false)` to hide it or `searchableTenantMenu(null)` to restore the default.
+
+Use `tenantSwitcher(false)` to keep the current tenant and actions but hide the other tenants. Use `tenantMenu(false)` to hide the entire menu. You can also [replace the menu in React](../../../ui/docs/02-pages-and-schemas.md#replacing-the-tenant-menu).
+
+<DynamicSetting language="php" methods="tenantMenu() tenantSwitcher() searchableTenantMenu() sort()" expressions="none" />
+
+### Setting the tenant name, avatar and current label
+
+Filament displays the tenant's `name` or route key and its `avatar_url` or initials. Implement these contracts on your model to customize the plain-text name, image URL or label above the current tenant:
+
+```php
+use Filament\Models\Contracts\HasAvatar;
+use Filament\Models\Contracts\HasCurrentTenantLabel;
+use Filament\Models\Contracts\HasName;
+use Illuminate\Database\Eloquent\Model;
+
+class Organization extends Model implements HasName, HasAvatar, HasCurrentTenantLabel
+{
+    public function getFilamentName(): string
+    {
+        return $this->getAttribute('company_name');
+    }
+
+    public function getFilamentAvatarUrl(): ?string
+    {
+        return $this->getAttribute('logo_url');
+    }
+
+    public function getCurrentTenantLabel(): string
+    {
+        return 'Active organization';
+    }
+}
+```
+
 ## Customizing the tenant URL
 
 Use `tenantRoutePrefix()` to add a prefix before the tenant, for example `/app/organizations/north/dashboard`:

@@ -4,6 +4,8 @@ The [record attributes](attributes.json) describe an order independently of any 
 
 The [tenancy cases](tenancy.json) use a member of North and South visiting a tenant panel by slug. Three resources for the same project model show owned projects, sponsored projects and a shared catalogue. Each host checks membership, list keys, totals and individual lookups over HTTP. A query from the page context returns the owned projects regardless of the other resources' settings.
 
+The [tenant menu cases](tenant-menu.json) use the same memberships. The current tenant stays out of the switcher. The other tenant's link opens its home from the dashboard or its project index from a list. Search is explicitly enabled. The menu sorts settings before the switcher, hides an item, sorts help before terms and puts the POST action in its own group.
+
 `eagerLoads` groups projects by their owning organization in ID order, but scopes projects by sponsor. The same parent organizations appear on every request. Only the shared panel loads all three projects.
 
 `modifierMatches` lists the keys that match `id = 11 OR id = 12` on the builder passed to the resource's query modifier. Check that builder independently of the final results: Filament also restricts the outer query after the callback. For new model-backed features, exercise the same operation in both tenants and include a deliberately shared control.

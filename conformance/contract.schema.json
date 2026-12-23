@@ -20,6 +20,10 @@
                     },
                     "description": "Actions in the top bar or below a simple page."
                 },
+                "tenantMenu": {
+                    "$ref": "#/definitions/TenantMenuProps",
+                    "description": "Absent without tenancy or when the panel hides the menu."
+                },
                 "navigation": {
                     "type": "array",
                     "items": {
@@ -6885,6 +6889,83 @@
             ],
             "additionalProperties": false,
             "description": "A deferred component has no display props until its first read."
+        },
+        "TenantMenuProps": {
+            "type": "object",
+            "properties": {
+                "current": {
+                    "type": "object",
+                    "properties": {
+                        "name": {
+                            "type": "string"
+                        },
+                        "avatarUrl": {
+                            "type": "string"
+                        },
+                        "label": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "name"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Plain-text name, optional image and the text above the name."
+                },
+                "tenants": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "avatarUrl": {
+                                "type": "string"
+                            },
+                            "url": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "url"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "Other accessible tenants, empty when switching is off."
+                },
+                "searchable": {
+                    "type": "boolean",
+                    "description": "Whether to filter `tenants` with a search field."
+                },
+                "before": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SchemaComponent"
+                    },
+                    "description": "Actions sorted before the tenant list."
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/definitions/SchemaComponent"
+                        }
+                    },
+                    "description": "Action groups after the tenant list, divided from each other."
+                }
+            },
+            "required": [
+                "current",
+                "tenants",
+                "searchable",
+                "before",
+                "groups"
+            ],
+            "additionalProperties": false,
+            "description": "The current tenant, switchable tenants and URL actions in the topbar."
         },
         "NavigationGroup": {
             "type": "object",

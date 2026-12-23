@@ -223,6 +223,7 @@ pub struct ModelPersistence<M: Model> {
     related: Vec<Related<M>>,
     save: Option<Save<M>>,
     create: Option<Create<M>>,
+    before_commit: Option<AfterSave>,
     after_save: Option<AfterSave>,
     after_create: Option<AfterWrite>,
     after_update: Option<AfterWrite>,
@@ -256,6 +257,7 @@ impl<M: Model> ModelPersistence<M> {
             related: Vec::new(),
             save: None,
             create: None,
+            before_commit: None,
             after_save: None,
             after_create: None,
             after_update: None,
@@ -273,6 +275,15 @@ impl<M: Model> ModelPersistence<M> {
             values_path: String::new(),
             collection: false,
         }
+    }
+
+    pub(crate) fn with_before_commit<F, Fut>(mut self, callback: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.before_commit = Some(Arc::new(move |context| Box::pin(callback(context))));
+        self
     }
 
     /// Authorizes each operation with its existing record, if any, in `subject()`.
@@ -1097,6 +1108,9 @@ impl<M: Model> ModelPersistence<M> {
                                     create,
                                 )
                                 .await?;
+                            if let Some(check) = &mapping.before_commit {
+                                check(context.with_subject(None).for_record(Some(saved.clone()))).await?;
+                            }
                             mapping
                                 .register_after_save(transaction, &context, &saved)
                                 .await?;

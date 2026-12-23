@@ -77,9 +77,9 @@ func (a *PanelLogin[U]) authScreens(brand string) ([]authScreen, func(*routing.R
 	}
 }
 
-func (a *PanelLogin[U]) newAuthPage(brand, path, title string, body Component) AuthPage {
+func (p *Panel) newAuthPage(brand, path, title string, body Component) AuthPage {
 	status := func(ctx *Context) (string, error) {
-		message, _ := ctx.Request().Session().Value[string](a.sessionKey("status"))
+		message, _ := ctx.Request().Session().Value[string](p.sessionKey("status"))
 
 		return message, nil
 	}
@@ -97,9 +97,9 @@ func (a *PanelLogin[U]) newAuthPage(brand, path, title string, body Component) A
 	return account
 }
 
-func (a *PanelLogin[U]) newAuthFormPage(brand, path, title string, fields ...Component) AuthFormPage {
+func (p *Panel) newAuthFormPage(brand, path, title string, fields ...Component) AuthFormPage {
 	form := NewForm("form").SubmitDirectly(true).Schema(fields)
-	account := a.newAuthPage(brand, path, title, form)
+	account := p.newAuthPage(brand, path, title, form)
 	form.SubmitActionLabel(account.defaultTitle)
 
 	return AuthFormPage{AuthPage: account, Form: form}

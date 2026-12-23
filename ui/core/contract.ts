@@ -7,8 +7,24 @@ export interface Panel {
     brandName: string
     /** Actions in the top bar or below a simple page. */
     actions?: SchemaComponent[]
+    /** Absent without tenancy or when the panel hides the menu. */
+    tenantMenu?: TenantMenuProps
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
+}
+
+/** The current tenant, switchable tenants and URL actions in the topbar. */
+export interface TenantMenuProps {
+    /** Plain-text name, optional image and the text above the name. */
+    current: { name: string; avatarUrl?: string; label?: string }
+    /** Other accessible tenants, empty when switching is off. */
+    tenants: { name: string; avatarUrl?: string; url: string }[]
+    /** Whether to filter `tenants` with a search field. */
+    searchable: boolean
+    /** Actions sorted before the tenant list. */
+    before: SchemaComponent[]
+    /** Action groups after the tenant list, divided from each other. */
+    groups: SchemaComponent[][]
 }
 
 /** Pages in the panel's navigation that share a group, or have none. */

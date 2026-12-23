@@ -23,6 +23,7 @@
 @import './tooltip.css' layer(filament.components);
 @import './action-group.css' layer(filament.components);
 @import './panel.css' layer(filament.components);
+@import './panel-menu.css' layer(filament.components);
 @import './simple-layout.css' layer(filament.components);
 @import './center.css' layer(filament.components);
 @import './schema.css' layer(filament.components);

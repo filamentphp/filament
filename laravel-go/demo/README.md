@@ -49,6 +49,8 @@ In another administrator's session, only **Shared project** updates. Remove `FIL
 
 ## Trying tenancy
 
+Create an account at `/account/register`, then visit `/workspace` to create your first workspace. Open **Workspace profile** to rename it. The URL stays the same. Use **Create workspace** to add another, then search the menu to switch between them.
+
 As the demo administrator, open `/workspace/north/projects` and `/workspace/south/projects` in separate tabs. Save a different project and brief in each, then reload both tabs. The two [organizations](../docs/02-panels/06-tenancy.md) share templates but keep their projects separate.
 
 ## Trying direct uploads

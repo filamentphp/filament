@@ -47,6 +47,9 @@ class ModelPersistence
 
     protected ?Closure $createUsing = null;
 
+    /** @var (Closure(Model): void) | null */
+    private ?Closure $beforeCommit = null;
+
     protected ?Closure $afterSave = null;
 
     protected ?Closure $afterCreate = null;
@@ -183,6 +186,19 @@ class ModelPersistence
     {
         $mapping = clone $this;
         $mapping->orderColumn = $column;
+
+        return $mapping;
+    }
+
+    /**
+     * @internal
+     *
+     * @param  Closure(Model): void  $callback
+     */
+    public function withBeforeCommit(Closure $callback): static
+    {
+        $mapping = clone $this;
+        $mapping->beforeCommit = $callback;
 
         return $mapping;
     }
@@ -471,6 +487,10 @@ class ModelPersistence
 
         $saved = $this->transaction($context, $connection, function () use ($context, $record, $connection, $source, $tree, $scopes): Model {
             $saved = $this->write($context->withSubjectScope(null), $record === null ? null : $this->checkedRecord($record), $context->state->all(), $connection, $tree, source: $context->at(clone $source), submitted: $scopes);
+
+            if ($this->beforeCommit !== null) {
+                ($this->beforeCommit)($saved);
+            }
 
             if ($this->afterSave !== null) {
                 $after = $this->recordContext($context->withSubjectScope(null), $saved);

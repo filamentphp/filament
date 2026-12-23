@@ -1035,7 +1035,7 @@ fn project<M: Model + Serialize>(
 }
 
 #[cfg(feature = "database")]
-fn attribute_value(value: DatabaseValue<'_>) -> laravel::Result<Value> {
+pub(crate) fn attribute_value(value: DatabaseValue<'_>) -> laravel::Result<Value> {
     Ok(match value {
         DatabaseValue::Boolean(value) => serde_json::to_value(value)?,
         DatabaseValue::SmallInteger(value) => serde_json::to_value(value)?,

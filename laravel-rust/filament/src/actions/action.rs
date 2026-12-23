@@ -335,6 +335,7 @@ pub struct Action {
     pub(crate) requires_record_lock: bool,
     #[cfg(feature = "database")]
     pub(super) prebuilt: Option<Box<Prebuilt>>,
+    pub(crate) tenant_menu_page: Option<&'static str>,
     component: CustomComponent,
     #[cfg(feature = "database")]
     pub(super) retryable: bool,
@@ -344,6 +345,7 @@ pub struct Action {
     arguments: Option<Map<String, Value>>,
     reset_form_after_submit: Option<Vec<String>>,
     label: Prop<String>,
+    pub(crate) sort: Prop<i32>,
     icon: Prop<String>,
     color: Option<Prop<Color>>,
     hidden_trigger: bool,
@@ -398,9 +400,11 @@ impl Action {
             requires_record_lock: false,
             #[cfg(feature = "database")]
             prebuilt: None,
+            tenant_menu_page: None,
             label: default_label(&name).into(),
             #[cfg(feature = "database")]
             retryable: false,
+            sort: 0.into(),
             component: CustomComponent::new("button", ())
                 .key(name)
                 .with_action_behavior(),
@@ -423,7 +427,14 @@ impl Action {
         .parent_form(true)
     }
 
-    pub(super) fn name(&self) -> &str {
+    /// Sets the position in a menu. Negative values precede the tenant switcher.
+    #[must_use]
+    pub fn sort(mut self, sort: impl Into<Prop<i32>>) -> Self {
+        self.sort = sort.into();
+        self
+    }
+
+    pub(crate) fn name(&self) -> &str {
         self.component.key.as_deref().unwrap_or_default()
     }
 

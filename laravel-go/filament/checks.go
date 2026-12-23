@@ -57,6 +57,14 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 		list(actionProblems...)
 		for _, screen := range screens {
 			pages = append(pages, screen.page)
+			if screen.name == "profile" && p.HasTenantProfile() && p.tenancy.domain == "" && p.tenancy.profile.page.slug == screen.page.slug {
+				slugs[screen.page.slug]--
+			}
+		}
+	}
+	for _, screen := range []*tenantScreen{p.tenancy.registration, p.tenancy.profile} {
+		if screen != nil {
+			pages = append(pages, screen.page)
 		}
 	}
 	if p.login {

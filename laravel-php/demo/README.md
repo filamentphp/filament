@@ -47,6 +47,8 @@ In another administrator's session, only **Shared project** updates. Remove `FIL
 
 ## Trying tenancy
 
+Create an account at `/account/register`, then visit `/workspace` to create your first workspace. Open **Workspace profile** to rename it. The URL stays the same. Use **Create workspace** to add another, then search the menu to switch between them.
+
 Open `/workspace/north/projects` and `/workspace/south/projects` in separate tabs as the demo administrator. Save a different project and brief in each, then reload both tabs. The two organizations share a template catalogue but keep their projects separate.
 
 ## Trying direct uploads to private S3

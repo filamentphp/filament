@@ -119,6 +119,68 @@ beforeEach(function (): void {
     $this->actingAs($this->member);
 });
 
+it('switches only to accessible tenants and preserves the resource index without carrying the record', function (): void {
+    $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/tenant-menu.json'), true, flags: JSON_THROW_ON_ERROR);
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $member = new class extends Member
+    {
+        public function getTenants(Panel $panel): array
+        {
+            return Organization::all()->all();
+        }
+    };
+    $member->id = 7;
+    $this->actingAs($member);
+    Panel::make('app')
+        ->tenant(Organization::class, 'slug')
+        ->resources([Resource::make(Project::class)
+            ->table(Table::make()->columns([TextColumn::make('sponsor_id')]))
+            ->pages(['index' => ListRecords::route('/list'), 'history' => ResourcePage::route('/{record}/history')])])
+        ->searchableTenantMenu(static fn (): bool => true)
+        ->tenantMenuItems([
+            [
+                Action::make('terms')->url('/terms')->sort(2),
+                Action::make('hidden')->url('/hidden')->hidden(static fn (): bool => true),
+                Action::make('help')->url('/help'),
+            ],
+            [Action::make('settings')->url('/settings')->sort(static fn (): int => -1)],
+        ])
+        ->tenantMenuItems([Action::make('lock')->url('/lock')->postToUrl()])
+        ->register();
+
+    foreach ($cases['visits'] as $visit) {
+        $menu = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.panel.tenantMenu');
+        expect($menu['current'])->toBe(['name' => $visit['current']])
+            ->and($menu['tenants'])->toBe([['name' => $visit['other'], 'url' => $visit['url']]])
+            ->and($menu['searchable'])->toBeTrue()
+            ->and(array_column($menu['before'], 'key'))->toBe($cases['before'])
+            ->and(array_map(static fn (array $group): array => array_column($group, 'key'), $menu['groups']))->toBe($cases['groups']);
+    }
+
+    $this->get('/app/north/projects/11/history?tab=notes', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.panel.tenantMenu.tenants.0.url', '/app/south/projects/list');
+});
+
+it('keeps menu, switching and automatic search independent', function (): void {
+    foreach (range(4, 11) as $id) {
+        DB::table('organizations')->insert(['id' => $id, 'slug' => "team-{$id}"]);
+    }
+    $this->member->memberships = range(1, 11);
+    $panel = Panel::make('app')->tenant(Organization::class, 'slug')->searchableTenantMenu(false)->searchableTenantMenu(null);
+    $panel->register();
+    $visit = fn () => $this->get('/app/north/dashboard', ['X-Inertia' => 'true'])->assertOk();
+    $visit()->assertJsonPath('props.panel.tenantMenu.searchable', true);
+    $panel->searchableTenantMenu(static fn (): ?bool => null);
+    $visit()->assertJsonPath('props.panel.tenantMenu.searchable', true);
+    array_pop($this->member->memberships);
+    $visit()->assertJsonPath('props.panel.tenantMenu.searchable', false);
+    $panel->tenantSwitcher(static fn (): bool => false);
+    $visit()->assertJsonPath('props.panel.tenantMenu.tenants', [])->assertJsonPath('props.panel.tenantMenu.current.name', 'north');
+    $panel->tenantMenu(false);
+    $visit()->assertJsonMissingPath('props.panel.tenantMenu');
+});
+
 it('serves the registered resource pages and rechecks access on every request', function (): void {
     $cases = json_decode(file_get_contents(__DIR__ . '/../../../conformance/resource-pages.json'), true, flags: JSON_THROW_ON_ERROR);
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
