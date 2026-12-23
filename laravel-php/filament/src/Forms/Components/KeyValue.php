@@ -50,6 +50,8 @@ class KeyValue extends Field
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $hasEditableValues = true;
 
+    protected bool $isSubmittedAsList = false;
+
     /** Built once from the settings, since every row reads it. */
     protected ?Schema $rowSchema = null;
 
@@ -162,6 +164,14 @@ class KeyValue extends Field
         return $this;
     }
 
+    /** Submits a list of `key` and `value` rows in their order, instead of a map of keys to values. */
+    public function submitAsList(bool $condition = true): static
+    {
+        $this->isSubmittedAsList = $condition;
+
+        return $this;
+    }
+
     public function validate(): void
     {
         if ($this->getRelationship() !== null) {
@@ -187,9 +197,9 @@ class KeyValue extends Field
         ]);
     }
 
-    public function getMapItem(): array
+    public function getMapItem(): ?array
     {
-        return ['key', 'value'];
+        return $this->isSubmittedAsList ? null : ['key', 'value'];
     }
 
     /** Fully blank rows, such as the one a new field starts with, aren't submitted. */
