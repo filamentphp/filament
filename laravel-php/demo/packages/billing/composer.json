@@ -1,0 +1,20 @@
+{
+    "name": "acme/billing",
+    "description": "An example Filament plugin that adds invoices to a panel.",
+    "type": "library",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "filament/laravel": "*"
+    },
+    "autoload": {
+        "psr-4": {
+            "Acme\\Billing\\": "src/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": ["Acme\\Billing\\BillingServiceProvider"]
+        }
+    }
+}

@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use Acme\Billing\BillingPlugin;
 use App\Filament\Auth\EmailVerificationPrompt;
 use App\Filament\Auth\Login;
 use App\Filament\Auth\Register;
@@ -79,6 +80,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->navigationGroups([NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth)])
             ->resources([ProjectResource::class, $products])
+            ->plugin(BillingPlugin::make()->currency('GBP'))
             ->pages([
                 Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
                 Sections::class,

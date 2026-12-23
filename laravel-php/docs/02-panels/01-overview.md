@@ -28,11 +28,13 @@ class FilamentServiceProvider extends ServiceProvider
 
 Add the provider to `bootstrap/providers.php`. Register the same panels for every user, and work out anything that depends on the request in [component callbacks](../forms/overview#field-callbacks).
 
-A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
+A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. Pages from [plugins](plugins) stay. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
 
 The panel's path redirects to the first page in the navigation. If all pages are hidden from navigation, it redirects to the first registered page.
 
 You may also [register resource classes](../resources/overview#registering-a-resource-on-a-panel) with `resources()`. Each resource describes the records you can read through this panel without adding a page or navigation item.
+
+To add a package's resources and pages to some of your panels, add its [plugin](plugins) to each.
 
 If users belong to more than one organization, you may [enable tenancy](tenancy) to scope each page to the organization in its URL.
 

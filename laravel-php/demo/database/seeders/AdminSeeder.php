@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use Acme\Billing\Models\Invoice;
 use App\Models\Organization;
 use App\Models\Product;
 use App\Models\ProjectTemplate;
@@ -60,6 +61,10 @@ class AdminSeeder extends Seeder
 
         foreach (['Product launch', 'Design review', 'Team retreat'] as $name) {
             ProjectTemplate::firstOrCreate(['name' => $name]);
+        }
+
+        foreach (['Northwind Traders' => 120000, 'Contoso' => 4550] as $customer => $amount) {
+            Invoice::firstOrCreate(['customer' => $customer], ['amount' => $amount, 'currency' => 'GBP']);
         }
     }
 }

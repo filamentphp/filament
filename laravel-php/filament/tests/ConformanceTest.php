@@ -9,6 +9,7 @@ use Filament\Breakpoint;
 use Filament\Color;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
+use Filament\Contracts\Plugin;
 use Filament\Expression;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
@@ -164,6 +165,7 @@ it('passes the shared HTTP contract', function (string $name): void {
     ])->register();
     Panel::make('staff')->brandName('Staff')->login()->canAccessPanel(true)->register();
     Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
+    Panel::make('plugins')->plugin(ConformancePlugin::make()->currency('GBP'))->pages([Page::make('overview')])->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
     $validator = new Validator;
 
@@ -285,6 +287,51 @@ it('passes the shared HTTP contract', function (string $name): void {
         }
     }
 })->with('conformance cases');
+
+/** Adds a page that shows the panel's currency, as a billing package's plugin would. */
+class ConformancePlugin implements Plugin
+{
+    protected string $currency = 'USD';
+
+    public static function make(): static
+    {
+        return app(static::class);
+    }
+
+    public static function get(): static
+    {
+        /** @var static */
+        return filament(app(static::class)->getId());
+    }
+
+    public function getId(): string
+    {
+        return 'conformance';
+    }
+
+    public function currency(string $currency): static
+    {
+        $this->currency = $currency;
+
+        return $this;
+    }
+
+    public function getCurrency(): string
+    {
+        return $this->currency;
+    }
+
+    public function register(Panel $panel): void
+    {
+        $panel->pages([
+            Page::make('revenue')->content([
+                Text::make(static fn (): string => 'Revenue in ' . ConformancePlugin::get()->getCurrency()),
+            ]),
+        ]);
+    }
+
+    public function boot(Panel $panel): void {}
+}
 
 class ConformanceLogin extends Login
 {

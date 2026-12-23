@@ -4,8 +4,42 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5130bbab49395e5f088cde42b3abb09b",
+    "content-hash": "d4762d381aae1dc41fc2c0209c8a5638",
     "packages": [
+        {
+            "name": "acme/billing",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "packages/billing",
+                "reference": "5c386455dcd2f9612ebb90ac9eef1d97bb0bd8b9"
+            },
+            "require": {
+                "filament/laravel": "*",
+                "php": "^8.4"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "Acme\\Billing\\BillingServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Acme\\Billing\\": "src/"
+                }
+            },
+            "license": [
+                "MIT"
+            ],
+            "description": "An example Filament plugin that adds invoices to a panel.",
+            "transport-options": {
+                "symlink": true,
+                "relative": true
+            }
+        },
         {
             "name": "aws/aws-crt-php",
             "version": "v1.2.7",
@@ -850,7 +884,7 @@
             "dist": {
                 "type": "path",
                 "url": "../filament",
-                "reference": "3a0fd51d4ad64e3c0145648f5269d1c5a4ea445c"
+                "reference": "b1646e74c32459d484473c5d0ce4bfc19b5edab0"
             },
             "require": {
                 "brick/math": "^1.0",
@@ -881,6 +915,7 @@
             },
             "autoload": {
                 "files": [
+                    "src/helpers.php",
                     "testing.php"
                 ],
                 "psr-4": {
@@ -10796,6 +10831,7 @@
     "aliases": [],
     "minimum-stability": "stable",
     "stability-flags": {
+        "acme/billing": 20,
         "filament/laravel": 20
     },
     "prefer-stable": false,

@@ -132,3 +132,29 @@ namespace App\Http\Middleware {
 
     class HandleInertiaRequests extends Middleware {}
 }
+
+namespace Acme\Billing {
+    class InvoiceResource extends \Filament\Resources\Resource
+    {
+        protected ?string $model = \App\Models\Order::class;
+    }
+}
+
+namespace Acme\Billing\Pages {
+    class Revenue extends \Filament\Page {}
+}
+
+namespace Acme\Billing\Forms {
+    class AmountInput extends \Filament\Forms\Components\Field
+    {
+        public function currency(string | \Closure $currency): static
+        {
+            return $this;
+        }
+
+        public function getType(): string
+        {
+            return 'acme-amount-input';
+        }
+    }
+}
