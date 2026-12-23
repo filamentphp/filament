@@ -319,8 +319,14 @@ it('keeps rows without a value in XLSX files with one column', function (bool $h
         $writer->close();
     }
 
-    $readerOptions = new XlsxReaderOptions;
-    $readerOptions->SHOULD_PRESERVE_EMPTY_ROWS = true;
+    // OpenSpout v5 options are readonly, and v4 options do not have constructor arguments.
+    if (method_exists(XlsxReaderOptions::class, '__construct')) {
+        $readerOptions = new XlsxReaderOptions(SHOULD_PRESERVE_EMPTY_ROWS: true);
+    } else {
+        $readerOptions = new XlsxReaderOptions;
+        $readerOptions->SHOULD_PRESERVE_EMPTY_ROWS = true;
+    }
+
     $reader = new XlsxReader($readerOptions);
     $reader->open($path);
     $rows = [];
@@ -392,7 +398,7 @@ it('applies `preventFormulaInjection()` to native strings and `AsStringable` att
     try {
         foreach ($reader->getSheetIterator() as $sheet) {
             foreach ($sheet->getRowIterator() as $row) {
-                foreach ($row->getCells() as $cell) {
+                foreach ((method_exists($row, 'getCells') ? $row->getCells() : $row->cells) as $cell) {
                     if ($cell instanceof FormulaCell) {
                         $formulaCellCount++;
                     }
@@ -476,7 +482,7 @@ it('prefixes values and labels that begin with a byte order mark in export files
     try {
         foreach ($reader->getSheetIterator() as $sheet) {
             foreach ($sheet->getRowIterator() as $row) {
-                foreach ($row->getCells() as $cell) {
+                foreach ((method_exists($row, 'getCells') ? $row->getCells() : $row->cells) as $cell) {
                     if ($cell instanceof FormulaCell) {
                         $formulaCellCount++;
                     }

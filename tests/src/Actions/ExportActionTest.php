@@ -145,7 +145,7 @@ it('protects developer and user-renamed export headers in CSV and both XLSX path
         try {
             foreach ($reader->getSheetIterator() as $sheet) {
                 foreach ($sheet->getRowIterator() as $row) {
-                    foreach ($row->getCells() as $cell) {
+                    foreach ((method_exists($row, 'getCells') ? $row->getCells() : $row->cells) as $cell) {
                         expect($cell)->not->toBeInstanceOf(FormulaCell::class);
                     }
                     $rows[] = $row->toArray();

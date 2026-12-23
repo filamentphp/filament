@@ -7,6 +7,8 @@ use Filament\Actions\Exports\Models\Export;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
+use OpenSpout\Common\Entity\Style\Style;
+use OpenSpout\Writer\XLSX\Writer;
 
 uses(TestCase::class);
 
@@ -49,6 +51,51 @@ class TestPostWithHiddenColumnExporter extends Exporter
         return 'Export completed';
     }
 }
+
+describe('`makeXlsxRow()`', function (): void {
+    $writeXlsxRow = function (?Style $style): array {
+        $exporter = new TestPostExporter(Mockery::mock(Export::class), [], []);
+        $path = tempnam(sys_get_temp_dir(), 'xlsx');
+
+        try {
+            $writer = new Writer;
+            $writer->openToFile($path);
+            $writer->addRow($exporter->makeXlsxRow(['title' => 'Title', 'content' => 'Content'], $style));
+            $writer->close();
+
+            $archive = new ZipArchive;
+            $archive->open($path);
+            $sheet = $archive->getFromName('xl/worksheets/sheet1.xml');
+            $styles = $archive->getFromName('xl/styles.xml');
+            $archive->close();
+        } finally {
+            unlink($path);
+        }
+
+        return [$sheet, $styles];
+    };
+
+    it('writes cells without a style by default', function () use ($writeXlsxRow): void {
+        [$sheet, $styles] = $writeXlsxRow(null);
+
+        expect($sheet)->toContain('Title')->toContain('Content')
+            ->and($styles)->not->toContain('<b/>');
+    });
+
+    it('applies the style to every cell', function () use ($writeXlsxRow): void {
+        // OpenSpout v5 styles are immutable and configured using constructor arguments.
+        $style = method_exists(Style::class, 'setFontBold')
+            ? (new Style)->setFontBold()
+            : new Style(fontBold: true);
+
+        [$sheet, $styles] = $writeXlsxRow($style);
+
+        expect($sheet)->toContain('Title')->toContain('Content')
+            ->toMatch('/<c r="A1"[^>]* s="1"/')
+            ->toMatch('/<c r="B1"[^>]* s="1"/')
+            ->and($styles)->toContain('<b/>');
+    });
+});
 
 describe('`getModel()` logic', function (): void {
     it('auto-generates model class from exporter class name', function (): void {

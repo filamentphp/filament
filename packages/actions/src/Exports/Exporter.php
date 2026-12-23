@@ -15,6 +15,7 @@ use Filament\Schemas\Components\Component;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
+use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
 use OpenSpout\Common\Entity\Style\Style;
 use OpenSpout\Writer\XLSX\Options;
@@ -273,7 +274,19 @@ abstract class Exporter
      */
     public function makeXlsxRow(array $values, ?Style $style = null): Row
     {
-        return Row::fromValues($values, $style);
+        if (! $style instanceof Style) {
+            return Row::fromValues($values);
+        }
+
+        // OpenSpout v4 accepts a style for the row, while v5 only supports styles on cells.
+        if (method_exists(Row::class, 'setStyle')) { /** @phpstan-ignore function.alreadyNarrowedType, function.impossibleType */
+            return Row::fromValues($values, $style); /** @phpstan-ignore argument.type */
+        }
+
+        return new Row(array_map(
+            static fn (mixed $value): Cell => Cell::fromValue($value, $style),
+            array_values($values),
+        ));
     }
 
     public function configureXlsxWriterAfterOpen(Writer $writer): Writer
