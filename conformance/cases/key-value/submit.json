@@ -1,5 +1,5 @@
 {
-    "description": "Submitting sends a map of keys to values, whose keys can contain dots or look like numbers. A row with a blank key and no value is left out, while 0 and false are values. An untouched scalar keeps its type and an emptied value is null. A read-only input still submits what the browser sends, since it only limits the interface. A required field needs a row with a key.",
+    "description": "Submitting sends a map of keys to values, whose keys can contain dots or look like numbers. A row with a blank key and no value is left out, while 0 and false are values. An untouched scalar keeps its type and an emptied value is null. A read-only input still submits what the browser sends, since it only limits the interface. A field that submits a list sends ordered rows instead. A required field needs a row with a key.",
     "steps": [
         {
             "request": {
@@ -120,6 +120,48 @@
                                 "key": "products.received",
                                 "props": {
                                     "content": "products.0.meta.a: \"1\", products.0.meta.b: \"2\", products.1.meta.a: \"3\"",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "list",
+                    "method": "submit",
+                    "state": {
+                        "meta": ["a", "b", "c"],
+                        "meta.a.key": "z",
+                        "meta.a.value": "1",
+                        "meta.b.key": "",
+                        "meta.b.value": "",
+                        "meta.c.key": "a",
+                        "meta.c.value": 5
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            {
+                                "type": "text",
+                                "key": "list.received",
+                                "props": {
+                                    "content": "meta.0.key: \"z\", meta.0.value: \"1\", meta.1.key: \"a\", meta.1.value: 5",
                                     "color": "gray",
                                     "size": null,
                                     "weight": null,

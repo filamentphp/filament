@@ -1795,6 +1795,16 @@ func keyValueConformancePage() *filament.Page {
 
 			return &web.InputError{Fields: invalid}
 		}),
+		recordingConformanceForm("list", forms.NewKeyValue("meta").SubmitAsList(true)),
+		forms.NewForm("rejected-list").Schema([]filament.Component{
+			forms.NewKeyValue("meta").SubmitAsList(true),
+		}).SubmitUsing(func(*filament.Context, map[string]any) error {
+			var invalid validation.Errors
+			invalid.Add("meta.1.key", "Reserved.")
+			invalid.Add("meta.2.key", "Unknown row.")
+
+			return &web.InputError{Fields: invalid}
+		}),
 		recordingConformanceFormWithFill("nested", map[string]any{"products": []map[string]any{
 			{"mode": "locked", "details": map[string]any{"meta": map[string]any{"a": "A"}}},
 		}},

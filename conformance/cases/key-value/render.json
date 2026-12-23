@@ -370,6 +370,8 @@
                                 },
                                 "$any",
                                 "$any",
+                                "$any",
+                                "$any",
                                 {
                                     "$etc": true,
                                     "key": "nested",

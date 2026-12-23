@@ -3585,6 +3585,11 @@ fn key_value() -> Page {
                 )
             }),
         recording(
+            "list",
+            vec![KeyValue::new("meta").submit_as_list(true).into()],
+        ),
+        rejected_key_value_list(),
+        recording(
             "nested",
             vec![
                 Repeater::new("products")
@@ -3606,6 +3611,19 @@ fn key_value() -> Page {
             Ok(json!({ "products": [{ "mode": "locked", "details": { "meta": { "a": "A" } } }] }))
         }),
     ])
+}
+
+fn rejected_key_value_list() -> Form {
+    Form::new("rejected-list")
+        .schema([KeyValue::new("meta").submit_as_list(true)])
+        .submit_using(|_, _: Value| async {
+            Err::<(), _>(
+                InvalidInput::new()
+                    .with("meta.1.key", "Reserved.")
+                    .with("meta.2.key", "Unknown row.")
+                    .into(),
+            )
+        })
 }
 
 fn recording(key: &str, schema: Vec<Component>) -> Form {

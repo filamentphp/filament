@@ -1104,6 +1104,12 @@ class ConformanceFixture
                 'products.0.meta.og.title' => 'Too long.',
                 'products.0.meta.1' => 'Unknown key.',
             ])),
+            static::recordingForm('list', [KeyValue::make('meta')->submitAsList()]),
+            Form::make('rejected-list')->schema([KeyValue::make('meta')->submitAsList()])
+                ->submitUsing(static fn (): never => throw ValidationException::withMessages([
+                    'meta.1.key' => 'Reserved.',
+                    'meta.2.key' => 'Unknown row.',
+                ])),
             static::recordingForm('nested', [
                 Repeater::make('products')->schema([
                     TextInput::make('mode'),
