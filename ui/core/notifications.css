@@ -1,5 +1,6 @@
 .fi-no-notifications {
-    @apply pointer-events-none fixed inset-auto end-0 top-0 max-h-dvh w-96 max-w-full overflow-y-auto p-4;
+    /* The region scrolls, so it clips: the open end leaves room for the shadow. */
+    @apply pointer-events-none fixed inset-auto end-0 top-0 max-h-dvh w-96 max-w-full overflow-y-auto p-4 pb-8;
 
     &[data-position='start'] {
         @apply start-0 end-auto;
@@ -13,11 +14,12 @@
     &[data-position='center'] {
         @apply end-auto left-1/2 -translate-x-1/2;
     }
+    /* At the bottom, the screen edge cuts the shadow off anyway. */
     &[data-vertical='end'] {
-        @apply top-auto bottom-0;
+        @apply top-auto bottom-0 pb-4;
     }
     &[data-vertical='center'] {
-        @apply top-1/2 -translate-y-1/2;
+        @apply top-1/2 -translate-y-1/2 pt-8;
     }
 
     & [data-slot='toast-list'] {
