@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import type { SchemaComponent } from '../../../core/contract'
@@ -257,10 +257,14 @@ function LocalExample() {
     )
 }
 
-async function search(query: string, signal: AbortSignal) {
+async function search(
+    query: string | null,
+    signal: AbortSignal,
+    page?: number,
+) {
     const response = await fetch('/search', {
         method: 'POST',
-        body: JSON.stringify({ query, startedAt: Date.now() }),
+        body: JSON.stringify({ query, page, startedAt: Date.now() }),
         signal,
     })
 
@@ -400,7 +404,7 @@ function PresentationExample() {
                 multiple
                 searchable
                 searchDebounce={0}
-                search={async () => [author]}
+                options={async (query) => (query ? [author] : [])}
                 onValueChange={setSelected}
             />
             <output aria-label="Selection">{JSON.stringify(selected)}</output>
@@ -411,14 +415,41 @@ function PresentationExample() {
 function RemoteExample() {
     const [owner, setOwner] = useState<string | string[] | null>(null)
     const [reviewers, setReviewers] = useState<string | string[] | null>(null)
+    const [team, setTeam] = useState('')
+    const options = useCallback(
+        async (query: string | null, page: number, signal: AbortSignal) => {
+            if (location.pathname === '/pages') {
+                if (query === null && !location.search)
+                    return {
+                        options: [{ value: 'initial', label: 'Initial' }],
+                        hasMore: false,
+                    }
+                return search(
+                    query === null ? null : team + query,
+                    signal,
+                    page,
+                )
+            }
+            return query === null ? [] : search(query, signal)
+        },
+        [team],
+    )
+    const source = {
+        options,
+        searchable: location.search !== '?browse',
+        searchDebounce: location.pathname === '/pages' ? 0 : undefined,
+    }
 
     return (
         <main>
             <h1>Remote select</h1>
+            {location.pathname === '/pages' && (
+                <button onClick={() => setTeam('Team ')}>Switch team</button>
+            )}
             <Select
                 name="owner"
                 label="Owner"
-                search={search}
+                {...source}
                 defaultValue={
                     location.pathname === '/labels'
                         ? 'existing'
@@ -433,8 +464,8 @@ function RemoteExample() {
                 name="reviewers"
                 label="Reviewers"
                 multiple
-                searchable
-                search={search}
+                {...source}
+                maxItems={location.pathname === '/pages' ? 1 : undefined}
                 onValueChange={setReviewers}
                 {...(location.pathname === '/translated' && translated)}
             />
@@ -492,16 +523,22 @@ function TuningExample() {
                 name="owner"
                 label="Owner"
                 searchable
-                search={remote ? search : undefined}
                 searchDebounce={600}
                 multiple={multiple}
                 optionsLimit={1}
                 defaultValue={multiple ? ['grace'] : 'grace'}
                 optionLabels={{ ada: ownerLabel, grace: 'Grace Hopper' }}
-                options={[
-                    { value: 'ada', label: 'Ada' },
-                    { value: 'grace', label: 'Grace' },
-                ]}
+                options={
+                    remote
+                        ? async (query, page, signal) =>
+                              query === null
+                                  ? [{ value: 'ada', label: 'Ada' }]
+                                  : search(query, signal)
+                        : [
+                              { value: 'ada', label: 'Ada' },
+                              { value: 'grace', label: 'Grace' },
+                          ]
+                }
             />
             <button type="button" onClick={() => setOwnerLabel('ada')}>
                 Mark Ada unavailable

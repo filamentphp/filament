@@ -89,7 +89,8 @@ class Settings extends Page
                     ]),
                     Section::make('Ownership')->schema([
                         Select::make('owner')->label('Owner')->placeholder('Search for a person')
-                            ->getSearchResultsUsing(static fn (string $search): array => array_filter(
+                            ->searchable()
+                            ->options(static fn (?string $search): array => $search === null ? [] : array_filter(
                                 self::PEOPLE,
                                 static fn (string $name): bool => str_contains(strtolower($name), strtolower($search)),
                             ))

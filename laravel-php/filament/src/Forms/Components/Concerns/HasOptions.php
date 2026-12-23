@@ -96,12 +96,13 @@ trait HasOptions
         }
     }
 
-    protected function evaluateOptions(Context $context): mixed
+    /** @param array<string, mixed> $parameters */
+    protected function evaluateOptions(Context $context, array $parameters = []): mixed
     {
         $isolated = clone $context;
         $isolated->state = clone $context->state;
 
-        return $this->evaluate($this->options, $isolated) ?? $this->getEnum($context);
+        return $this->evaluate($this->options, $isolated, $parameters) ?? $this->getEnum($context);
     }
 
     /**

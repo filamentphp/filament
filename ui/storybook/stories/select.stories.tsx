@@ -12,7 +12,7 @@ import {
     selectProps,
     slot,
 } from './support/schema'
-import { rejectWith } from './support/server'
+import { rejectWith, type Server } from './support/server'
 
 const countries = options({
     gb: 'United Kingdom',
@@ -142,6 +142,93 @@ export const Variations: Story = {
                     },
                 ),
             ]}
+        />
+    ),
+}
+
+const pageSize = 20
+let failNextPage = false
+
+const projects = ['Atlas', 'Harbor'].flatMap((client) =>
+    Array.from({ length: 60 }, (_, index) => ({
+        value: `${client}-${index + 1}`,
+        label: `${client} · Project ${String(index + 1).padStart(2, '0')}`,
+    })),
+)
+
+const projectLabels = (state: Record<string, unknown>) =>
+    Object.fromEntries(
+        projects
+            .filter(({ value }) => Object.values(state).includes(value))
+            .map(({ value, label }) => [value, label]),
+    )
+
+const projectFields = (state: Record<string, unknown> = {}) => {
+    const optionLabels = projectLabels(state)
+
+    return [
+        select('project', 'Project', {
+            searchable: true,
+            searchesServer: true,
+            searchesPages: true,
+            optionsLimit: pageSize,
+            optionLabels,
+            searchDebounce: 250,
+            placeholder: 'Find a project',
+            searchPrompt: 'Search by client or project name',
+            helperText:
+                'Search “Atlas” and scroll, or try “Harbor” to retry a failed page.',
+            noSearchResultsMessage: 'No matching projects.',
+        }),
+        select('related', 'Related project', {
+            searchesServer: true,
+            searchesPages: true,
+            optionsLimit: pageSize,
+            optionLabels,
+            placeholder: 'Browse projects',
+        }),
+    ]
+}
+
+const projectServer: Server = (request) => {
+    if (request.method === 'submit') {
+        return {
+            result: null,
+            submitted: {
+                state: request.state,
+                schema: projectFields(request.state),
+            },
+        }
+    }
+    if (request.method !== 'optionsPage') return { result: null }
+
+    const { search, page } = request.arguments
+    const query = typeof search === 'string' ? search.trim().toLowerCase() : ''
+    if (page === 1) failNextPage = query === 'harbor'
+    if (page === 2 && failNextPage && query === 'harbor') {
+        failNextPage = false
+        throw new Error('Could not load more projects.')
+    }
+
+    const matches = projects.filter(({ label }) =>
+        label.toLowerCase().includes(query),
+    )
+    const start = (Number(page) - 1) * pageSize
+
+    return {
+        result: {
+            options: matches.slice(start, start + pageSize),
+            hasMore: start + pageSize < matches.length,
+        },
+    }
+}
+
+/** Search for “Atlas” to browse three pages or “Harbor” to retry the second page. */
+export const PaginatedSearch: Story = {
+    parameters: { server: projectServer },
+    render: () => (
+        <SchemaStory
+            schema={[form(projectFields(), { project: null, related: null })]}
         />
     ),
 }

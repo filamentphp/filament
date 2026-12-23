@@ -327,7 +327,7 @@ func (s *Select) optionActions(ctx *filament.Context) ([]filament.Component, err
 				return nil, err
 			}
 			count := len(s.currentItems(ctx))
-			if limit > 0 && count >= limit || s.search != nil && count >= maxLabels {
+			if limit > 0 && count >= limit || s.searchesServer() && count >= maxLabels {
 				return nil, nil
 			}
 		}

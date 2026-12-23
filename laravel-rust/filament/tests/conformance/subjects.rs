@@ -1,4 +1,4 @@
-use filament::forms::{Form, Repeater, Select, SelectOption, TextInput};
+use filament::forms::{Form, Repeater, Select, SelectOption, SelectOptions, TextInput};
 use filament::schemas::{CustomComponent, Section, Text};
 use filament::{Context, Page, Subject};
 use laravel::model::model;
@@ -204,9 +204,13 @@ fn methods(subject: Subject) -> Form {
             ))
         }),
         Select::new("lookup")
-            .get_search_results_using(|context: Context, _: String| async move {
+            .searchable(true)
+            .options(SelectOptions::remote(|context, search| async move {
+                if search.is_none() {
+                    return Ok(Vec::new());
+                }
                 Ok(vec![SelectOption::new("0", description(&context)?)])
-            })
+            }))
             .get_option_labels_using(|context: Context, _: Vec<String>| async move {
                 Ok(vec![SelectOption::new("0", description(&context)?)])
             })

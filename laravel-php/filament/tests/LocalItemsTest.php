@@ -329,7 +329,7 @@ it('keeps independent branches editable without probing unsupported rows or thei
         Repeater::make('members')->defaultItems(0)->recordIdentity(),
         Repeater::make('teams')->defaultItems(0)->deletable($unused),
         Repeater::make('offices')->defaultItems(0)->reorderable(static fn (): bool => true),
-        Repeater::make('reviews')->defaultItems(0)->schema([Select::make('user')->getSearchResultsUsing($unused)->getOptionLabelsUsing($unused)]),
+        Repeater::make('reviews')->defaultItems(0)->schema([Select::make('user')->searchable()->options(static fn (?string $search): never => $unused())->getOptionLabelsUsing($unused)]),
         Repeater::make('roles')->defaultItems(0)->schema([new class('name') extends TextInput {}]),
         Repeater::make('cities')->defaultItems(0)->schema([TextInput::make('name')->label($unused), Select::make('country')->options($unused)]),
         Repeater::make('groups')->defaultItems(0)->schema([Repeater::make('tags')->defaultItems(0)->table([TableColumn::make($unused)])->schema([TextInput::make('name')])]),

@@ -1,5 +1,5 @@
 use filament::expression::{case, state, switch, when};
-use filament::forms::{Form, InputType, Repeater, Select, SelectOption, TextInput};
+use filament::forms::{Form, InputType, Repeater, Select, SelectOption, SelectOptions, TextInput};
 use filament::schemas::{Component, Section};
 use filament::{Context, Page};
 use laravel::cache;
@@ -193,7 +193,11 @@ pub fn page() -> Page {
                     Select::new("owner")
                         .label("Owner")
                         .placeholder("Search for a person")
-                        .get_search_results_using(|_, search: String| async move {
+                        .searchable(true)
+                        .options(SelectOptions::remote(|_, search| async move {
+                            let Some(search) = search else {
+                                return Ok(Vec::new());
+                            };
                             let search = search.to_lowercase();
 
                             Ok(PEOPLE
@@ -201,7 +205,7 @@ pub fn page() -> Page {
                                 .filter(|(_, name)| name.to_lowercase().contains(&search))
                                 .map(|(id, name)| SelectOption::new(*id, *name))
                                 .collect())
-                        })
+                        }))
                         .get_option_labels_using(|_, values: Vec<String>| async move {
                             Ok(PEOPLE
                                 .iter()

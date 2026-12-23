@@ -26,7 +26,8 @@ it('resolves the authorized parent again for embedded methods and lazy loads', f
             Text::make(static fn (Context $context): string => $context->getSubject()['name'])->key('report')->lazyLoaded(),
             Form::make('filters')->schema([
                 Select::make('owner')
-                    ->getSearchResultsUsing(static fn (string $search): array => ['1' => $search])
+                    ->searchable()
+                    ->options(static fn (?string $search): array => $search === null ? [] : ['1' => $search])
                     ->getOptionLabelsUsing(static fn (): array => []),
             ]),
             Action::make('preview')->action(Method::make(static fn (): never => throw new LogicException('Unexpected action.'))),

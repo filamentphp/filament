@@ -11,13 +11,19 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\SelectOption;
+use Filament\Forms\SelectOptionPage;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
+
+class SelectTestAuthor extends Model {}
 
 enum SelectTestPriority
 {
@@ -291,13 +297,14 @@ it('searches with injected search text and scoped protected state without runnin
         Form::make('form')->schema([
             Section::make('Address')->key('address')->statePath('address')->schema([
                 TextInput::make('country')->default('fr')->disabled()->afterStateUpdated(static fn (): never => throw new RuntimeException('Read ran a hook')),
-                Select::make('owner')->searchable(false)
-                    ->options(static function (Get $get) use (&$renders): array {
-                        $renders++;
+                Select::make('owner')->searchable()
+                    ->options(static function (Get $get, Context $context, ?string $search) use (&$renders, &$searches): array {
+                        if ($search === null) {
+                            $renders++;
 
-                        return ['2' => 'Recent in ' . $get('country')];
-                    })
-                    ->getSearchResultsUsing(static function (Get $get, Context $context, string $search) use (&$searches): array {
+                            return ['2' => 'Recent in ' . $get('country')];
+                        }
+
                         $searches[] = $search;
                         $country = $get('country');
                         $context->set('country', 'changed');
@@ -333,19 +340,163 @@ it('searches with injected search text and scoped protected state without runnin
     }
 });
 
+it('replaces and clears ordinary and paginated search callbacks', function (): void {
+    $search = static fn (?string $search): never => throw new RuntimeException('Search ran during configuration');
+    $paginate = static fn (int $perPage): never => throw new RuntimeException('Pagination ran during configuration');
+    $select = Select::make('author')->options($search)->options($paginate);
+    expect($select->getMethods())->toHaveKey('optionsPage')->not->toHaveKey('search');
+
+    $select->options($search);
+    expect($select->getMethods())->toHaveKey('search')->not->toHaveKey('optionsPage');
+
+    $select->options(null);
+    expect($select->searchesServer())->toBeFalse();
+
+    $select->options($paginate)->boolean();
+    expect($select->searchesServer())->toBeFalse();
+
+    $select->options($paginate)->options(static fn (Get $get): array => []);
+    expect($select->searchesServer())->toBeFalse();
+});
+
+it('browses pages without enabling search or loading options on render', function (): void {
+    $pages = [];
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Select::make('author')
+                ->options(static function (int $page) use (&$pages): SelectOptionPage {
+                    $pages[] = $page;
+
+                    return SelectOptionPage::make([1 => 'Ada'], hasMore: false);
+                })
+                ->getOptionLabelsUsing(static fn (): array => []),
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.searchable', false)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.searchesServer', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.searchesPages', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.options', []);
+
+    foreach ([[], ['search' => ''], ['search' => 'Ada'], ['search' => 1]] as $arguments) {
+        $this->postJson('/admin/settings', [
+            'component' => 'form.author', 'method' => 'optionsPage', 'arguments' => ['page' => 1, ...$arguments],
+        ])->assertUnprocessable()->assertJsonValidationErrors('arguments.search');
+    }
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form.author', 'method' => 'optionsPage', 'arguments' => ['search' => null, 'page' => 2],
+    ])->assertOk()->assertExactJson(['result' => ['options' => [['value' => '1', 'label' => 'Ada']], 'hasMore' => false]]);
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['author' => '1']])
+        ->assertOk()->assertJsonPath('errors.author', 'The selected author is invalid.');
+    expect($pages)->toBe([2]);
+});
+
+it('isolates paginated search writes from option disabling and injects the scoped page size', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Section::make('Team')->key('team')->statePath('team')->schema([
+                TextInput::make('country')->default('fr')->disabled(),
+                Select::make('owner')
+                    ->optionsLimit(static fn (Get $get): int => $get('country') === 'fr' ? 2 : 1)
+                    ->searchable()
+                    ->options(static function (Context $context, int $perPage, ?string $search, int $page): SelectOptionPage {
+                        $context->set('country', 'changed');
+
+                        return SelectOptionPage::make(['Members' => [1 => "{$search}:{$page}:{$perPage}"]], hasMore: false);
+                    })
+                    ->disableOptionWhen(static fn (Get $get): bool => $get('country') === 'fr')
+                    ->getOptionLabelsUsing(static fn (): never => throw new RuntimeException('Search resolved labels')),
+            ]),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form.team.owner', 'method' => 'optionsPage',
+        'arguments' => ['search' => 'Ada', 'page' => 3, 'perPage' => 999],
+        'state' => ['team.country' => 'forged', 'team.owner' => '1'],
+    ])->assertOk()->assertExactJson(['result' => [
+        'options' => [['label' => 'Members', 'options' => [['value' => '1', 'label' => 'Ada:3:2', 'disabled' => true]]]],
+        'hasMore' => false,
+    ]]);
+});
+
+it('rejects invalid paginated search results when the callback runs', function (Closure $search, string $message): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Select::make('author')->optionsLimit(1)
+                ->searchable()
+                ->options($search)
+                ->getOptionLabelsUsing(static fn (): array => []),
+        ]),
+    ])])->register();
+
+    expect(fn () => $this->withoutExceptionHandling()->postJson('/admin/settings', [
+        'component' => 'form.author', 'method' => 'optionsPage', 'arguments' => ['search' => 'Ada', 'page' => 1],
+    ]))->toThrow(LogicException::class, $message);
+})->with([
+    'plain options' => [static fn (int $page): array => [1 => 'Ada'], 'must return a SelectOptionPage'],
+    'oversized group' => [static fn (int $page): SelectOptionPage => SelectOptionPage::make(['Authors' => [1 => 'Ada', 2 => 'Adam']], hasMore: false), 'cannot exceed optionsLimit()'],
+]);
+
+it('loads at most one page and a lookahead row from 10,000 authors and batches selected labels separately', function (): void {
+    DB::statement('create table select_test_authors (id integer primary key, name text)');
+    DB::statement("with recursive numbers(n) as (values(1) union all select n + 1 from numbers where n < 10000)
+        insert into select_test_authors select n, 'Ada' from numbers");
+    $loaded = 0;
+    SelectTestAuthor::retrieved(static function () use (&$loaded): void {
+        $loaded++;
+    });
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            Select::make('authors')->multiple()->default(['1', '10000'])
+                ->searchable()
+                ->options(static fn (?string $search, int $page, int $perPage): Paginator => SelectTestAuthor::query()
+                    ->where('name', 'like', "%{$search}%")
+                    ->orderBy('name')->orderBy('id')->simplePaginate($perPage, page: $page)
+                    ->through(static fn (SelectTestAuthor $author): SelectOption => SelectOption::make($author->id, $author->name)))
+                ->getOptionLabelsUsing(static fn (array $values): array => SelectTestAuthor::query()->whereKey($values)->get()->pluck('name', 'id')->all()),
+        ]),
+    ])])->register();
+
+    DB::enableQueryLog();
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.searchesServer', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.searchesPages', true)
+        ->assertJsonPath('props.page.schema.0.schema.0.props.options', [])
+        ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels', [1 => 'Ada', 10000 => 'Ada']);
+    expect(DB::getQueryLog())->toHaveCount(1)->and($loaded)->toBe(2);
+
+    foreach ([1, 2, 200] as $page) {
+        DB::flushQueryLog();
+        $loaded = 0;
+        $this->postJson('/admin/settings', [
+            'component' => 'form.authors', 'method' => 'optionsPage', 'arguments' => ['search' => 'Ada', 'page' => $page],
+            'state' => ['authors' => ['1', '10000']],
+        ])->assertOk()->assertJsonCount(50, 'result.options')
+            ->assertJsonPath('result.options.0.value', (string) (($page - 1) * 50 + 1))
+            ->assertJsonPath('result.options.49.value', (string) ($page * 50))
+            ->assertJsonPath('result.hasMore', $page < 200);
+        expect(DB::getQueryLog())->toHaveCount(1)->and($loaded)->toBe($page < 200 ? 51 : 50);
+    }
+});
+
 it('uses the remote resolver for labels and eligibility even for initial options', function (): void {
     $initial = [SelectOption::make('1', 'Ada'), SelectOption::make('2', 'Grace')];
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([
             Select::make('owner')->default('1')
-                ->options(Expression::when(Expression::state('owner')->isFilled(), then: $initial, otherwise: []))
-                ->getSearchResultsUsing(static fn (): array => [])
+                ->searchable()
+                ->options(static fn (?string $search): array => $search === null ? $initial : [])
                 ->getOptionLabelsUsing(static fn (): array => ['1' => 'Ada Lovelace']),
         ]),
     ])])->register();
 
     $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
-        ->assertJsonPath('props.page.schema.0.schema.0.expressions.options.if.1.value.0.label', 'Ada')
+        ->assertJsonPath('props.page.schema.0.schema.0.props.options.0.label', 'Ada')
         ->assertJsonPath('props.page.schema.0.schema.0.props.optionLabels.1', 'Ada Lovelace');
 
     $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => ['owner' => '2']])
@@ -359,7 +510,7 @@ it('bounds label queries and rejects oversized or duplicate submissions before l
             TextInput::make('country')->default('fr'),
             Section::make('Address')->key('address')->statePath('address')->schema([
                 TextInput::make('country')->default('gb'),
-                Select::make('owners')->multiple()->getSearchResultsUsing(static fn (): array => [])
+                Select::make('owners')->multiple()->searchable()->options(static fn (?string $search): array => [])
                     ->getOptionLabelsUsing(function (Context $context, Get $get, array $values) use (&$lookups): array {
                         $lookups[] = [$values, $get('country')];
                         $context->set('country', 'mutated');
@@ -414,7 +565,8 @@ it('registers `Select` expressions and checks the selected branch on submission'
 it('checks invalid fixed `Select` configuration without evaluating callbacks', function (Closure $configure): void {
     Panel::make('admin')->pages([Page::make('settings')->content([Form::make('form')->schema([$configure(Select::make('choice'))])])])->register();
 })->with([
-    'missing resolver callback' => [static fn (Select $select): Select => $select->getSearchResultsUsing(static fn (): array => [])],
+    'missing resolver callback' => [static fn (Select $select): Select => $select->searchable()->options(static fn (?string $search): array => [])],
+    'missing resolver for paginated search' => [static fn (Select $select): Select => $select->options(static fn (int $page): never => throw new RuntimeException)],
     'missing search callback' => [static fn (Select $select): Select => $select->getOptionLabelsUsing(static fn (): array => [])],
 ])->throws(LogicException::class);
 
@@ -427,11 +579,11 @@ it('leaves callback settings unevaluated at startup and checks dynamically intro
                 ->selectablePlaceholder(static fn (): never => throw new RuntimeException('Startup clearable ran'))
                 ->noOptionsMessage(static fn (): never => throw new RuntimeException('Startup message ran')),
         ]),
-        Section::make('Dynamic')->schema(static fn (): array => [Select::make('invalid')->getSearchResultsUsing(static fn (): array => [])]),
+        Section::make('Dynamic')->schema(static fn (): array => [Select::make('invalid')->searchable()->options(static fn (?string $search): array => [])]),
     ])])->register();
 
     $this->withoutExceptionHandling()->get('/admin/settings');
-})->throws(LogicException::class, 'A select must configure getSearchResultsUsing() and getOptionLabelsUsing() together');
+})->throws(LogicException::class, 'A select must configure remote options() and getOptionLabelsUsing() together');
 
 it('rejects a fixed `optionsLimit()` below 1 at startup', function (): void {
     $select = Select::make('owner')->optionsLimit(0);
@@ -449,7 +601,7 @@ it('rejects fixed item counts no selection satisfies at startup', function (Sele
 ]);
 
 it('protects search methods with field and ancestor visibility and disabling', function (bool $hidden, bool $disabled, bool $ancestor, int $status): void {
-    $select = Select::make('owner')->getSearchResultsUsing(static fn (): array => ['1' => 'Ada'])->getOptionLabelsUsing(static fn (): array => ['1' => 'Ada']);
+    $select = Select::make('owner')->searchable()->options(static fn (?string $search): array => $search === null ? [] : ['1' => 'Ada'])->getOptionLabelsUsing(static fn (): array => ['1' => 'Ada']);
     $component = $ancestor ? Section::make('Container')->key('container')->schema([$select]) : $select;
     $component->hidden($hidden)->disabled($disabled);
     Panel::make('admin')->pages([Page::make('settings')->content([Form::make('form')->schema([$component])])])->register();
@@ -602,7 +754,7 @@ it('submits typed option values after validation, keeps array keys as text and r
             Select::make('duplicate')->options([SelectOption::make(1, 'One')->disabled(), SelectOption::make('1', 'Text one')]),
             Select::make('conditional')->options([SelectOption::make(1, 'One'), SelectOption::make('1', 'Text one')])->disableOptionWhen(static fn (string $label): bool => $label === 'One'),
             Select::make('owner')
-                ->getSearchResultsUsing(static fn (): array => [])
+                ->searchable()->options(static fn (?string $search): array => [])
                 ->getOptionLabelsUsing(function (array $values) use (&$resolved): array {
                     $resolved++;
 
@@ -632,7 +784,7 @@ it('renders a server-searched select when the form state holds a value that cann
         Form::make('form')->fillUsing(static fn (): array => ['owner' => 7, 'callback' => static fn (): int => 1])->schema([
             Hidden::make('callback'),
             Select::make('owner')
-                ->getSearchResultsUsing(static fn (): array => [])
+                ->searchable()->options(static fn (?string $search): array => [])
                 ->getOptionLabelsUsing(static fn (): array => [SelectOption::make(7, 'Ada')]),
         ]),
     ])])->register();
@@ -654,7 +806,7 @@ it('looks up a bounded number of unique labels for a repeater item snapshot, whi
                 ])
                 ->schema([
                     Select::make('owners')->multiple()
-                        ->getSearchResultsUsing(static fn (): array => [])
+                        ->searchable()->options(static fn (?string $search): array => [])
                         ->getOptionLabelsUsing(function (array $values) use (&$lookups): array {
                             $lookups[] = $values;
 

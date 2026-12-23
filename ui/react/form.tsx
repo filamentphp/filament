@@ -239,6 +239,7 @@ interface FormContextValue {
         methodArguments: Record<string, unknown>,
         signal: AbortSignal,
         mode?: 'read' | 'isolated',
+        state?: Record<string, FormValue>,
     ) => Promise<MethodResponse>
     /**
      * Runs the writing method `method` of the component at the absolute key
@@ -1163,6 +1164,7 @@ export function Form({
                     methodArguments: Record<string, unknown>,
                     signal: AbortSignal,
                     mode: 'read' | 'isolated' = 'read',
+                    state = latestValues.current,
                 ) => {
                     if (detached)
                         return Promise.reject(
@@ -1176,7 +1178,7 @@ export function Form({
                             component: key,
                             method,
                             arguments: methodArguments,
-                            state: latestValues.current,
+                            state,
                         },
                         signal,
                         mode,

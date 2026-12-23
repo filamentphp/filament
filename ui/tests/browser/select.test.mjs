@@ -6,6 +6,7 @@ import { test } from 'node:test'
 import { chromium } from 'playwright'
 import { expect } from 'playwright/test'
 
+import { addTheme } from './fixtures/accessibility.mjs'
 import {
     modalButton,
     renderRepeater,
@@ -42,6 +43,7 @@ async function renderSelect(context, search, pathname = '/') {
     }
     await page.goto(`http://select.test${pathname}`)
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
+    if (pathname.startsWith('/pages')) await addTheme(page)
 
     return page
 }
@@ -152,6 +154,7 @@ test('editing a selected record refreshes a retained remote search even if its l
                 options: [],
                 optionLabels: { 0: 'Ada' },
                 searchesServer: true,
+                searchable: true,
                 searchDebounce: 0,
                 managesOptions: true,
             },
@@ -1155,7 +1158,538 @@ test('a `Select` keeps English plural rules for its English fallback on a non-En
     ).toHaveText('21 results')
 })
 
+for (const change of ['query', 'source']) {
+    test(`a late second page cannot extend a new ${change} or remove an existing choice`, async (context) => {
+        const release = Promise.withResolvers()
+        context.after(() => release.resolve())
+        const page = await renderSelect(
+            context,
+            async (route) => {
+                const { query, page: number } = route.request().postDataJSON()
+                if (number === 2) await release.promise
+
+                return route.fulfill({
+                    json: {
+                        options: [
+                            { value: query + number, label: query + number },
+                        ],
+                        hasMore: query === 'Old' && number === 1,
+                    },
+                })
+            },
+            '/pages',
+        )
+        const input = page.getByRole('combobox', {
+            name: 'Reviewers',
+            exact: true,
+        })
+        await input.click()
+        await page.getByRole('option', { name: 'Initial' }).click()
+        const next = page.waitForRequest(
+            (request) =>
+                request.url().endsWith('/search') &&
+                request.postDataJSON().page === 2,
+        )
+        await input.fill('Old')
+        await next
+        await expect(
+            page.getByRole('status').filter({ hasText: 'Searching...' }),
+        ).toBeVisible()
+        const cancelled = page.waitForEvent(
+            'requestfailed',
+            (request) =>
+                request.url().endsWith('/search') &&
+                request.postDataJSON().page === 2,
+        )
+        if (change === 'query') {
+            await input.fill('New')
+        } else {
+            // Simulate an external source change without moving focus out of the open picker.
+            await page
+                .getByRole('button', { name: 'Switch team' })
+                .dispatchEvent('click')
+        }
+        await cancelled
+        const expected = change === 'query' ? 'New1' : 'Team Old1'
+        await expect(page.getByRole('option')).toHaveText([expected])
+        release.resolve()
+        await page.clock.runFor(100)
+        await expect(page.getByRole('option')).toHaveText([expected])
+        await expect(
+            page.getByRole('button', { name: 'Remove Initial' }),
+        ).toBeVisible()
+    })
+}
+
+test('empty or repeated pages let users continue without requesting pages indefinitely', async (context) => {
+    const requests = []
+    const page = await renderSelect(
+        context,
+        (route) => {
+            const { page: number } = route.request().postDataJSON()
+            requests.push(number)
+            const label = [null, 'One', null, 'One', 'Two'][number - 1]
+            return route.fulfill({
+                json: {
+                    options: label ? [{ value: label, label }] : [],
+                    hasMore: number < 5,
+                },
+            })
+        },
+        '/pages',
+    )
+    const input = page.getByRole('combobox', { name: 'Reviewers', exact: true })
+    await input.click()
+    await input.fill('Example')
+    const proceed = page.getByRole('button', { name: 'Continue' })
+    await expect(proceed).toBeVisible()
+    assert.deepEqual(requests, [1])
+    await input.press('PageDown')
+    await expect(page.getByRole('option')).toHaveText(['One'])
+    await proceed.click()
+    await expect.poll(() => requests.length).toBe(4)
+    await proceed.click()
+    await expect(page.getByRole('option')).toHaveText(['One', 'Two'])
+    assert.deepEqual(requests, [1, 2, 3, 4, 5])
+})
+
+test('a full multiple select can still reach its chosen option on a later page', async (context) => {
+    const page = await renderSelect(
+        context,
+        (route) => {
+            const { page: number } = route.request().postDataJSON()
+            const options =
+                number === 1
+                    ? Array.from({ length: 30 }, (_, index) => ({
+                          value: String(index),
+                          label: `Other ${index}`,
+                      }))
+                    : [{ value: 'initial', label: 'Initial' }]
+            return route.fulfill({ json: { options, hasMore: number === 1 } })
+        },
+        '/pages',
+    )
+    const input = page.getByRole('combobox', { name: 'Reviewers', exact: true })
+    await input.click()
+    await page.getByRole('option', { name: 'Initial' }).click()
+    await input.fill('Example')
+    await expect(page.getByRole('option').first()).toHaveAttribute(
+        'aria-setsize',
+        '30',
+    )
+    await input.press('ArrowDown')
+    await expect(page.getByRole('option').first()).toHaveAttribute(
+        'aria-setsize',
+        '31',
+    )
+    await input.press('ArrowDown')
+    await expect(page.getByRole('option', { name: 'Initial' })).toBeInViewport()
+    await input.press('Enter')
+    await expect(page.getByLabel('Reviewers change')).toHaveText('[]')
+})
+
+async function changeMemberName(page) {
+    // Simulate another field changing without taking focus from the open list.
+    await page.getByLabel('Member name').evaluate((input) => {
+        Object.getOwnPropertyDescriptor(
+            HTMLInputElement.prototype,
+            'value',
+        ).set.call(input, 'B')
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+}
+
+test('changing a sibling invalidates a pending unpaginated search', async (context) => {
+    const pending = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    context.after(() => release.resolve())
+    const page = await renderRepeater(
+        context,
+        async (route) => {
+            const { state, arguments: args } = route.request().postDataJSON()
+            if (state.name === 'A') {
+                pending.resolve()
+                await release.promise
+            }
+            return route.fulfill({
+                json: {
+                    result: [
+                        {
+                            value: state.name,
+                            label: `${state.name} ${args.search}`,
+                        },
+                    ],
+                },
+            })
+        },
+        {
+            state: { name: 'A', project: null },
+            component: [
+                surfaceField('settings'),
+                {
+                    type: 'select',
+                    key: 'settings.project',
+                    props: {
+                        name: 'project',
+                        label: 'Project',
+                        searchable: true,
+                        searchesServer: true,
+                        searchDebounce: 0,
+                        options: [],
+                    },
+                },
+            ],
+        },
+    )
+    await page.getByRole('combobox', { name: 'Project', exact: true }).click()
+    await page.getByLabel('Search project').fill('Atlas')
+    await pending.promise
+    const cancelled = page.waitForEvent(
+        'requestfailed',
+        (request) => request.method() === 'POST',
+    )
+    await changeMemberName(page)
+    await cancelled
+    release.resolve()
+    await expect(page.getByRole('option')).toHaveText(['B Atlas'])
+})
+
+test('a form keeps the current page while choosing adjacent records, but reloads when another field changes', async (context) => {
+    const requests = []
+    const page = await renderRepeater(
+        context,
+        (route) => {
+            const { arguments: args, state } = route.request().postDataJSON()
+            requests.push([state.name, args.search, args.page, state.projects])
+            const options = Array.from({ length: 30 }, (_, index) => {
+                const value = `${state.name}-${args.page}-${index}`
+                return { value, label: value }
+            })
+            return route.fulfill({
+                json: { result: { options, hasMore: args.page < 3 } },
+            })
+        },
+        {
+            state: { name: 'A', projects: [] },
+            component: [
+                surfaceField('settings'),
+                {
+                    type: 'select',
+                    key: 'settings.projects',
+                    props: {
+                        name: 'projects',
+                        label: 'Projects',
+                        multiple: true,
+                        searchesServer: true,
+                        searchesPages: true,
+                        options: [],
+                    },
+                },
+            ],
+        },
+    )
+    await page.getByRole('combobox', { name: 'Projects', exact: true }).click()
+    const list = page.getByRole('listbox')
+    await expect(list.getByRole('option').first()).toHaveAttribute(
+        'aria-setsize',
+        '30',
+    )
+    await page.keyboard.press('End')
+    await expect(
+        list.getByRole('option', { name: 'A-2-0', exact: true }),
+    ).toBeAttached()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    for (const label of ['A-2-0', 'A-2-1']) {
+        await expect(
+            page.getByRole('button', { name: `Remove ${label}` }),
+        ).toBeVisible()
+    }
+    await page.keyboard.press('End')
+    await expect(list.getByRole('option').first()).toHaveAttribute(
+        'aria-setsize',
+        '90',
+    )
+    await changeMemberName(page)
+    await expect(list.getByRole('option').first()).toHaveText('B-1-0')
+    assert.deepEqual(requests, [
+        ['A', null, 1, []],
+        ['A', null, 2, []],
+        ['A', null, 3, []],
+        ['B', null, 1, ['A-2-0', 'A-2-1']],
+    ])
+})
+
+test('a non-searchable options callback keeps every choice in an ordinary list', async (context) => {
+    const page = await renderSelect(
+        context,
+        (route) =>
+            route.fulfill({
+                json: Array.from({ length: 51 }, (_, index) => ({
+                    value: String(index),
+                    label: `Project ${index + 1}`,
+                })),
+            }),
+        '/pages?browse',
+    )
+    const owner = page.getByRole('combobox', { name: 'Owner', exact: true })
+    await owner.click()
+    await expect(page.getByRole('option').first()).toHaveAttribute(
+        'aria-setsize',
+        '51',
+    )
+    await page.keyboard.press('End')
+    await expect(
+        page.getByRole('option', { name: 'Project 51' }),
+    ).toBeInViewport()
+    await page.keyboard.press('Enter')
+    await expect(owner).toHaveText('Project 51')
+})
+
 for (const multiple of [false, true]) {
+    test(`a ${multiple ? 'multiple' : 'single'} select browses later pages without a search input`, async (context) => {
+        const requests = []
+        const page = await renderSelect(
+            context,
+            (route) => {
+                const { query, page: number } = route.request().postDataJSON()
+                requests.push([query, number])
+                const options = Array.from({ length: 30 }, (_, index) => ({
+                    value: `${number}-${index}`,
+                    label: `Choice ${number}-${index}`,
+                }))
+                return route.fulfill({
+                    json: { options, hasMore: number === 1 },
+                })
+            },
+            '/pages?browse',
+        )
+        const control = page.getByRole('combobox', {
+            name: multiple ? 'Reviewers' : 'Owner',
+            exact: true,
+        })
+        await expect(control).toBeVisible()
+        assert.deepEqual(requests, [])
+        await control.click()
+        await expect(page.getByPlaceholder('Search…')).toHaveCount(0)
+        const list = page.getByRole('listbox')
+        await expect(list.getByRole('option').first()).toHaveAttribute(
+            'aria-setsize',
+            '30',
+        )
+        const choice = list.getByRole('option', {
+            name: 'Choice 2-0',
+            exact: true,
+        })
+        if (multiple) {
+            await list.evaluate((element) => {
+                element.scrollTop = element.scrollHeight
+            })
+            await choice.click()
+        } else {
+            await page.keyboard.press('End')
+            await expect(choice).toBeAttached()
+            await page.keyboard.press('ArrowDown')
+            await expect(choice).toBeInViewport()
+            await page.keyboard.press('Enter')
+        }
+        await expect(
+            page.getByLabel(multiple ? 'Reviewers change' : 'Owner change'),
+        ).toHaveText(multiple ? '["2-0"]' : '"2-0"')
+        assert.deepEqual(requests, [
+            [null, 1],
+            [null, 2],
+        ])
+    })
+
+    test(`a paginated ${multiple ? 'multiple' : 'single'} select can navigate past disabled pages`, async (context) => {
+        const page = await renderSelect(
+            context,
+            (route) => {
+                const { page: number } = route.request().postDataJSON()
+                const options = Array.from({ length: 30 }, (_, index) => ({
+                    value: `${number}-${index}`,
+                    label: `Choice ${number}-${index}`,
+                    disabled: number === 1 || index > 0,
+                }))
+                return route.fulfill({ json: { options, hasMore: number < 3 } })
+            },
+            '/pages',
+        )
+        const control = page.getByRole('combobox', {
+            name: multiple ? 'Reviewers' : 'Owner',
+            exact: true,
+        })
+        await control.click()
+        const input = multiple
+            ? control
+            : page.getByLabel('Search owner', { exact: true })
+        await input.fill('Choice')
+        const first = page.getByRole('option').first()
+        await expect(first).toHaveAttribute('aria-setsize', '30')
+        await input.press('ArrowDown')
+        await expect(first).toHaveAttribute('aria-setsize', '60')
+        // The single select highlights the first enabled match automatically.
+        if (multiple) await page.keyboard.press('ArrowDown')
+        await expect(
+            page.getByRole('option', { name: 'Choice 2-0' }),
+        ).toBeInViewport()
+        await page.keyboard.press('ArrowDown')
+        await expect(first).toHaveAttribute('aria-setsize', '90')
+        await page.keyboard.press('ArrowDown')
+        await expect(
+            page.getByRole('option', { name: 'Choice 3-0' }),
+        ).toBeInViewport()
+    })
+
+    test(`a paginated ${multiple ? 'multiple' : 'single'} select loads more by keyboard and scroll and only renders nearby choices`, async (context) => {
+        const requests = []
+        const page = await renderSelect(
+            context,
+            (route) => {
+                const { page: number } = route.request().postDataJSON()
+                requests.push(number)
+                const options = Array.from({ length: 50 }, (_, index) => {
+                    const value = String((number - 1) * 50 + index + 1)
+                    return { value, label: `Project ${value}` }
+                })
+                return route.fulfill({
+                    json: {
+                        options: [{ label: 'Projects', options }],
+                        hasMore: number < 3,
+                    },
+                })
+            },
+            '/pages',
+        )
+        const control = page.getByRole('combobox', {
+            name: multiple ? 'Reviewers' : 'Owner',
+            exact: true,
+        })
+        await control.click()
+        const input = multiple
+            ? control
+            : page.getByLabel('Search owner', { exact: true })
+        await input.fill('Project')
+        const list = page.getByRole('listbox')
+        const options = list.getByRole('option')
+        await expect(options.first()).toHaveAttribute('aria-setsize', '50')
+        assert.ok((await options.count()) < 25)
+        for (let index = 0; index < 48; index++) {
+            await page.keyboard.press('ArrowDown')
+        }
+        await expect(options.first()).toHaveAttribute('aria-setsize', '100')
+        for (let index = 0; index < 3; index++) {
+            await page.keyboard.press('ArrowDown')
+        }
+        await expect(
+            list.getByRole('option', { name: 'Project 51' }),
+        ).toBeInViewport()
+        await list.evaluate((element) => {
+            element.scrollTop = element.scrollHeight
+        })
+        await expect(options.first()).toHaveAttribute('aria-setsize', '150')
+        await expect(
+            list.getByRole('option', { name: 'Project 100' }),
+        ).toBeInViewport()
+        await list.evaluate((element) => {
+            element.scrollTop = element.scrollHeight
+        })
+        const last = list.getByRole('option', { name: 'Project 150' })
+        await expect(last).toHaveAttribute('aria-posinset', '150')
+        await expect(last).toBeInViewport()
+        assert.ok((await options.count()) < 25)
+        await last.click()
+        await expect(
+            page.getByLabel(multiple ? 'Reviewers change' : 'Owner change'),
+        ).toHaveText(multiple ? '["150"]' : '"150"')
+        assert.deepEqual(requests, [1, 2, 3])
+    })
+
+    test(`paginated ${multiple ? 'multiple' : 'single'} search retries the same page and resets on edits`, async (context) => {
+        const requests = []
+        const page = await renderSelect(
+            context,
+            (route) => {
+                const { query, page: number } = route.request().postDataJSON()
+                requests.push([query, number])
+                if (requests.length === 2 || requests.length === 4) {
+                    return route.fulfill({ status: 503 })
+                }
+
+                return route.fulfill({
+                    json: {
+                        options: [
+                            {
+                                label: 'People',
+                                options: [
+                                    {
+                                        value: `${query}${number}`,
+                                        label: `${query} ${number}`,
+                                    },
+                                ],
+                            },
+                        ],
+                        hasMore: number === 1,
+                    },
+                })
+            },
+            '/pages',
+        )
+        const control = page.getByRole('combobox', {
+            name: multiple ? 'Reviewers' : 'Owner',
+            exact: true,
+        })
+        await control.click()
+        const input = multiple
+            ? control
+            : page.getByLabel('Search owner', { exact: true })
+        const options = page.getByRole('option')
+        const retry = page.getByRole('button', { name: 'Retry' })
+        await input.fill('Ada')
+        // A short page should fill the popup even when there's no scrollbar yet.
+        await expect(retry).toBeVisible()
+        await expect(
+            page
+                .getByRole('status')
+                .filter({ hasText: 'Press Page Down to retry.' }),
+        ).toBeVisible()
+        await expect(options).toHaveText(['Ada 1'])
+        await retry.click()
+        await expect(input).toBeFocused()
+        await expect(options).toHaveText(['Ada 1', 'Ada 2'])
+        const announcement = page
+            .getByRole('status')
+            .filter({ hasText: 'End of results.' })
+        await expect(announcement).toHaveText('2 results. End of results.')
+        await expect(announcement).toHaveCSS('position', 'absolute')
+        await expect(announcement).toHaveCSS('width', '1px')
+        await input.fill('Ben')
+        await expect(retry).toBeVisible()
+        await expect(options).toHaveCount(0)
+        await input.press('PageDown')
+        await expect(options).toHaveText(['Ben 1', 'Ben 2'])
+        if (multiple) {
+            await options.last().click()
+            await expect(input).toHaveValue('')
+            await expect(
+                page.getByRole('button', { name: 'Remove Ben 2' }),
+            ).toBeVisible()
+        }
+        await input.fill('')
+        await expect(options).toHaveText(['Initial'])
+        assert.deepEqual(requests, [
+            ['Ada', 1],
+            ['Ada', 2],
+            ['Ada', 2],
+            ['Ben', 1],
+            ['Ben', 1],
+            ['Ben', 2],
+        ])
+    })
+
     test(`a remote ${multiple ? 'multiple' : 'single'} \`Select\` remembers chosen labels across searches`, async (context) => {
         const page = await renderSelect(
             context,
@@ -1249,6 +1783,7 @@ for (const multiple of [false, true]) {
                               : [],
                 })
             })
+            await addTheme(page)
             const control = page.getByRole('combobox', {
                 name: multiple ? 'Reviewers' : 'Owner',
                 exact: true,
@@ -1266,6 +1801,7 @@ for (const multiple of [false, true]) {
             await expect(page.getByRole('option')).toHaveCount(2)
             await expect(status).toHaveText('2 results')
             await expect(status).toHaveAttribute('aria-live', 'polite')
+            await expect(status).toHaveCSS('width', '1px')
             await expect(input).toBeFocused()
 
             await input.fill('one')
@@ -1292,9 +1828,9 @@ for (const multiple of [false, true]) {
             await input.fill('fail')
             await page.clock.runFor(350)
             await expect(
-                page
-                    .getByRole('status')
-                    .filter({ hasText: 'The search failed. Try again.' }),
+                page.getByRole('status').filter({
+                    hasText: 'The search failed. Press Page Down to retry.',
+                }),
             ).toBeVisible()
             await expect(status).toHaveCount(0)
         },
@@ -1362,7 +1898,9 @@ for (const multiple of [false, true]) {
             await input.fill('fail')
             await page.clock.runFor(350)
             await expect(
-                status.filter({ hasText: 'The search failed. Try again.' }),
+                status.filter({
+                    hasText: 'The search failed. Press Page Down to retry.',
+                }),
             ).toBeVisible()
         },
     )
@@ -1396,7 +1934,7 @@ for (const multiple of [false, true]) {
 
             if (query === 'fail') {
                 await expect(
-                    page.getByText('The search failed. Try again.'),
+                    page.getByRole('button', { name: 'Retry' }),
                 ).toBeVisible()
             } else if (query === 'missing') {
                 await expect(
@@ -1415,7 +1953,7 @@ for (const multiple of [false, true]) {
             await expect(page.getByText('Start typing to search')).toBeVisible()
             await expect(page.getByRole('option')).toHaveCount(0)
             await expect(
-                page.getByText('The search failed. Try again.'),
+                page.getByRole('button', { name: 'Retry' }),
             ).toHaveCount(0)
         }
 

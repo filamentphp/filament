@@ -31,7 +31,11 @@ export function useComponentMethod(key: string) {
     return useComponentTransport(key, false)
 }
 
-export function useComponentTransport(key: string, lazyLoaded: boolean) {
+export function useComponentTransport(
+    key: string,
+    lazyLoaded: boolean,
+    readState?: Record<string, FormValue>,
+) {
     const methodsUrl = useContext(MethodsUrlContext)
     const embed = useContext(EmbeddedSchemaContext)
     const form = useContext(FormContext)
@@ -49,7 +53,14 @@ export function useComponentTransport(key: string, lazyLoaded: boolean) {
             signal: AbortSignal,
         ) => {
             if (form) {
-                return form.call(key, method, methodArguments, signal, mode)
+                return form.call(
+                    key,
+                    method,
+                    methodArguments,
+                    signal,
+                    mode,
+                    readState,
+                )
             }
 
             return (

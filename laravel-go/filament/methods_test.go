@@ -108,8 +108,8 @@ func TestAMethodNeedsAComponentAtItsAbsoluteKeyThatHasIt(t *testing.T) {
 		"an unknown form method":       {"component": "form", "method": "nope"},
 		// Only a select that searches the server has a search method, and
 		// options render with the form instead.
-		"a search without GetSearchResultsUsing": {"component": "form.city", "method": "search", "arguments": map[string]any{"search": "x"}},
-		"options":                                {"component": "form.city", "method": "options"},
+		"a search without remote options": {"component": "form.city", "method": "search", "arguments": map[string]any{"search": "x"}},
+		"options":                         {"component": "form.city", "method": "options"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client.PostJSON(methodsURL, body).AssertNotFound()
@@ -587,7 +587,11 @@ func TestAfterStateUpdatedRunsTheHooksOfTheChangesItSendsAndOtherMethodsOnlyRead
 		forms.NewTextInput("locked").Disabled(true).AfterStateUpdated(panics),
 		forms.NewTextInput("secret").Hidden(true).AfterStateUpdated(panics),
 		forms.NewSelect("owner").
-			GetSearchResultsUsing(func(ctx *filament.Context, _ string) ([]forms.SelectOption, error) {
+			Searchable(true).
+			Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+				if search == nil {
+					return nil, nil
+				}
 				path := ctx.State.String("path")
 				// Dropped: a method only reads.
 				ctx.State.Set("title", "changed")

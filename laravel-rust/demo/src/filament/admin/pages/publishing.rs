@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use filament::actions::Action;
 use filament::expression::{state, when};
-use filament::forms::{Form, Select, SelectOption, TextInput};
+use filament::forms::{Form, Select, SelectOption, SelectOptions, TextInput};
 use filament::schemas::Section;
 use filament::{Context, HtmlString, Page};
 use serde::Deserialize;
@@ -100,14 +100,18 @@ fn reviewer() -> Select {
     Select::new("reviewer")
         .placeholder("Search for a reviewer")
         .loading_placeholder("Loading reviewers…")
-        .get_search_results_using(|context, search| async move {
+        .searchable(true)
+        .options(SelectOptions::remote(|context, search| async move {
+            let Some(search) = search else {
+                return Ok(Vec::new());
+            };
             let search = search.to_lowercase();
             Ok(reviewers(&context)?
                 .into_iter()
                 .filter(|(_, name)| name.to_lowercase().contains(&search))
                 .map(SelectOption::from)
                 .collect())
-        })
+        }))
         .get_option_labels_using(|context, values| async move {
             Ok(reviewers(&context)?
                 .into_iter()

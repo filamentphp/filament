@@ -25,7 +25,7 @@ Each pair is an option's value and label. For [option groups](#grouping-options)
 
 ## Enabling the JavaScript select
 
-By default, a single select uses the browser's native control. Use `Native(false)` to use the JavaScript select instead. Searching, multiple selection and HTML option labels enable it automatically.
+By default, a single select uses the browser's native control. Use `Native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection and HTML option labels enable it automatically.
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -87,9 +87,9 @@ forms.NewSelect("currency").
 
 ### Returning custom search results
 
-If you have lots of options and want to populate them from a database search, use `GetSearchResultsUsing()` and `GetOptionLabelsUsing()` instead of `Options()`. Both are required, and together they make the select searchable.
+To search a database instead of filtering options in the browser, use `Searchable(true)` and accept `search *string` in your `Options()` callback. Filament passes `nil` when rendering the initial options and the user's search text when searching.
 
-`GetSearchResultsUsing()` receives the user's `search` and returns matching options. `GetOptionLabelsUsing()` receives the chosen `values` as a slice of strings and returns their options, for a single select as well as a multiple one:
+You must also use `GetOptionLabelsUsing()` to label and validate the chosen options. It receives the chosen `values` as a slice of strings, for a single select as well as a multiple one:
 
 ```go
 import (
@@ -113,9 +113,14 @@ func userOptions(users []models.User) []forms.SelectOption {
 }
 
 forms.NewSelect("author_id").
-	GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
+	Searchable(true).
+	Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+		if search == nil {
+			return nil, nil
+		}
+
 		users, err := model.Query[models.User]().
-			Where("name", "like", "%"+search+"%").
+			Where("name", "like", "%"+*search+"%").
 			Limit(50).
 			Get(ctx)
 
@@ -130,11 +135,75 @@ forms.NewSelect("author_id").
 	})
 ```
 
-<DynamicSetting language="go" methods="GetSearchResultsUsing() GetOptionLabelsUsing()" expressions="none" />
+<DynamicSetting language="go" methods="Options() GetOptionLabelsUsing()" expressions="none" />
 
 Filament rejects a submitted value whose option `GetOptionLabelsUsing()` doesn't return, so return only the options the user may choose. It may return options that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
-To show a list before the user types, such as the newest records, also pass `Options()`. Search results replace it while the search input has text.
+This example waits until the user searches before querying the database. To show a list before the user types, return options such as the newest records when `search` is `nil`.
+
+### Paginating options
+
+To load options on demand as users scroll or move through the list with the arrow keys, accept `page` and `perPage` in your `Options()` callback and return a `forms.SelectOptionPage`. Pages start at `1`, with [50 options per page](#limiting-the-number-of-options) by default.
+
+Pagination works without `Searchable(true)`. To let users search as well, add `Searchable(true)`. The `search` argument is `nil` while users browse without searching:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/model"
+	"go.laravel.com/pagination"
+
+	"app/models"
+)
+
+func authorOptions(authors []models.User) []forms.SelectOption {
+	options := make([]forms.SelectOption, 0, len(authors))
+	for _, author := range authors {
+		options = append(options, forms.NewSelectOption(author.ID, author.Name))
+	}
+
+	return options
+}
+
+forms.NewSelect("author_id").
+	Searchable(true).
+	OptionsLimit(25).
+	Options(func(ctx *filament.Context, search *string, page, perPage int) (forms.SelectOptionPage, error) {
+		query := model.Query[models.User]().WhereEq("is_active", true)
+		if search != nil {
+			query = query.Where("name", "like", "%"+*search+"%")
+		}
+
+		authors, err := query.
+			OrderBy("name").
+			OrderBy("id").
+			SimplePaginate(ctx, pagination.Page{Number: page, Size: perPage})
+		if err != nil {
+			return forms.SelectOptionPage{}, err
+		}
+
+		return forms.SelectOptionPage{Options: authorOptions(authors.Items()), HasMore: authors.HasMorePages()}, nil
+	}).
+	GetOptionLabelsUsing(func(ctx *filament.Context, values []string) ([]forms.SelectOption, error) {
+		authors, err := model.Query[models.User]().
+			WhereEq("is_active", true).
+			WhereIn("id", values).
+			Get(ctx)
+
+		return authorOptions(authors), err
+	})
+```
+
+<DynamicSetting language="go" methods="Options() GetOptionLabelsUsing()" expressions="none" />
+
+Use a stable order, such as `name` followed by `id` when names can repeat. Use `SimplePaginate()` to avoid counting all matches.
+
+Return at most `perPage` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
+
+`GetOptionLabelsUsing()` is still required. Look up all chosen values in one query with the same eligibility restrictions, regardless of the current search or page.
+
+The last call to `Options()` replaces the previous options. When switching from remote options to local options, call `WithoutOptionLabelsUsing()` to remove the label callback.
 
 ### Setting a custom no search results message
 
@@ -173,7 +242,7 @@ forms.NewSelect("author_id").
 
 ### Setting a custom searching message
 
-You may change the message shown while search results load, using the `SearchingMessage()` method:
+You may change the message shown while options load during browsing or searching, using the `SearchingMessage()` method:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -197,7 +266,8 @@ import (
 )
 
 forms.NewSelect("author_id").
-	GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
+	Searchable(true).
+	Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
 		return nil, nil
 	}).
 	GetOptionLabelsUsing(func(ctx *filament.Context, values []string) ([]forms.SelectOption, error) {
@@ -337,7 +407,7 @@ forms.NewSelect("status").
 	})
 ```
 
-Groups work the same way in an [expression](#changing-the-options-in-the-browser) and in the results of [`GetSearchResultsUsing()`](#returning-custom-search-results). Groups cannot contain groups.
+Groups work the same way in an [expression](#changing-the-options-in-the-browser) and in [custom search results](#returning-custom-search-results). Groups cannot contain groups.
 
 ## Changing the options based on other fields
 
@@ -702,7 +772,7 @@ forms.NewSelect("category_id").
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `OptionsLimit()` method. The default is 50. For [paginated options](#paginating-options), this limit applies to each page:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"

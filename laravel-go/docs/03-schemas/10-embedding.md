@@ -87,9 +87,14 @@ var directory = filament.NewSchema(
 		Schema([]filament.Component{
 			forms.NewTextInput("country"),
 			forms.NewSelect("city").
-				GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
+				Searchable(true).
+				Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+					if search == nil {
+						return nil, nil
+					}
+
 					city, ok := cities[ctx.String("country")]
-					if ok && strings.Contains(strings.ToLower(city.Label), strings.ToLower(search)) {
+					if ok && strings.Contains(strings.ToLower(city.Label), strings.ToLower(*search)) {
 						return []forms.SelectOption{city}, nil
 					}
 

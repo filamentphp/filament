@@ -77,7 +77,7 @@ func TestEmbeddedStandaloneSchemaUsesTheApplicationsRouteMiddleware(t *testing.T
 				Inputs(map[string][]validation.Rule{"team": {rule.In("north", "south")}}).
 				Register(route.Middleware(auth.Session[panelUser]{}, auth.Authenticate{}))
 		}},
-	})
+	}, laraveltest.Env(map[string]string{"DATABASE_URL": ""}))
 	const path = "/_schemas/directory"
 	client.GetJSON(path).AssertUnauthorized()
 	client.PostJSON(path, call("summary", "team", nil, nil)).AssertUnauthorized()
@@ -143,8 +143,12 @@ func TestEmbeddedSchemasReauthorizeTheParentForMethodsFormSearchesAndLazyLoads(t
 		schemas.NewText(name).Key("report").LazyLoaded(true),
 		forms.NewForm("filters").SubmitAction(false).Schema([]filament.Component{
 			forms.NewTextInput("country"),
-			forms.NewSelect("owner").GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
-				return []forms.SelectOption{forms.NewSelectOption("1", search+" in "+ctx.String("country"))}, nil
+			forms.NewSelect("owner").Searchable(true).Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+				if search == nil {
+					return nil, nil
+				}
+
+				return []forms.SelectOption{forms.NewSelectOption("1", *search+" in "+ctx.String("country"))}, nil
 			}).GetOptionLabelsUsing(resolveOptions),
 		}),
 	).Name("directory").Inputs(map[string][]validation.Rule{"team": {rule.Required}}).Subject(parent)

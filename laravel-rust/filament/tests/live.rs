@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use filament::Context;
 use filament::expression::{state, when};
-use filament::forms::{Form, InputType, Select, SelectOption, TextInput};
+use filament::forms::{Form, InputType, Select, SelectOption, SelectOptions, TextInput};
 use filament::props::{Prop, Props};
 use filament::schemas::{CustomComponent, Section, Text};
 use laravel::testing::prelude::*;
@@ -659,12 +659,16 @@ async fn a_field_disabled_by_another_disabled_field_keeps_its_value() {
                     .disabled(true),
                 TextInput::new("price").disabled(unpaid),
                 Select::new("owner")
-                    .get_search_results_using(|context: Context, _: String| async move {
+                    .searchable(true)
+                    .options(SelectOptions::remote(|context, search| async move {
+                        if search.is_none() {
+                            return Ok(Vec::new());
+                        }
                         Ok(vec![SelectOption::new(
                             "1",
                             context.state().get_string("price").unwrap_or_default(),
                         )])
-                    })
+                    }))
                     .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
             )),
     );

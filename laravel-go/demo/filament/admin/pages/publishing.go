@@ -69,11 +69,16 @@ func reviewerSelect() *forms.Select {
 	return forms.NewSelect("reviewer").
 		Placeholder("Search for a reviewer").
 		LoadingPlaceholder("Loading reviewers…").
-		GetSearchResultsUsing(func(ctx *filament.Context, search string) ([]forms.SelectOption, error) {
+		Searchable(true).
+		Options(func(ctx *filament.Context, search *string) ([]forms.SelectOption, error) {
+			if search == nil {
+				return nil, nil
+			}
+
 			people := reviewers(ctx)
 			var matches []forms.SelectOption
 			for _, value := range slices.Sorted(maps.Keys(people)) {
-				if strings.Contains(strings.ToLower(people[value]), strings.ToLower(search)) {
+				if strings.Contains(strings.ToLower(people[value]), strings.ToLower(*search)) {
 					matches = append(matches, forms.NewSelectOption(value, people[value]))
 				}
 			}

@@ -6205,7 +6205,11 @@
                 },
                 "searchesServer": {
                     "type": "boolean",
-                    "description": "Whether typing searches the server instead of filtering `options`."
+                    "description": "Whether a server method supplies options instead of local filtering."
+                },
+                "searchesPages": {
+                    "type": "boolean",
+                    "description": "Whether `optionsPage` loads options on open and on search, with null for browsing."
                 },
                 "options": {
                     "type": "array",
@@ -6234,7 +6238,7 @@
                 },
                 "optionsLimit": {
                     "$ref": "#/definitions/SelectOptionsLimit",
-                    "description": "The most matching options the list shows while the user can filter it. Chosen values keep their labels."
+                    "description": "The most matching options the list shows while the user can filter it, per page for paginated searches. Chosen values keep their labels."
                 },
                 "searchLabels": {
                     "type": "boolean",

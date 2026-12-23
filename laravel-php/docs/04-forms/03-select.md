@@ -23,7 +23,7 @@ The form submits the chosen value as a string, or `null` when nothing is chosen.
 
 ## Enabling the JavaScript select
 
-By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, multiple selection and HTML option labels enable it automatically.
+By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection and HTML option labels enable it automatically.
 
 ```php
 use Filament\Forms\Components\Select;
@@ -80,17 +80,19 @@ Select::make('currency')
 
 ### Returning custom search results
 
-If you have lots of options and want to populate them from a database search, use `getSearchResultsUsing()` and `getOptionLabelsUsing()` instead of `options()`. Both are required, and together they make the select searchable.
+To search a database instead of filtering options in the browser, use `searchable()` and accept `?string $search` in your `options()` callback. Filament passes `null` when rendering the initial options and the user's search text when searching.
 
-`getSearchResultsUsing()` receives the user's `$search` and returns matching options. `getOptionLabelsUsing()` receives the chosen `$values` as a list of strings and returns their labels, for a single select as well as a multiple one:
+You must also use `getOptionLabelsUsing()` to look up the chosen options. It receives the chosen `$values` as a list of strings, for a single select as well as a multiple one:
 
 ```php
 use App\Models\User;
 use Filament\Forms\Components\Select;
 
 Select::make('author_id')
-    ->getSearchResultsUsing(fn (string $search): array => User::query()
-        ->where('name', 'like', "%{$search}%")
+    ->searchable()
+    ->options(fn (?string $search): array => User::query()
+        ->when($search !== null, fn ($query) => $query->where('name', 'like', "%{$search}%"))
+        ->latest()
         ->limit(50)
         ->pluck('name', 'id')
         ->all())
@@ -100,11 +102,50 @@ Select::make('author_id')
         ->all());
 ```
 
-<DynamicSetting language="php" methods="getSearchResultsUsing() getOptionLabelsUsing()" expressions="none" />
+<DynamicSetting language="php" methods="options() getOptionLabelsUsing()" expressions="none" />
 
 Filament rejects a submitted value whose label `getOptionLabelsUsing()` doesn't return, so return only the options the user may choose. It may return `SelectOption` instances that are [disabled](#disabling-specific-options). Apply the same authorization to both queries. A select that searches the server accepts at most 100 values.
 
-To show a list before the user types, such as the newest records, also pass `options()`. Search results replace it while the search input has text.
+This example shows the newest users before the user types. To wait until the user searches before querying the database, return `[]` when `$search` is `null`.
+
+### Paginating options
+
+Accept `int $page` or `int $perPage` in your `options()` callback to load the first page when the select opens and more options as users scroll or move through the list with the arrow keys. Pages start at `1`, and [`optionsLimit()`](#limiting-the-number-of-options) sets the page size (50 by default).
+
+Pagination works without `searchable()`. To let users search as well, add `searchable()` and accept `?string $search`. It is `null` while users browse without searching:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+use Filament\Forms\SelectOption;
+use Illuminate\Contracts\Pagination\Paginator;
+
+Select::make('author_id')
+    ->searchable()
+    ->optionsLimit(25)
+    ->options(fn (?string $search, int $page, int $perPage): Paginator => User::query()
+        ->where('is_active', true)
+        ->when($search !== null, fn ($query) => $query->where('name', 'like', "%{$search}%"))
+        ->orderBy('name')
+        ->orderBy('id')
+        ->simplePaginate($perPage, page: $page)
+        ->through(fn (User $user): SelectOption => SelectOption::make($user->getKey(), $user->name)))
+    ->getOptionLabelsUsing(fn (array $values): array => User::query()
+        ->where('is_active', true)
+        ->whereKey($values)
+        ->pluck('name', 'id')
+        ->all());
+```
+
+<DynamicSetting language="php" methods="options() getOptionLabelsUsing()" expressions="none" />
+
+Use a stable order, such as `name` followed by `id` when names can repeat. Use `simplePaginate()` to avoid counting all matches.
+
+Instead of a paginator, you may return `Filament\Forms\SelectOptionPage::make($options, hasMore: $hasMore)`. Return at most `$perPage` options. [Group headings](#grouping-options) don't count towards the limit, and a group may span pages.
+
+`getOptionLabelsUsing()` is still required. Look up all chosen values in one query with the same eligibility restrictions, regardless of the current search or page.
+
+The last call to `options()` replaces the previous one. When switching back to local options, clear the label callback with `getOptionLabelsUsing(null)`.
 
 ### Setting a custom no search results message
 
@@ -143,7 +184,7 @@ Select::make('author_id')
 
 ### Setting a custom searching message
 
-You may change the message shown while search results load, using the `searchingMessage()` method:
+You may change the message shown while options load during browsing or searching, using the `searchingMessage()` method:
 
 ```php
 use Filament\Forms\Components\Select;
@@ -162,7 +203,8 @@ By default, Filament waits 1000 milliseconds (1 second) after the user stops typ
 use Filament\Forms\Components\Select;
 
 Select::make('author_id')
-    ->getSearchResultsUsing(fn (string $search): array => [/* ... */])
+    ->searchable()
+    ->options(fn (?string $search): array => [/* ... */])
     ->getOptionLabelsUsing(fn (array $values): array => [/* ... */])
     ->searchDebounce(500);
 ```
@@ -602,7 +644,7 @@ Select::make('category_id')
 
 ## Limiting the number of options
 
-You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50:
+You can limit the number of options that are displayed in a searchable select or multi-select using the `optionsLimit()` method. The default is 50. For [paginated options](#paginating-options), this limit applies to each page:
 
 ```php
 use Filament\Forms\Components\Select;

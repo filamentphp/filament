@@ -1212,8 +1212,10 @@ export interface SelectFieldProps extends FieldProps, AffixProps {
     multiple: boolean
     /** Whether the user can filter the options by typing. */
     searchable: boolean
-    /** Whether typing searches the server instead of filtering `options`. */
+    /** Whether a server method supplies options instead of local filtering. */
     searchesServer: boolean
+    /** Whether `optionsPage` loads options on open and on search, with null for browsing. */
+    searchesPages?: boolean
     /** The full local list, or the initial options shown while a server search is empty. */
     options: (SelectOption | SelectOptionGroup)[]
     /** Labels of chosen values, using the ID itself for unresolved remote choices. */
@@ -1222,7 +1224,7 @@ export interface SelectFieldProps extends FieldProps, AffixProps {
     searchDebounce: SelectSearchDebounce
     /**
      * The most matching options the list shows while the user can filter
-     * it. Chosen values keep their labels.
+     * it, per page for paginated searches. Chosen values keep their labels.
      */
     optionsLimit: SelectOptionsLimit
     /** Whether filtering `options` matches their labels, ignoring case and accents. */
