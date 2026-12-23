@@ -13,7 +13,7 @@ This guide installs Filament into an existing [Laravel Go](https://laravel.com/g
 
 Filament for Laravel Go needs:
 
-- Laravel Go 0.4
+- Laravel Go 0.5
 - Go 1.27+
 - An Inertia 3 frontend with React 19 and TypeScript, using `@inertiajs/react` 3.8+
 - Node.js 22+

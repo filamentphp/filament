@@ -454,6 +454,21 @@ func TestEmailConfirmationUsesTheMappedKeyAndPreservesUnrelatedUniqueViolations(
 	client.AssertDatabaseHas("profile_members", db.Values{"email": "asha@example.com", "email_verified": false})
 }
 
+func TestEmailChangeLinksShareOneLimitPerAccountAndNetwork(t *testing.T) {
+	client := registeredProfileMember(t, true)
+	emails := mailtest.New(client)
+	verify, block := requestEmailChange(t, client, emails, "staff", "jo@example.com")
+	for _, link := range []string{verify, block, verify, block, verify, block} {
+		client.Get(link).AssertRedirect("/staff/profile")
+	}
+	client.Get(verify).AssertTooManyRequests()
+	other := profileMember{Name: "Ben", Email: new("ben@example.com")}
+	if err := model.Create(client.Context(), &other); err != nil {
+		t.Fatal(err)
+	}
+	client.ActingAs(&other).Get(verify).AssertForbidden()
+}
+
 func TestProfileDirectChangesSupersedePendingRequestsAcrossPanelsOnlyWhenTheAddressChanges(t *testing.T) {
 	client := newClient(t,
 		loginPanel("staff").CanAccessPanel(true).Profile().EmailChangeVerification(true),

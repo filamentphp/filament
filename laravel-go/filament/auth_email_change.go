@@ -35,7 +35,7 @@ type EmailChangeVerified[U any] struct {
 type VerifyEmailChange struct{ URL string }
 
 // Build renders the confirmation link as plain text.
-func (m VerifyEmailChange) Build() mail.Message {
+func (m VerifyEmailChange) Build(context.Context) mail.Message {
 	return mail.Message{Subject: "Confirm your new email address", Text: "Confirm your email address change within 60 minutes:\n\n" + m.URL}
 }
 
@@ -43,7 +43,7 @@ func (m VerifyEmailChange) Build() mail.Message {
 type NoticeOfEmailChangeRequest struct{ NewEmail, URL string }
 
 // Build renders the proposed address and cancellation link as plain text.
-func (m NoticeOfEmailChangeRequest) Build() mail.Message {
+func (m NoticeOfEmailChangeRequest) Build(context.Context) mail.Message {
 	return mail.Message{Subject: "Email address change requested", Text: "A change to " + m.NewEmail + " was requested. To block the change, follow this link within 60 minutes:\n\n" + m.URL}
 }
 

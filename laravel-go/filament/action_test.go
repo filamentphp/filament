@@ -758,12 +758,13 @@ func TestActionRateLimitsSeparateOwningPathsButGroupRepeaterRows(t *testing.T) {
 				forms.NewRepeater("members").DefaultItems(0).Schema([]filament.Component{send}),
 			}),
 		}),
-	)
+	).WithIP("2001:db8::1")
 	for _, key := range []string{"billing.send", "reports.send"} {
 		request := call(key, "action", nil, nil)
 		client.PostJSON(methodsURL, request).AssertOK()
-		client.PostJSON(methodsURL, request).AssertStatus(http.StatusTooManyRequests)
+		client.WithIP("2001:db8::ffff").PostJSON(methodsURL, request).AssertStatus(http.StatusTooManyRequests)
 	}
+	client.WithIP("2001:db8:0:1::1").PostJSON(methodsURL, call("billing.send", "action", nil, nil)).AssertOK()
 	for _, test := range []struct{ owner, surface string }{{"billing", "preview"}, {"billing", "details"}, {"reports", "preview"}} {
 		request := call(test.owner, "readSurface", map[string]any{
 			"surface": test.surface, "key": test.surface, "request": call("send", "action", map[string]any{}, map[string]any{}),

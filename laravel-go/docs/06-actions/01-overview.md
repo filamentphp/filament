@@ -197,7 +197,7 @@ actions.NewAction("validateDraft").
 
 ### Rate limiting actions
 
-Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per user or guest IP address, shared by all its repeater items.
+Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per user or guest IP address, shared by all its repeater items. An IPv6 `/64` network counts as one address, as in Laravel's own rate limits.
 
 ### Running code before or after an action
 

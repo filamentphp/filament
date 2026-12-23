@@ -187,7 +187,7 @@ The profile belongs to the signed-in user. On tenant panels, it omits tenant nav
 
 Changing the email address or password requires the current password. Leaving the new password blank keeps the existing one.
 
-Filament allows five profile save attempts per minute per user and per IP address. Component requests and uploads don't count toward these limits.
+Filament allows five profile save attempts per minute per user and per IP address. An IPv6 `/64` network counts as one address, as in Laravel's own rate limits. Component requests and uploads don't count toward these limits.
 
 By default, Filament displays the profile on a simple page. To use the panel layout, call `SimpleProfilePage(false)` after `Profile()`. Use `ProfileURL()` to link to the page or `WithoutProfile()` to remove it. `ProfileURL()` returns an empty string when the page is disabled.
 

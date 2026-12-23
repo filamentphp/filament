@@ -113,7 +113,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 	}
 	if len(a.limits) > 0 {
 		request := ctx.Request()
-		identity := "ip:" + request.IP()
+		identity := "ip:" + request.IPNetwork()
 		if user := auth.ID(request); user != "" {
 			identity = "user:" + user
 		}

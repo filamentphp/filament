@@ -652,12 +652,13 @@ func TestPanelAccessIsCheckedBeforeLoginAndOnEveryRequest(t *testing.T) {
 }
 
 func TestLoginAttemptsAreRateLimited(t *testing.T) {
-	client := newClient(t, loginPanel("staff").CanAccessPanel(true))
+	client := newClient(t, loginPanel("staff").CanAccessPanel(true)).WithIP("2001:db8::1")
 	form := map[string]any{"email": "unknown@example.com", "password": "invalid"}
 	for range 6 {
 		client.PostJSON("/staff/login", form).AssertInvalid("email").AssertGuest()
 	}
-	client.PostJSON("/staff/login", form).AssertTooManyRequests()
+	client.WithIP("2001:db8::ffff").PostJSON("/staff/login", form).AssertTooManyRequests()
+	client.WithIP("2001:db8:0:1::1").PostJSON("/staff/login", form).AssertInvalid("email")
 	client.WithHeader("X-Inertia", "true").WithoutRedirects().Post("/staff/login", url.Values{"email": {"UNKNOWN@example.com"}, "password": {"invalid"}, "code": {"custom"}}).
 		AssertInvalid("rateLimit").AssertSessionMissingInput("code")
 	client.PostJSON("/staff/login", map[string]any{"email": "another@example.com", "password": "invalid"}).AssertInvalid("email")
