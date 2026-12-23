@@ -51,7 +51,7 @@ class Items
         return $items;
     }
 
-    protected static function hasOnlyItems(mixed $value): bool
+    public static function hasOnlyItems(mixed $value): bool
     {
         if ((! is_array($value) && ! $value instanceof stdClass) || static::isKeyList($value)) {
             return true;

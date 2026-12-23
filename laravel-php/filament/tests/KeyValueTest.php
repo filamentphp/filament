@@ -5,6 +5,7 @@ use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Modal;
@@ -39,6 +40,34 @@ it('sets rows from PHP values in a hook', function (mixed $state, array $rows): 
     'array object of rows' => [new ArrayObject([['key' => 'a', 'value' => 'A']]), ['meta' => ['0'], 'meta.0.key' => 'a', 'meta.0.value' => 'A']],
     'unsupported list value' => [['tags' => ['a', 'b']], ['meta' => ['0'], 'meta.0.key' => 'tags', 'meta.0.value' => ['a', 'b']]],
 ]);
+
+it('reads a map in callbacks and the submitted list in the submit handler', function (): void {
+    $read = [];
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')
+            ->schema([
+                TextInput::make('source'),
+                KeyValue::make('meta')
+                    ->submitAsList()
+                    ->addAction(static function (array $state) use (&$read): void {
+                        // The form also resolves its initial values, which are blank here.
+                        $read['button'] = $state ?: $read['button'] ?? [];
+                    }),
+            ])
+            ->afterStateUpdated(static function (Get $get) use (&$read): void {
+                $read['hook'] = $get('meta');
+            })
+            ->submitUsing(static function (Get $get) use (&$read): void {
+                $read['submit'] = $get('meta');
+            }),
+    ])])->register();
+    $state = ['source' => 'a', 'meta' => ['x', 'y'], 'meta.x.key' => 'a', 'meta.x.value' => 'A', 'meta.y.key' => '', 'meta.y.value' => ''];
+
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['source'], 'state' => $state])->assertOk();
+    $this->postJson('/admin/settings', ['component' => 'form', 'method' => 'submit', 'state' => $state])->assertOk();
+
+    expect($read)->toEqual(['button' => ['a' => 'A'], 'hook' => ['a' => 'A'], 'submit' => [['key' => 'a', 'value' => 'A']]]);
+});
 
 it('rejects state that is not a map or a list of rows', function (): void {
     KeyValue::make('meta')->fillValue(new Context(Request::create('/')), '{"a":1}');

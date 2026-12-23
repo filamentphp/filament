@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components;
 
+use ArrayObject;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionInterrupted;
@@ -178,7 +179,7 @@ class Form extends Component
     public function bindSubjectContext(Context $context, string $address): Context
     {
         $this->validate();
-        $context = parent::bindSubjectContext($context->withEntryScope(null), $address);
+        $context = parent::bindSubjectContext($context->withEntryScope(null)->withCollectionFields(new ArrayObject), $address);
 
         if ($this->shouldProtectAgainstConflicts() && $this->persistence === null && $context->getSubject() === null) {
             throw new LogicException('A protected manual form must resolve an existing subject.');
@@ -2107,7 +2108,8 @@ class Form extends Component
             $submittedResult = null;
 
             if ($isSubmitting) {
-                $writing = $context->withFormUploads($tree, $state)->at($values)->writingSubjects();
+                // The values already have their submitted shape.
+                $writing = $context->withFormUploads($tree, $state)->at($values)->withCollectionFields(null)->writingSubjects();
 
                 if ($this->persistence !== null) {
                     $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations);
@@ -2123,7 +2125,7 @@ class Form extends Component
             $handoff = static function () use ($afterSubmit, &$result, $values, $submittedResult, $context, $key, $writing, $tree, $state, $submittedLocations): void {
                 if ($afterSubmit !== null) {
                     // An action that persists this form needs the same resolved fields that passed validation.
-                    $save = static fn (ModelPersistence $persistence, Context $target) => $persistence->save($target->at($values), $state, $tree, $submittedLocations);
+                    $save = static fn (ModelPersistence $persistence, Context $target) => $persistence->save($target->at($values)->withCollectionFields(null), $state, $tree, $submittedLocations);
                     $result = $afterSubmit($values->all(), $submittedResult, $save);
                     $context->request->attributes->set('filament.appliedForm', $key);
                 } else {

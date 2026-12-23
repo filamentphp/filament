@@ -150,10 +150,10 @@ trait HasItemActions
                 } else {
                     $action
                         ->disabled(static fn (Context $context): bool => ($operation === 'moveUp' && $index === 0)
-                            || ($operation === 'moveDown' && $index === count(Items::keyed($context->get('../'))) - 1))
+                            || ($operation === 'moveDown' && $index === count(Items::keyed($context->getRaw('../'))) - 1))
                         ->repeaterAction($operation, function (Context $context, array $arguments) use ($operation, $item): bool {
                             $scope = $context->forComponent($this);
-                            $before = $scope->get($this->getName());
+                            $before = $scope->getRaw($this->getName());
 
                             if ($item !== null && ($identity = $this->getItemIdentity()) !== null && array_key_exists('identity', $arguments) && $context->get($identity) !== $arguments['identity']) {
                                 throw InvalidItemArguments::withMessages(['arguments' => 'The item has changed. Open the confirmation again.']);
@@ -173,7 +173,7 @@ trait HasItemActions
                                 $methodArguments = ['items' => $arguments['items'] ?? null];
                             } elseif (in_array($operation, ['moveUp', 'moveDown'], true)) {
                                 $method = 'reorder';
-                                $items = array_map(strval(...), array_keys(Items::keyed($scope->get($this->getName()))));
+                                $items = array_map(strval(...), array_keys(Items::keyed($scope->getRaw($this->getName()))));
                                 $position = array_search($item, $items, true);
                                 $destination = $position === false ? -1 : $position + ($operation === 'moveUp' ? -1 : 1);
 
@@ -185,7 +185,7 @@ trait HasItemActions
                             }
                             $this->getMethods()[$method]->call($scope, $methodArguments, $this);
 
-                            return $before !== $scope->get($this->getName());
+                            return $before !== $scope->getRaw($this->getName());
                         });
                 }
 
@@ -238,7 +238,7 @@ trait HasItemActions
                     throw InvalidItemArguments::withMessages(['arguments' => 'The arguments are invalid.']);
                 }
 
-                $items = Items::keyed($context->get($this->getName()));
+                $items = Items::keyed($context->getRaw($this->getName()));
 
                 $itemContext = null;
 

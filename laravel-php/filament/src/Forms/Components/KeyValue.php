@@ -11,6 +11,7 @@ use Filament\Schema;
 use Illuminate\Translation\PotentiallyTranslatedString;
 use LogicException;
 use stdClass;
+use Traversable;
 
 class KeyValue extends Field
 {
@@ -246,6 +247,38 @@ class KeyValue extends Field
         }
 
         return $rows === [] ? [[]] : $rows;
+    }
+
+    /**
+     * Callbacks read a map of keys to values, without rows that have a blank key. The last row with a key wins.
+     *
+     * @return array<array-key, mixed>
+     */
+    public function getCallbackState(mixed $value): array
+    {
+        $value = $value instanceof Traversable ? iterator_to_array($value) : $value;
+        $value = $value instanceof stdClass ? (array) $value : $value;
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        if (Items::isKeyList($value) || ! Items::hasOnlyItems($value)) {
+            return $value;
+        }
+
+        $values = [];
+
+        foreach (Items::keyed($value) as $row) {
+            $key = $row['key'] ?? null;
+
+            // An unvalidated key can hold anything.
+            if ((is_string($key) && ! static::isBlankKey($key)) || is_int($key) || is_float($key)) {
+                $values[(string) $key] = $row['value'] ?? null;
+            }
+        }
+
+        return $values;
     }
 
     public function toBrowser(Context $context, mixed $value): mixed

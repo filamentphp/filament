@@ -131,6 +131,15 @@ abstract class Field extends Component implements RendersDisabledState
     }
 
     /**
+     * The value callbacks read for a field with an item schema, such as through `$get()` and `$state`. It receives the
+     * items by their keys, or what a callback just set.
+     */
+    public function getCallbackState(mixed $value): mixed
+    {
+        return $value;
+    }
+
+    /**
      * The names of the two fields each item holds, its key and its value, for a field with an item schema that submits a
      * map, such as a key-value field, or `null` for a list. The form leaves out items without a key, the last item with a
      * key wins, and a handler's error for a key belongs to that item's value.

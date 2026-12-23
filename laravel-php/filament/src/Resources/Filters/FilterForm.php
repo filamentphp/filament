@@ -2,6 +2,7 @@
 
 namespace Filament\Resources\Filters;
 
+use ArrayObject;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
@@ -18,7 +19,7 @@ class FilterForm extends Form
      */
     public function validatedData(array $input): array
     {
-        $context = app(Context::class);
+        $context = app(Context::class)->withCollectionFields(new ArrayObject);
         $key = (string) $this->getKey();
         $initial = null;
         $state = $this->browserState($context, $key, $input, $initial);

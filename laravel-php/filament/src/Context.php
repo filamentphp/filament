@@ -48,6 +48,15 @@ class Context
      */
     public ArrayObject $subjects;
 
+    /**
+     * The form's fields with an item schema, by their state paths. Every context of the form shares them.
+     *
+     * @var ArrayObject<string, Field> | null
+     *
+     * @internal
+     */
+    public ?ArrayObject $collectionFields = null;
+
     /** @internal */
     public ?stdClass $wireRequest = null;
 
@@ -661,7 +670,38 @@ class Context
 
     public function get(string $path): mixed
     {
+        return $this->getAt(FormState::relative($this->container, $path));
+    }
+
+    protected function getAt(string $path): mixed
+    {
+        $value = $this->state->get($path);
+        $field = $this->collectionFields[$path] ?? null;
+
+        return $field === null ? $value : $field->getCallbackState($value);
+    }
+
+    /**
+     * The value as the form stores it, such as a collection's items by their keys.
+     *
+     * @internal
+     */
+    public function getRaw(string $path): mixed
+    {
         return $this->state->get(FormState::relative($this->container, $path));
+    }
+
+    /**
+     * @internal
+     *
+     * @param  ArrayObject<string, Field> | null  $fields
+     */
+    public function withCollectionFields(?ArrayObject $fields): static
+    {
+        $context = clone $this;
+        $context->collectionFields = $fields;
+
+        return $context;
     }
 
     public function getString(string $path): string
@@ -761,8 +801,8 @@ class Context
             $objects[] = $component;
 
             if ($component instanceof Field) {
-                $named['state'] = $this->get($component->getName());
-                $named['rawState'] = $named['state'];
+                $named['rawState'] = $this->getRaw($component->getName());
+                $named['state'] = $component->getCallbackState($named['rawState']);
             }
         }
 
@@ -790,7 +830,7 @@ class Context
                     $child = $ancestors[$index + 1]->component ?? null;
 
                     if ($child instanceof Slot && $child->getStatePath() === '') {
-                        $named[$name] = $this->state->get($owner->path);
+                        $named[$name] = $this->getAt($owner->path);
                     }
 
                     break;

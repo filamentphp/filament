@@ -14,7 +14,7 @@ KeyValue::make('meta');
 
 You may fill it with an array of keys and values, or with a list of rows with `key` and `value`. It submits an array of keys and values, such as `['og:type' => 'website']`.
 
-A [hook](live-updates#running-a-hook-when-a-field-changes) may set the field in the same shapes, such as `$set('meta', ['og:type' => 'website'])`. Set text values under the keys `0`, `1` and so on as rows, since Filament reads a list of text as item keys. `$get('meta')` returns the rows by item key, so add one with `$set('meta', [...$get('meta'), ['key' => 'og:type', 'value' => 'website']])`. After `$set()`, it returns the value you set until the hook ends.
+A [hook](live-updates#running-a-hook-when-a-field-changes) may set the field in the same shapes, such as `$set('meta', ['og:type' => 'website'])`. Set text values under the keys `0`, `1` and so on as rows, since Filament reads a list of text as item keys. `$get('meta')` returns an array of keys and values, without rows that have a blank key, so add a row with `$set('meta', array_replace($get('meta'), ['og:type' => 'website']))`.
 
 A number, boolean or `null` that the user doesn't edit keeps its type, except that an integer beyond 9,007,199,254,740,991 becomes text, since browsers can't hold it exactly. An edited value is submitted as text, and an emptied value as `null`. Values can't be nested arrays or objects.
 
@@ -257,7 +257,7 @@ The field processes at most 100 rows, which count towards the form's [processing
 
 ## Customizing the row actions
 
-This field uses action objects for customization of its buttons. Pass a function to an action registration method. It receives the `$action` object, which you can [customize](../actions/overview), and `$state` with the field's rows. The delete and reorder actions also read their row through `$get()`:
+This field uses action objects for customization of its buttons. Pass a function to an action registration method. It receives the `$action` object, which you can [customize](../actions/overview), and `$state` with the field's array of keys and values. The delete and reorder actions also read their row through `$get()`:
 
 - `addAction()`
 - `deleteAction()`
