@@ -835,7 +835,7 @@ impl<M: Model, A> Resource<M, A> {
             Some(query) => query,
             None => self.scoped(access, Some(&key))?,
         };
-        // Laravel 0.4 exposes the effective connection on hydrated models, not builders.
+        // Laravel exposes the effective connection on hydrated models, not builders.
         // Use this lookup only to locate the writer. Run on a fresh read inside the transaction.
         let source = query
             .clone()

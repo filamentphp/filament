@@ -209,6 +209,8 @@ The profile belongs to the signed-in user. On tenant panels, it omits tenant nav
 
 Changing the email address or password requires the current password. Leaving the new password blank keeps the existing one.
 
+Filament allows five profile save attempts per minute per user and per IP address. An IPv6 `/64` network counts as one address, as in Laravel's own rate limits. Component requests and uploads don't count toward these limits.
+
 After a password change, the current session stays signed in. Other sessions and existing remember-me cookies stop working, including the cookie on the current device.
 
 By default, Filament displays the profile on a simple page. Call `simple_profile_page(false)` after `profile()` to use the panel layout. Use `profile_url()` to link to it or `without_profile()` to remove the page, clear its customizations and disable email change verification. If you re-enable verification later, Filament keeps your custom route prefix and slug.

@@ -1444,7 +1444,7 @@ impl Tree {
                     match panic::catch(self.refresh_node(component, context, state)).await {
                         Ok(node) => (200, json!(node)),
                         Err(error) => {
-                            // Laravel 0.4 exposes status mappings, but not its configured response renderer.
+                            // Laravel exposes status mappings, but not its configured response renderer.
                             let status = handler.reporter().status_of(&error).0;
                             laravel::report(error);
                             (status.as_u16(), Value::Null)

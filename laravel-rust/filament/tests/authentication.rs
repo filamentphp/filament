@@ -1156,25 +1156,35 @@ async fn access_is_checked_before_login_and_on_each_request_including_uploads() 
 }
 
 #[laravel::test]
-async fn login_limits_are_shared_by_address_and_ip_across_panels() {
+async fn login_limits_are_shared_by_address_and_ip_network_across_panels() {
     let app = app();
+    let network: [u16; 8] = [0x2001, 0xdb8, 0, 0, 0, 0, 0, 1];
     for _ in 0..6 {
         app.post("/work/login")
+            .with_ip(network)
             .json(json!({"email": "asha@example.com"}))
             .await
             .assert_unprocessable();
     }
     app.post("/staff/login")
+        .with_ip([0x2001, 0xdb8, 0, 0, 0, 0, 0, 0xffff])
         .json(json!({"email": "Asha@example.com"}))
         .await
         .assert_too_many_requests();
     app.post("/staff/login")
+        .with_ip([0x2001, 0xdb8, 0, 1, 0, 0, 0, 1])
+        .json(json!({"email": "asha@example.com"}))
+        .await
+        .assert_unprocessable();
+    app.post("/staff/login")
+        .with_ip(network)
         .header("X-Inertia", "true")
         .from("/staff/login")
         .form([("email", "asha@example.com")])
         .await
         .assert_redirect_back_with_errors(&["rateLimit"]);
     app.post("/staff/login")
+        .with_ip(network)
         .json(json!({"email": "ben@example.com"}))
         .await
         .assert_unprocessable();

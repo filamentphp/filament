@@ -51,13 +51,13 @@ html5gum = "0.9"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 infer = "0.22"
 jiff = "1.1"
-laravel = { version = "0.4", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
+laravel = { version = "0.5", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
 # Laravel's typed request-local storage and HMAC helpers.
-laravel-core = { version = "=0.4.0", package = "laravel-rust-core", default-features = false, optional = true }
+laravel-core = { version = "=0.5.0", package = "laravel-rust-core", default-features = false, optional = true }
 # Laravel's query metadata exposes the owner key of a belongs-to relationship.
-laravel-database = { version = "=0.4.0", package = "laravel-rust-database", default-features = false, optional = true }
+laravel-database = { version = "=0.5.0", package = "laravel-rust-database", default-features = false, optional = true }
 # Type-erased identities, signed URL helpers and configured error status mappings aren't re-exported by `laravel`.
-laravel-http = { version = "=0.4.0", package = "laravel-rust-http", default-features = false }
+laravel-http = { version = "=0.5.0", package = "laravel-rust-http", default-features = false }
 percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -71,5 +71,5 @@ url = "2"
 axum = "0.8"
 jsonschema = { version = "0.66.1", default-features = false }
 # The tests run on SQLite, MySQL, MariaDB, or PostgreSQL, whichever `DATABASE_URL` names.
-laravel = { version = "0.4", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite", "database-mysql", "database-postgres"] }
+laravel = { version = "0.5", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite", "database-mysql", "database-postgres"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }

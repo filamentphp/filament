@@ -194,7 +194,7 @@ Action::new("preview")
 
 ### Rate limiting actions
 
-Pass a trusted cache key and a Laravel `Limit` to `rate_limit()`. Include the authenticated user's ID in the key for a per-user limit.
+Pass a trusted cache key and a Laravel `Limit` to `rate_limit()`. Include the authenticated user's ID in the key for a per-user limit. For guests, include `context.request().ip_network()`, which counts an IPv6 `/64` network as one address, as in Laravel's own rate limits.
 
 ### Running code before or after an action
 

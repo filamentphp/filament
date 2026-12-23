@@ -492,7 +492,7 @@ pub(crate) fn digest(value: impl AsRef<[u8]>) -> String {
 
 impl<User: Authenticatable> Middleware for AccountPost<User> {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
-        let mut key = format!("filament:auth:{}:{}", self.slug, request.ip());
+        let mut key = format!("filament:auth:{}:{}", self.slug, request.ip_network());
         if self.slug == LOGIN {
             request.load_input().await?;
             if let Ok(input) = request.parse::<EmailInput>() {
