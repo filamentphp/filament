@@ -4,6 +4,7 @@ use Filament\Actions\Action;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\KeyValue;
+use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schemas\Components\Modal;
@@ -19,6 +20,24 @@ it('fills rows from PHP maps, objects and collections', function (mixed $state, 
     'collection of fluent rows' => [collect([new Fluent(['key' => 'a', 'value' => 1])]), [['key' => 'a', 'value' => 1]]],
     'list of lists' => [[['a', 'b']], [['key' => '0', 'value' => ['a', 'b']]]],
     'nothing' => [null, [[]]],
+]);
+
+it('sets rows from PHP values in a hook', function (mixed $state, array $rows): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            TextInput::make('source')->afterStateUpdated(static fn (Context $context) => $context->set('meta', $state)),
+            KeyValue::make('meta'),
+        ]),
+    ])])->register();
+
+    $this->postJson('/admin/settings', [
+        'component' => 'form', 'method' => 'afterStateUpdated', 'updated' => ['source'],
+        'state' => ['source' => 'a', 'meta' => ['x'], 'meta.x.key' => 'x', 'meta.x.value' => 'X'],
+    ])->assertOk()->assertJsonPath('state', $rows);
+})->with([
+    'collection' => [collect(['a' => 'A']), ['meta' => ['0'], 'meta.0.key' => 'a', 'meta.0.value' => 'A']],
+    'array object of rows' => [new ArrayObject([['key' => 'a', 'value' => 'A']]), ['meta' => ['0'], 'meta.0.key' => 'a', 'meta.0.value' => 'A']],
+    'unsupported list value' => [['tags' => ['a', 'b']], ['meta' => ['0'], 'meta.0.key' => 'tags', 'meta.0.value' => ['a', 'b']]],
 ]);
 
 it('rejects state that is not a map or a list of rows', function (): void {

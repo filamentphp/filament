@@ -5,6 +5,7 @@ namespace Filament\Forms;
 use Filament\Forms\Components\Field;
 use Illuminate\Support\Str;
 use stdClass;
+use Traversable;
 
 /** @internal */
 class Items
@@ -36,7 +37,8 @@ class Items
     public static function normalize(FormState $state, string $path, Field $field): array
     {
         $value = $state->get($path);
-        $items = static::fromState(static::hasOnlyItems($value) ? $value : $field->getFilledItems($value));
+        $written = $value instanceof Traversable ? iterator_to_array($value) : $value;
+        $items = static::fromState(static::hasOnlyItems($written) ? $written : $field->getFilledItems($written));
 
         if ($value !== $items && $state->has($path)) {
             if ($state instanceof HookState) {
@@ -55,7 +57,7 @@ class Items
             return true;
         }
 
-        return array_all((array) $value, static fn (mixed $item): bool => is_array($item) || $item instanceof stdClass);
+        return array_all((array) $value, static fn (mixed $item): bool => $item instanceof stdClass || $item === [] || (is_array($item) && ! array_is_list($item)));
     }
 
     /** @return array<array-key, array<array-key, mixed>> */
