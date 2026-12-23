@@ -22,9 +22,10 @@ const REORDER_LABEL: &str = "Reorder row";
 ///
 /// It fills from a JSON object of keys to values or a list of `{"key": …, "value": …}` rows, in
 /// their order, so serialize a type with a stable order rather than a `HashMap`. The submit
-/// handler receives an object of keys to values, without the blank rows. A number, `bool` or
-/// `null` the user leaves alone keeps its type, an edited value is text, and an emptied one is `null`.
-/// Every row with a value needs a key, and no two rows can have the same key.
+/// handler receives an object of keys to values, without the blank rows, or a list of rows with
+/// [`KeyValue::submit_as_list`]. A number, `bool` or `null` the user leaves alone keeps its type,
+/// an edited value is text, and an emptied one is `null`. Every row with a value needs a key, and
+/// no two rows can have the same key.
 ///
 /// ```no_run
 /// use filament::forms::KeyValue;
@@ -41,6 +42,7 @@ pub struct KeyValue {
     default_rows: Prop<usize>,
     item_actions: ItemActions,
     reorderable: Prop<bool>,
+    submits_as_list: bool,
     add_action_label: Prop<String>,
     delete_action_label: Prop<String>,
     reorder_action_label: Prop<String>,
@@ -65,6 +67,7 @@ impl KeyValue {
             default_rows: Prop::fixed(1),
             item_actions: ItemActions::default(),
             reorderable: Prop::fixed(false),
+            submits_as_list: false,
             add_action_label: ADD_LABEL.into(),
             delete_action_label: DELETE_LABEL.into(),
             reorder_action_label: REORDER_LABEL.into(),
@@ -126,7 +129,7 @@ impl KeyValue {
     /// Sets whether the user can edit the keys, `true` until it's set: a `bool`, a closure, or an
     /// [`Expression`](crate::expression::Expression) that the browser follows. It only makes the
     /// inputs read-only: the server accepts any key a request sends, so check the submitted
-    /// rows when a user must not change them.
+    /// values when a user must not change them.
     #[must_use]
     pub fn editable_keys(mut self, editable: impl Into<Prop<bool>>) -> Self {
         self.editable_keys = editable.into();
@@ -165,6 +168,14 @@ impl KeyValue {
     #[must_use]
     pub fn reorderable(mut self, reorderable: impl Into<Prop<bool>>) -> Self {
         self.reorderable = reorderable.into();
+        self
+    }
+
+    /// Submits a list of `{"key": …, "value": …}` rows in their order, instead of an object of
+    /// keys to values, whose order a database column can change.
+    #[must_use]
+    pub fn submit_as_list(mut self, condition: bool) -> Self {
+        self.submits_as_list = condition;
         self
     }
 
@@ -287,7 +298,7 @@ impl Field for KeyValue {
     }
 
     fn map_item(&self) -> Option<(&str, &str)> {
-        Some(("key", "value"))
+        (!self.submits_as_list).then_some(("key", "value"))
     }
 
     /// Leaves out fully blank rows, such as the one a new field starts with.
