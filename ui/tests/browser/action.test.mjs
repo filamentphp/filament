@@ -122,11 +122,14 @@ test('a known failure permits correction but partial success stops the confirmed
     const dialog = page.getByRole('alertdialog')
     const confirm = dialog.getByRole('button', { name: 'Confirm' })
     await confirm.click()
-    await expect(dialog.getByRole('alert')).toHaveText('Order not saved.')
+    await expect(
+        page.getByRole('listitem', { name: 'Order not saved.' }),
+    ).toBeVisible()
+    await expect(confirm).toBeEnabled()
     await confirm.click()
-    await expect(dialog.getByRole('alert')).toHaveText(
-        'Order saved. Receipt not sent.',
-    )
+    await expect(
+        page.getByRole('listitem', { name: 'Order saved. Receipt not sent.' }),
+    ).toBeVisible()
     await expect(confirm).toBeDisabled()
     await dialog.getByRole('button', { name: 'Cancel' }).click()
     await expect(trigger).toBeDisabled()
@@ -763,9 +766,11 @@ test('an action can retry a direct failure with confirmation after the draft cha
         name: 'Check availability',
         exact: true,
     })
-    const errors = page.getByRole('alert').filter({ hasText: /\S/ })
+    const errors = page
+        .getByRole('listitem')
+        .filter({ hasText: "aren't allowed" })
     await button.click()
-    await expect(errors).toContainText("aren't allowed")
+    await expect(errors).toBeVisible()
     await expect(button).toBeEnabled()
     await page.getByRole('textbox').fill('Private')
     await expect(button).toHaveAttribute('aria-haspopup', 'dialog')
@@ -777,7 +782,7 @@ test('an action can retry a direct failure with confirmation after the draft cha
     assert.equal(requests.length, 1)
     await dialog.getByRole('button', { name: 'Check' }).click()
     await expect(dialog).toHaveCount(0)
-    await expect(errors).toHaveCount(0)
+    await expect(errors).toHaveCount(1)
     assert.equal(requests.length, 2)
     assert(
         requests.every(
@@ -881,8 +886,10 @@ test('standalone schema buttons preserve link semantics, accessible icon names, 
     ).toBeFocused()
     assert.equal(requests.length, 0)
     await dialog.getByRole('button', { name: 'Run', exact: true }).click()
-    await expect(dialog.getByRole('alert')).toContainText("aren't allowed")
-    await expect(dialog).not.toContainText('Internal secret')
+    await expect(
+        page.getByRole('listitem').filter({ hasText: "aren't allowed" }),
+    ).toBeVisible()
+    await expect(page.locator('body')).not.toContainText('Internal secret')
     await dialog.getByRole('button', { name: 'Run', exact: true }).click()
     await expect(dialog).toHaveCount(0)
     await expect(trigger).toBeFocused()
@@ -1505,9 +1512,9 @@ test('parent validation blocks direct and modal actions and preserves the editor
     await page.getByRole('button', { name: 'Review' }).click()
     const confirmation = page.getByRole('alertdialog')
     await confirmation.getByRole('button', { name: 'Proceed' }).click()
-    await expect(confirmation.getByRole('alert')).toContainText(
-        'surrounding form',
-    )
+    await expect(
+        page.getByRole('listitem').filter({ hasText: 'surrounding form' }),
+    ).toBeVisible()
     await confirmation.getByRole('button', { name: 'Cancel' }).click()
     await page.getByRole('textbox').fill('Team')
     await page.getByRole('button', { name: 'Publish' }).click()
@@ -1936,8 +1943,12 @@ test('confirmation schemas support nested modals and confirmed custom footer but
     await inner
         .getByRole('button', { name: 'Archive now', exact: true })
         .click()
-    await expect(inner.getByRole('alert')).toContainText("aren't allowed")
-    await expect(inner).not.toContainText('Private server details')
+    await expect(
+        page.getByRole('listitem').filter({ hasText: "aren't allowed" }),
+    ).toBeVisible()
+    await expect(page.locator('body')).not.toContainText(
+        'Private server details',
+    )
     await inner
         .getByRole('button', { name: 'Archive now', exact: true })
         .click()
@@ -2482,8 +2493,9 @@ test('a successful footer delete cancels the dirty editor without submitting it,
     await button('Delete').click()
     await button('Delete member').click()
     await expect(
-        page.getByRole('alertdialog').getByRole('alert'),
-    ).toContainText("aren't allowed")
+        page.getByRole('listitem').filter({ hasText: "aren't allowed" }),
+    ).toBeVisible()
+    await expect(page.getByRole('alertdialog')).toBeVisible()
     await button('Delete member').click()
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -3028,9 +3040,11 @@ for (const operation of ['submit', 'close']) {
         await child
             .getByRole('button', { name: 'Finish now', exact: true })
             .click()
-        await expect(child.getByRole('alert')).toContainText(
-            'Wait for the current change to finish.',
-        )
+        await expect(
+            page.getByRole('listitem', {
+                name: 'Wait for the current change to finish.',
+            }),
+        ).toBeVisible()
         assert.equal(requests.length, 1)
         release.resolve()
         await expect(

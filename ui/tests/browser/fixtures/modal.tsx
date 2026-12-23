@@ -1,4 +1,9 @@
-import { Button, Confirmation, Modal } from '@filament-hq/ui/react'
+import {
+    Button,
+    Confirmation,
+    Modal,
+    Notifications,
+} from '@filament-hq/ui/react'
 import { useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
@@ -88,4 +93,8 @@ function Workspace() {
     )
 }
 
-createRoot(document.getElementById('root')!).render(<Workspace />)
+createRoot(document.getElementById('root')!).render(
+    <Notifications>
+        <Workspace />
+    </Notifications>,
+)

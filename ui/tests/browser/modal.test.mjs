@@ -81,9 +81,12 @@ test('a controlled modal traps focus, restores it through nested Escape dismissa
     await page.keyboard.press('Shift+Tab')
     await expect(confirm).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(confirmation.getByRole('alert')).toHaveText(
-        'Move active projects before archiving.',
-    )
+    const failure = page.getByRole('listitem', {
+        name: 'Move active projects before archiving.',
+    })
+    // Check contrast once the popup has faded in.
+    await expect(failure).toHaveCSS('opacity', '1')
+    await expect(confirm).toBeFocused()
     await assertAccessible(page)
     await page.keyboard.down('Escape')
     await expect(confirmation).toBeHidden()

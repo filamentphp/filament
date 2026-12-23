@@ -2659,12 +2659,19 @@ for (const outcome of ['no-op', 'failure']) {
             await expect(add).toBeEnabled()
             await expect(add).toBeFocused()
             await expect(page.getByRole('textbox')).toHaveCount(1)
-            await expect(page.getByRole('alert')).not.toBeEmpty()
+            // The form reports its failed write, and the action reports a no-op.
+            const failure =
+                outcome === 'failure'
+                    ? page.locator('.fi-fo-actions-error')
+                    : page
+                          .getByRole('listitem')
+                          .filter({ hasText: 'could not be applied' })
+            await expect(failure).not.toBeEmpty()
             const save = page.getByRole('button', { name: 'Save', exact: true })
             await save.click()
             await expect(page.getByRole('textbox')).toHaveCount(2)
             await expect(save).toBeFocused()
-            await expect(page.getByRole('alert')).toBeEmpty()
+            if (outcome === 'failure') await expect(failure).toBeEmpty()
             await add.click()
             await expect(page.getByRole('textbox')).toHaveCount(3)
             await expect(page.getByRole('textbox').nth(2)).toHaveValue('Linus')
@@ -2866,7 +2873,9 @@ test('delete confirmation opens and dismisses locally, retains draft expressions
     await expect(dialog).toBeVisible()
     assert.equal(requests.length, 1)
     release.resolve()
-    await expect(dialog.getByRole('alert')).toContainText("aren't allowed")
+    await expect(
+        page.getByRole('listitem').filter({ hasText: "aren't allowed" }),
+    ).toBeVisible()
     await expect(confirm).not.toHaveAttribute('aria-busy', 'true')
     await confirm.click()
     await expect(dialog).toHaveCount(0)

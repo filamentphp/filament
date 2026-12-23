@@ -257,7 +257,7 @@ Action::make('placeForCustomer')
 
 Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `before()`, the handler and `after()`. Call `$action->success()` to clear an earlier report.
 
-If a callback throws an exception, Filament handles the exception instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
+If a callback throws an exception, Filament handles the exception instead. Otherwise, a final failure, partial success or unknown outcome shows the message in a [notification](../notifications/overview) and skips draft changes, configured notifications, redirects and action replacements.
 
 If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 

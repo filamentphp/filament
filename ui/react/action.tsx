@@ -26,7 +26,12 @@ import type {
     ModalProps,
 } from '../core/contract'
 import { sameValue } from '../core/expression'
-import { navigate, navigationUrl, notifyError } from './action-effects'
+import {
+    navigate,
+    navigationUrl,
+    notifyError,
+    notifyOutcome,
+} from './action-effects'
 import {
     redirectWithNotifications,
     sendNotification,
@@ -127,6 +132,9 @@ export function ButtonScope({
     )
 }
 
+// Failures a notification already reported, so the dialog doesn't report them again.
+const reported = new WeakSet<Error>()
+
 /** A schema control whose presentation is independent of navigation and server actions. */
 export function Action({
     componentKey,
@@ -192,7 +200,6 @@ export function Action({
     const [pending, setPending] = useState(false)
     const [validating, setValidating] = useState(false)
     const validation = useRef<AbortController | null>(null)
-    const [error, setError] = useState<string | null>(null)
     const block = targets?.getBlock(address)
     const requestId = block?.requestId
     const running = useRef(false)
@@ -206,7 +213,6 @@ export function Action({
     useLayoutEffect(() => {
         setPending(false)
         setValidating(false)
-        setError(null)
         return () => {
             validation.current?.abort()
             validation.current = null
@@ -314,9 +320,9 @@ export function Action({
         )
         if (redirect && !skipRedirect) redirectWithNotifications(redirect)
     }
+    const failureNotice = failureNotification ?? failureNotificationTitle
     const failed = (invalid: boolean) => {
-        const notification = failureNotification ?? failureNotificationTitle
-        if (notification) notifyError(notification)
+        if (failureNotice) notifyError(failureNotice)
         const redirect = navigationUrl(failureRedirectUrl)
         // Leave the page alone, so the user can correct invalid input.
         if (redirect && !invalid) redirectWithNotifications(redirect)
@@ -413,7 +419,6 @@ export function Action({
         controller.current = { execution, owned: !signal }
         running.current = true
         setPending(true)
-        setError(null)
         let reportedByForm = false
         let detached = false
         let invalid = false
@@ -556,19 +561,17 @@ export function Action({
                 notifyAccepted(response.requestId)
                 return 'cancel' as const
             }
-            const message = outcomeMessage(response)
-            if (message) {
+            if (notifyOutcome(response, failureNotice)) {
                 const blocked = blocksResubmission(response)
-                const completed =
-                    recovered in response && response[recovered] === true
-                if (blocked) targets?.block(address, { message, completed, requestId: response.requestId })
-                if (signal && !detached) return { blocked, message, completed }
-                if (group || detached)
-                    sendNotification({
-                        title: message,
-                        status: completed ? 'success' : 'danger',
+                if (blocked)
+                    targets?.block(address, {
+                        message: outcomeMessage(response)!,
+                        completed:
+                            recovered in response &&
+                            response[recovered] === true,
+                        requestId: response.requestId,
                     })
-                else setError(message)
+                if (signal && !detached) return { blocked }
                 return
             }
             if (response.outcome === 'halt' || response.outcome === 'cancel')
@@ -597,19 +600,19 @@ export function Action({
                 failure instanceof Error
                     ? failure.message
                     : failureMessage(failure)
+            const error = new Error(message)
+            // `failed()` sent any configured notification. Otherwise the button
+            // in the dialog reports the failure, since the dialog covers the form.
             if (
-                group &&
-                !surface &&
-                !failureNotification &&
-                !failureNotificationTitle &&
-                !reportedByForm
-            ) {
+                failureNotice ||
+                (failure instanceof Error && reported.has(failure))
+            )
+                reported.add(error)
+            else if ((!surface || signal?.aborted) && !reportedByForm) {
                 notifyError(message)
-            } else if ((!surface || signal?.aborted) && !reportedByForm) {
-                if (form && action?.writing) form.reportFailure(message)
-                else setError(message)
+                reported.add(error)
             }
-            throw new Error(message)
+            throw error
         } finally {
             signal?.removeEventListener('abort', abort)
             if (controller.current?.execution === execution) {
@@ -627,7 +630,6 @@ export function Action({
         validated = false,
     ): boolean => {
         if (!surface || unavailable || validation.current) return false
-        setError(null)
         try {
             // The browser can't focus an invalid field once the dialog makes the form inert.
             const target = formKey && targets?.forms.get(formKey)
@@ -716,6 +718,7 @@ export function Action({
                 succeeded: (skipRedirect, success) =>
                     void succeeded(skipRedirect, refresh, success),
                 failed: () => failed(false),
+                failure: failureNotice ?? undefined,
                 action:
                     action || safeUrl || submit || refresh || close
                         ? (signal, confirmation, submitArguments) =>
@@ -729,7 +732,7 @@ export function Action({
                         : undefined,
             })
         } catch (failure) {
-            setError(
+            notifyError(
                 failure instanceof Error
                     ? failure.message
                     : failureMessage(failure),
@@ -813,9 +816,16 @@ export function Action({
     )
 
     const receipt = requestId ? (
-        <ActionStatus key={requestId} requestId={requestId} componentKey={action?.component ?? componentKey} />
+        <ActionStatus
+            key={requestId}
+            requestId={requestId}
+            componentKey={action?.component ?? componentKey}
+        />
     ) : null
-    const status = receipt && group?.tooltips ? createPortal(receipt, group.tooltips) : receipt
+    const status =
+        receipt && group?.tooltips
+            ? createPortal(receipt, group.tooltips)
+            : receipt
     if (hiddenTrigger) return status
 
     const look = actionTrigger(
@@ -923,17 +933,6 @@ export function Action({
                 false,
             )}
             {status}
-            {error && block?.completed ? (
-                <p className="fi-fo-actions-message" role="status">
-                    <bdi>{error}</bdi>
-                </p>
-            ) : (
-                error && (
-                    <p className="fi-modal-error" role="alert">
-                        {error}
-                    </p>
-                )
-            )}
         </>
     )
 }

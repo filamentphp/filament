@@ -17,16 +17,16 @@ import type {
     FormProps,
     FormValue,
     ModalSurfaceDefinition,
+    Notification,
     SchemaComponent,
     SurfaceContent,
     SurfaceResponse,
 } from '../core/contract'
 import { evaluate } from '../core/expression'
 import { ButtonScopeContext } from './action'
-import { notifyError } from './action-effects'
-import { recovered, writeAction } from './action-receipt'
+import { notifyError, notifyOutcome } from './action-effects'
+import { writeAction } from './action-receipt'
 import { notifyAccepted } from './action-status'
-import { sendNotification } from './notification-queue'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
 import { Confirmation } from './confirmation'
@@ -41,7 +41,6 @@ import {
     blocksResubmission,
     failureMessage,
     hasValidationErrors,
-    outcomeMessage,
 } from './form-updates'
 import { isMethodResponse, MethodError, unconfirmed } from './method-error'
 import { ModalSurface } from './modal-surface'
@@ -68,9 +67,7 @@ type OpeningAction = Pick<
 >
 
 interface Feedback {
-    message: string
     blocked: boolean
-    completed?: boolean
 }
 
 interface Invocation extends OpeningAction {
@@ -94,6 +91,8 @@ interface Invocation extends OpeningAction {
         success?: SurfaceResponse['actionSuccess'],
     ) => void
     failed?: () => void
+    /** What a reported failure without its own message shows. */
+    failure?: string | Notification
     action?: (
         signal: AbortSignal,
         confirmation: Invocation['confirmation'],
@@ -195,7 +194,13 @@ function initializeContent(
 type OpeningOptions = OpeningAction &
     Pick<
         Invocation,
-        'action' | 'color' | 'canStart' | 'succeeded' | 'failed' | 'source'
+        | 'action'
+        | 'color'
+        | 'canStart'
+        | 'succeeded'
+        | 'failed'
+        | 'failure'
+        | 'source'
     > & {
         trigger?: HTMLElement
     }
@@ -602,7 +607,7 @@ function MountedSurface({
                     if (
                         outcome &&
                         typeof outcome === 'object' &&
-                        'message' in outcome
+                        'blocked' in outcome
                     ) {
                         setFeedback(outcome)
                         return
@@ -626,6 +631,15 @@ function MountedSurface({
                     formKey !== activity.applyForm
                 )
                     return
+                // The form shows a halt's message beside the input to correct.
+                if (
+                    response.outcome !== 'halt' &&
+                    notifyOutcome(response, invocation.failure)
+                ) {
+                    if (blocksResubmission(response))
+                        blockOpening(response.requestId)
+                    return
+                }
                 if (blocksResubmission(response)) {
                     blockOpening(response.requestId)
                     if (response.outcome === 'accepted' && response.requestId) {
@@ -779,20 +793,15 @@ function MountedSurface({
                                             notifyAccepted(applied.requestId)
                                             return
                                         }
-                                        const message =
-                                            applied && outcomeMessage(applied)
-                                        if (message) {
+                                        if (
+                                            applied &&
+                                            notifyOutcome(
+                                                applied,
+                                                invocation.failure,
+                                            )
+                                        ) {
                                             if (blocksResubmission(applied))
                                                 blockOpening(applied.requestId)
-                                            if (
-                                                recovered in applied &&
-                                                applied[recovered] === true
-                                            )
-                                                sendNotification({
-                                                    title: message,
-                                                    status: 'success',
-                                                })
-                                            else notifyError(message)
                                             return
                                         }
                                         if (
@@ -911,8 +920,6 @@ function MountedSurface({
                                             submitActionColor={invocation.color}
                                             definition={definition}
                                             content={content}
-                                            feedback={feedback?.message}
-                                            completed={feedback?.completed}
                                             submitBlocked={feedback?.blocked}
                                             pending={pending}
                                             onOpenChange={(next) => {
