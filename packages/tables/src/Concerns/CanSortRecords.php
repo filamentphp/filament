@@ -185,11 +185,27 @@ trait CanSortRecords
                     str_ends_with($order['column'], ".{$qualifiedKeyName}")
                 )
             ) {
-                return $query;
+                return $this->applyPivotKeySortToTableQuery($query, $sortDirection);
             }
         }
 
-        return $query->orderBy($qualifiedKeyName, $sortDirection);
+        return $this->applyPivotKeySortToTableQuery($query->orderBy($qualifiedKeyName, $sortDirection), $sortDirection);
+    }
+
+    protected function applyPivotKeySortToTableQuery(Builder $query, string $direction): Builder
+    {
+        if (! $this->getTable()->hasPivotRecordKeys()) {
+            return $query;
+        }
+
+        $qualifiedPivotKeyName = $this->getQualifiedTablePivotKeyName();
+
+        // Duplicates share the key of their related record, so only the pivot key keeps them in a consistent order.
+        if (in_array($qualifiedPivotKeyName, array_column(get_query_orders($query), 'column'), true)) {
+            return $query;
+        }
+
+        return $query->orderBy($qualifiedPivotKeyName, $direction);
     }
 
     /**

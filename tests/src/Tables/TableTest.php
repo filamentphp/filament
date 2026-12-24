@@ -1057,6 +1057,42 @@ describe('pagination', function (): void {
             },
         );
     })->with([false, true]);
+
+    it('displays every pivot record once across pages with `allowDuplicates()`', function (string $sortColumn, string $sortDirection): void {
+        $ticket = Ticket::factory()->create();
+        $department = Department::factory()->create();
+
+        foreach (range(1, 30) as $quantity) {
+            $ticket->departments()->attach($department, ['quantity' => $quantity]);
+        }
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table
+                ->paginationPageOptions([10])
+                ->defaultSort($sortColumn, $sortDirection),
+            during: function () use ($ticket, $sortDirection): void {
+                $component = livewire(TicketDepartmentsReorderableTable::class, [
+                    'ticketKey' => $ticket->getKey(),
+                    'duplicates' => true,
+                    'isPaginated' => true,
+                ]);
+
+                $quantities = [];
+
+                foreach ([1, 2, 3] as $page) {
+                    $component->call('gotoPage', $page);
+
+                    $quantities = [...$quantities, ...$component->instance()->getTableRecords()->pluck('quantity')->all()];
+                }
+
+                expect($quantities)->toBe($sortDirection === 'desc' ? range(30, 1) : range(1, 30));
+            },
+        );
+    })->with([
+        'name ascending' => ['name', 'asc'],
+        'name descending' => ['name', 'desc'],
+        'related key descending' => ['departments.id', 'desc'],
+    ]);
 });
 
 dataset('malformed persisted table state', [
