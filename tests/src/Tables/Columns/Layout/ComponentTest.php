@@ -19,6 +19,7 @@ use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Pages\ColumnsBrowserTest;
 use Filament\Tests\TestCase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\HtmlString;
 use Livewire\Component as LivewireComponent;
 
 use function Filament\Tests\livewire;
@@ -405,6 +406,32 @@ describe('layout visibility', function (): void {
             ->and($table->isSearchableByColumn())->toBeTrue();
     });
 
+    it('renders the `rowIndex()` of each record in a columns layout', function (string $layout): void {
+        Post::factory()->count(3)->create();
+
+        livewire(RenderTableWithRowIndexInLayout::class, ['layout' => $layout])
+            ->assertSeeInOrder(['Row 1.', 'Index 0.', 'Row 2.', 'Index 1.', 'Row 3.', 'Index 2.'])
+            ->assertDontSee('Row 4.');
+    })->with(['split', 'nested', 'collapsible', 'mixed']);
+
+    it('uses the row loop passed by custom table content for `rowIndex()` without rendering the content', function (): void {
+        $content = new class('Content') extends HtmlString
+        {
+            public function __toString(): string
+            {
+                throw new LogicException('The table content should not be rendered by its columns.');
+            }
+        };
+
+        $table = livewire(RenderTableWithRowIndexInLayout::class)->instance()->getTable()->content($content);
+
+        $column = $table->getColumn('row')
+            ->record(Post::factory()->create())
+            ->rowLoop((object) ['iteration' => 2, 'parent' => (object) ['iteration' => 9]]);
+
+        expect($column->getState())->toBe('2');
+    });
+
     it('does not reuse a rendered row loop for direct nested column calls', function (string $method, string $column, array $arguments, bool $isHiddenWithoutRowLoop): void {
         $first = Post::factory()->create(['title' => 'First visible']);
         $last = Post::factory()->create(['title' => 'Last hidden', 'content' => 'Unchanged']);
@@ -429,6 +456,35 @@ describe('layout visibility', function (): void {
         ['callTableColumnMethod', 'rating', ['getOptionsForJs']],
     ])->with([false, true]);
 });
+
+class RenderTableWithRowIndexInLayout extends LivewireComponent implements HasActions, HasSchemas, Tables\Contracts\HasTable
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+    use Tables\Concerns\InteractsWithTable;
+
+    public string $layout = 'split';
+
+    public function table(Table $table): Table
+    {
+        $columns = [
+            TextColumn::make('row')->rowIndex()->formatStateUsing(static fn (string $state): string => "Row {$state}."),
+            TextColumn::make('index')->rowIndex(isFromZero: true)->formatStateUsing(static fn (string $state): string => "Index {$state}."),
+        ];
+
+        return $table->query(Post::query())->columns(match ($this->layout) {
+            'split' => [Split::make($columns)],
+            'nested' => [Split::make([Stack::make($columns)])],
+            'collapsible' => [TextColumn::make('title'), Panel::make($columns)->collapsible()],
+            'mixed' => [$columns[0], Stack::make([$columns[1]])],
+        });
+    }
+
+    public function render(): Illuminate\Contracts\View\View
+    {
+        return view('livewire.table');
+    }
+}
 
 class RenderTableWithStackAlignment extends LivewireComponent implements HasActions, HasSchemas, Tables\Contracts\HasTable
 {
