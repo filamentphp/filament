@@ -1118,6 +1118,26 @@ describe('`SelectConstraint` operators', function () use ($applyQueryBuilderFilt
             ->assertCanSeeTableRecords($posts3or5)
             ->assertCanNotSeeTableRecords($otherPosts);
     });
+
+    it('renders the labels of grouped options in the summary of a select constraint', function (bool $isMultiple, array $settings, string $expectedSummary): void {
+        $constraint = SelectConstraint::make('status')
+            ->options([
+                'unassigned' => 'Unassigned',
+                'In process' => ['draft' => 'Draft', 'reviewing' => 'Reviewing'],
+                'Reviewed' => ['published' => 'Published', 'rejected' => 'Rejected'],
+            ])
+            ->multiple($isMultiple);
+
+        $operator = SelectIsOperator::make()
+            ->constraint($constraint)
+            ->settings($settings);
+
+        expect($operator->getSummary())->toBe($expectedSummary);
+    })->with([
+        'single grouped option' => [false, ['value' => 'reviewing'], 'Status is Reviewing'],
+        'single ungrouped option' => [false, ['value' => 'unassigned'], 'Status is Unassigned'],
+        'multiple options' => [true, ['values' => ['unassigned', 'draft', 'published']], 'Status is Unassigned, Draft or Published'],
+    ]);
 });
 
 describe('`RelationshipConstraint` operators', function () use ($applyQueryBuilderFilter): void {
