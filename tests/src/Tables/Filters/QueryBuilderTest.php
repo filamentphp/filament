@@ -1118,6 +1118,24 @@ describe('`SelectConstraint` operators', function () use ($applyQueryBuilderFilt
             ->assertCanSeeTableRecords($posts3or5)
             ->assertCanNotSeeTableRecords($otherPosts);
     });
+
+    it('includes the labels of grouped options in the summary', function (bool $isMultiple, array $settings, string $expectedSummary): void {
+        $constraint = SelectConstraint::make('rating')
+            ->options([
+                1 => 'One',
+                'High' => [3 => 'Three', 5 => 'Five'],
+            ])
+            ->multiple($isMultiple);
+
+        $operator = SelectIsOperator::make()
+            ->constraint($constraint)
+            ->settings($settings);
+
+        expect($operator->getSummary())->toBe($expectedSummary);
+    })->with([
+        'single' => [false, ['value' => '3'], 'Rating is Three'],
+        'multiple' => [true, ['values' => ['1', '5']], 'Rating is One or Five'],
+    ]);
 });
 
 describe('`RelationshipConstraint` operators', function () use ($applyQueryBuilderFilter): void {
