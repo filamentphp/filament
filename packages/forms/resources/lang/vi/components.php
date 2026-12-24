@@ -6,6 +6,12 @@ return [
 
     'builder' => [
 
+        'reordering' => [
+            'item' => 'Khối',
+            'position' => ':label, vị trí :position trên :count',
+            'moved' => 'Đã chuyển :label đến vị trí :position trên :count',
+        ],
+
         'actions' => [
 
             'clone' => [
@@ -106,9 +112,19 @@ return [
 
         ],
 
+        'block_picker' => [
+
+            'no_search_results_message' => 'Không có khối nào phù hợp với tìm kiếm.',
+
+            'search_prompt' => 'Tìm khối',
+
+        ],
+
     ],
 
     'checkbox_list' => [
+
+        'required_description' => 'Chọn ít nhất một tùy chọn.',
 
         'actions' => [
 
@@ -124,9 +140,55 @@ return [
 
     ],
 
+    'color_picker' => [
+
+        'panel_label' => 'Bảng chọn màu',
+
+    ],
+
+    'date_time_picker' => [
+
+        'month_select' => [
+            'label' => 'Tháng',
+        ],
+
+        'year_input' => [
+            'label' => 'Năm',
+        ],
+
+        'hour_input' => [
+            'label' => 'Giờ',
+        ],
+
+        'minute_input' => [
+            'label' => 'Phút',
+        ],
+
+        'second_input' => [
+            'label' => 'Giây',
+        ],
+
+    ],
+
     'file_upload' => [
 
+        'placeholder' => 'Chưa có tệp nào được tải lên',
+
+        'actions' => [
+
+            'download' => [
+                'label' => 'Tải xuống',
+            ],
+
+            'open' => [
+                'label' => 'Mở trong tab mới',
+            ],
+
+        ],
+
         'editor' => [
+
+            'label' => 'Trình chỉnh sửa ảnh',
 
             'actions' => [
 
@@ -264,8 +326,28 @@ return [
                 'label' => 'Xóa dòng',
             ],
 
+            'move_down' => [
+                'label' => 'Di chuyển xuống',
+            ],
+
+            'move_up' => [
+                'label' => 'Di chuyển lên',
+            ],
+
             'reorder' => [
                 'label' => 'Sắp xếp dòng',
+            ],
+
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Thao tác',
+            ],
+
+            'reorder' => [
+                'label' => 'Sắp xếp',
             ],
 
         ],
@@ -280,6 +362,12 @@ return [
                 'label' => 'Giá trị',
             ],
 
+        ],
+
+        'reordering' => [
+            'row' => 'Dòng',
+            'position' => ':label, vị trí :position trên :count',
+            'moved' => 'Đã chuyển :label đến vị trí :position trên :count',
         ],
 
     ],
@@ -303,7 +391,6 @@ return [
             'redo' => 'Làm lại',
             'strike' => 'Gạch ngang',
             'table' => 'Bảng',
-
             'undo' => 'Hoàn tác',
         ],
 
@@ -341,6 +428,24 @@ return [
     ],
 
     'repeater' => [
+
+        'reordering' => [
+            'item' => 'Mục',
+            'position' => ':label, vị trí :position trên :count',
+            'moved' => 'Đã chuyển :label đến vị trí :position trên :count',
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Thao tác',
+            ],
+
+            'reorder' => [
+                'label' => 'Sắp xếp',
+            ],
+
+        ],
 
         'actions' => [
 
@@ -430,6 +535,10 @@ return [
 
             ],
 
+            'close_panel' => [
+                'label' => 'Đóng bảng bên',
+            ],
+
             'custom_block' => [
 
                 'modal' => [
@@ -448,73 +557,6 @@ return [
 
                 ],
 
-            ],
-
-            'link' => [
-
-                'label' => 'Chỉnh sửa',
-
-                'modal' => [
-
-                    'heading' => 'Liên kết',
-
-                    'form' => [
-
-                        'url' => [
-                            'label' => 'URL',
-                        ],
-
-                        'should_open_in_new_tab' => [
-                            'label' => 'Mở trong tab mới',
-                        ],
-
-                    ],
-
-                ],
-
-            ],
-
-            'text_color' => [
-                'label' => 'Màu chữ',
-                'modal' => [
-                    'form' => [
-                        'color' => [
-                            'label' => 'Màu chữ',
-                            'options' => [
-                                'slate' => 'Xám xanh',
-                                'gray' => 'Xám',
-                                'zinc' => 'Xám kẽm',
-                                'neutral' => 'Trung tính',
-                                'stone' => 'Đá',
-                                'mauve' => 'Tím nhạt',
-                                'olive' => 'Ô liu',
-                                'mist' => 'Sương mù',
-                                'taupe' => 'Nâu xám',
-                                'red' => 'Đỏ',
-                                'orange' => 'Cam',
-                                'amber' => 'Hổ phách',
-                                'yellow' => 'Vàng',
-                                'lime' => 'Vàng chanh',
-                                'green' => 'Xanh lá cây',
-                                'emerald' => 'Lục bảo',
-                                'teal' => 'Xanh mòng két',
-                                'cyan' => 'Lục lam',
-                                'sky' => 'Xanh da trời',
-                                'blue' => 'Xanh dương',
-                                'indigo' => 'Chàm',
-                                'violet' => 'Tím ánh sáng',
-                                'purple' => 'Tím',
-                                'fuchsia' => 'Hồng tía',
-                                'pink' => 'Hồng',
-                                'rose' => 'Hồng đào',
-                            ],
-                        ],
-                        'custom_color' => [
-                            'label' => 'Màu chữ tùy chỉnh',
-                        ],
-                    ],
-                    'heading' => 'Chọn màu chữ',
-                ],
             ],
 
             'grid' => [
@@ -582,11 +624,112 @@ return [
 
             ],
 
+            'link' => [
+
+                'label' => 'Liên kết',
+
+                'modal' => [
+
+                    'heading' => 'Liên kết',
+
+                    'form' => [
+
+                        'url' => [
+                            'label' => 'URL',
+                        ],
+
+                        'should_open_in_new_tab' => [
+                            'label' => 'Mở trong tab mới',
+                        ],
+
+                    ],
+
+                ],
+
+            ],
+
+            'text_color' => [
+
+                'label' => 'Màu chữ',
+
+                'modal' => [
+
+                    'heading' => 'Chọn màu chữ',
+
+                    'form' => [
+
+                        'color' => [
+                            'label' => 'Màu chữ',
+
+                            'options' => [
+                                'slate' => 'Xám xanh',
+                                'gray' => 'Xám',
+                                'zinc' => 'Xám kẽm',
+                                'neutral' => 'Trung tính',
+                                'stone' => 'Đá',
+                                'mauve' => 'Tím nhạt',
+                                'olive' => 'Ô liu',
+                                'mist' => 'Sương mù',
+                                'taupe' => 'Nâu xám',
+                                'red' => 'Đỏ',
+                                'orange' => 'Cam',
+                                'amber' => 'Hổ phách',
+                                'yellow' => 'Vàng',
+                                'lime' => 'Vàng chanh',
+                                'green' => 'Xanh lá cây',
+                                'emerald' => 'Lục bảo',
+                                'teal' => 'Xanh mòng két',
+                                'cyan' => 'Lục lam',
+                                'sky' => 'Xanh da trời',
+                                'blue' => 'Xanh dương',
+                                'indigo' => 'Chàm',
+                                'violet' => 'Tím ánh sáng',
+                                'purple' => 'Tím',
+                                'fuchsia' => 'Hồng tía',
+                                'pink' => 'Hồng',
+                                'rose' => 'Hồng đào',
+                            ],
+                        ],
+
+                        'custom_color' => [
+                            'label' => 'Màu chữ tùy chỉnh',
+                        ],
+
+                    ],
+
+                ],
+
+            ],
+
+        ],
+
+        'custom_blocks' => [
+
+            'actions' => [
+
+                'delete' => [
+                    'label' => 'Xóa khối',
+                ],
+
+                'edit' => [
+                    'label' => 'Chỉnh sửa khối',
+                ],
+
+            ],
+
+            'no_search_results_message' => 'Không có khối nào phù hợp với tìm kiếm.',
+
+            'search_label' => 'Tìm khối',
+
+            'search_prompt' => 'Tìm khối',
+
         ],
 
         'file_attachments_accepted_file_types_message' => 'Tệp tải lên phải có định dạng: :values.',
 
         'file_attachments_max_size_message' => 'Tệp tải lên không được lớn hơn :max kilobyte.',
+
+        'no_merge_tag_search_results_message' => 'Không tìm thấy thẻ nội dung động nào.',
 
         'mentions' => [
             'no_options_message' => 'Không có tùy chọn nào.',
@@ -595,7 +738,9 @@ return [
             'searching_message' => 'Đang tìm...',
         ],
 
-        'no_merge_tag_search_results_message' => 'Không tìm thấy thẻ nội dung động nào.',
+        'toolbar' => [
+            'label' => 'Thanh công cụ soạn thảo',
+        ],
 
         'tools' => [
             'align_center' => 'Canh giữa',
@@ -617,6 +762,8 @@ return [
             'h4' => 'Tiêu đề cấp 4',
             'h5' => 'Tiêu đề cấp 5',
             'h6' => 'Tiêu đề cấp 6',
+            'grid' => 'Mẫu lưới',
+            'grid_delete' => 'Xóa mẫu lưới',
             'highlight' => 'Nổi bật',
             'horizontal_rule' => 'Thước ngang',
             'italic' => 'In nghiêng',
@@ -642,11 +789,9 @@ return [
             'table_split_cell' => 'Chia ô',
             'table_toggle_header_row' => 'Bật/tắt dòng tiêu đề',
             'table_toggle_header_cell' => 'Bật/tắt ô tiêu đề',
+            'text_color' => 'Màu chữ',
             'underline' => 'Gạch chân',
             'undo' => 'Hoàn tác',
-            'text_color' => 'Màu chữ',
-            'grid' => 'Mẫu lưới',
-            'grid_delete' => 'Xóa mẫu lưới',
         ],
 
         'uploading_file_message' => 'Đang tải tệp lên...',
@@ -656,6 +801,10 @@ return [
     'select' => [
 
         'actions' => [
+
+            'clear' => [
+                'label' => 'Xóa lựa chọn',
+            ],
 
             'create_option' => [
 
@@ -701,12 +850,18 @@ return [
 
             ],
 
+            'remove_option' => [
+                'label' => 'Bỏ chọn :label',
+            ],
+
         ],
 
         'boolean' => [
             'true' => 'Có',
             'false' => 'Không',
         ],
+
+        'error_message' => 'Không thể tải các tùy chọn. Vui lòng thử lại.',
 
         'loading_message' => 'Đang tải...',
 
@@ -718,7 +873,11 @@ return [
 
         'placeholder' => 'Chọn một tùy chọn',
 
+        'required_description' => 'Chọn một tùy chọn.',
+
         'searching_message' => 'Đang tìm...',
+
+        'search_label' => 'Tìm kiếm',
 
         'search_prompt' => 'Bắt đầu gõ để tìm kiếm...',
 
@@ -735,6 +894,11 @@ return [
         ],
 
         'placeholder' => 'Thêm thẻ mới',
+
+        'tag_added' => 'Đã thêm: :tag',
+
+        'tag_removed' => 'Đã xóa: :tag',
+
     ],
 
     'text_input' => [
@@ -759,6 +923,8 @@ return [
     ],
 
     'toggle_buttons' => [
+
+        'required_description' => 'Chọn ít nhất một tùy chọn.',
 
         'boolean' => [
             'true' => 'Có',

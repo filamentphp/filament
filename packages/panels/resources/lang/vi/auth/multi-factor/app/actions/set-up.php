@@ -61,6 +61,8 @@ return [
 
                     'invalid' => 'Mã bạn vừa nhập không hợp lệ.',
 
+                    'rate_limited' => 'Quá nhiều lần thử. Vui lòng thử lại sau.',
+
                 ],
 
             ],

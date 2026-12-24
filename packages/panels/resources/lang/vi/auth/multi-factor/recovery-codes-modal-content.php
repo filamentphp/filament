@@ -12,7 +12,7 @@ return [
             'label' => 'sao chép',
         ],
 
-        'or',
+        'hoặc',
 
         'download' => [
             'label' => 'tải xuống',

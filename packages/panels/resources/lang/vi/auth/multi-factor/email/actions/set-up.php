@@ -32,6 +32,10 @@ return [
                                 'title' => 'Chúng tôi đã gửi mã mới tới email của bạn',
                             ],
 
+                            'throttled' => [
+                                'title' => 'Quá nhiều lần gửi lại. Vui lòng chờ một lát rồi yêu cầu mã khác.',
+                            ],
+
                         ],
 
                     ],
@@ -41,6 +45,8 @@ return [
                 'messages' => [
 
                     'invalid' => 'Mã bạn vừa nhập không hợp lệ.',
+
+                    'rate_limited' => 'Quá nhiều lần thử. Vui lòng thử lại sau.',
 
                 ],
 
