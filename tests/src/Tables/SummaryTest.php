@@ -8,6 +8,8 @@ use Filament\Tables;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Livewire\PostsTableWithCursorPagination;
+use Filament\Tests\Fixtures\Livewire\TicketDepartmentsReorderableTable;
+use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\Image;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\QueryBuilderItem;
@@ -298,6 +300,44 @@ describe('sums', function (): void {
         expect($summarizer->query(User::query()->whereKey($owner))->getState())->toEqual(13);
     });
 
+    it('summarizes every pivot record with `allowDuplicates()`', function (): void {
+        $ticket = Ticket::factory()->create();
+        $department = Department::factory()->create();
+
+        foreach ([3, 5, 7] as $quantity) {
+            $ticket->departments()->attach($department, ['quantity' => $quantity]);
+        }
+
+        $livewire = livewire(TicketDepartmentsReorderableTable::class, [
+            'ticketKey' => $ticket->getKey(),
+            'duplicates' => true,
+            'isPaginated' => true,
+        ])->instance();
+        $count = Tables\Columns\Summarizers\Count::make('count');
+        $sum = Tables\Columns\Summarizers\Sum::make('sum');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('name')->summarize($count),
+                Tables\Columns\TextColumn::make('quantity')->summarize($sum),
+                Tables\Columns\TextColumn::make('tickets_count')->counts('tickets'),
+            ])
+            ->defaultSort('department_ticket.id');
+        $livewire->tableRecordsPerPage = 2;
+        $livewire->flushCachedTableRecords();
+
+        [$state] = $livewire->getTableSummarySelectedState($query = $livewire->getAllTableSummaryQuery());
+
+        expect($count->selectedState($state)->getState())->toEqual(3)
+            ->and($sum->selectedState($state)->getState())->toEqual(15)
+            ->and($sum->query($query)->selectedState([])->getState())->toEqual(15);
+
+        [$state] = $livewire->getTableSummarySelectedState($query = $livewire->getPageTableSummaryQuery());
+
+        expect($count->selectedState($state)->getState())->toEqual(2)
+            ->and($sum->selectedState($state)->getState())->toEqual(8)
+            ->and($sum->query($query)->selectedState([])->getState())->toEqual(8);
+    });
+
     it('retains constraints through nested relationships without multiplying shared rows', function (): void {
         $author = User::factory()->create();
         $team = Team::factory()->create(['budget' => 13]);
@@ -433,6 +473,68 @@ describe('group summary rendering', function (): void {
         $summarizer->selectedState(array_values($state)[0]);
 
         expect($summarizer->getState())->toEqual(13);
+    });
+
+    it('summarizes groups of a pivot column', function (bool $allowsDuplicates): void {
+        $ticket = Ticket::factory()->create();
+
+        foreach ([[10, 3], [20, 5], [20, 7]] as [$price, $quantity]) {
+            $ticket->departments()->attach(Department::factory()->create(), ['price' => $price, 'quantity' => $quantity]);
+        }
+
+        $livewire = livewire(TicketDepartmentsReorderableTable::class, [
+            'ticketKey' => $ticket->getKey(),
+            'duplicates' => $allowsDuplicates,
+        ])->instance();
+        $summarizer = Tables\Columns\Summarizers\Sum::make('sum');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('quantity')->summarize($summarizer),
+            ])
+            ->defaultGroup(Tables\Grouping\Group::make('price'));
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getAllTableSummaryQuery(),
+            fn ($query) => $group->groupQuery($query, app(Department::class)),
+        );
+
+        expect($state)->toHaveCount(2)->toHaveKeys([10, 20])
+            ->and($summarizer->selectedState($state[10])->getState())->toEqual(3)
+            ->and($summarizer->selectedState($state[20])->getState())->toEqual(12);
+    })->with([
+        'unique records' => false,
+        'duplicate records' => true,
+    ]);
+
+    it('summarizes groups of a related column that the pivot table also has', function (): void {
+        $ticket = Ticket::factory()->create();
+
+        foreach ([['2026-01-01', 3], ['2026-01-02', 5], ['2026-01-02', 7]] as [$createdAt, $quantity]) {
+            $ticket->departments()->attach(Department::factory()->create(['created_at' => $createdAt]), ['quantity' => $quantity]);
+        }
+
+        $livewire = livewire(TicketDepartmentsReorderableTable::class, ['ticketKey' => $ticket->getKey()])->instance();
+        $summarizer = Tables\Columns\Summarizers\Sum::make('sum');
+        $livewire->getTable()
+            ->columns([
+                Tables\Columns\TextColumn::make('quantity')->summarize($summarizer),
+            ])
+            ->defaultGroup(
+                Tables\Grouping\Group::make('created_at')
+                    ->date()
+                    ->orderQueryUsing(fn (Builder $query, string $direction): Builder => $query->orderBy('departments.created_at', $direction)),
+            );
+
+        $group = $livewire->getTableGrouping();
+        $state = $livewire->getTableSummarySelectedState(
+            $livewire->getAllTableSummaryQuery(),
+            fn ($query) => $group->groupQuery($query, app(Department::class)),
+        );
+
+        expect($state)->toHaveCount(2)
+            ->and($summarizer->selectedState($state['2026-01-01'])->getState())->toEqual(3)
+            ->and($summarizer->selectedState($state['2026-01-02'])->getState())->toEqual(12);
     });
 
     it('applies the global scopes of the related model when grouping by a relationship', function (): void {
