@@ -102,12 +102,12 @@ trait HasTextInputSettings
 
     public function getMaxLength(Context $context): ?int
     {
-        return static::positiveLength($this->evaluate($this->maxLength, $context));
+        return static::positiveLength($context->prop('maxLength', $this->maxLength, $this));
     }
 
     public function getMinLength(Context $context): ?int
     {
-        return static::positiveLength($this->evaluate($this->minLength, $context));
+        return static::positiveLength($context->prop('minLength', $this->minLength, $this));
     }
 
     /** @return list<string> */
