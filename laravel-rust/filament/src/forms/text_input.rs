@@ -558,7 +558,7 @@ impl Field for TextInput {
                 "maximum": bound(&self.max_value),
             })
         } else {
-            let length = fixed(&self.length);
+            let length = fixed(&self.lengths.length);
             json!({
                 "type": "string",
                 "format": match input_type {
@@ -567,8 +567,8 @@ impl Field for TextInput {
                     _ => None,
                 },
                 // Empty optional text is submitted as `null`.
-                "minLength": required.then(|| length.or(fixed(&self.min_length)).unwrap_or(1)),
-                "maxLength": length.or(fixed(&self.max_length)),
+                "minLength": required.then(|| length.or(fixed(&self.lengths.min)).unwrap_or(1)),
+                "maxLength": length.or(fixed(&self.lengths.max)),
             })
         };
         if let Value::Object(schema) = &mut schema {
