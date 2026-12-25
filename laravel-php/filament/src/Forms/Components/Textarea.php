@@ -109,6 +109,11 @@ class Textarea extends Field
         return ['string'];
     }
 
+    public function getJsonSchema(bool $isRequired): array
+    {
+        return $this->getTextJsonSchema($isRequired);
+    }
+
     public function getRules(Context $context): array
     {
         return [...parent::getRules($context), ...$this->getLengthValidationRules($context)];

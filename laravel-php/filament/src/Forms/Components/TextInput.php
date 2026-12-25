@@ -346,22 +346,17 @@ class TextInput extends Field
             return [];
         }
 
-        $number = static fn (mixed $value): int | float | null => (is_int($value) || is_float($value)) ? $value : null;
-
-        if (in_array($type, ['numeric', 'integer'], true)) {
-            $schema = ['type' => $type === 'integer' ? 'integer' : 'number', 'minimum' => $number($this->minValue), 'maximum' => $number($this->maxValue)];
-        } else {
-            $length = static::positiveLength($this->length);
-            $schema = [
-                'type' => 'string',
-                'format' => ['email' => 'email', 'url' => 'uri'][$type] ?? null,
-                // Empty optional text is submitted as `null`.
-                'minLength' => $isRequired ? ($length ?? static::positiveLength($this->minLength) ?? 1) : null,
-                'maxLength' => $length ?? static::positiveLength($this->maxLength),
-            ];
+        if (! in_array($type, ['numeric', 'integer'], true)) {
+            return $this->getTextJsonSchema($isRequired, ['email' => 'email', 'url' => 'uri'][$type] ?? null);
         }
 
-        return array_filter($schema, static fn (mixed $value): bool => $value !== null);
+        $number = static fn (mixed $value): int | float | null => (is_int($value) || is_float($value)) ? $value : null;
+
+        return array_filter([
+            'type' => $type === 'integer' ? 'integer' : 'number',
+            'minimum' => $number($this->minValue),
+            'maximum' => $number($this->maxValue),
+        ], static fn (mixed $value): bool => $value !== null);
     }
 
     public function getRules(Context $context): array

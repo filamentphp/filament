@@ -188,6 +188,14 @@ impl Field for Textarea {
         Box::pin(async move { Ok(if value == "" { Value::Null } else { value }) })
     }
 
+    fn has_default(&self) -> bool {
+        self.default.value().is_none_or(|text| !text.is_empty())
+    }
+
+    fn json_schema(&self, required: bool) -> Value {
+        self.lengths.json_schema(required)
+    }
+
     fn validate_state<'a>(
         &'a self,
         context: &'a Context,

@@ -110,6 +110,20 @@ trait HasTextInputSettings
         return static::positiveLength($context->prop('minLength', $this->minLength, $this));
     }
 
+    /** @return array<string, mixed> */
+    protected function getTextJsonSchema(bool $isRequired, ?string $format = null): array
+    {
+        $length = static::positiveLength($this->length);
+
+        return array_filter([
+            'type' => 'string',
+            'format' => $format,
+            // Empty optional text is submitted as `null`.
+            'minLength' => $isRequired ? ($length ?? static::positiveLength($this->minLength) ?? 1) : null,
+            'maxLength' => $length ?? static::positiveLength($this->maxLength),
+        ], static fn (mixed $value): bool => $value !== null);
+    }
+
     /** @return list<string> */
     protected function getLengthValidationRules(Context $context, bool $isNumber = false): array
     {

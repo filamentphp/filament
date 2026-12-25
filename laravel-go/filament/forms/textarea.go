@@ -29,6 +29,11 @@ var _ filament.Field = (*Textarea)(nil)
 func NewTextarea(name string) *Textarea {
 	field := &Textarea{}
 	field.FieldBase = filament.NewFieldBase(field, "textarea", name)
+	fields.DescribeInputUsing(field, field.lengths.JSONSchema, nil, func() bool {
+		value, fixed := field.value.Value()
+
+		return !fixed || value != ""
+	})
 
 	return field
 }

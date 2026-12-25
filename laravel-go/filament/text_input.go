@@ -684,19 +684,12 @@ func (t *TextInput) jsonSchema(required bool) map[string]any {
 		return schema
 	}
 
-	schema := map[string]any{"type": "string"}
+	schema := t.lengths.JSONSchema(required)
 	switch inputType {
 	case InputTypeEmail:
 		schema["format"] = "email"
 	case InputTypeURL:
 		schema["format"] = "uri"
-	}
-	length := fixedLength(t.lengths.Exact)
-	if required {
-		schema["minLength"] = cmp.Or(length, fixedLength(t.lengths.Min), 1)
-	}
-	if maxLength := cmp.Or(length, fixedLength(t.lengths.Max)); maxLength > 0 {
-		schema["maxLength"] = maxLength
 	}
 
 	return schema
@@ -708,15 +701,6 @@ func (t *TextInput) defaultFills() bool {
 	value, fixed := t.value.Value()
 
 	return !fixed || value != ""
-}
-
-// fixedLength returns a fixed, positive length, or 0.
-func fixedLength(setting Prop[int]) int {
-	if length, fixed := setting.Value(); fixed && length > 0 {
-		return length
-	}
-
-	return 0
 }
 
 func (t *TextInput) telPattern(ctx *Context, field ResolvedField) (*regexp.Regexp, error) {

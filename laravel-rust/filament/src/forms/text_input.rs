@@ -549,28 +549,22 @@ impl Field for TextInput {
         let Some(&input_type) = self.input_type.value() else {
             return json!({});
         };
-        let fixed = |length: &Prop<usize>| length.value().copied().and_then(positive);
+        if !input_type.is_number() {
+            let mut schema = self.lengths.json_schema(required);
+            match input_type {
+                InputType::Email => schema["format"] = json!("email"),
+                InputType::Url => schema["format"] = json!("uri"),
+                _ => {}
+            }
+            return schema;
+        }
+
         let bound = |bound: &Prop<Option<f64>>| bound.value().copied().flatten().map(json_number);
-        let mut schema = if input_type.is_number() {
-            json!({
-                "type": if input_type == InputType::Integer { "integer" } else { "number" },
-                "minimum": bound(&self.min_value),
-                "maximum": bound(&self.max_value),
-            })
-        } else {
-            let length = fixed(&self.lengths.length);
-            json!({
-                "type": "string",
-                "format": match input_type {
-                    InputType::Email => Some("email"),
-                    InputType::Url => Some("uri"),
-                    _ => None,
-                },
-                // Empty optional text is submitted as `null`.
-                "minLength": required.then(|| length.or(fixed(&self.lengths.min)).unwrap_or(1)),
-                "maxLength": length.or(fixed(&self.lengths.max)),
-            })
-        };
+        let mut schema = json!({
+            "type": if input_type == InputType::Integer { "integer" } else { "number" },
+            "minimum": bound(&self.min_value),
+            "maximum": bound(&self.max_value),
+        });
         if let Value::Object(schema) = &mut schema {
             schema.retain(|_, value| !value.is_null());
         }
@@ -797,6 +791,20 @@ impl TextLengths {
             min: length.clone(),
             length,
         }
+    }
+
+    pub(super) fn json_schema(&self, required: bool) -> Value {
+        let fixed = |length: &Prop<usize>| length.value().copied().and_then(positive);
+        let length = fixed(&self.length);
+        let mut schema = json!({"type": "string"});
+        // Empty optional text is submitted as `null`.
+        if required {
+            schema["minLength"] = length.or(fixed(&self.min)).unwrap_or(1).into();
+        }
+        if let Some(max) = length.or(fixed(&self.max)) {
+            schema["maxLength"] = max.into();
+        }
+        schema
     }
 
     /// A number with a sign or decimals counts as `None` digits, which no limit accepts.

@@ -183,6 +183,8 @@ Use `input(null)` to restore field inference or `resultUsing(null)` to keep the 
 
 The [OpenAPI document](#generating-an-openapi-document) describes each exposed action. Filament infers `meta.input` from the fixed settings of the action's fields under their names in `input()`, such as types, required fields, text lengths, number bounds and options. A setting from a callback or expression, such as options that depend on another field, leaves that part of the field unrestricted. Filament can't infer a custom field's value, so the document accepts any value for it unless you use `inputSchema()`.
 
+For text fields such as `Textarea`, Filament includes `maxLength` when you set a fixed limit. It includes `minLength` only for required fields, since optional fields accept an empty string or `null`.
+
 Use `inputSchema()` to describe input you validate with `inputUsing()`, and `resultSchema()` to describe what `resultUsing()` returns. For example, if the refund form collects a decimal amount such as `12.50`, the API can still accept integer cents:
 
 ```php

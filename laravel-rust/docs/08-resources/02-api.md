@@ -241,6 +241,8 @@ Use `without_input()` to restore inferred fields or `without_result_using()` to 
 
 The [OpenAPI document](#generating-an-openapi-document) describes each exposed action. Filament infers `meta.input` from the fixed settings of the action's fields under their names in `input()`, such as types, required fields, text lengths, number bounds and options. A setting from a callback or expression, such as options that depend on another field, leaves that part of the field unrestricted. Filament can't infer a custom field's value, so the document accepts any value for it unless you use `input_schema()`.
 
+For text fields such as `Textarea`, Filament includes `maxLength` when you set a fixed limit. It includes `minLength` only for required fields, since optional fields accept an empty string or `null`.
+
 Use `input_schema()` to describe input you validate with `input_using()`, and `result_schema()` to describe what `result_using()` returns. Each takes a whole JSON Schema. For example, if the refund form collects a decimal amount such as `12.50`, the API can still accept integer cents:
 
 ```rust
