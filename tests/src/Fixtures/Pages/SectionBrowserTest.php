@@ -34,12 +34,6 @@ class SectionBrowserTest extends Page
             ->schema([
                 Section::make('Personal Information')
                     ->description('Enter your personal details below.')
-                    ->when($this->hasAfterHeaderActions, static fn (Section $section): Section => $section
-                        ->collapsible()
-                        ->afterHeader(Schema::make()->components([
-                            Action::make('undo'),
-                            Action::make('redo'),
-                        ])->extraAttributes(['data-testid' => 'personal-actions'])))
                     ->schema([
                         TextInput::make('first_name')
                             ->label('First Name')
