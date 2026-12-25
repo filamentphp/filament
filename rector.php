@@ -5,6 +5,7 @@ use Filament\Tests\Rector\Rules\MovePestTestClassesToEndRector;
 use Filament\Tests\Rector\Rules\ScopePestTestHelpersRector;
 use Rector\Caching\ValueObject\Storage\MemoryCacheStorage;
 use Rector\CodingStyle\Rector\Assign\SplitDoubleAssignRector;
+use Rector\CodingStyle\Rector\FuncCall\StrictInArrayRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
 use Rector\Config\RectorConfig;
 use Rector\DeadCode\Rector\Assign\RemoveUnusedVariableAssignRector;
@@ -59,6 +60,7 @@ return RectorConfig::configure()
         MovePestTestClassesToEndRector::class,
         SplitDoubleAssignRector::class,
         SimplifyQuoteEscapeRector::class,
+        StrictInArrayRector::class,
     ])
     ->withSkip([
         // Applied only where the type is short and readable, see #21350 and #21368.
