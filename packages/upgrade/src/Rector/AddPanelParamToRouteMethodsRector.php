@@ -36,11 +36,11 @@ class AddPanelParamToRouteMethodsRector extends AbstractRector
             [
                 new CodeSample(
                     'Page::getRoutePath();',
-                    'Page::getRoutePath(Filament\Facades\Filament::getCurrentOrDefaultPanel());',
+                    'Page::getRoutePath(' . Filament::class . '::getCurrentOrDefaultPanel());',
                 ),
                 new CodeSample(
                     'Page::prependClusterSlug($slug);',
-                    'Page::prependClusterSlug(Filament\Facades\Filament::getCurrentOrDefaultPanel(), $slug);',
+                    'Page::prependClusterSlug(' . Filament::class . '::getCurrentOrDefaultPanel(), $slug);',
                 ),
             ],
         );
