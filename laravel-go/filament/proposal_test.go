@@ -43,6 +43,20 @@ const (
 // hideStockedProductStock hides the stock attribute from everyone while it is set.
 var hideStockedProductStock atomic.Bool
 
+// proposalMigration creates the proposal tests' tables before each test's transaction starts, since MySQL commits
+// a transaction that creates a table.
+var proposalMigration = db.Migration{Name: "2026_12_23_000000_create_proposal_test_tables", Run: func(ctx context.Context) error {
+	if err := proposals.CreateTable(ctx); err != nil {
+		return err
+	}
+
+	return schema.Create(ctx, "stocked_products", func(table *schema.Blueprint) {
+		table.ID()
+		table.BigInteger("price")
+		table.BigInteger("stock")
+	})
+}}
+
 func (a stockedProductAttribute) Attribute() *filament.Attribute {
 	return filament.NewAttribute(string(a)).AuthorizeView(func(*filament.Context) error {
 		return auth.Allow(a != stockedProductStock || !hideStockedProductStock.Load())
@@ -158,16 +172,6 @@ func newProposalClientIn(t *testing.T, tenant string) proposalClient {
 	ctx := client.Context()
 	if tenant != "" {
 		seedTenants(t, client)
-	}
-	if err := proposals.CreateTable(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := schema.Create(ctx, "stocked_products", func(table *schema.Blueprint) {
-		table.ID()
-		table.BigInteger("price")
-		table.BigInteger("stock")
-	}); err != nil {
-		t.Fatal(err)
 	}
 	if err := db.Table("stocked_products").Insert(ctx, db.Values{"id": 1, "price": example.Record["price"], "stock": example.Record["stock"]}); err != nil {
 		t.Fatal(err)
