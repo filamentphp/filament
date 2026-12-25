@@ -335,6 +335,33 @@ it('renders and validates text fields using overridden length getters', function
         ->assertOk()->assertJsonStructure(['submitted']);
 });
 
+it('isolates `length()` callback writes from `submitted()`', function (): void {
+    $saved = null;
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('post')->schema([
+            TextInput::make('status'),
+            Textarea::make('summary')
+                ->length(static function (Set $set): int {
+                    $set('status', 'published');
+
+                    return 3;
+                })
+                ->submitted(static fn (Get $get): bool => $get('status') === 'published'),
+        ])->submitUsing(static function (array $data) use (&$saved): void {
+            $saved = $data;
+        }),
+    ])])->register();
+
+    $request = ['component' => 'post', 'method' => 'submit'];
+    $this->postJson('/admin/settings', [...$request, 'state' => ['status' => 'draft', 'summary' => 'AB']])
+        ->assertOk()->assertJsonStructure(['errors' => ['summary']]);
+    $this->postJson('/admin/settings', [...$request, 'state' => ['status' => 'draft', 'summary' => "A\nB"]])
+        ->assertOk()->assertJsonStructure(['submitted']);
+
+    expect($saved)->toBe(['status' => 'draft']);
+});
+
 it('cleans defaults and hook writes once before validation without replacing the raw field value', function (): void {
     $calls = 0;
     $saved = [];

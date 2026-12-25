@@ -97,6 +97,10 @@ trait HasTextInputSettings
 
     public function getLength(Context $context): ?int
     {
+        if ($this->length instanceof Closure) {
+            $context = $context->inside('');
+        }
+
         return static::positiveLength($this->evaluate($this->length, $context));
     }
 
