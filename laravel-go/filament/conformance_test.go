@@ -1647,6 +1647,17 @@ func textInputsConformancePage() *filament.Page {
 				models(),
 			}),
 		),
+		recordingConformanceForm("textarea",
+			forms.NewTextarea("description").Rows(3).Cols(60).Autosize(true).DisableGrammarly(true).Autocomplete("off").
+				ExtraInputAttributes(map[string]string{"spellcheck": "false"}).Autofocus(true).Live(true).
+				StripCharacters("#").Trim(true).MinLength(2).MaxLength(4),
+			forms.NewTextarea("reference").ReadOnly(true).Length(2).ValidationMessages(map[string]string{"size": "Use two characters."}).
+				Placeholder(func(ctx *filament.Context) (string, error) { return ctx.String("description"), nil }).
+				Autosize(filament.State("description").Is("short")),
+			forms.NewRepeater("notes").DefaultItems(0).Schema([]filament.Component{
+				forms.NewTextarea("body").Trim(true).MaxLength(3),
+			}),
+		),
 	})
 }
 

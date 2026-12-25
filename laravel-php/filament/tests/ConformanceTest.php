@@ -22,6 +22,7 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Forms\FormState;
@@ -830,6 +831,16 @@ class ConformanceFixture
                     Repeater::make('cars')->defaultItems(0)->schema([
                         TextInput::make('manufacturer')->live(),
                         $models(),
+                    ]),
+                ]),
+                static::recordingForm('textarea', [
+                    Textarea::make('description')->rows(3)->cols(60)->autosize()->disableGrammarly()->autocomplete(false)
+                        ->extraInputAttributes(['spellcheck' => 'false'])->autofocus()->live()->stripCharacters('#')->trim()->minLength(2)->maxLength(4),
+                    Textarea::make('reference')->readOnly()->length(2)->validationMessages(['size' => 'Use two characters.'])
+                        ->placeholder(static fn (Get $get): ?string => $get('description'))
+                        ->autosize(Expression::state('description')->is('short')),
+                    Repeater::make('notes')->defaultItems(0)->schema([
+                        Textarea::make('body')->trim()->maxLength(3),
                     ]),
                 ]),
             ]),

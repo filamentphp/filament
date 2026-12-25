@@ -68,6 +68,7 @@ export type {
     TextContent,
     TextEntryProps,
     TextInputFieldProps,
+    TextareaFieldProps,
     CheckboxFieldProps,
     ToggleFieldProps,
     TextProps,

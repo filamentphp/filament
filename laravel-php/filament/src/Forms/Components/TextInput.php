@@ -7,6 +7,7 @@ use Closure;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\HasAffixes;
+use Filament\Forms\Components\Concerns\HasTextInputSettings;
 use Filament\Forms\Rules\NumberValue;
 use Illuminate\Support\Facades\Validator;
 use LogicException;
@@ -14,6 +15,7 @@ use LogicException;
 class TextInput extends Field
 {
     use HasAffixes;
+    use HasTextInputSettings;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
@@ -23,28 +25,10 @@ class TextInput extends Field
     protected string | Expression | Closure $type = 'text';
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $placeholder = null;
-
-    /** @var int | Expression<int> | Closure(mixed ...): ?int | null */
-    protected int | Expression | Closure | null $length = null;
-
-    /** @var int | Expression<int> | Closure(mixed ...): ?int | null */
-    protected int | Expression | Closure | null $maxLength = null;
-
-    /** @var int | Expression<int> | Closure(mixed ...): ?int | null */
-    protected int | Expression | Closure | null $minLength = null;
-
-    /** @var string | Expression<string> | Closure(mixed ...): string | null */
     protected string | Expression | Closure | null $inputMode = null;
 
     /** @var bool | string | Expression<string> | Closure(mixed ...): (bool | string | null) | null */
-    protected bool | string | Expression | Closure | null $autocomplete = null;
-
-    /** @var bool | string | Expression<string> | Closure(mixed ...): (bool | string | null) | null */
     protected bool | string | Expression | Closure | null $autocapitalize = null;
-
-    /** @var bool | Expression<bool> | Closure(mixed ...): bool */
-    protected bool | Expression | Closure $isReadOnly = false;
 
     /** @var string | Closure(mixed ...): ?string | null */
     protected string | Closure | null $telRegex = null;
@@ -232,44 +216,6 @@ class TextInput extends Field
         return static::positiveStep($this->evaluate($this->step, $context));
     }
 
-    /** @param string | Expression<string> | Closure | null $placeholder */
-    public function placeholder(string | Expression | Closure | null $placeholder): static
-    {
-        $this->placeholder = $placeholder;
-
-        return $this;
-    }
-
-    /**
-     * Sets both the minimum and maximum length.
-     *
-     * @param  int | Expression<int> | Closure | null  $length
-     */
-    public function length(int | Expression | Closure | null $length): static
-    {
-        $this->length = $length;
-        $this->maxLength = $length;
-        $this->minLength = $length;
-
-        return $this;
-    }
-
-    /** @param int | Expression<int> | Closure | null $length */
-    public function maxLength(int | Expression | Closure | null $length): static
-    {
-        $this->maxLength = $length;
-
-        return $this;
-    }
-
-    /** @param int | Expression<int> | Closure | null $length */
-    public function minLength(int | Expression | Closure | null $length): static
-    {
-        $this->minLength = $length;
-
-        return $this;
-    }
-
     /** @param string | Expression<string> | Closure | null $mode */
     public function inputMode(string | Expression | Closure | null $mode): static
     {
@@ -278,26 +224,10 @@ class TextInput extends Field
         return $this;
     }
 
-    /** @param bool | string | Expression<string> | Closure | null $autocomplete */
-    public function autocomplete(bool | string | Expression | Closure | null $autocomplete = true): static
-    {
-        $this->autocomplete = $autocomplete;
-
-        return $this;
-    }
-
     /** @param bool | string | Expression<string> | Closure | null $autocapitalize */
     public function autocapitalize(bool | string | Expression | Closure | null $autocapitalize = true): static
     {
         $this->autocapitalize = $autocapitalize;
-
-        return $this;
-    }
-
-    /** @param bool | Expression<bool> | Closure $condition */
-    public function readOnly(bool | Expression | Closure $condition = true): static
-    {
-        $this->isReadOnly = $condition;
 
         return $this;
     }
@@ -356,11 +286,7 @@ class TextInput extends Field
             return $this->hasStateCleanup() ? $value : static::toNumber($value);
         }
 
-        return match (true) {
-            is_bool($value) => $value ? 'true' : 'false',
-            is_scalar($value) => (string) $value,
-            default => $value,
-        };
+        return static::toText($value);
     }
 
     public function toSubmitted(Context $context, mixed $value): mixed
@@ -423,30 +349,14 @@ class TextInput extends Field
         };
     }
 
-    /**
-     * Counts characters, or the digits of a number. A length that isn't positive sets no limit.
-     *
-     * @return list<string | Closure>
-     */
+    /** @return list<string | Closure> */
     protected function getLengthRules(Context $context): array
     {
-        $isNumber = $this->isNumber($context);
-
-        if (($length = static::positiveLength($this->evaluate($this->length, $context))) !== null) {
-            return [$isNumber ? $this->digitRule($context, "digits:{$length}") : "size:{$length}"];
+        if (! $this->isNumber($context)) {
+            return $this->getLengthValidationRules($context);
         }
 
-        $rules = [];
-
-        if (($maxLength = static::positiveLength($this->evaluate($this->maxLength, $context))) !== null) {
-            $rules[] = $isNumber ? $this->digitRule($context, "max_digits:{$maxLength}") : "max:{$maxLength}";
-        }
-
-        if (($minLength = static::positiveLength($this->evaluate($this->minLength, $context))) !== null) {
-            $rules[] = $isNumber ? $this->digitRule($context, "min_digits:{$minLength}") : "min:{$minLength}";
-        }
-
-        return $rules;
+        return array_map(fn (string $rule): Closure => $this->digitRule($context, $rule), $this->getLengthValidationRules($context, isNumber: true));
     }
 
     protected function digitRule(Context $context, string $rule): Closure
@@ -486,14 +396,14 @@ class TextInput extends Field
             ...parent::getProps($context),
             'type' => $type,
             ...($this->hasStateCleanup() ? ['hasStateCleanup' => true] : []),
-            'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder'),
+            'placeholder' => $this->getPlaceholder($context),
             ...$this->getAffixProps($context),
             'maxLength' => static::positiveLength($context->prop('maxLength', $this->maxLength, $this)),
             'minLength' => static::positiveLength($context->prop('minLength', $this->minLength, $this)),
             'inputMode' => $this->evaluateText($this->inputMode, $context, 'inputMode'),
-            'autocomplete' => static::onOff($context->prop('autocomplete', $this->autocomplete, $this)),
+            'autocomplete' => $this->getAutocomplete($context),
             'autocapitalize' => static::onOff($context->prop('autocapitalize', $this->autocapitalize, $this)),
-            'readOnly' => $this->evaluateBoolean($this->isReadOnly, $context, 'readOnly'),
+            'readOnly' => $this->isReadOnly($context),
             'datalist' => array_map(strval(...), array_values($context->prop('datalist', $this->datalist, $this) ?? [])),
             'revealable' => $this->evaluateBoolean($this->isRevealable, $context, 'revealable'),
             'copyable' => $this->evaluateBoolean($this->isCopyable, $context, 'copyable'),
@@ -502,21 +412,6 @@ class TextInput extends Field
             'maxValue' => $context->prop('maxValue', $this->maxValue, $this),
             'step' => static::positiveStep($context->prop('step', $this->step, $this)),
         ];
-    }
-
-    protected static function positiveLength(mixed $length): ?int
-    {
-        return is_int($length) && $length > 0 ? $length : null;
-    }
-
-    /** `true` and `false` become `on` and `off`, as in the HTML attribute. */
-    protected static function onOff(mixed $value): ?string
-    {
-        return match ($value) {
-            true => 'on',
-            false => 'off',
-            default => is_string($value) && $value !== '' ? $value : null,
-        };
     }
 
     protected static function positiveStep(mixed $step): int | float | null

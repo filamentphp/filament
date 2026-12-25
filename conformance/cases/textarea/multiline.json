@@ -1,0 +1,142 @@
+{
+    "description": "A live textarea keeps raw input available to other fields. Lengths count code points after cleanup, including newlines and repeated values. Read-only text still validates and submits.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "textarea",
+                    "method": "afterStateUpdated",
+                    "updated": ["description"],
+                    "old": { "description": "" },
+                    "state": {
+                        "description": "  #文\n🙂  ",
+                        "reference": "",
+                        "notes": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "type": "textarea",
+                            "props": {
+                                "$etc": true,
+                                "name": "description",
+                                "rows": 3,
+                                "cols": 60,
+                                "autosize": true,
+                                "grammarlyDisabled": true,
+                                "autocomplete": "off",
+                                "extraInputAttributes": {
+                                    "spellcheck": "false"
+                                },
+                                "autofocus": true,
+                                "hasStateCleanup": true,
+                                "minLength": 2,
+                                "maxLength": 4
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "type": "textarea",
+                            "props": {
+                                "$etc": true,
+                                "rows": null,
+                                "cols": null,
+                                "readOnly": true,
+                                "grammarlyDisabled": false,
+                                "autosize": false,
+                                "placeholder": "  #文\n🙂  ",
+                                "minLength": 2,
+                                "maxLength": 2
+                            },
+                            "expressions": {
+                                "autosize": {
+                                    "eq": [
+                                        { "state": "description" },
+                                        { "value": "short" }
+                                    ]
+                                }
+                            }
+                        },
+                        "$any",
+                        "$any"
+                    ],
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "textarea",
+                    "method": "submit",
+                    "state": {
+                        "description": " #🙂 ",
+                        "reference": "🙂",
+                        "notes": ["a", "b"],
+                        "notes.a.body": "文\n本",
+                        "notes.b.body": "文\n本🙂"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "description": "The description field must be at least 2 characters.",
+                        "reference": "Use two characters.",
+                        "notes.b.body": "The body field must not be greater than 3 characters."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/text-inputs",
+                "json": {
+                    "component": "textarea",
+                    "method": "submit",
+                    "state": {
+                        "description": "  #中文\n🙂  ",
+                        "reference": "é",
+                        "notes": ["a", "b"],
+                        "notes.a.body": "  文\n本  ",
+                        "notes.b.body": "   "
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": "$any",
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "description: \"中文\\n🙂\", notes.0.body: \"文\\n本\", notes.1.body: null, reference: \"é\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}
