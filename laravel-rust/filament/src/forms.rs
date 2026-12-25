@@ -865,8 +865,9 @@ pub use content_slot::ContentSlot;
 pub use field::FieldTransform;
 #[doc(hidden)]
 pub use field::FieldWrapper;
+pub use field::from_attribute;
 pub use field::{DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, FieldBase, ResolvedField};
-pub(crate) use field::{valid_item_key, validate_field};
+pub(crate) use field::{InputDescription, describe_input, fills, valid_item_key, validate_field};
 pub use field_name::FieldName;
 pub use file_upload::{Dimensions, FileUpload, FileUploadPanelLayout, FileUploadResizeMode};
 pub(crate) use form::disabled_component;

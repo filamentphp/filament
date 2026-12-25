@@ -3491,6 +3491,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			panel := conformanceFixture()
 			updates := realtime.New().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
 			changes := history.New()
+			plugins := filament.NewPanel("plugins").Plugin(newConformancePlugin().Currency("GBP")).Pages(filament.NewPage("overview"))
 			isHistory := strings.HasPrefix(filepath.ToSlash(name), "cases/history/")
 			if isHistory {
 				panel = historyConformancePanel()
@@ -3498,7 +3499,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			} else {
 				updates.Observe[persistedArticle]()
 			}
-			client := newApp(t, true, panel, navigationConformancePanel(), staff, projects, updates, changes, conformanceRoutes{}).WithoutRedirects()
+			client := newApp(t, true, panel, navigationConformancePanel(), staff, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
 			if isHistory {
 				if err := seedHistory(client.Context()); err != nil {
 					t.Fatal(err)
@@ -3840,6 +3841,37 @@ func conforms(contract map[string]*jsonschema.Schema, name string, value any, at
 	}
 
 	return problems
+}
+
+// conformancePlugin adds a page that shows the panel's currency, as a billing
+// module's plugin would.
+type conformancePlugin struct {
+	currency string
+}
+
+var _ filament.Plugin = (*conformancePlugin)(nil)
+
+func newConformancePlugin() *conformancePlugin {
+	return &conformancePlugin{currency: "USD"}
+}
+
+func (p *conformancePlugin) Currency(currency string) *conformancePlugin {
+	p.currency = currency
+
+	return p
+}
+
+func (p *conformancePlugin) Register(panel *filament.Panel) {
+	panel.Pages(filament.NewPage("revenue").Content(filament.NewSchema(
+		schemas.NewText(func(ctx *filament.Context) (string, error) {
+			plugin, ok := filament.CurrentPlugin[*conformancePlugin](ctx)
+			if !ok {
+				return "", errors.New("the panel has no conformance plugin")
+			}
+
+			return "Revenue in " + plugin.currency, nil
+		}),
+	)))
 }
 
 func navigationConformancePanel() *filament.Panel {

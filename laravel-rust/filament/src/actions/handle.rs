@@ -57,8 +57,8 @@ impl<A, M, Input, R> Signature for ((A, M), Input, R) {
 /// The typed entry point returned by [`Action::handler`].
 #[derive(Debug)]
 pub struct ActionHandle<F, S: Signature> {
-    pub(super) action: Arc<Action>,
-    pub(super) handler: Arc<F>,
+    pub(crate) action: Arc<Action>,
+    pub(crate) handler: Arc<F>,
     signature: PhantomData<fn() -> S>,
 }
 
@@ -337,6 +337,11 @@ impl<F, A: Authenticatable, M: Model + Serialize, Input: 'static, R: 'static>
             }
         });
         let mut action = self.action.bind(method, is_registered);
+        action.suggestion = self
+            .action
+            .proposals
+            .as_ref()
+            .and_then(|proposals| proposals.suggestion(resource));
         let resource = Arc::clone(resource);
         action.record = Some(RecordBinding::new(Arc::clone(&self.action), move |_| {
             Ok(Arc::clone(&resource))
@@ -523,6 +528,12 @@ where
             !self.is_retryable() || self.action.result_guard.is_some(),
             "retryable actions require authorize_result_using()"
         );
+        // Applying compares the locked record with the reviewed values instead.
+        #[cfg(feature = "database")]
+        assert!(
+            self.action.proposals.is_none() || !self.action.requires_read_identifier,
+            "an action with proposals can't require a read identifier"
+        );
         Arc::clone(&self.action)
     }
 }
@@ -660,6 +671,11 @@ impl Actions {
             );
         }
         Self(actions)
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn definition(&self, name: &str) -> Option<&Arc<Action>> {
+        self.0.get(name)
     }
 
     pub(super) fn contains(&self, action: &Arc<Action>) -> bool {

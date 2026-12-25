@@ -476,3 +476,43 @@ func TestAPanelReplacesOnlyItsBaseGroupAndRetainsAdditionsAndNativeProtections(t
 	allowed.Post("/staff/settings", nil).AssertStatus(http.StatusUnsupportedMediaType)
 	allowed.PostJSON("/staff/settings", map[string]any{"padding": strings.Repeat("x", 512*1024)}).AssertStatus(http.StatusRequestEntityTooLarge)
 }
+
+func TestPagesGetTheirErrorNotificationsByStatusCodeOutsideDebugMode(t *testing.T) {
+	panels := []laravel.Package{
+		filament.NewPanel("admin").
+			RegisterErrorNotification("An error occurred", func(*filament.Context) (string, error) { return "Please try again.", nil }).
+			RegisterErrorNotificationFor(404, "Record not found", "It may have been deleted.").
+			HiddenErrorNotification(403).
+			DisabledErrorNotification(503).
+			Pages(
+				filament.NewPage("dashboard"),
+				filament.NewPage("reports").RegisterErrorNotificationFor(404, "Report missing", "").DisabledErrorNotification(403),
+				filament.NewPage("audit").ErrorNotifications(false),
+			),
+		filament.NewPanel("office").ErrorNotifications(false),
+	}
+	client := laraveltest.New(t, laravel.Options{
+		Packages: panels,
+		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
+			stack.Web.Append(inertia.Middleware{})
+		},
+		Views: fstest.MapFS{"app.html": {Data: []byte(rootView)}},
+	}, laraveltest.Env(map[string]string{"APP_DEBUG": "false"})).WithHeader("X-Inertia", "true")
+
+	client.Get("/admin/dashboard").AssertJSONPath("props.page.errorNotifications", map[string]any{
+		"":    map[string]any{"title": "An error occurred", "body": "Please try again."},
+		"403": map[string]any{"hidden": true},
+		"404": map[string]any{"title": "Record not found", "body": "It may have been deleted."},
+		"419": map[string]any{"title": "This page has expired", "body": "Reload the page to continue."},
+		"503": map[string]any{"disabled": true},
+	})
+	client.Get("/admin/reports").
+		AssertJSONPath("props.page.errorNotifications.404", map[string]any{"title": "Report missing"}).
+		AssertJSONPath("props.page.errorNotifications.403", map[string]any{"disabled": true}).
+		AssertJSONPath("props.page.errorNotifications.503", map[string]any{"disabled": true})
+	client.Get("/admin/audit").AssertJSONMissingPath("props.page.errorNotifications")
+	client.Get("/office/dashboard").AssertJSONMissingPath("props.page.errorNotifications")
+
+	newClient(t, filament.NewPanel("admin")).WithHeader("X-Inertia", "true").
+		Get("/admin/dashboard").AssertJSONMissingPath("props.page.errorNotifications")
+}

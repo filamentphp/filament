@@ -7,10 +7,10 @@ mod api;
 #[path = "resources/bulk.rs"]
 mod bulk;
 mod common;
-#[path = "resources/display.rs"]
-mod display;
 #[path = "resources/create.rs"]
 mod create;
+#[path = "resources/display.rs"]
+mod display;
 #[path = "resources/receipts.rs"]
 mod receipts;
 
@@ -18,15 +18,17 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::actions::{Action, ActionApi, StaleRecord};
-use filament::forms::TextInput;
+use filament::actions::{
+    Action, ActionApi, ActionReceipt, ActionReceipts, ResultContext, StaleRecord,
+};
+use filament::forms::{Checkbox, Radio, Repeater, Select, SelectOption, TextInput, Toggle};
 use filament::resources::filters::{BaseFilter, Filter, Indicator, SelectFilter, TextFilter};
 use filament::resources::{
     Attribute, AttributeGroup, AttributeName, Record, RecordList, RegisteredResource, Resource,
 };
-use filament::schemas::{EmptyState, Method, Modal, Text};
+use filament::schemas::{Component, EmptyState, Method, Modal, Text};
 use filament::tables::{Column, Table, TextColumn};
-use filament::{Context, Page, Panel, Subject};
+use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::OrAbort;
 use laravel::auth;
 use laravel::config::database::ConnectionConfig;
@@ -361,7 +363,7 @@ async fn checked_actions_lock_and_write_on_the_scoped_query_connection() {
 async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
     let action = |name: &str| {
         Action::new(name)
-            .schema([TextInput::new("name").required(true).max_length(40)])
+            .schema([TextInput::new("name").required(true).max_length(80)])
             .handler(rename_project)
     };
     let private = action("private").api(true).api(false);
@@ -389,7 +391,12 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
     let rename = action("rename").requires_read_identifier(true).api(
         ActionApi::new()
             .input([("display_name", "name")])
-            .result_using(|_, project: &Project| Ok(json!({"name":project.name}))),
+            .result_using(|_, project: &Project| Ok(json!({"name":project.name})))
+            .result_schema(json!({
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            })),
     );
     let calls = Arc::new(AtomicUsize::new(0));
     let projections = Arc::clone(&calls);
@@ -447,7 +454,8 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
         .after(|context| async move { context.partial_success("Saved. Receipt not sent.") });
     let panel = Panel::new("studio")
         .resources([Arc::clone(&projects)])
-        .pages([Page::new("edit").content([button])]);
+        .pages([Page::new("edit").content([button])])
+        .open_api(true);
     let staff = Panel::new("staff").resources([Arc::clone(&projects)]);
     let app = common::configure([])
         .with_providers(|providers| {
@@ -546,6 +554,27 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
         assert_eq!(rejected["meta"]["outcome"], "rejected");
         assert!(rejected["errors"][0].get("source").is_none());
         let mut saved = json!("Oak");
+        let document = app
+            .get("/api/studio/openapi.json")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        let descriptions: Map<String, Value> = serde_json::from_str(include_str!(
+            "../../../conformance/action-descriptions.json"
+        ))?;
+        for (path, expected) in descriptions {
+            let operation = &document["paths"][&path]["post"];
+            let meta = &request_schema(operation)["properties"]["meta"];
+            assert_eq!(meta["required"], expected["meta"], "{path}");
+            assert_eq!(meta["properties"]["input"], expected["input"], "{path}");
+            let result = &response_schema(operation, 200)["properties"]["meta"]["properties"];
+            assert_eq!(
+                result.get("result").unwrap_or(&Value::Null),
+                &expected["result"],
+                "{path}"
+            );
+        }
         let cases: Vec<Value> =
             serde_json::from_str(include_str!("../../../conformance/api-actions.json"))?;
         for case in cases {
@@ -557,8 +586,22 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
                     _ => json!(identifier),
                 };
             }
-            let response = post(&user, case["action"].as_str().unwrap(), meta).await;
-            response.assert_status(u16::try_from(case["status"].as_u64().unwrap()).unwrap());
+            let action = case["action"].as_str().unwrap();
+            let status = u16::try_from(case["status"].as_u64().unwrap()).unwrap();
+            let response = post(&user, action, meta.clone()).await;
+            response.assert_status(status);
+            let operation = &document["paths"]
+                [format!("/api/studio/projects/{{key}}/actions/{action}")]["post"];
+            if !operation.is_null() {
+                assert_eq!(
+                    is_valid(&document, request_schema(operation), &json!({"meta": meta})),
+                    case.get("described")
+                        .is_none_or(|described| described == true),
+                    "{case}"
+                );
+                let schema = response_schema(operation, status);
+                assert!(is_valid(&document, schema, &response.json()), "{case}");
+            }
             if case.get("outcome").is_some() {
                 let body = response.json();
                 assert_eq!(body["meta"]["outcome"], case["outcome"]);
@@ -664,6 +707,438 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
     })
     .await
     .unwrap();
+}
+
+async fn echo_input(_: &User, _: Project, input: Value) -> laravel::Result<Value> {
+    Ok(input)
+}
+
+fn studio_api(projects: Resource<Project, User>) -> Application {
+    common::configure([])
+        .with_providers(|providers| {
+            providers.add(Panel::new("studio").resources([projects]).open_api(true));
+        })
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_migrations(migrations())
+        .create()
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the shared case declares every kind of field the document describes"
+)]
+async fn inferred_input_describes_the_fixed_settings_of_each_kind_of_field() {
+    let configure = Action::new("configure")
+        .schema([
+            Component::from(
+                TextInput::new("seats")
+                    .integer()
+                    .min_value(1)
+                    .max_value(50)
+                    .required(true),
+            ),
+            TextInput::new("rate").numeric().min_value(0).into(),
+            TextInput::new("contact").email().max_length(120).into(),
+            TextInput::new("website").url().into(),
+            TextInput::new("code").length(4).required(true).into(),
+            TextInput::new("title")
+                .required(true)
+                .default("Untitled")
+                .into(),
+            Select::new("status")
+                .options([
+                    ("open", "Open"),
+                    ("closed", "Closed"),
+                    ("archived", "Archived"),
+                ])
+                .disable_option_when(async |_, value, _| Ok(value == "archived"))
+                .required(true)
+                .into(),
+            Select::new("region")
+                .options(|_: Context| async {
+                    Ok(vec![
+                        SelectOption::new("north", "North"),
+                        SelectOption::new("south", "South"),
+                    ])
+                })
+                .into(),
+            Select::new("layout")
+                .options([("grid", "Grid"), ("list", "List")])
+                .multiple(|_: Context| async { Ok(false) })
+                .into(),
+            Select::new("tags")
+                .options([("design", "Design"), ("build", "Build")])
+                .multiple(true)
+                .into(),
+            Select::new("reviewers")
+                .options([("ana", "Ana"), ("ben", "Ben"), ("cy", "Cy")])
+                .multiple(true)
+                .max_items(2)
+                .required(true)
+                .into(),
+            Select::new("pair")
+                .options([("x", "X"), ("y", "Y"), ("z", "Z")])
+                .multiple(true)
+                .min_items(2)
+                .into(),
+            Radio::new("priority")
+                .options([("low", "Low"), ("high", "High")])
+                .into(),
+            Toggle::new("billable").into(),
+            Checkbox::new("notify").required(true).into(),
+            TextInput::new("nickname")
+                .required(|_: Context| async { Ok(true) })
+                .into(),
+            TextInput::new("owner").disabled(true).into(),
+            TextInput::new("notes").submitted(false).into(),
+            TextInput::new("alias").hidden(true).required(true).into(),
+            TextInput::new("budget")
+                .numeric()
+                .max_value(|context: Context| async move {
+                    let project = context.subject::<Project>()?.expect("the record");
+                    Ok(Some(f64::from(u32::try_from(project.id)?)))
+                })
+                .into(),
+        ])
+        .handler(echo_input)
+        .api(ActionApi::new().result_using(|_, result: &Value| Ok(result.clone())));
+    let app = studio_api(scoped_projects().api(true).actions([&configure]));
+    app.scope(async || {
+        seed().await?;
+        let user = editor();
+        let case: Value = serde_json::from_str(include_str!(
+            "../../../conformance/action-field-descriptions.json"
+        ))?;
+        let document = app
+            .get("/api/studio/openapi.json")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        let request = request_schema(
+            &document["paths"]["/api/studio/projects/{key}/actions/configure"]["post"],
+        );
+        assert_eq!(
+            request["properties"]["meta"]["properties"]["input"],
+            case["input"]
+        );
+        assert_eq!(request["properties"]["meta"]["required"], json!(["input"]));
+
+        let post = async |input: &Value| {
+            app.post("/api/studio/projects/1/actions/configure")
+                .acting_as(&user)
+                .header("Content-Type", "application/vnd.api+json")
+                .header("Accept", "application/vnd.api+json")
+                .body(json!({"meta": {"input": input}}).to_string())
+                .await
+        };
+        let describes =
+            |input: &Value| is_valid(&document, request, &json!({"meta": {"input": input}}));
+        for input in case["valid"].as_array().unwrap() {
+            let body = post(input).await.assert_ok().json();
+            assert_eq!(body["meta"]["outcome"], "success", "{input}");
+            assert_eq!(body["meta"]["result"]["seats"], input["seats"], "{input}");
+            assert!(describes(input), "{input}");
+        }
+        for input in case["invalid"].as_array().unwrap() {
+            let body = post(input).await.assert_status(422).json();
+            assert_eq!(body["meta"]["outcome"], "rejected", "{input}");
+            assert!(!describes(input), "{input}");
+        }
+        for input in case["unrestricted"].as_array().unwrap() {
+            post(input).await.assert_status(422);
+            assert!(describes(input), "{input}");
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each kind of description shares the document and its receipts"
+)]
+async fn api_input_and_results_can_be_described_independently_of_the_form() {
+    let refund = Action::new("refund")
+        .schema([
+            Component::from(TextInput::new("amount").required(true).prefix("$")),
+            Repeater::new("items")
+                .schema([TextInput::new("sku")])
+                .into(),
+        ])
+        .handler(echo_input)
+        .api(
+            ActionApi::new()
+                .input_using(|_, input| async move {
+                    let invalid = |field: &str| InvalidInput::new().with(field, "Invalid.");
+                    let cents = input
+                        .get("amount_cents")
+                        .and_then(Value::as_i64)
+                        .filter(|cents| *cents >= 1)
+                        .ok_or_else(|| invalid("amount_cents"))?;
+                    let items = input.get("items").cloned().unwrap_or_else(|| json!([]));
+                    let valid = items
+                        .as_array()
+                        .ok_or_else(|| invalid("items"))?
+                        .iter()
+                        .all(|item| {
+                            item["sku"].is_string()
+                                && item["quantity"]
+                                    .as_i64()
+                                    .is_some_and(|quantity| quantity >= 1)
+                        });
+                    if !valid {
+                        return Err(invalid("items").into());
+                    }
+                    Ok(json!({"amount": format!("{}.{:02}", cents / 100, cents % 100)}))
+                })
+                .input_schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "amount_cents": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "The refund in cents.",
+                        },
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "sku": {"type": "string"},
+                                    "quantity": {"type": "integer", "minimum": 1},
+                                },
+                                "required": ["sku", "quantity"],
+                            },
+                        },
+                    },
+                    "required": ["amount_cents"],
+                }))
+                .result_using(|_, result: &Value| Ok(json!({"amount": result["amount"]})))
+                .result_schema(json!({
+                    "type": "object",
+                    "properties": {"amount": {"type": "string"}},
+                    "required": ["amount"],
+                })),
+        );
+    let notify = Action::new("notify")
+        .schema(|_: Context| async { Ok(Schema::new([TextInput::new("message")])) })
+        .handler(echo_input)
+        .api(ActionApi::new().input_using(|_, input| async move { Ok(Value::Object(input)) }));
+    let touch = Action::new("touch").handler(echo_input).api(true);
+    let sync = Action::new("sync")
+        .record_handler(async |_: &User, _: Project| Action::accept().await)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .api(
+            ActionApi::new()
+                .result_using(|_, _: &ActionReceipt| Ok(json!({"queued": true})))
+                .result_schema(json!({
+                    "type": "object",
+                    "properties": {"queued": {"type": "boolean"}},
+                })),
+        );
+    let rename = Action::new("rename")
+        .schema([TextInput::new("name").required(true)])
+        .retryable(true)
+        .handler(rename_project)
+        .api(true)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .result_data_using(|project| Map::from_iter([("name".to_owned(), json!(project.name))]));
+    let projects = scoped_projects()
+        .attributes([Attribute::new(Project::name), Attribute::new(Project::id)])
+        .actions([&refund, &notify, &touch, &sync, &rename])
+        .api(true);
+    let app = common::without_test_transaction([])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_providers(|providers| {
+            providers.add(Panel::new("studio").resources([projects]).open_api(true));
+        })
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        db::migrate().await?;
+        seed().await?;
+        db::default_connection()?
+            .transaction(ActionReceipts::migrate)
+            .await?;
+        let user = editor();
+        let document = app
+            .get("/api/studio/openapi.json")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        let paths = &document["paths"];
+        let post = |name: &str| &paths[format!("/api/studio/projects/{{key}}/actions/{name}")]["post"];
+        let input = |operation: &Value| request_schema(operation)["properties"]["meta"]["properties"]["input"].clone();
+        let result = |operation: &Value| {
+            response_schema(operation, 200)["properties"]["meta"]["properties"]["result"].clone()
+        };
+        assert_eq!(
+            input(post("refund")),
+            json!({
+                "type": "object",
+                "properties": {
+                    "amount_cents": {"type": "integer", "minimum": 1, "description": "The refund in cents."},
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "sku": {"type": "string"},
+                                "quantity": {"type": "integer", "minimum": 1},
+                            },
+                            "required": ["sku", "quantity"],
+                        },
+                    },
+                },
+                "required": ["amount_cents"],
+            })
+        );
+        assert_eq!(
+            result(post("refund")),
+            json!({
+                "type": "object",
+                "properties": {"amount": {"type": "string"}},
+                "required": ["amount"],
+            })
+        );
+        let send = async |action: &str, body: &Value| {
+            app.post(format!("/api/studio/projects/1/actions/{action}"))
+                .acting_as(&user)
+                .header("Content-Type", "application/vnd.api+json")
+                .header("Accept", "application/vnd.api+json")
+                .body(body.to_string())
+                .await
+        };
+        let invalid =
+            json!({"meta": {"input": {"amount_cents": 2500, "items": [{"sku": "mug", "quantity": 0}]}}});
+        send("refund", &invalid).await.assert_status(422);
+        assert!(!is_valid(&document, request_schema(post("refund")), &invalid));
+        let body =
+            json!({"meta": {"input": {"amount_cents": 2500, "items": [{"sku": "mug", "quantity": 2}]}}});
+        let response = send("refund", &body).await.assert_ok().json();
+        assert_eq!(response["meta"]["result"], json!({"amount": "25.00"}));
+        assert!(is_valid(&document, request_schema(post("refund")), &body));
+        assert!(is_valid(&document, response_schema(post("refund"), 200), &response));
+
+        assert_eq!(input(post("notify")), json!({"type": "object"}));
+        assert_eq!(result(post("notify")), Value::Null);
+        assert_eq!(
+            input(post("touch")),
+            json!({"type": "object", "properties": {}, "additionalProperties": false})
+        );
+
+        let results = &paths["/api/studio/projects/actions/rename/results/{requestId}"]["get"];
+        let stored = json!({
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+            "additionalProperties": false,
+        });
+        assert_eq!(
+            request_schema(post("rename"))["properties"]["meta"]["required"],
+            json!(["input", "requestId"])
+        );
+        assert_eq!(result(post("rename")), stored);
+        assert_eq!(result(results), stored);
+        assert_eq!(
+            results["parameters"],
+            json!([{
+                "name": "requestId", "in": "path", "required": true,
+                "schema": {
+                    "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,255}$",
+                    "not": {"enum": [".", ".."]},
+                },
+            }])
+        );
+        let body = json!({"meta": {"input": {"name": "Autumn"}, "requestId": "rename-7"}});
+        let response = send("rename", &body).await.assert_ok().json();
+        assert_eq!(response["meta"]["result"], json!({"name": "Autumn"}));
+        assert!(is_valid(&document, request_schema(post("rename")), &body));
+        assert!(is_valid(&document, response_schema(post("rename"), 200), &response));
+        let stored = app
+            .get("/api/studio/projects/actions/rename/results/rename-7")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        assert!(is_valid(&document, response_schema(results, 200), &stored));
+
+        let sync_results = &paths["/api/studio/projects/actions/sync/results/{requestId}"]["get"];
+        assert_eq!(
+            result(post("sync")),
+            json!({"type": "object", "properties": {"queued": {"type": "boolean"}}})
+        );
+        assert_eq!(result(sync_results), result(results));
+        assert!(post("refund")["responses"].get("202").is_none());
+        let accepted = send("sync", &json!({"meta": {"input": {}}}))
+            .await
+            .assert_status(202)
+            .json();
+        assert_eq!(accepted["meta"]["outcome"], "accepted");
+        assert!(is_valid(&document, response_schema(post("sync"), 202), &accepted));
+        let id = accepted["meta"]["requestId"].as_str().unwrap();
+        let checked = app
+            .get(format!("/api/studio/projects/actions/sync/results/{id}"))
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(checked["meta"]["outcome"], "accepted");
+        assert!(is_valid(&document, response_schema(sync_results, 200), &checked));
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+#[should_panic(expected = "`result_schema()`")]
+fn a_result_schema_describes_only_a_result_projection() {
+    let _ = Action::new("report")
+        .handler(echo_input)
+        .api(ActionApi::new().result_schema(json!({"type": "object"})));
+}
+
+#[test]
+#[should_panic(expected = "`result_schema()`")]
+fn a_result_schema_cannot_describe_a_retryable_result() {
+    let _ = Action::new("report")
+        .retryable(true)
+        .handler(echo_input)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .api(
+            ActionApi::new()
+                .result_using(|_, result: &Value| Ok(result.clone()))
+                .result_schema(json!({"type": "object"})),
+        );
+}
+
+fn request_schema(operation: &Value) -> &Value {
+    &operation["requestBody"]["content"]["application/vnd.api+json"]["schema"]
+}
+
+fn response_schema(operation: &Value, status: u16) -> &Value {
+    &operation["responses"][status.to_string()]["content"]["application/vnd.api+json"]["schema"]
+}
+
+/// Whether `instance` matches `schema`, resolving references to the document's components.
+fn is_valid(document: &Value, schema: &Value, instance: &Value) -> bool {
+    let mut schema = schema.clone();
+    schema["components"] = document["components"].clone();
+    jsonschema::options()
+        .should_validate_formats(true)
+        .build(&schema)
+        .expect("the schema compiles")
+        .is_valid(instance)
 }
 
 #[laravel::test]

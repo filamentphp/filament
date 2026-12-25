@@ -23,6 +23,8 @@ type columnSettings struct {
 	format    func(*Context, any) (any, error)
 	requires  Prop[[]string]
 	aggregate *columnAggregate
+
+	attributeCase HasAttribute
 }
 
 type columnAggregate struct {
@@ -50,12 +52,16 @@ func NewColumnBase[Self any](self Self, kind, name string) ColumnBase[Self] {
 	return ColumnBase[Self]{self: self, settings: columnSettings{kind: kind, Attribute: NewAttribute(name), label: fixed(label)}}
 }
 
-// Label changes the column heading.
-func (c *ColumnBase[Self]) Label[V string | func(*Context) (string, error)](label V) Self {
+// Label changes the column heading. The server works out an [Expression].
+func (c *ColumnBase[Self]) Label[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
 	c.settings.label = OrIfBlank(NewProp[string](label), defaultLabel(c.settings.name))
 
 	return c.self
 }
+
+// AttributeCase returns the case the column was built from, such as by
+// tables.NewTextColumnFromAttribute, or nil for a column made with a name.
+func (c *ColumnBase[Self]) AttributeCase() HasAttribute { return c.settings.attributeCase }
 
 // Sortable allows sorting by this binding, subject to the list's restrictions.
 func (c *ColumnBase[Self]) Sortable[V bool | func(context.Context) (bool, error)](condition V) Self {
@@ -158,6 +164,17 @@ func (c *ColumnBase[Self]) FormatStateUsing(format func(ctx *Context, state any)
 func (c *ColumnBase[Self]) Props(*Context, any) (map[string]any, error) { return nil, nil }
 
 func (c *ColumnBase[Self]) columnBase() *columnSettings { return &c.settings }
+
+// fromAttribute copies the label and sortability as Label and Sortable would.
+func (c *ColumnBase[Self]) fromAttribute(attributeCase HasAttribute, attribute *Attribute) {
+	c.settings.attributeCase = attributeCase
+	if attribute.label != nil {
+		c.settings.label = OrIfBlank(*attribute.label, defaultLabel(c.settings.name))
+	}
+	if attribute.sortable != nil {
+		c.settings.sortable = attribute.sortable
+	}
+}
 
 func (c *columnSettings) cell(ctx *Context, column Column, record Record) (wireNode, error) {
 	state := record.Attributes[c.name]

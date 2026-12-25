@@ -2,7 +2,9 @@
 
 namespace Database\Seeders;
 
+use Acme\Billing\Models\Invoice;
 use App\Models\Organization;
+use App\Models\Product;
 use App\Models\ProjectTemplate;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -54,8 +56,15 @@ class AdminSeeder extends Seeder
             $user->organizations()->firstOrCreate(['slug' => $slug], ['name' => ucfirst($slug)]);
         }
 
+        $user->forceFill(['manages_prices' => true])->save();
+        Product::firstOrCreate(['name' => 'Oak desk lamp'], ['price' => '89.00', 'stock' => 24]);
+
         foreach (['Product launch', 'Design review', 'Team retreat'] as $name) {
             ProjectTemplate::firstOrCreate(['name' => $name]);
+        }
+
+        foreach (['Northwind Traders' => 120000, 'Contoso' => 4550] as $customer => $amount) {
+            Invoice::firstOrCreate(['customer' => $customer], ['amount' => $amount, 'currency' => 'GBP']);
         }
     }
 }

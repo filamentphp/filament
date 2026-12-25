@@ -421,6 +421,14 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 	return filled, nil
 }
 
+// initialStateFrom fills the form from stored values instead of its FillUsing callback.
+func (f *formSettings) initialStateFrom(ctx context.Context, key string, values map[string]any) (*FormState, error) {
+	stored := *f
+	stored.fillUsing = func(*Context) (any, error) { return values, nil }
+
+	return stored.initialState(ctx, key)
+}
+
 // keyedItems returns a repeater's filled value, or one a callback set, as
 // items: a list gets the keys `0`, `1` and so on, and an object keeps its
 // keys, in sorted order, as a map has none. A key that can't key an item,

@@ -1,0 +1,4 @@
+/* Lines up amounts by their digits. */
+.acme-amount-input .fi-input {
+    font-variant-numeric: tabular-nums;
+}

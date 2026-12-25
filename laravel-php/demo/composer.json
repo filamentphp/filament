@@ -5,6 +5,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
+        "acme/billing": "dev-main",
         "filament/laravel": "dev-main",
         "laravel/framework": "^13.0",
         "laravel/reverb": "^1.0",
@@ -18,6 +19,16 @@
         "rector/rector": "^2.0"
     },
     "repositories": [
+        {
+            "type": "path",
+            "url": "packages/billing",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "acme/billing": "dev-main"
+                }
+            }
+        },
         {
             "type": "path",
             "url": "../filament",
@@ -57,7 +68,7 @@
             "@rector",
             "@pint"
         ],
-        "rector": "rector process app bootstrap/app.php bootstrap/providers.php config database routes tests --config=../rector.php",
+        "rector": "rector process app bootstrap/app.php bootstrap/providers.php config database packages routes tests --config=../rector.php",
         "pint": "pint --config=../../pint.json"
     }
 }

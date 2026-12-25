@@ -28,11 +28,12 @@ type RegisteredAction interface {
 
 // The registry holds the UI settings. Callers keep the typed handler for Run.
 type registeredAction struct {
-	template *Action
-	method   Method
-	owner    ActionSource
-	binding  *recordBinding
-	receipts *receiptMethods
+	template  *Action
+	method    Method
+	owner     ActionSource
+	binding   *recordBinding
+	receipts  *receiptMethods
+	proposals *proposalBinding
 }
 
 type recordBinding struct {
@@ -68,6 +69,9 @@ func registerActions(source ActionSource, actions []RegisteredAction) actionRegi
 		if registered.template.requiresReadIdentifier && registered.binding == nil {
 			panic("filament: RequiresReadIdentifier needs a shared record handler")
 		}
+		if registered.template.proposals != nil && registered.proposals == nil {
+			panic(fmt.Sprintf("filament: action %q with proposals needs a shared record handler with input", name))
+		}
 		if registered.template.IsRetryable() && registered.receipts == nil {
 			panic(fmt.Sprintf("filament: retryable action %q requires a resource handler with AuthorizeResultUsing", name))
 		}
@@ -94,6 +98,7 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		action.isRegistered = registered.isRegistered
 		action.recordBinding = registered.binding
 		action.receipts = registered.receipts
+		action.proposalBinding = registered.proposals
 	}
 	if action.create != nil {
 		action.create.inherit(action)
@@ -270,7 +275,37 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 		}
 	}
 
-	return registeredAction{template: h.template, method: method, owner: source, binding: binding, receipts: h.binding(resource).methods(resource.actionSubjectKey)}
+	registered := registeredAction{template: h.template, method: method, owner: source, binding: binding, receipts: h.binding(resource).methods(resource.actionSubjectKey)}
+	if settings := h.template.proposals; settings != nil {
+		schema := settings.check(reflect.TypeFor[T](), h.template.actionSchema)
+		if h.template.requiresReadIdentifier {
+			// Applying compares the locked record with the reviewed values instead.
+			panic(fmt.Sprintf("filament: action %q with proposals can't require a read identifier", h.template.GetKey()))
+		}
+		binding := &proposalBinding{
+			name: h.template.GetKey(), settings: settings, schema: schema,
+			subject: func(ctx *Context) (*proposalSubject, error) {
+				key, err := resource.actionSubjectKey(ctx)
+				if err != nil {
+					return nil, nil
+				}
+				record, err := resource.findViewableRecord(ctx, key)
+				if err != nil || record == nil {
+					return nil, err
+				}
+				scope, err := resource.proposalScope(ctx, record)
+				if err != nil {
+					return nil, err
+				}
+
+				return &proposalSubject{ctx: recordContext(ctx, record), record: record, scope: scope}, nil
+			},
+		}
+		binding.form = func(ctx *Context) (*Form, error) { return suggestionForm(resource, binding, ctx) }
+		registered.proposals = binding
+	}
+
+	return registered
 }
 
 func (r *Resource[T]) actionSubjectKey(ctx *Context) (any, error) {

@@ -80,6 +80,41 @@ trait HasOptions
         return $enum === null ? null : array_map(static::getEnumCaseValue(...), $enum::cases());
     }
 
+    /**
+     * The values of fixed options that aren't disabled, within a fixed enum, or `null` when a callback or expression supplies them.
+     * Ignores `disableOptionWhen()` conditions, which may depend on the form.
+     *
+     * @return list<string> | null
+     */
+    protected function getFixedOptionValues(): ?array
+    {
+        $enum = $this->enum ?? (is_string($this->options) ? $this->options : null);
+
+        if ((! is_string($enum) && $enum !== null) || $this->options instanceof Closure || $this->options instanceof Expression) {
+            return null;
+        }
+
+        $cases = $enum === null ? null : array_map(static::getEnumCaseValue(...), $enum::cases());
+
+        if (! is_array($this->options)) {
+            return $cases;
+        }
+
+        $values = [];
+
+        foreach ($this->normalizeOptions($this->options) as $option) {
+            foreach (array_key_exists('options', $option) ? $option['options'] : [$option] as $item) {
+                if (! ($item['disabled'] ?? false)) {
+                    $values[] = $item['value'];
+                }
+            }
+        }
+
+        $values = array_values(array_unique($values));
+
+        return $cases === null ? $values : array_values(array_intersect($values, $cases));
+    }
+
     protected static function getEnumCaseValue(UnitEnum $case): string
     {
         return $case instanceof BackedEnum ? (string) $case->value : $case->name;

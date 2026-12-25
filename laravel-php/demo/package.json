@@ -2,7 +2,7 @@
     "private": true,
     "type": "module",
     "scripts": {
-        "postinstall": "filament-ui --path ../../ui",
+        "postinstall": "filament-ui --path ../../ui --package-path packages/billing/ui",
         "dev": "vp dev",
         "build": "vp build",
         "types:check": "tsc --noEmit",

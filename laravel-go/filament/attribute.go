@@ -5,9 +5,16 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"go.laravel.com/db"
 	"go.laravel.com/validation"
 )
+
+// HasAttribute is a case of a typed string constant that describes one field
+// of a record, such as an order's total, with its [Attribute].
+type HasAttribute interface {
+	Attribute() *Attribute
+}
 
 // ResourceAttribute is an [Attribute] or [AttributeGroup] on a resource.
 type ResourceAttribute interface {
@@ -259,6 +266,41 @@ func (a *Attribute) fieldType(record any) reflect.Type {
 
 func (a *Attribute) members(context.Context) ([]*Attribute, bool, error) {
 	return []*Attribute{a}, true, nil
+}
+
+// FromAttribute returns the component newComponent makes with the case's
+// name, with the attribute's settings copied through the field, column or
+// entry base it embeds, and keeps the case for AttributeCase. A custom
+// component's constructor uses it as the built-in ones do:
+//
+//	func NewRatingFromAttribute(attributeCase filament.HasAttribute) *Rating {
+//		return filament.FromAttribute(attributeCase, NewRating)
+//	}
+func FromAttribute[C interface {
+	fromAttribute(HasAttribute, *Attribute)
+}](attributeCase HasAttribute, newComponent func(name string) C,
+) C {
+	attribute := attributeCase.Attribute()
+	component := newComponent(attribute.Name())
+	component.fromAttribute(attributeCase, attribute)
+
+	return component
+}
+
+func init() {
+	fields.AttributeOptions = func(attribute any) any {
+		options := attribute.(*Attribute).options
+		switch {
+		case options == nil:
+			return nil
+		case options.using != nil:
+			return options.using
+		case options.expr != nil:
+			return Expression[[]SelectOption]{options.expr}
+		}
+
+		return cloneSelectOptions(options.value)
+	}
 }
 
 func attributeText(ctx *Context, setting *Prop[string]) (*string, error) {

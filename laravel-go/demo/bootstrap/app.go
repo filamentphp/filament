@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 
+	"github.com/acme/billing"
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/history"
 	"github.com/filamentphp/filament-laravel-go/realtime"
@@ -49,6 +50,7 @@ func Options() laravel.Options {
 		},
 		Packages: []laravel.Package{
 			updates,
+			billing.Package{},
 			history.New().Observe(history.NewTracking[models.Project]().Fields("name").
 				When(func(_ context.Context, project *models.Project) (bool, error) {
 					return project.OrganizationID == nil, nil

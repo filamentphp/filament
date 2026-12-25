@@ -9,6 +9,7 @@ use Filament\Breakpoint;
 use Filament\Color;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
+use Filament\Contracts\Plugin;
 use Filament\Expression;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
@@ -147,6 +148,7 @@ dataset('conformance cases', static function (): iterable {
 });
 
 it('passes the shared HTTP contract', function (string $name): void {
+    // The Laravel Rust and Laravel Go hosts run in debug mode, which leaves out error notifications.
     config(['auth.providers.users.model' => User::class]);
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
@@ -163,8 +165,9 @@ it('passes the shared HTTP contract', function (string $name): void {
             'save' => Method::write(static fn (): never => throw new LogicException('Unexpected write.')),
         ]),
     ])->register();
-    Panel::make('staff')->brandName('Staff')->login()->canAccessPanel(true)->register();
-    Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
+    Panel::make('staff')->errorNotifications(false)->brandName('Staff')->login()->canAccessPanel(true)->register();
+    Panel::make('projects')->errorNotifications(false)->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
+    Panel::make('plugins')->errorNotifications(false)->plugin(ConformancePlugin::make()->currency('GBP'))->pages([Page::make('overview')])->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
     $validator = new Validator;
 
@@ -287,6 +290,51 @@ it('passes the shared HTTP contract', function (string $name): void {
     }
 })->with('conformance cases');
 
+/** Adds a page that shows the panel's currency, as a billing package's plugin would. */
+class ConformancePlugin implements Plugin
+{
+    protected string $currency = 'USD';
+
+    public static function make(): static
+    {
+        return app(static::class);
+    }
+
+    public static function get(): static
+    {
+        /** @var static */
+        return filament(app(static::class)->getId());
+    }
+
+    public function getId(): string
+    {
+        return 'conformance';
+    }
+
+    public function currency(string $currency): static
+    {
+        $this->currency = $currency;
+
+        return $this;
+    }
+
+    public function getCurrency(): string
+    {
+        return $this->currency;
+    }
+
+    public function register(Panel $panel): void
+    {
+        $panel->pages([
+            Page::make('revenue')->content([
+                Text::make(static fn (): string => 'Revenue in ' . ConformancePlugin::get()->getCurrency()),
+            ]),
+        ]);
+    }
+
+    public function boot(Panel $panel): void {}
+}
+
 class ConformanceLogin extends Login
 {
     public function configureForm(Schema $schema): Schema
@@ -379,7 +427,7 @@ class ConformanceFixture
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
-        return Panel::make('admin')->resources([
+        return Panel::make('admin')->errorNotifications(false)->resources([
             Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
                 Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
                 Attribute::make('owner'),
@@ -1232,7 +1280,7 @@ class ConformanceFixture
 
     public static function navigationPanel(): Panel
     {
-        return Panel::make('navigation')->brandName('Acme')->navigationGroups([
+        return Panel::make('navigation')->errorNotifications(false)->brandName('Acme')->navigationGroups([
             NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth),
             NavigationGroup::make('Content'),
         ])->pages([

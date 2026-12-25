@@ -4,7 +4,9 @@ namespace Filament\Resources\Filters;
 
 use BackedEnum;
 use Closure;
+use Filament\Contracts\HasAttribute;
 use Filament\Contracts\HasLabel;
+use Filament\Forms\SelectOption;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Illuminate\Contracts\Support\Arrayable;
 use LogicException;
@@ -16,6 +18,41 @@ class SelectFilter extends TextFilter
 
     /** @var array<int | string, string> | Closure */
     protected array | Closure $options = [];
+
+    public static function fromAttribute(HasAttribute $case): static
+    {
+        $filter = parent::fromAttribute($case);
+        $options = $case->getAttribute()->getOptions();
+
+        // An options callback or expression takes form context, which filtering a list doesn't have.
+        if (is_array($options)) {
+            $labels = [];
+
+            foreach ($options as $value => $option) {
+                if ($option instanceof SelectOption) {
+                    $key = $option->getValue();
+                    $key = $key instanceof BackedEnum ? $key->value : $key;
+
+                    // A filter can't group options or use other values as keys.
+                    if (($option->getOptions() !== null) || ! (is_string($key) || is_int($key))) {
+                        return $filter;
+                    }
+
+                    if (! $option->isDisabled()) {
+                        $labels[$key] = $option->getLabel();
+                    }
+                } elseif (is_string($option)) {
+                    $labels[$value] = $option;
+                } else {
+                    return $filter;
+                }
+            }
+
+            return $filter->options($labels);
+        }
+
+        return is_string($options) ? $filter->options($options) : $filter;
+    }
 
     /** @param array<int | string, string> | Arrayable<array-key, string> | class-string<UnitEnum> | Closure | null $options */
     public function options(array | Arrayable | string | Closure | null $options): static

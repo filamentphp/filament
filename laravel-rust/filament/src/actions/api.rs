@@ -50,6 +50,8 @@ pub struct ActionApi<I, R> {
     fields: Option<BTreeMap<String, String>>,
     input: Option<Input<I>>,
     result: Option<Projection<R>>,
+    input_schema: Option<Value>,
+    result_schema: Option<Value>,
 }
 
 impl<I, R> ActionApi<I, R> {
@@ -60,6 +62,8 @@ impl<I, R> ActionApi<I, R> {
             fields: None,
             input: None,
             result: None,
+            input_schema: None,
+            result_schema: None,
         }
     }
 
@@ -126,7 +130,62 @@ impl<I, R> ActionApi<I, R> {
         self
     }
 
+    /// Describes `meta.input` in `OpenAPI` instead of inferring it, such as for input that
+    /// [`input_using()`](Self::input_using) validates. It never validates or maps input.
+    ///
+    /// # Panics
+    /// Panics if the JSON Schema isn't an object.
+    #[must_use]
+    pub fn input_schema(mut self, schema: Value) -> Self {
+        assert!(schema.is_object(), "invalid input schema");
+        self.input_schema = Some(schema);
+        self
+    }
+
+    /// Restores the described input inferred from the action schema.
+    #[must_use]
+    pub fn without_input_schema(mut self) -> Self {
+        self.input_schema = None;
+        self
+    }
+
+    /// Describes what [`result_using()`](Self::result_using) returns in `OpenAPI`, for an action
+    /// that isn't retryable. It never validates the result.
+    ///
+    /// # Panics
+    /// Panics if the JSON Schema isn't an object or a boolean. [`api()`](ActionHandle::api)
+    /// panics if the action is retryable or has no `result_using()`.
+    #[must_use]
+    pub fn result_schema(mut self, schema: Value) -> Self {
+        assert!(
+            schema.is_object() || schema.is_boolean(),
+            "invalid result schema"
+        );
+        self.result_schema = Some(schema);
+        self
+    }
+
+    /// Restores the default description of the result.
+    #[must_use]
+    pub fn without_result_schema(mut self) -> Self {
+        self.result_schema = None;
+        self
+    }
+
+    fn description(&self) -> Description {
+        Description {
+            fields: self.fields.clone(),
+            input_schema: self.input_schema.clone(),
+            result_schema: self.result_schema.clone(),
+            has_result_using: self.result.is_some(),
+        }
+    }
+
     fn prepare(&mut self, action: &Action) -> Option<Form> {
+        assert!(
+            self.result_schema.is_none() || (self.result.is_some() && !action.retryable),
+            "use `result_schema()` to describe `result_using()` on an action that isn't retryable"
+        );
         if self.input.is_some() {
             return None;
         }
@@ -279,6 +338,52 @@ impl<I, R> ActionApi<I, R> {
     }
 }
 
+/// What the `OpenAPI` document says about an exposed action, independent of its input and
+/// result types. It never validates, maps or authorizes anything.
+pub(crate) struct Description {
+    fields: Option<BTreeMap<String, String>>,
+    input_schema: Option<Value>,
+    pub(crate) result_schema: Option<Value>,
+    pub(crate) has_result_using: bool,
+}
+
+impl Description {
+    /// Describes `meta.input` as `input_schema()` sets it, an object for `input_using()`, or the
+    /// fields under their public names.
+    pub(crate) fn input(&self, action: &Action) -> Value {
+        if let Some(schema) = &self.input_schema {
+            return schema.clone();
+        }
+        let (Some(fields), Some((inferred, required))) = (&self.fields, action.input_json_schema())
+        else {
+            return json!({"type": "object"});
+        };
+
+        let public = |field: String| {
+            fields
+                .iter()
+                .find(|(_, target)| **target == field)
+                .map_or(field, |(name, _)| name.clone())
+        };
+        let properties: Map<_, _> = inferred
+            .into_iter()
+            .map(|(field, schema)| (public(field), schema))
+            .collect();
+        let required: Vec<_> = required.into_iter().map(public).collect();
+        let mut schema = json!({"type": "object", "properties": properties});
+        if !required.is_empty() {
+            schema["required"] = json!(required);
+        }
+        schema["additionalProperties"] = json!(false);
+        schema
+    }
+}
+
+pub(crate) struct Exposed<M: Model, A> {
+    pub(crate) endpoint: Endpoint<M, A>,
+    pub(crate) description: Description,
+}
+
 impl<I, R> Default for ActionApi<I, R> {
     fn default() -> Self {
         Self::new()
@@ -322,7 +427,8 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
     /// Publishes the handler on a resource with its API enabled. `false` removes all settings.
     ///
     /// # Panics
-    /// Panics if inferred input isn't a complete mapping of a flat, editable schema.
+    /// Panics if inferred input isn't a complete mapping of a flat, editable schema, or if
+    /// `result_schema()` doesn't describe `result_using()` on an action that isn't retryable.
     #[must_use]
     pub fn api<I: DeserializeOwned + Send + 'static>(
         mut self,
@@ -334,6 +440,7 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
         let action = Arc::make_mut(&mut self.action);
         action.api = configuration.configure().map(|mut api| {
             let form = api.prepare(action);
+            let description = api.description();
             let api = Arc::new(api);
             let handler = Arc::clone(&self.handler);
             let endpoint: Endpoint<M, A> = Box::new(move |resource, context, resolve, action| {
@@ -424,7 +531,10 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                     respond(attempt.read(None).await?)
                 })
             });
-            Arc::new(endpoint) as crate::subject::Instance
+            Arc::new(Exposed {
+                endpoint,
+                description,
+            }) as crate::subject::Instance
         });
         self
     }

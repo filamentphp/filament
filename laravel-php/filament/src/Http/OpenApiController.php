@@ -3,6 +3,8 @@
 namespace Filament\Http;
 
 use ArrayObject;
+use Filament\Actions\Action;
+use Filament\Actions\ActionReceipts;
 use Filament\Context;
 use Filament\Panel;
 use Filament\Resources\Api;
@@ -24,13 +26,15 @@ class OpenApiController
         $panel = Panel::fromRequest($request);
         $prefix = Str::beforeLast((string) $request->route()?->getName(), 'openapi');
         $paths = [];
+        $hasActions = false;
 
         foreach ($panel->getOpenApiResourceSlugs() as $slug) {
             $resource = $panel->getResource($slug);
             $api = $panel->getResourceApi($slug);
             $operations = $api->getRoutes();
+            $actions = $panel->getApiActionNames($slug);
 
-            if (($operations === []) || ! $resource->canViewAny()) {
+            if ((($operations === []) && ($actions === [])) || ! $resource->canViewAny()) {
                 continue;
             }
 
@@ -53,6 +57,38 @@ class OpenApiController
                     'responses' => $this->responses($slug, $properties, $selection !== null),
                 ];
             }
+
+            foreach ($actions as $name) {
+                $action = $panel->getApiAction($slug, $name);
+                $route = Route::getRoutes()->getByName("{$prefix}{$slug}.actions.{$name}");
+
+                if ($route === null) {
+                    continue;
+                }
+
+                $hasActions = true;
+                $stored = fn (): array => $this->storedResult($this->properties($resource->apiRecordAttributes($model, $api), $model, $api));
+                $results = Route::getRoutes()->getByName("{$prefix}{$slug}.results.{$name}");
+                $path = '/' . $route->uri();
+                $paths[$path]['post'] = [
+                    'operationId' => "{$panel->getId()}.{$slug}.actions.{$name}",
+                    'parameters' => $this->parameters($path, $slug, [], null),
+                    'requestBody' => ['required' => true, 'content' => [JsonApi::MEDIA_TYPE => ['schema' => $this->actionRequest($action, $resource->hasReadIdentifier())]]],
+                    'responses' => $this->actionResponses($action->isRetryable() ? $stored() : $this->actionResult($action), [409, 422], accepts: $results !== null),
+                ];
+
+                // Accepted work and retryable actions report the readable values they stored.
+                if ($results !== null) {
+                    $path = '/' . $results->uri();
+                    $parameters = $this->parameters($path, $slug, [], null);
+                    $parameters[array_key_last($parameters)]['schema'] = $this->requestId();
+                    $paths[$path]['get'] = [
+                        'operationId' => "{$panel->getId()}.{$slug}.results.{$name}",
+                        'parameters' => $parameters,
+                        'responses' => $this->actionResponses($stored(), []),
+                    ];
+                }
+            }
         }
 
         $document = [
@@ -63,7 +99,7 @@ class OpenApiController
                 'description' => 'Requires an authenticated panel user. Send Accept: application/vnd.api+json.',
             ],
             'paths' => $paths ?: new ArrayObject,
-            'components' => ['schemas' => ['Errors' => $this->errors()]],
+            'components' => ['schemas' => ['Errors' => $this->errors(), ...($hasActions ? ['RejectedAction' => $this->rejectedAction()] : [])]],
         ];
 
         $domain = $request->route()?->getDomain();
@@ -150,6 +186,7 @@ class OpenApiController
 
             if ($filter instanceof Filter && $filter->hasForm()) {
                 $form = $filter->getForm()->render(app(Context::class), 'filters.' . $filter->getName());
+
                 foreach ((array) $form['props']['state'] as $field => $initial) {
                     if (JsonApi::isMember((string) $field)) {
                         $parameters[] = [
@@ -274,6 +311,124 @@ class OpenApiController
         }
 
         return $responses;
+    }
+
+    /**
+     * Describes the `meta.result` of `resultUsing()`, or `null` without one.
+     *
+     * @return array<array-key, mixed> | ArrayObject<string, mixed> | null
+     */
+    private function actionResult(Action $action): array | ArrayObject | null
+    {
+        $api = $action->getApi();
+
+        if (! $api?->hasResultUsing()) {
+            return null;
+        }
+
+        return $api->getResultSchema() ?? new ArrayObject;
+    }
+
+    /**
+     * Describes the values a receipt stores, which the caller can still read.
+     *
+     * @param  array<array-key, mixed>  $properties
+     * @return array<string, mixed>
+     */
+    private function storedResult(array $properties): array
+    {
+        return ['type' => 'object', 'properties' => $properties === [] ? new ArrayObject : $properties, 'additionalProperties' => false];
+    }
+
+    /** @return array<string, mixed> */
+    private function requestId(): array
+    {
+        return ['type' => 'string', 'pattern' => ActionReceipts::REQUEST_ID_PATTERN, 'not' => ['enum' => ['.', '..']]];
+    }
+
+    /** @return array<string, mixed> */
+    private function actionRequest(Action $action, bool $hasReadIdentifier): array
+    {
+        $properties = ['input' => $action->getApi()?->getInputSchema($action) ?? ['type' => 'object']];
+        $required = ['input'];
+
+        if ($hasReadIdentifier) {
+            $properties['readIdentifier'] = ['type' => 'string'];
+
+            if ($action->isReadIdentifierRequired()) {
+                $required[] = 'readIdentifier';
+            }
+        }
+
+        if ($action->isRetryable()) {
+            $properties['requestId'] = $this->requestId();
+            $required[] = 'requestId';
+        }
+
+        return [
+            'type' => 'object', 'required' => ['meta'], 'additionalProperties' => false,
+            'properties' => ['meta' => ['type' => 'object', 'required' => $required, 'additionalProperties' => false, 'properties' => $properties]],
+        ];
+    }
+
+    /**
+     * @param  array<array-key, mixed> | ArrayObject<string, mixed> | null  $result
+     * @param  list<int>  $rejections
+     * @return array<int | string, mixed>
+     */
+    private function actionResponses(array | ArrayObject | null $result, array $rejections, bool $accepts = false): array
+    {
+        $meta = ['outcome' => ['type' => 'string'], 'message' => ['type' => 'string']];
+
+        if ($result !== null) {
+            $meta['result'] = $result;
+        }
+
+        $schema = ['type' => 'object', 'required' => ['meta'], 'properties' => ['meta' => ['type' => 'object', 'required' => ['outcome'], 'properties' => $meta]]];
+        $responses = [200 => ['description' => 'Read meta.outcome before meta.result.', 'content' => [JsonApi::MEDIA_TYPE => ['schema' => $schema]]]];
+
+        if ($accepts) {
+            $accepted = ['type' => 'object', 'required' => ['outcome', 'requestId'], 'properties' => [
+                'outcome' => ['type' => 'string', 'const' => 'accepted'],
+                'requestId' => $this->requestId(),
+            ]];
+            $responses[202] = ['description' => 'Check the request ID for the outcome of background work.', 'content' => [JsonApi::MEDIA_TYPE => ['schema' => [
+                'type' => 'object', 'required' => ['meta'], 'properties' => ['meta' => $accepted],
+            ]]]];
+        }
+
+        foreach ([400, 401, 403, 404, 406, ...$rejections, 415, 500, 'default'] as $status) {
+            $responses[$status] = [
+                'description' => Response::$statusTexts[$status] ?? 'Error',
+                'content' => [JsonApi::MEDIA_TYPE => ['schema' => ['$ref' => '#/components/schemas/' . (in_array($status, [...$rejections, 500], true) ? 'RejectedAction' : 'Errors')]]],
+            ];
+        }
+
+        return $responses;
+    }
+
+    /** @return array<string, mixed> */
+    private function rejectedAction(): array
+    {
+        return [
+            'type' => 'object', 'required' => ['errors'],
+            'properties' => [
+                'meta' => ['type' => 'object', 'required' => ['outcome'], 'properties' => ['outcome' => ['type' => 'string']]],
+                'errors' => [
+                    'type' => 'array', 'minItems' => 1,
+                    'items' => [
+                        'type' => 'object', 'required' => ['status'],
+                        'properties' => [
+                            'status' => ['type' => 'string'],
+                            'code' => ['type' => 'string'],
+                            'title' => ['type' => 'string'],
+                            'detail' => ['type' => 'string'],
+                            'source' => ['type' => 'object', 'properties' => ['pointer' => ['type' => 'string']]],
+                        ],
+                    ],
+                ],
+            ],
+        ];
     }
 
     /** @return array<string, mixed> */

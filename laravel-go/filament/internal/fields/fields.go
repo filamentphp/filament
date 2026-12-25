@@ -1,13 +1,23 @@
 // Package fields shares field behaviour that isn't part of the public API.
 package fields
 
-import "context"
+import (
+	"context"
+	"reflect"
+)
 
 // SetOptionKey preserves the native type of a relationship key read from model metadata.
 var SetOptionKey func(option any, value string, key any)
 
 // DefaultLabelFrom changes the name used for a field's generated label.
 var DefaultLabelFrom func(field any, name string)
+
+// AttributeOptions returns the options set on attribute, a
+// *filament.Attribute: a []filament.SelectOption, a
+// func(*filament.Context) ([]filament.SelectOption, error), a
+// filament.Expression[[]filament.SelectOption], or nil without them. Package
+// filament sets it.
+var AttributeOptions func(attribute any) any
 
 // BindOption supplies an action's default fill and save handlers from the
 // related ModelPersistence. Resolve and selected use that model's pointer type.
@@ -34,6 +44,29 @@ var Remember = func(_ context.Context, _ any, load func() (any, error)) (any, er
 // repeater around it, keyed by the field's state path in that item, which
 // Context.Set takes with a leading "/". Hooks skip later edits in the batch.
 var SiblingRepeaterItemStates func(ctx context.Context, field any, skipLaterUpdates bool) map[string]any
+
+// DescribeInputUsing sets how field, a field embedding filament.FieldBase,
+// describes the value an API or agent sends, from fixed settings only. schema
+// returns its JSON Schema without its presence or null, for a field that
+// rejects a missing value or not. requiresValue reports whether a fixed
+// setting other than Required rejects a missing value, and fills whether the
+// field's default fills a missing value. A nil hook keeps the default.
+// Package filament sets it.
+var DescribeInputUsing func(field any, schema func(required bool) map[string]any, requiresValue, fills func() bool)
+
+// Fills reports whether a fixed default fills a missing value, unlike nil,
+// empty text or an empty list.
+func Fills(value any) bool {
+	switch value := value.(type) {
+	case nil:
+		return false
+	case string:
+		return value != ""
+	}
+	list := reflect.ValueOf(value)
+
+	return list.Kind() != reflect.Slice || list.Len() > 0
+}
 
 // DistinctWhen adds field's distinct rule, which applies while condition, a
 // filament.Prop[bool], holds. Package filament sets it.

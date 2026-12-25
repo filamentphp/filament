@@ -38,6 +38,12 @@ func NewKeyValueEntry(name string) *KeyValueEntry {
 	return entry.Placeholder("No entries")
 }
 
+// NewKeyValueEntryFromAttribute returns a key-value entry named after the
+// case, with its attribute's label.
+func NewKeyValueEntryFromAttribute(attributeCase filament.HasAttribute) *KeyValueEntry {
+	return filament.FromAttribute(attributeCase, NewKeyValueEntry)
+}
+
 // KeyLabel sets the heading of the key column. Blank text falls back to "Key".
 func (e *KeyValueEntry) KeyLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *KeyValueEntry {
 	e.keyLabel = filament.OrIfBlank(filament.NewProp[string](label), "Key")

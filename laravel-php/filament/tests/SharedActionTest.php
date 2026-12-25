@@ -5,9 +5,15 @@ namespace Shared;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionApi;
+use Filament\Actions\ActionReceipt;
 use Filament\Actions\StaleRecord;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Http\JsonApi;
 use Filament\Page;
 use Filament\Panel;
@@ -25,10 +31,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Auth\User as Member;
 use Illuminate\Http\Request;
+use Illuminate\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use LogicException;
+use Opis\JsonSchema\Validator;
 
 class Project extends Model
 {
@@ -107,6 +115,22 @@ class RenameProject
     }
 }
 
+class EchoInput
+{
+    public function __invoke(Project $record, array $data): array
+    {
+        return $data;
+    }
+}
+
+class AcceptWork
+{
+    public function __invoke(Action $action, Project $record): ActionReceipt
+    {
+        return $action->accept();
+    }
+}
+
 class ArchiveProject
 {
     public function __invoke(Project $record): bool
@@ -174,10 +198,11 @@ it('runs the same project action over HTTP and rejects stale modal submissions',
             (clone $rename)->key('optional')->api(),
             $rename->requiresReadIdentifier()->api(static fn (ActionApi $api) => $api
                 ->input(['display_name' => 'name'])
-                ->resultUsing(static fn (Project $result): array => ['name' => $result->name])),
+                ->resultUsing(static fn (Project $result): array => ['name' => $result->name])
+                ->resultSchema(JsonSchema::object(['name' => JsonSchema::string()->required()]))),
         ]);
     $button = $this->projects->getAction('rename')->subject(static fn (): Project => Project::findOrFail(42));
-    Panel::make('studio')->resources([$this->projects])->pages([Page::make('edit')->content([$button])])->register();
+    Panel::make('studio')->resources([$this->projects])->pages([Page::make('edit')->content([$button])])->openApi()->register();
     $url = '/api/studio/projects/42';
     $read = fn () => $this->get($url)->assertOk()->json('data.meta.readIdentifier');
     $original = $read();
@@ -185,6 +210,16 @@ it('runs the same project action over HTTP and rejects stale modal submissions',
     $arguments = $this->get('/studio/edit', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.props.arguments');
     expect($arguments['readIdentifier'])->toBe($original);
     $saved = 'Original';
+    $document = $this->getJson('/api/studio/openapi.json')->assertOk()->getData();
+    $validator = new Validator;
+
+    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/action-descriptions.json'), true, flags: JSON_THROW_ON_ERROR) as $path => $expected) {
+        $meta = json_decode(json_encode($document->paths->{$path}->post->requestBody->content->{JsonApi::MEDIA_TYPE}->schema->properties->meta), true);
+        $result = $document->paths->{$path}->post->responses->{'200'}->content->{JsonApi::MEDIA_TYPE}->schema->properties->meta->properties->result ?? null;
+        expect($meta['required'])->toBe($expected['meta'])
+            ->and($meta['properties']['input'])->toEqual($expected['input'])
+            ->and(json_decode(json_encode($result), true))->toEqual($expected['result']);
+    }
 
     foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/api-actions.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
         $meta = ['input' => (object) ($case['input'] ?? [])];
@@ -198,6 +233,16 @@ it('runs the same project action over HTTP and rejects stale modal submissions',
         }
 
         $response = $this->postJson($url . '/actions/' . $case['action'], ['meta' => $meta], ['Accept' => JsonApi::MEDIA_TYPE, 'Content-Type' => JsonApi::MEDIA_TYPE])->assertStatus($case['status']);
+        $operation = $document->paths->{'/api/studio/projects/{key}/actions/' . $case['action']}->post ?? null;
+
+        if ($operation !== null) {
+            $request = $operation->requestBody->content->{JsonApi::MEDIA_TYPE}->schema;
+            $responses = (array) $operation->responses;
+            $schema = $responses[(string) $case['status']]->content->{JsonApi::MEDIA_TYPE}->schema;
+            $schema = isset($schema->{'$ref'}) ? $document->components->schemas->{basename($schema->{'$ref'})} : $schema;
+            expect($validator->validate(json_decode(json_encode(['meta' => $meta])), $request)->isValid())->toBe($case['described'] ?? true)
+                ->and($validator->validate($response->getData(), $schema)->isValid())->toBeTrue();
+        }
 
         if (isset($case['outcome'])) {
             $response->assertJsonPath('meta.outcome', $case['outcome'])->assertJsonPath('meta.result', $case['result'] ?? null)->assertJsonMissingPath('data');
@@ -660,4 +705,180 @@ it('keeps panel registration independent of resource actions and page methods', 
         ->and(fn () => $panel->actions([$sync, $sync]))->toThrow(LogicException::class)
         ->and($panel->getAction('sync')->run())->toBe(7)
         ->and(fn () => $panel->actions([])->getAction('sync'))->toThrow(LogicException::class);
+});
+
+it('describes the fixed settings of each kind of field and checks the description against real requests', function (): void {
+    $this->actingAs($this->editor);
+    $this->projects->authorizeRecordUsing(static fn (): bool => true)->api()->actions([
+        Action::make('configure')
+            ->schema([
+                TextInput::make('seats')->integer()->minValue(1)->maxValue(50)->required(),
+                TextInput::make('rate')->numeric()->minValue(0),
+                TextInput::make('contact')->email()->maxLength(120),
+                TextInput::make('website')->url(),
+                TextInput::make('code')->length(4)->required(),
+                TextInput::make('title')->required()->default('Untitled'),
+                Select::make('status')
+                    ->options(['open' => 'Open', 'closed' => 'Closed', 'archived' => 'Archived'])
+                    ->disableOptionWhen(static fn (string $value): bool => $value === 'archived')
+                    ->required(),
+                Select::make('region')->options(static fn (): array => ['north' => 'North', 'south' => 'South']),
+                Select::make('tags')->options(['design' => 'Design', 'build' => 'Build'])->multiple(),
+                Select::make('reviewers')->options(['ana' => 'Ana', 'ben' => 'Ben', 'cy' => 'Cy'])->multiple()->maxItems(2)->required(),
+                Select::make('pair')->options(['x' => 'X', 'y' => 'Y', 'z' => 'Z'])->multiple()->minItems(2),
+                Radio::make('priority')->options(['low' => 'Low', 'high' => 'High']),
+                Toggle::make('billable'),
+                Checkbox::make('notify')->required(),
+                TextInput::make('nickname')->required(static fn (): bool => true),
+                TextInput::make('owner')->disabled(),
+                TextInput::make('notes')->submitted(false),
+                TextInput::make('alias')->hidden()->required(),
+                TextInput::make('budget')->numeric()->maxValue(static fn (Project $record): int => $record->getKey()),
+                Select::make('layout')->options(['grid' => 'Grid', 'list' => 'List'])->multiple(static fn (): bool => false),
+            ])
+            ->api(static fn (ActionApi $api) => $api->resultUsing(static fn (array $result): array => $result))
+            ->action(EchoInput::class),
+    ]);
+    Panel::make('studio')->resources([$this->projects])->openApi()->register();
+    $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/action-field-descriptions.json'), true, flags: JSON_THROW_ON_ERROR);
+    $operation = $this->getJson('/api/studio/openapi.json')->assertOk()->getData()->paths->{'/api/studio/projects/{key}/actions/configure'}->post;
+    $request = $operation->requestBody->content->{JsonApi::MEDIA_TYPE}->schema;
+    expect(json_decode(json_encode($request->properties->meta->properties->input), true))->toEqual($case['input'])
+        ->and($request->properties->meta->required)->toBe(['input']);
+
+    $validator = new Validator;
+    $describes = static fn (array $input): bool => $validator->validate(json_decode(json_encode(['meta' => ['input' => (object) $input]])), $request)->isValid();
+    $post = fn (array $input) => $this->postJson('/api/studio/projects/42/actions/configure', ['meta' => ['input' => (object) $input]], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE]);
+
+    foreach ($case['valid'] as $input) {
+        $post($input)->assertOk()->assertJsonPath('meta.outcome', 'success')->assertJsonPath('meta.result.seats', $input['seats']);
+        expect($describes($input))->toBeTrue();
+    }
+
+    foreach ($case['invalid'] as $input) {
+        $post($input)->assertUnprocessable()->assertJsonPath('meta.outcome', 'rejected');
+        expect($describes($input))->toBeFalse();
+    }
+
+    foreach ($case['unrestricted'] as $input) {
+        $post($input)->assertUnprocessable();
+        expect($describes($input))->toBeTrue();
+    }
+});
+
+it('describes independent API input and results that differ from the form', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    $this->actingAs($this->editor);
+    $refund = Action::make('refund')
+        ->schema([TextInput::make('amount')->required()->prefix('$'), Repeater::make('items')->schema([TextInput::make('sku')])])
+        ->api(static fn (ActionApi $api) => $api
+            ->inputUsing(static fn (array $data): array => ['amount' => number_format(validator($data, [
+                'amount_cents' => ['required', 'integer', 'min:1'],
+                'items' => ['array'],
+                'items.*.sku' => ['required', 'string'],
+                'items.*.quantity' => ['required', 'integer', 'min:1'],
+            ])->validate()['amount_cents'] / 100, 2, thousands_separator: '')])
+            ->inputSchema(JsonSchema::object([
+                'amount_cents' => JsonSchema::integer()->min(1)->description('The refund in cents.')->required(),
+                'items' => JsonSchema::array()->items(JsonSchema::object([
+                    'sku' => JsonSchema::string()->required(),
+                    'quantity' => JsonSchema::integer()->min(1)->required(),
+                ])),
+            ]))
+            ->resultUsing(static fn (array $result): array => ['amount' => $result['amount']])
+            ->resultSchema(JsonSchema::object(['amount' => JsonSchema::string()->required()])))
+        ->action(EchoInput::class);
+    $this->projects->authorizeRecordUsing(static fn (): bool => true)
+        ->attributes([Attribute::make('name'), Attribute::make('id')])
+        ->api()
+        ->actions([
+            $refund,
+            Action::make('notify')->schema(static fn (): array => [TextInput::make('message')])
+                ->api(static fn (ActionApi $api) => $api->inputUsing(static fn (array $data): array => $data))
+                ->action(EchoInput::class),
+            Action::make('touch')->api()->action(EchoInput::class),
+            Action::make('sync')
+                ->authorizeResultUsing(static fn (): bool => true)
+                ->api(static fn (ActionApi $api) => $api
+                    ->resultUsing(static fn (): array => ['queued' => true])
+                    ->resultSchema(JsonSchema::object(['queued' => JsonSchema::boolean()])))
+                ->action(AcceptWork::class),
+            Action::make('rename')->schema([TextInput::make('name')->required()])
+                ->retryable()
+                ->authorizeResultUsing(static fn (): bool => true)
+                ->resultDataUsing(static fn (Project $result): array => ['name' => $result->name])
+                ->api()
+                ->action(RenameProject::class),
+        ]);
+    Panel::make('studio')->resources([$this->projects])->openApi()->register();
+    $paths = $this->getJson('/api/studio/openapi.json')->assertOk()->getData()->paths;
+    $describe = static fn (object $operation, string $part): mixed => json_decode(json_encode(match ($part) {
+        'input' => $operation->requestBody->content->{JsonApi::MEDIA_TYPE}->schema->properties->meta->properties->input,
+        'meta' => $operation->requestBody->content->{JsonApi::MEDIA_TYPE}->schema->properties->meta->required,
+        'result' => $operation->responses->{'200'}->content->{JsonApi::MEDIA_TYPE}->schema->properties->meta->properties->result ?? null,
+    }), true);
+    $refunds = $paths->{'/api/studio/projects/{key}/actions/refund'}->post;
+    expect($describe($refunds, 'input'))->toEqual([
+        'type' => 'object',
+        'properties' => [
+            'amount_cents' => ['type' => 'integer', 'minimum' => 1, 'description' => 'The refund in cents.'],
+            'items' => ['type' => 'array', 'items' => [
+                'type' => 'object',
+                'properties' => ['sku' => ['type' => 'string'], 'quantity' => ['type' => 'integer', 'minimum' => 1]],
+                'required' => ['sku', 'quantity'],
+            ]],
+        ],
+        'required' => ['amount_cents'],
+    ])->and($describe($refunds, 'result'))->toEqual(['type' => 'object', 'properties' => ['amount' => ['type' => 'string']], 'required' => ['amount']]);
+
+    $validator = new Validator;
+    $input = ['amount_cents' => 2500, 'items' => [['sku' => 'mug', 'quantity' => 2]]];
+    $refundRequest = $refunds->requestBody->content->{JsonApi::MEDIA_TYPE}->schema;
+    $invalid = ['amount_cents' => 2500, 'items' => [['sku' => 'mug', 'quantity' => 0]]];
+    $this->postJson('/api/studio/projects/42/actions/refund', ['meta' => ['input' => $invalid]], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE])->assertUnprocessable();
+    expect($validator->validate(json_decode(json_encode(['meta' => ['input' => $invalid]])), $refundRequest)->isValid())->toBeFalse();
+    $response = $this->postJson('/api/studio/projects/42/actions/refund', ['meta' => ['input' => $input]], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE])
+        ->assertOk()->assertJsonPath('meta.result', ['amount' => '25.00']);
+    expect($validator->validate(json_decode(json_encode(['meta' => ['input' => $input]])), $refunds->requestBody->content->{JsonApi::MEDIA_TYPE}->schema)->isValid())->toBeTrue()
+        ->and($validator->validate($response->getData(), $refunds->responses->{'200'}->content->{JsonApi::MEDIA_TYPE}->schema)->isValid())->toBeTrue();
+
+    $notify = $paths->{'/api/studio/projects/{key}/actions/notify'}->post;
+    $touch = $paths->{'/api/studio/projects/{key}/actions/touch'}->post;
+    expect($describe($notify, 'input'))->toBe(['type' => 'object'])
+        ->and($describe($notify, 'result'))->toBeNull()
+        ->and($describe($touch, 'input'))->toBe(['type' => 'object', 'properties' => [], 'additionalProperties' => false]);
+
+    $rename = $paths->{'/api/studio/projects/{key}/actions/rename'}->post;
+    $results = $paths->{'/api/studio/projects/actions/rename/results/{requestId}'}->get;
+    $stored = ['type' => 'object', 'properties' => ['name' => []], 'additionalProperties' => false];
+    expect($describe($rename, 'meta'))->toBe(['input', 'requestId'])
+        ->and($describe($rename, 'result'))->toBe($stored)
+        ->and($describe($results, 'result'))->toBe($stored)
+        ->and(array_column($results->parameters, 'name'))->toBe(['requestId']);
+
+    $body = ['meta' => ['input' => ['name' => 'Autumn'], 'requestId' => 'rename-7']];
+    $response = $this->postJson('/api/studio/projects/42/actions/rename', $body, ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE])
+        ->assertOk()->assertJsonPath('meta.result', ['name' => 'Autumn']);
+    expect($validator->validate(json_decode(json_encode($body)), $rename->requestBody->content->{JsonApi::MEDIA_TYPE}->schema)->isValid())->toBeTrue()
+        ->and($validator->validate($response->getData(), $rename->responses->{'200'}->content->{JsonApi::MEDIA_TYPE}->schema)->isValid())->toBeTrue()
+        ->and($validator->validate($this->get('/api/studio/projects/actions/rename/results/rename-7')->assertOk()->getData(), $results->responses->{'200'}->content->{JsonApi::MEDIA_TYPE}->schema)->isValid())->toBeTrue();
+
+    $sync = $paths->{'/api/studio/projects/{key}/actions/sync'}->post;
+    $syncResults = $paths->{'/api/studio/projects/actions/sync/results/{requestId}'}->get;
+    expect($describe($sync, 'result'))->toEqual(['type' => 'object', 'properties' => ['queued' => ['type' => 'boolean']]])
+        ->and($describe($syncResults, 'result'))->toBe($stored)
+        ->and(isset($refunds->responses->{'202'}))->toBeFalse();
+    $accepted = $this->postJson('/api/studio/projects/42/actions/sync', ['meta' => ['input' => (object) []]], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE])
+        ->assertStatus(202)->assertJsonPath('meta.outcome', 'accepted');
+    expect($validator->validate($accepted->getData(), $sync->responses->{'202'}->content->{JsonApi::MEDIA_TYPE}->schema)->isValid())->toBeTrue()
+        ->and($validator->validate($this->get('/api/studio/projects/actions/sync/results/' . $accepted->json('meta.requestId'))->assertOk()->assertJsonPath('meta.outcome', 'accepted')->getData(), $syncResults->responses->{'200'}->content->{JsonApi::MEDIA_TYPE}->schema)->isValid())->toBeTrue();
+
+    foreach ([
+        Action::make('report')->api(static fn (ActionApi $api) => $api->resultSchema(JsonSchema::object())),
+        Action::make('report')->retryable()->authorizeResultUsing(static fn (): bool => true)
+            ->api(static fn (ActionApi $api) => $api->resultUsing(static fn (): array => [])->resultSchema(JsonSchema::object())),
+    ] as $index => $report) {
+        expect(static fn () => Panel::make("reports{$index}")->resources([Resource::make(Project::class)->slug('reports')->api()->actions([$report->action(EchoInput::class)])])->register())
+            ->toThrow(LogicException::class, '`resultSchema()`');
+    }
 });

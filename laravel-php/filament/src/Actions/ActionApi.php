@@ -2,6 +2,7 @@
 
 namespace Filament\Actions;
 
+use ArrayObject;
 use Closure;
 use Filament\Context;
 use Filament\Forms\Components\Field;
@@ -9,6 +10,8 @@ use Filament\Forms\Components\Form;
 use Filament\Schema;
 use Filament\Subject\SubjectScope;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\JsonSchema\Types\ObjectType;
+use Illuminate\JsonSchema\Types\Type;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -20,6 +23,10 @@ class ActionApi
     protected ?Closure $inputUsing = null;
 
     protected ?Closure $resultUsing = null;
+
+    protected ?ObjectType $inputSchema = null;
+
+    protected ?Type $resultSchema = null;
 
     public static function make(): static
     {
@@ -60,9 +67,80 @@ class ActionApi
         return $this;
     }
 
-    /** @internal */
-    public function prepare(Schema | Closure | null $schema): void
+    public function inputSchema(?ObjectType $schema): static
     {
+        $this->inputSchema = $schema;
+
+        return $this;
+    }
+
+    public function resultSchema(?Type $schema): static
+    {
+        $this->resultSchema = $schema;
+
+        return $this;
+    }
+
+    /**
+     * Describes `meta.input` as `inputSchema()` sets it, an object for `inputUsing()`, or the fields under their public names.
+     *
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function getInputSchema(Action $action): array
+    {
+        if ($this->inputSchema !== null) {
+            return $this->inputSchema->toArray();
+        }
+
+        $inferred = $this->inputUsing === null ? $action->getInputJsonSchema() : null;
+
+        if ($inferred === null) {
+            return ['type' => 'object'];
+        }
+
+        $properties = [];
+
+        foreach ($inferred['properties'] as $field => $schema) {
+            $properties[$this->inputName($field) ?? $field] = $schema;
+        }
+
+        $required = array_map(fn (string $field): string => $this->inputName($field) ?? $field, $inferred['required']);
+
+        return [
+            'type' => 'object',
+            'properties' => $properties === [] ? new ArrayObject : $properties,
+            ...($required === [] ? [] : ['required' => $required]),
+            'additionalProperties' => false,
+        ];
+    }
+
+    /**
+     * Describes the `meta.result` of `resultUsing()` as `resultSchema()` sets it, or `null` without one.
+     *
+     * @return array<string, mixed> | null
+     *
+     * @internal
+     */
+    public function getResultSchema(): ?array
+    {
+        return $this->resultSchema?->toArray();
+    }
+
+    /** @internal */
+    public function hasResultUsing(): bool
+    {
+        return $this->resultUsing !== null;
+    }
+
+    /** @internal */
+    public function prepare(Schema | Closure | null $schema, bool $isRetryable): void
+    {
+        if (($this->resultSchema !== null) && ($isRetryable || ($this->resultUsing === null))) {
+            throw new LogicException('Use `resultSchema()` to describe `resultUsing()` on an action that isn\'t retryable.');
+        }
+
         if ($this->inputUsing !== null) {
             return;
         }

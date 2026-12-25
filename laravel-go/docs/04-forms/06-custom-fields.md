@@ -28,6 +28,10 @@ func New(name string) *Rating {
 	return field
 }
 
+func NewFromAttribute(attributeCase filament.HasAttribute) *Rating {
+	return filament.FromAttribute(attributeCase, New)
+}
+
 func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 	return map[string]any{"stars": r.stars}, nil
 }
@@ -36,6 +40,7 @@ func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 - The field embeds `FieldBase` with itself as its type parameter, so the setters it gets return the field and chain.
 - `NewFieldBase()` takes the field, the `type` of its React component, and the field's name.
 - `Props()` returns the props of the React component, besides those every field sends.
+- `filament.FromAttribute()` builds the field from a [record attribute](../resources/attributes#building-components-from-attributes) with its label and rules, as the built-in `…FromAttribute()` constructors do.
 - The `var _ filament.Field` line makes the build fail when a method's signature is wrong, instead of Filament silently treating the type as a plain component.
 
 Register the React component under the same `type` and connect it to the form with `useField()`, as the [UI documentation](../../../ui/docs/04-custom-fields.md#binding-a-field-to-its-state) explains.
@@ -231,4 +236,4 @@ If each item holds one field, use `Simple()` on `CollectionBase` or return the f
 
 ## Shipping a custom field in a package
 
-You may ship a custom field in its own module, for other apps to use. Put its React half in a `ui` directory beside the module's `go.mod`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the module's path in its Vite plugin's `packages` option.
+You may ship a custom field in its own module, for other apps to use. Put its React half in a `ui` directory beside the module's `go.mod`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the module's path in its Vite plugin's `packages` option. To add the field with resources and pages to chosen panels, bundle them in a [plugin](../panels/plugins).

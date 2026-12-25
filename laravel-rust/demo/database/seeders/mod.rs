@@ -1,9 +1,11 @@
+use acme_billing::Invoice;
 use laravel::db::seeder;
 use laravel::hash;
 use laravel::model::create;
+use laravel::numeric::Decimal;
 use laravel::str::Str;
 
-use crate::models::{Organization, Post, ProjectTemplate, User};
+use crate::models::{Organization, Post, Product, ProjectTemplate, User};
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
@@ -55,7 +57,7 @@ pub async fn admin() -> laravel::Result<()> {
         ));
     }
 
-    let user = if let Some(user) = user {
+    let mut user = if let Some(user) = user {
         let matches_demo = has_both_workspaces
             || (user.email_verified_at.is_some() && hash::check("password", &user.password).await);
         if !user.is_admin || !matches_demo {
@@ -96,10 +98,32 @@ pub async fn admin() -> laravel::Result<()> {
         )
         .await?;
     }
+    user.update().manages_prices(true).await?;
+    Product::first_or_create(
+        Product::name.eq("Oak desk lamp"),
+        create!(Product {
+            name: "Oak desk lamp",
+            price: "89.00".parse::<Decimal>()?,
+            stock: 24,
+        }),
+    )
+    .await?;
+
     for name in ["Product launch", "Design review", "Team retreat"] {
         ProjectTemplate::first_or_create(
             ProjectTemplate::name.eq(name),
             create!(ProjectTemplate { name }),
+        )
+        .await?;
+    }
+    for (customer, amount) in [("Northwind Traders", 120_000), ("Contoso", 4550)] {
+        Invoice::first_or_create(
+            Invoice::customer.eq(customer),
+            create!(Invoice {
+                customer,
+                amount,
+                currency: "GBP"
+            }),
         )
         .await?;
     }

@@ -23,7 +23,7 @@
         "rector/rector": "^2.0"
     },
     "autoload": {
-        "files": ["testing.php"],
+        "files": ["src/helpers.php", "testing.php"],
         "psr-4": {
             "Filament\\": "src/"
         }

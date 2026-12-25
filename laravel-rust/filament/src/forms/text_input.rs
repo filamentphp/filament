@@ -1,12 +1,12 @@
 use bigdecimal::{BigDecimal, Zero};
 use laravel::validation::{Rule, Rules, ValidationError};
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, to_text};
-use crate::Context;
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
+use crate::{Attributes, Context};
 
 /// A numeric bound that may be absent. `Kind` is inferred.
 pub trait IntoNumericBound<Kind> {
@@ -149,6 +149,14 @@ impl TextInput {
             max_value: Prop::fixed(None),
             step: Prop::fixed(None),
         }
+    }
+
+    /// Creates a text input for the form value that `case` describes, with the attribute's label
+    /// and rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     /// Sets what the input holds, as [`InputType`] describes: an `InputType`, a closure that
@@ -529,6 +537,44 @@ impl Field for TextInput {
                 value => value,
             })
         })
+    }
+
+    fn has_default(&self) -> bool {
+        self.default.value().is_none_or(|text| !text.is_empty())
+    }
+
+    /// A number for a numeric input and text otherwise, with fixed bounds. A required text
+    /// needs at least one character.
+    fn json_schema(&self, required: bool) -> Value {
+        let Some(&input_type) = self.input_type.value() else {
+            return json!({});
+        };
+        let fixed = |length: &Prop<usize>| length.value().copied().and_then(positive);
+        let bound = |bound: &Prop<Option<f64>>| bound.value().copied().flatten().map(json_number);
+        let mut schema = if input_type.is_number() {
+            json!({
+                "type": if input_type == InputType::Integer { "integer" } else { "number" },
+                "minimum": bound(&self.min_value),
+                "maximum": bound(&self.max_value),
+            })
+        } else {
+            let length = fixed(&self.length);
+            json!({
+                "type": "string",
+                "format": match input_type {
+                    InputType::Email => Some("email"),
+                    InputType::Url => Some("uri"),
+                    _ => None,
+                },
+                // Empty optional text is submitted as `null`.
+                "minLength": required.then(|| length.or(fixed(&self.min_length)).unwrap_or(1)),
+                "maxLength": length.or(fixed(&self.max_length)),
+            })
+        };
+        if let Value::Object(schema) = &mut schema {
+            schema.retain(|_, value| !value.is_null());
+        }
+        schema
     }
 
     fn validate_state<'a>(
@@ -917,6 +963,18 @@ fn tel_rule(regex: &str) -> Result<Rule, String> {
 
 /// The message shown after copying unless [`TextInput::copy_message`] sets another.
 const DEFAULT_COPY_MESSAGE: &str = "Copied";
+
+/// A whole number as a JSON integer, so a bound of `1.0` is described as `1`.
+fn json_number(number: f64) -> Value {
+    if number.fract() == 0.0 && number.abs() <= MAX_SAFE_INTEGER {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the integer is within ±(2⁵³ − 1)"
+        )]
+        return Value::from(number as i64);
+    }
+    Value::from(number)
+}
 
 /// `length`, or `None` for `0`, which means no limit.
 pub(super) fn positive(length: usize) -> Option<usize> {

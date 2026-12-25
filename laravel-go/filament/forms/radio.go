@@ -16,6 +16,7 @@ type Radio struct {
 	stateName      string
 	value          func(*filament.Context) (any, error)
 	dynamicDefault bool
+	defaultFills   bool
 	options        filament.Prop[[]SelectOption]
 	optionsError   error
 	descriptions   filament.Prop[map[string]any]
@@ -35,6 +36,24 @@ var _ filament.Field = (*Radio)(nil)
 func NewRadio(name string) *Radio {
 	field := &Radio{stateName: name}
 	field.FieldBase = filament.NewFieldBase(field, "radio", name)
+	fields.DescribeInputUsing(field, field.jsonSchema, nil, func() bool { return field.defaultFills })
+
+	return field
+}
+
+// NewRadioFromAttribute returns a radio group named after the case, with its
+// attribute's label, rules and options set by [filament.Attribute.Options],
+// which mustn't hold groups.
+func NewRadioFromAttribute(attributeCase filament.HasAttribute) *Radio {
+	field := filament.FromAttribute(attributeCase, NewRadio)
+	switch options := fields.AttributeOptions(attributeCase.Attribute()).(type) {
+	case []SelectOption:
+		field.Options(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		field.Options(options)
+	case filament.Expression[[]SelectOption]:
+		field.Options(options)
+	}
 
 	return field
 }
@@ -130,9 +149,9 @@ func (r *Radio) BooleanFalseLabel(label string) *Radio {
 func (r *Radio) Default[V string | bool | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) (bool, error) | filament.Expression[string] | filament.Expression[bool]](value V) *Radio {
 	switch value := any(value).(type) {
 	case bool, func(*filament.Context) (bool, error), filament.Expression[bool]:
-		r.value, r.dynamicDefault = defaultChoice[bool](value)
+		r.value, r.dynamicDefault, r.defaultFills = defaultChoice[bool](value)
 	default:
-		r.value, r.dynamicDefault = defaultChoice[string](value)
+		r.value, r.dynamicDefault, r.defaultFills = defaultChoice[string](value)
 	}
 
 	return r
@@ -364,6 +383,15 @@ func (r *Radio) Props(ctx *filament.Context, _ filament.ResolvedField) (any, err
 	}
 
 	return props, nil
+}
+
+func (r *Radio) jsonSchema(bool) map[string]any {
+	schema := map[string]any{"type": "string"}
+	if values := fixedOptionValues(r.options, r.boolean); values != nil {
+		schema["enum"] = values
+	}
+
+	return schema
 }
 
 func (r *Radio) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {

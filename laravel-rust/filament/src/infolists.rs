@@ -15,9 +15,9 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
-use crate::Context;
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::Hint;
+use crate::{Attribute, Context};
 
 pub use entry::Entry;
 #[cfg(feature = "database")]
@@ -165,6 +165,7 @@ struct Presentation {
     extra_entry_wrapper_attributes: Vec<Prop<BTreeMap<String, Value>>>,
     /// Boxed, since few entries have a hint.
     hint: Box<Hint>,
+    attribute_case: Option<Arc<Attribute>>,
 }
 
 impl Presentation {
@@ -188,11 +189,20 @@ impl Presentation {
             helper_text: None,
             extra_entry_wrapper_attributes: Vec::new(),
             hint: Box::default(),
+            attribute_case: None,
         }
     }
 
     fn label(&mut self, label: Prop<String>) {
         self.label = label.or_if_blank(default_label(&self.path));
+    }
+
+    /// Applies the label of the attribute that `from_attribute()` built the entry from.
+    fn apply_attribute(&mut self, attribute: Attribute) {
+        if let Some(label) = &attribute.label {
+            self.label(label.clone());
+        }
+        self.attribute_case = Some(Arc::new(attribute));
     }
 
     fn supports_local_items(&self) -> bool {

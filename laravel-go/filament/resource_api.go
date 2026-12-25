@@ -59,6 +59,14 @@ type apiRoute struct {
 	path, operation, list string
 }
 
+// actionPath is the route template that runs the action name.
+func actionPath(base, name string) string { return base + "/{key}/actions/" + name }
+
+// actionResultsPath is the route template that reads a stored result of the action name.
+func actionResultsPath(base, name string) string {
+	return base + "/actions/" + name + "/results/{requestId}"
+}
+
 func (a resourceAPI) routes() []apiRoute {
 	path := "/" + a.resource.resourceSlug()
 	var routes []apiRoute
@@ -85,7 +93,7 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
 		return next(r)
 	})
 	protected := func(response web.MiddlewareFunc) *routing.Router {
-		router := route.Middleware(response).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
+		router := route.Middleware(response, web.MiddlewareFunc(p.identifyPanel)).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
 		if p.auth != nil {
 			router = router.Middleware(p.auth.protect(""))
 		}
@@ -103,9 +111,9 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
 		for name, action := range api.actions {
 			router := protected(action.template.api.response)
 			path := "/" + api.resource.resourceSlug()
-			router.Post(path+"/{key}/actions/"+name, api.run(action))
+			router.Post(actionPath(path, name), api.run(action))
 			if action.receipts != nil {
-				router.Get(path+"/actions/"+name+"/results/{requestId}", api.result(action))
+				router.Get(actionResultsPath(path, name), api.result(action))
 			}
 		}
 		for _, endpoint := range api.routes() {

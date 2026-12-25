@@ -28,11 +28,13 @@ class FilamentServiceProvider extends ServiceProvider
 
 Add the provider to `bootstrap/providers.php`. Register the same panels for every user, and work out anything that depends on the request in [component callbacks](../forms/overview#field-callbacks).
 
-A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
+A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. Pages from [plugins](plugins) stay. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
 
 The panel's path redirects to the first page in the navigation. If all pages are hidden from navigation, it redirects to the first registered page.
 
 You may also [register resource classes](../resources/overview#registering-a-resource-on-a-panel) with `resources()`. Each resource describes the records you can read through this panel without adding a page or navigation item.
+
+To add a package's resources and pages to some of your panels, add its [plugin](plugins) to each.
 
 If users belong to more than one organization, you may [enable tenancy](tenancy) to scope each page to the organization in its URL.
 
@@ -116,6 +118,81 @@ Panel::make('staff')
 ```
 
 The group replaces `web` for this panel only, so it needs what `web` provided: cookies, sessions, request forgery protection and your Inertia middleware. It doesn't isolate the panel's session cookie; set the cookie's name, path or domain for that.
+
+## Configuring error notifications
+
+When debug mode is off, Filament shows a notification instead of the error page when a visit, or a table or lazy-loaded content load, fails. A `419` response, such as an expired session, tells the user to reload the page. To turn error notifications off, use `errorNotifications(false)`:
+
+```php
+use Filament\Panel;
+
+Panel::make('admin')
+    ->errorNotifications(false)
+    ->register();
+```
+
+To customize the notification's text, pass `title` and `body` to `registerErrorNotification()`. Tables and lazy-loaded content keep their own text unless you register text for the status code:
+
+```php
+use Filament\Panel;
+
+Panel::make('admin')
+    ->registerErrorNotification(
+        title: 'An error occurred',
+        body: 'Please try again later.',
+    )
+    ->register();
+```
+
+To register text for a specific HTTP status code, such as `404`, pass it as `statusCode`:
+
+```php
+use Filament\Panel;
+
+Panel::make('admin')
+    ->registerErrorNotification(
+        title: 'An error occurred',
+        body: 'Please try again later.',
+    )
+    ->registerErrorNotification(
+        title: 'Record not found',
+        body: 'The record you are looking for does not exist.',
+        statusCode: 404,
+    )
+    ->register();
+```
+
+To show nothing for a status code, such as `403`, use `hiddenErrorNotification()`. To keep the error page for a visit, and a table's or lazy-loaded content's own notification, use `disabledErrorNotification()`:
+
+```php
+use Filament\Panel;
+
+Panel::make('admin')
+    ->hiddenErrorNotification(403)
+    ->disabledErrorNotification(503)
+    ->register();
+```
+
+### Configuring a page's error notifications
+
+A page may turn error notifications on or off with `errorNotifications()`, and register its own text in `setUpErrorNotifications()`, which overrides the panel's for the same status code:
+
+```php
+use Filament\Page;
+
+class Reports extends Page
+{
+    protected function setUpErrorNotifications(): void
+    {
+        $this->registerErrorNotification(
+            title: 'Report not found',
+            statusCode: 404,
+        );
+
+        $this->hiddenErrorNotification(403);
+    }
+}
+```
 
 ## Calling component methods
 

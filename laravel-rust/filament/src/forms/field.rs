@@ -20,7 +20,7 @@ use crate::schemas::{
     Spacing, Span, Surfaces,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
-use crate::{Context, Subject, Upload};
+use crate::{Attribute, Attributes, Context, Subject, Upload};
 
 pub(crate) type TransformFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -237,6 +237,32 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Box::pin(async move { Ok(field.required_error(value)) })
     }
 
+    /// The JSON Schema of the value an API or agent sends for this field, without its presence
+    /// or `null`, for a field that is `required` or not. Uses only fixed settings, so a setting
+    /// from a callback or expression leaves the value unrestricted. Describes nothing by
+    /// default. It never validates the value.
+    #[doc(hidden)]
+    fn json_schema(&self, required: bool) -> Value {
+        let _ = required;
+        json!({})
+    }
+
+    /// Whether a fixed setting other than `required()` rejects a missing value. None by default.
+    #[doc(hidden)]
+    fn requires_value(&self) -> bool {
+        false
+    }
+
+    /// Whether the field's default fills a missing value: a fixed default that isn't `null`,
+    /// empty text or an empty list, or a callback.
+    #[doc(hidden)]
+    fn has_default(&self) -> bool {
+        self.base()
+            .default
+            .as_deref()
+            .is_some_and(|default| default.value().is_none_or(fills))
+    }
+
     /// Whether to validate even a hidden or disabled field's protected server value when
     /// submitting it. Override this for values whose authorization can change after filling.
     fn validates_protected_state(&self) -> bool {
@@ -341,6 +367,45 @@ impl<F: Field> From<F> for Component {
         field.configure();
         Component(Arc::new(Inner::Field(Arc::new(field))))
     }
+}
+
+/// How the API describes a field's input, from its fixed settings.
+pub(crate) struct InputDescription {
+    pub(crate) schema: Value,
+    pub(crate) required: bool,
+    pub(crate) nullable: bool,
+}
+
+/// Describes the field's input from its fixed settings, or returns `None` when the API ignores
+/// its value. A field that rejects a missing value is required unless a default fills it, and
+/// never accepts `null`.
+pub(crate) fn describe_input(field: &dyn Field) -> Option<InputDescription> {
+    let base = field.base();
+    let submitted = base.submitted.value().copied();
+    let hidden = base.hidden.value().copied();
+    let disabled = base.disabled.value().copied();
+    if submitted == Some(false)
+        || (hidden == Some(true) && base.submitted_when_hidden.value() == Some(&false))
+        || (disabled == Some(true) && base.submitted_when_disabled.value() == Some(&false))
+    {
+        return None;
+    }
+
+    let rejects_missing = submitted == Some(true)
+        && hidden == Some(false)
+        && disabled == Some(false)
+        && (base.required.value() == Some(&true) || field.requires_value());
+    let has_default = base.fill_using.is_some() || field.has_default();
+    Some(InputDescription {
+        schema: field.json_schema(rejects_missing),
+        required: rejects_missing && !has_default,
+        nullable: !rejects_missing,
+    })
+}
+
+/// Whether a fixed default fills a missing value, unlike `null`, empty text or an empty list.
+pub(crate) fn fills(default: &Value) -> bool {
+    !(default.is_null() || default == "" || default.as_array().is_some_and(Vec::is_empty))
 }
 
 /// Checks a field's setup: its [`Field::validate`] and the relationship settings every field
@@ -489,6 +554,7 @@ pub struct FieldBase {
     pub allow_html_validation_messages: Prop<bool>,
     #[doc(hidden)]
     pub validated: Prop<bool>,
+    attribute_case: Option<Arc<Attribute>>,
 }
 
 /// The problem with an [`Expression`](crate::expression::Expression) given to `live()`,
@@ -790,7 +856,15 @@ impl FieldBase {
             show_all_validation_messages: Prop::fixed(false),
             allow_html_validation_messages: Prop::fixed(false),
             validated: Prop::fixed(true),
+            attribute_case: None,
         }
+    }
+
+    /// The attribute definition `from_attribute()` built the field from, or `None` for a field
+    /// built with `new()`.
+    #[must_use]
+    pub fn attribute_case(&self) -> Option<&Attribute> {
+        self.attribute_case.as_deref()
     }
 
     /// Whether `strip_characters()` or `trim()` is configured, including a callback that
@@ -962,6 +1036,45 @@ impl FieldBase {
         #[cfg(not(feature = "database"))]
         false
     }
+}
+
+/// Builds a field with its ordinary constructor `new`, given the field name of the attribute
+/// that `case` describes, then adds the attribute's label and rules as `label()` and `rules()`
+/// do and keeps the attribute for [`FieldBase::attribute_case`]. A custom field's
+/// `from_attribute()` calls it with its own `new()`, as Filament's own fields do.
+pub fn from_attribute<F: Field>(case: impl Attributes, new: impl FnOnce(FieldName) -> F) -> F {
+    let attribute = case.attribute();
+    let mut field = new(attribute.field_name());
+    let base = field.base_mut();
+
+    if let Some(label) = &attribute.label {
+        base.set_label(label.clone());
+    }
+    for (rules, condition) in &attribute.rules {
+        base.add_rules(rules_when(rules.clone(), condition.clone()));
+    }
+    base.attribute_case = Some(Arc::new(attribute));
+
+    field
+}
+
+/// `rules`, active only while `condition` holds.
+fn rules_when(rules: Prop<Vec<Rule>>, condition: Prop<bool>) -> Prop<Vec<Rule>> {
+    match condition.value() {
+        Some(true) => return rules,
+        Some(false) => return Prop::fixed(Vec::new()),
+        None => {}
+    }
+    Prop::from(move |context: Context| {
+        let (rules, condition) = (rules.clone(), condition.clone());
+        async move {
+            if condition.resolve(&context).await? {
+                rules.resolve(&context).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    })
 }
 
 /// Rules a field adds, in the order it adds them.

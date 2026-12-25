@@ -49,6 +49,8 @@ func (r *Resource[T]) WithoutReadIdentifierUsing() *Resource[T] {
 	return r
 }
 
+func (r *Resource[T]) hasReadIdentifier() bool { return r.version != nil }
+
 func (r *Resource[T]) checkReadIdentifiers(at location) []error {
 	if r.version != nil {
 		return nil

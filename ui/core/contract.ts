@@ -173,7 +173,21 @@ export interface Page {
      * key and current state. They don't submit changes or run update hooks.
      */
     methodsUrl: string
+    /**
+     * What to show when a request fails, by HTTP status code, with `''` for
+     * any other status and for network failures. Absent in debug mode or
+     * when the page turns error notifications off.
+     */
+    errorNotifications?: Record<string, ErrorNotification>
 }
+
+/**
+ * A `hidden` failure shows nothing. A `disabled` one falls back to the
+ * frontend's own handling: Inertia's error page for a visit, or the
+ * component's own notification.
+ */
+export type ErrorNotification =
+    { title: string; body?: string } | { hidden: true } | { disabled: true }
 
 /** A server-defined schema with its own read-only component methods. */
 export interface EmbeddedSchema {
@@ -407,7 +421,13 @@ export interface ActionReplacement {
 export interface MethodResponse<Result = unknown> {
     result: Result
     notifications?: Notification[]
-    outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown' | 'accepted'
+    outcome?:
+        | 'halt'
+        | 'cancel'
+        | 'failure'
+        | 'partialSuccess'
+        | 'unknown'
+        | 'accepted'
     /** The reference for checking work accepted by the action. */
     requestId?: string
     /** The action's plain-text feedback for a failure, partial success or unknown outcome. */
@@ -987,6 +1007,8 @@ export interface FormProps {
     state: Record<string, FormValue>
     /** Opaque proof of the state loaded for editing. Sent on queued writes and draft refreshes. */
     editBaseline?: string
+    /** The values `editBaseline` holds, when the form opens with a different draft in `state`. */
+    baselineState?: Record<string, FormValue>
     /** The form owns its subscription so a refresh cannot replace the editor. */
     realtime?: RealtimeSubscription
     submitActionLabel: string | null
@@ -1481,6 +1503,25 @@ export interface RepeaterItemProps extends CollectionItemProps {
     cloneable?: boolean
     /** The item's label from `itemLabel()`, or null when it has none. */
     label?: string | null
+}
+
+/** A stored suggestion after checking which fields the viewer can read. */
+export type ProposalEntry = {
+    proposer: string | null
+    status: 'open' | 'applied' | 'dismissed'
+    /** Each suggested change, with the value the proposer saw and the saved value now. */
+    fields: {
+        name: string
+        label: string
+        original: FormValue
+        suggested: FormValue
+        current: FormValue
+    }[]
+    /** Changes to fields the viewer can't read. */
+    hiddenFields: number
+    decidedBy?: string | null
+    canApply: boolean
+    canDismiss: boolean
 }
 
 /** Settings and viewer state for a discussion, including one with no messages. */

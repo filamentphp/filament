@@ -1,0 +1,271 @@
+{
+    "input": {
+        "type": "object",
+        "properties": {
+            "seats": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50
+            },
+            "rate": {
+                "type": ["number", "null"],
+                "minimum": 0
+            },
+            "contact": {
+                "type": ["string", "null"],
+                "format": "email",
+                "maxLength": 120
+            },
+            "website": {
+                "type": ["string", "null"],
+                "format": "uri"
+            },
+            "code": {
+                "type": "string",
+                "minLength": 4,
+                "maxLength": 4
+            },
+            "title": {
+                "type": "string",
+                "minLength": 1
+            },
+            "status": {
+                "type": "string",
+                "enum": ["open", "closed", "archived"]
+            },
+            "region": {
+                "type": ["string", "null"]
+            },
+            "tags": {
+                "type": ["array", "null"],
+                "items": {
+                    "type": "string",
+                    "enum": ["design", "build"]
+                },
+                "uniqueItems": true
+            },
+            "reviewers": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": ["ana", "ben", "cy"]
+                },
+                "uniqueItems": true,
+                "minItems": 1,
+                "maxItems": 2
+            },
+            "pair": {
+                "type": "array",
+                "items": {
+                    "type": "string",
+                    "enum": ["x", "y", "z"]
+                },
+                "uniqueItems": true,
+                "minItems": 2
+            },
+            "priority": {
+                "type": ["string", "null"],
+                "enum": ["low", "high", null]
+            },
+            "billable": {
+                "type": ["boolean", "null"]
+            },
+            "notify": {
+                "type": "boolean"
+            },
+            "nickname": {
+                "type": ["string", "null"]
+            },
+            "budget": {
+                "type": ["number", "null"]
+            },
+            "layout": {}
+        },
+        "required": ["seats", "code", "status", "reviewers", "pair"],
+        "additionalProperties": false
+    },
+    "valid": [
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "nickname": "Sam",
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 50,
+            "code": "A1B2",
+            "status": "closed",
+            "reviewers": ["ana", "cy"],
+            "notify": true,
+            "nickname": "Sam",
+            "rate": 12.5,
+            "contact": "dan@example.com",
+            "website": "https://example.com",
+            "region": "north",
+            "tags": ["design", "build"],
+            "priority": "high",
+            "billable": false,
+            "pair": ["x", "y", "z"],
+            "title": "Launch",
+            "layout": "grid"
+        },
+        {
+            "seats": 1,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ben"],
+            "notify": true,
+            "nickname": "Sam",
+            "rate": null,
+            "contact": null,
+            "region": null,
+            "tags": null,
+            "priority": null,
+            "billable": null,
+            "pair": ["x", "y"]
+        }
+    ],
+    "invalid": [
+        {
+            "seats": 51,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "notify": true,
+            "nickname": "Sam",
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": "three",
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "notify": true,
+            "nickname": "Sam",
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 3,
+            "code": "A1",
+            "status": "open",
+            "reviewers": ["ana"],
+            "notify": true,
+            "nickname": "Sam",
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "unknown",
+            "reviewers": ["ana"],
+            "notify": true,
+            "nickname": "Sam",
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "reviewers": ["ana"],
+            "notify": true,
+            "nickname": "Sam",
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": [],
+            "notify": true,
+            "nickname": "Sam",
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana", "ben", "cy"],
+            "notify": true,
+            "nickname": "Sam",
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "notify": true,
+            "nickname": "Sam",
+            "tags": ["launch"],
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "notify": true,
+            "nickname": "Sam",
+            "contact": "nobody",
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "nickname": "Sam",
+            "pair": ["x"],
+            "notify": true
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "nickname": "Sam",
+            "pair": ["x", "y"],
+            "notify": null
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "nickname": "Sam",
+            "pair": ["x", "y"],
+            "notify": true,
+            "title": null
+        }
+    ],
+    "unrestricted": [
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "archived",
+            "reviewers": ["ana"],
+            "notify": true,
+            "nickname": "Sam",
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "notify": true,
+            "pair": ["x", "y"]
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "notify": true,
+            "nickname": "Sam",
+            "region": "east",
+            "pair": ["x", "y"]
+        }
+    ]
+}

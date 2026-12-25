@@ -5,7 +5,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{Component, CustomComponent, InvalidArguments, Method};
+use super::{Component, CustomComponent, InvalidArguments, Method, Modal};
 use crate::Context;
 #[cfg(feature = "database")]
 use crate::database_notifications::Resolver;
@@ -74,6 +74,18 @@ impl From<Timeline> for Component {
             for (name, method) in source.methods() {
                 component.methods.insert(format!("{key}:{name}"), method);
             }
+            for (name, modal) in source.surfaces() {
+                if component.surfaces.contains(&name) {
+                    return component
+                        .validate_using(move |_| {
+                            Err(vec![format!(
+                                "timeline surface [{name}] is already registered"
+                            )])
+                        })
+                        .into();
+                }
+                component.surfaces.set(name, Some(modal));
+            }
         }
 
         #[cfg(feature = "database")]
@@ -124,6 +136,12 @@ pub trait TimelineSource: Debug + Send + Sync + 'static {
 
     /// Reading and writing methods, addressed as `sourceKey:methodName`.
     fn methods(&self) -> BTreeMap<String, Method> {
+        BTreeMap::new()
+    }
+
+    /// Dialogs the timeline offers for this source's entries, by surface name.
+    #[doc(hidden)]
+    fn surfaces(&self) -> BTreeMap<String, Modal> {
         BTreeMap::new()
     }
 

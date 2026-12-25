@@ -4,22 +4,26 @@ mod common;
 
 use std::any::TypeId;
 
-use filament::forms::{Form, SelectOption};
+use filament::forms::{Field, Form, Select, SelectOption, TextInput};
+use filament::infolists::TextEntry;
 use filament::props::Prop;
-use filament::{Attribute, Attributes, Context, HasLabel};
+use filament::resources::filters::{SelectFilter, TextFilter};
+use filament::schemas::Component;
+use filament::tables::{Table, TextColumn};
+use filament::{Attribute, Attributes, Context, HasLabel, Page, Panel};
 #[cfg(feature = "database")]
-use filament::{Subject, forms::TextInput, persistence::ModelPersistence};
-use laravel::Enum;
+use filament::{Subject, persistence::ModelPersistence};
 use laravel::auth::Access;
 use laravel::model::model;
 use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::Rule;
+use laravel::{Application, Enum};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use common::PAGE;
+use common::{PAGE, Submission, Submitted};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -150,7 +154,6 @@ fn native_identifier_and_timestamp_columns_retain_their_types() {
 #[cfg(feature = "database")]
 #[laravel::test]
 async fn a_renamed_column_keeps_its_persistence_binding_under_the_rust_field_name() {
-    let total = OrderAttribute::Total.attribute();
     assert_eq!(Order::total.name(), "total_cents");
     let app = common::form_app(
         Form::new("settings")
@@ -161,7 +164,7 @@ async fn a_renamed_column_keeps_its_persistence_binding_under_the_rust_field_nam
                 })
             }))
             .persistence(ModelPersistence::<Order>::new().authorize_using(|_, _| async { Ok(()) }))
-            .schema([TextInput::new(total.field_name()).numeric()]),
+            .schema([TextInput::from_attribute(OrderAttribute::Total).numeric()]),
     );
     app.get(PAGE)
         .await
@@ -266,4 +269,348 @@ async fn callbacks_are_lazy_and_authorization_distinguishes_denials_from_errors(
         }),
     );
     app.get(PAGE).await.assert_ok();
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum InvoiceAttribute {
+    Total,
+    Status,
+    Country,
+}
+
+impl Attributes for InvoiceAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            // Laravel Rust has no `numeric` or `integer` rule. `decimal_between()` also accepts
+            // only numbers, and `decimal(0)` accepts only whole numbers.
+            Self::Total => Attribute::new("total")
+                .label("Invoice total")
+                .rules([Rule::decimal_between(0, 2)])
+                .rules([Rule::min_value(0)])
+                .rules_when([Rule::max_value(1000)], |_: Context| async { Ok(true) })
+                .rules_when([Rule::decimal(0)], false)
+                .sortable(true),
+            Self::Status => Attribute::new("status")
+                .label("Payment status")
+                .options([("pending", "Pending"), ("paid", "Paid")]),
+            Self::Country => Attribute::new("country"),
+        }
+    }
+}
+
+/// The section of `conformance/attribute-components.json` that lists components of one kind.
+fn expected(kind: &str) -> Value {
+    let expected: Value = serde_json::from_str(include_str!(
+        "../../../conformance/attribute-components.json"
+    ))
+    .unwrap();
+    expected[kind].clone()
+}
+
+fn case(attribute: Option<&Attribute>) -> Value {
+    json!(attribute.map(Attribute::name))
+}
+
+/// An app with one page, `/admin/invoices`, holding `content`.
+fn invoices(content: Vec<Component>) -> Application {
+    common::app([Panel::new("admin").pages([Page::new("invoices").content(content)])])
+}
+
+async fn rendered(app: &Application) -> Value {
+    app.get("/admin/invoices")
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json()["props"]["page"]["schema"]
+        .clone()
+}
+
+/// The result of loading the records of the table `table` on `/admin/invoices`.
+async fn records(app: &Application, table: &str) -> Value {
+    app.post("/admin/invoices")
+        .json(common::call(table, "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .json()["result"]
+        .clone()
+}
+
+fn table(key: &str) -> Table {
+    Table::new()
+        .key(key)
+        .records(|_, _| async { Ok(Vec::new()) })
+}
+
+#[laravel::test]
+async fn fields_built_from_an_attribute_take_its_label_rules_and_options_unless_overridden() {
+    let expected = expected("fields");
+    let fields: [(&str, Value, Component); 4] = [
+        {
+            let field = TextInput::from_attribute(InvoiceAttribute::Total);
+            ("create", case(field.base().attribute_case()), field.into())
+        },
+        {
+            let field = TextInput::from_attribute(InvoiceAttribute::Total)
+                .label("Refund amount")
+                .rules([Rule::max_value(100)]);
+            ("refund", case(field.base().attribute_case()), field.into())
+        },
+        {
+            let field = TextInput::new("total");
+            ("plain", case(field.base().attribute_case()), field.into())
+        },
+        {
+            let field = Select::from_attribute(InvoiceAttribute::Status);
+            ("status", case(field.base().attribute_case()), field.into())
+        },
+    ];
+    let mut cases = Vec::new();
+    let mut forms = Vec::new();
+    for (form, case, field) in fields {
+        cases.push((form, case));
+        forms.push(
+            Form::new(form)
+                .schema([field])
+                .submit_using(|_, _: Value| async { Ok(()) })
+                .into(),
+        );
+    }
+    let app = invoices(forms);
+    let page = rendered(&app).await;
+
+    let mut actual = Vec::new();
+    for (index, (form, case)) in cases.into_iter().enumerate() {
+        let field = &page[index]["schema"][0];
+        let name = field["props"]["name"].as_str().unwrap();
+        let (mut valid, mut invalid) = (Vec::new(), Vec::new());
+        for value in [&expected[index]["valid"], &expected[index]["invalid"]]
+            .into_iter()
+            .flat_map(|values| values.as_array().unwrap())
+        {
+            let errors = app
+                .post("/admin/invoices")
+                .json(common::submit_to(form, json!({ name: value })))
+                .await
+                .assert_ok()
+                .json()["errors"]
+                .clone();
+            if errors.is_null() {
+                valid.push(value.clone());
+            } else {
+                invalid.push(value.clone());
+            }
+        }
+        actual.push(json!({
+            "form": form,
+            "description": expected[index]["description"],
+            "case": case,
+            "label": field["props"]["label"],
+            "valid": valid,
+            "invalid": invalid,
+        }));
+    }
+    assert_eq!(Value::Array(actual), expected);
+}
+
+#[laravel::test]
+async fn columns_built_from_an_attribute_take_its_label_and_fixed_sortability() {
+    let expected = expected("columns");
+    let columns = [
+        TextColumn::from_attribute(InvoiceAttribute::Total),
+        TextColumn::from_attribute(InvoiceAttribute::Total).label("Amount"),
+        TextColumn::new("total"),
+    ];
+    let cases: Vec<Value> = columns
+        .iter()
+        .map(|column| case(column.attribute_case()))
+        .collect();
+    // Each column has its own table, since a table sorts by a field name.
+    let app = invoices(
+        columns
+            .into_iter()
+            .enumerate()
+            .map(|(index, column)| table(&format!("column{index}")).columns([column]).into())
+            .collect(),
+    );
+
+    let mut actual = Vec::new();
+    for (index, case) in cases.into_iter().enumerate() {
+        let column = &records(&app, &format!("column{index}")).await["columns"][0];
+        actual.push(json!({
+            "description": expected[index]["description"],
+            "case": case,
+            "label": column["label"],
+            "sortable": column["sortable"],
+        }));
+    }
+    assert_eq!(Value::Array(actual), expected);
+}
+
+#[laravel::test]
+async fn entries_built_from_an_attribute_take_its_label() {
+    let expected = expected("entries");
+    let entry = TextEntry::from_attribute(InvoiceAttribute::Status);
+    let case = case(entry.attribute_case());
+    let page = rendered(&invoices(vec![entry.into()])).await;
+
+    assert_eq!(
+        json!([{
+            "description": expected[0]["description"],
+            "case": case,
+            "label": page[0]["props"]["label"],
+        }]),
+        expected
+    );
+}
+
+#[laravel::test]
+async fn filters_built_from_an_attribute_keep_it_and_take_its_fixed_options() {
+    let expected = expected("filters");
+    let select_filter = SelectFilter::from_attribute(InvoiceAttribute::Status);
+    let text_filter = TextFilter::from_attribute(InvoiceAttribute::Country);
+    // Inherited filters reach a list as clones.
+    let cases = [
+        case(select_filter.clone().attribute_case()),
+        case(text_filter.clone().attribute_case()),
+    ];
+    let app = invoices(vec![
+        // A table filters only the fields its columns bind.
+        table("filters")
+            .columns((TextColumn::new("status"), TextColumn::new("country")))
+            .filters((select_filter, text_filter))
+            .into(),
+    ]);
+    let controls = records(&app, "filters").await["filters"].clone();
+    assert_eq!(
+        controls
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|control| control["type"].clone())
+            .collect::<Vec<_>>(),
+        ["select", "text-input"]
+    );
+
+    let actual: Vec<Value> = cases
+        .into_iter()
+        .enumerate()
+        .map(|(index, case)| {
+            let control = &controls[index];
+            let options = (control["type"] == "select").then(|| {
+                control["props"]["options"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|option| option["value"].clone())
+                    .collect::<Vec<_>>()
+            });
+            json!({
+                "description": expected[index]["description"],
+                "case": case,
+                "options": options,
+            })
+        })
+        .collect();
+    assert_eq!(Value::Array(actual), expected);
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum PaymentAttribute {
+    Method,
+    Region,
+}
+
+impl Attributes for PaymentAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            Self::Method => Attribute::new("method").options([
+                SelectOption::new("card", "Card"),
+                SelectOption::new("cash", "Cash").disabled(true),
+            ]),
+            Self::Region => Attribute::new("region")
+                .options(|_| async { Ok(vec![SelectOption::new("north", "North")]) }),
+        }
+    }
+}
+
+#[laravel::test]
+async fn select_filters_from_an_attribute_leave_out_disabled_options_and_uncopied_callbacks() {
+    let app = invoices(vec![
+        table("payments")
+            .columns((TextColumn::new("method"), TextColumn::new("region")))
+            .filters((
+                SelectFilter::from_attribute(PaymentAttribute::Method),
+                SelectFilter::from_attribute(PaymentAttribute::Region),
+            ))
+            .into(),
+    ]);
+    let controls = records(&app, "payments").await["filters"].clone();
+    assert_eq!(
+        controls[0]["props"]["options"],
+        json!([{"value": "card", "label": "Card"}])
+    );
+    assert_eq!(controls[1]["type"], "select");
+    assert_eq!(controls[1]["props"]["options"], json!([]));
+
+    app.post("/admin/invoices")
+        .json(common::call(
+            "payments",
+            "getRecords",
+            json!({"filters": {"region": "north"}}),
+            json!({}),
+        ))
+        .await
+        .assert_status(422);
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum ShippingAttribute {
+    Cost,
+}
+
+impl Attributes for ShippingAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("cost")
+            .label(|context: Context| async move {
+                let currency = context.request().header("X-Currency").unwrap_or("GBP");
+                Ok(format!("Cost in {currency}"))
+            })
+            .rules(|context: Context| async move {
+                let limit: u64 = context
+                    .request()
+                    .header("X-Limit")
+                    .map_or(Ok(10), str::parse)?;
+                Ok(vec![Rule::max_value(limit)])
+            })
+    }
+}
+
+#[laravel::test]
+async fn an_attributes_callbacks_run_again_for_each_request() {
+    let field = TextInput::from_attribute(ShippingAttribute::Cost);
+    let attribute = field.base().attribute_case().unwrap();
+    assert_eq!(attribute.name(), "cost");
+    assert!(attribute.label.as_ref().unwrap().value().is_none());
+    let app = common::form_app(Submitted::default().form().schema([field]));
+
+    for (currency, label) in [(Some("EUR"), "Cost in EUR"), (None, "Cost in GBP")] {
+        let mut request = app.get(PAGE);
+        if let Some(currency) = currency {
+            request = request.header("X-Currency", currency);
+        }
+        request
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.schema.0.props.label", label);
+    }
+    app.post(PAGE)
+        .header("X-Limit", "20")
+        .json(common::submit(json!({"cost": "15"})))
+        .await
+        .assert_submitted();
+    app.post(PAGE)
+        .json(common::submit(json!({"cost": "15"})))
+        .await
+        .assert_errors(&["cost"]);
 }

@@ -4,8 +4,12 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import type { FormValue, LazyLoading, SchemaComponent } from '../core/contract'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
+import {
+    ErrorNotificationsContext,
+    notifyRequestFailure,
+} from './error-notifications'
 import { FormContext } from './form'
-import { sendNotification } from './notification-queue'
+import { MethodError } from './method-error'
 import { independentRead, nextRefreshSequence } from './poll'
 import { denied } from './realtime'
 
@@ -25,8 +29,9 @@ export function LazyContent({
     const element = useRef<HTMLDivElement>(null)
     const form = useContext(FormContext)
     const method = useComponentMethod(component)
-    const latest = useRef({ method, replace, form })
-    latest.current = { method, replace, form }
+    const errorNotifications = useContext(ErrorNotificationsContext)
+    const latest = useRef({ method, replace, form, errorNotifications })
+    latest.current = { method, replace, form, errorNotifications }
     const [failure, setFailure] = useState<VisibleNode>()
     const failed = failure === definition
     const invalid = loading.fields?.some((name) =>
@@ -48,6 +53,7 @@ export function LazyContent({
             const sequence = nextRefreshSequence()
             let sent: Record<string, FormValue> | undefined
             let node: SchemaComponent | null | undefined
+            let status: number | undefined
             try {
                 node = await independentRead((signal) => {
                     sent = latest.current.form?.currentValues()
@@ -67,6 +73,7 @@ export function LazyContent({
                 }
             } catch (error) {
                 node = denied(error) ? null : undefined
+                if (error instanceof MethodError) status = error.status
             }
             if (controller.signal.aborted || !target.isConnected) return
             // Coalesce edits made during this read into one request for the latest draft.
@@ -78,10 +85,13 @@ export function LazyContent({
             }
             if (node === undefined) {
                 setFailure(definition)
-                sendNotification({
-                    title: 'Could not load this content.',
-                    status: 'danger',
-                })
+                notifyRequestFailure(
+                    latest.current.errorNotifications,
+                    status,
+                    {
+                        title: 'Could not load this content.',
+                    },
+                )
             } else
                 latest.current.replace(
                     node && !node.hidden ? node : null,

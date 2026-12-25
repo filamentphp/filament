@@ -237,6 +237,136 @@ fn refund_api<Output>() -> ActionApi<Refund, Output> {
 
 Use `without_input()` to restore inferred fields or `without_result_using()` to keep the result private.
 
+### Describing inputs and results
+
+The [OpenAPI document](#generating-an-openapi-document) describes each exposed action. Filament infers `meta.input` from the fixed settings of the action's fields under their names in `input()`, such as types, required fields, text lengths, number bounds and options. A setting from a callback or expression, such as options that depend on another field, leaves that part of the field unrestricted. Filament can't infer a custom field's value, so the document accepts any value for it unless you use `input_schema()`.
+
+Use `input_schema()` to describe input you validate with `input_using()`, and `result_schema()` to describe what `result_using()` returns. Each takes a whole JSON Schema. For example, if the refund form collects a decimal amount such as `12.50`, the API can still accept integer cents:
+
+```rust
+use filament::actions::{Action, ActionApi};
+use filament::forms::TextInput;
+use filament::resources::Resource;
+use laravel::validation::InvalidInput;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::models::User;
+
+fn expose(orders: Resource<Order, User>) -> Resource<Order, User> {
+    let refund = Action::new("refund")
+        .schema([
+            TextInput::new("amount")
+                .numeric()
+                .min_value(0.01)
+                .prefix("$")
+                .required(true),
+        ])
+        .handler(refund_order)
+        .api(
+            ActionApi::new()
+                .input_using(|_, input| async move {
+                    let cents = input.get("amount_cents")
+                        .and_then(Value::as_i64)
+                        .filter(|cents| *cents >= 1)
+                        .ok_or_else(|| InvalidInput::new().with("amount_cents", "Enter a positive amount."))?;
+
+                    Ok(Refund { amount: format!("{}.{:02}", cents / 100, cents % 100) })
+                })
+                .input_schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "amount_cents": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "The amount to refund, in cents."
+                        }
+                    },
+                    "required": ["amount_cents"]
+                }))
+                .result_using(|_, receipt: &Receipt| Ok(json!({"refund_id": receipt.id})))
+                .result_schema(json!({
+                    "type": "object",
+                    "properties": {"refund_id": {"type": "string"}},
+                    "required": ["refund_id"]
+                })),
+        );
+
+    orders
+        .actions([&refund])
+        .api(true)
+}
+
+#[laravel::model::model]
+struct Order { id: u64, organization_id: u64 }
+
+#[derive(Deserialize)]
+struct Refund { amount: String }
+
+struct Receipt { id: String }
+
+async fn refund_order(user: &User, order: Order, input: Refund) -> laravel::Result<Receipt> {
+    if !user.editor || user.organization_id != order.organization_id {
+        return Err(laravel::abort(403));
+    }
+
+    // Issue the refund for `input.amount`, such as "12.50".
+    Ok(Receipt { id: format!("refund-{}", order.id) })
+}
+```
+
+A description never validates a request or checks permissions. Filament still validates and maps the input, and your handler still authorizes the refund.
+
+To describe structured input, such as the line items a repeater collects, nest arrays and objects. For example, accept a list of products and quantities:
+
+```rust
+use filament::actions::ActionApi;
+use laravel::validation::InvalidInput;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+#[derive(Deserialize)]
+struct LineItem { product_id: u64, quantity: u32 }
+
+#[derive(Deserialize)]
+struct LineItems { items: Vec<LineItem> }
+
+fn line_items_api<Output>() -> ActionApi<LineItems, Output> {
+    ActionApi::new()
+        .input_using(|_, input| async move {
+            let invalid = || InvalidInput::new().with("items", "Enter each product and a quantity of at least 1.");
+            let input: LineItems = serde_json::from_value(Value::Object(input)).map_err(|_| invalid())?;
+            if input.items.is_empty() || input.items.iter().any(|item| item.quantity == 0) {
+                return Err(invalid().into());
+            }
+
+            Ok(input)
+        })
+        .input_schema(json!({
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "product_id": {"type": "integer"},
+                            "quantity": {"type": "integer", "minimum": 1}
+                        },
+                        "required": ["product_id", "quantity"]
+                    },
+                    "minItems": 1
+                }
+            },
+            "required": ["items"]
+        }))
+}
+```
+
+Without `input_schema()`, input from `input_using()` is described as any object. Without `result_using()`, the document describes no result. Use `without_input_schema()` or `without_result_schema()` to restore these defaults.
+
+Use `result_schema()` only with `result_using()` on an action that isn't [retryable](#checking-a-retryable-action). A retryable action describes the record attributes that `result_data_using()` may return. An action that can [accept background work](#checking-background-work) also documents the `202` response and the record attributes its results route may return.
+
 ### Rejecting stale records
 
 Use `read_identifier_using()` to choose which changes invalidate a read. Return a string or integer. For example, invalidate a refund when the refundable balance changes:
@@ -322,8 +452,6 @@ Call `GET /api/staff/projects/actions/archive/results/archive-2026-84` with the 
 
 ## Generating an OpenAPI document
 
-The generated document describes reads only.
-
 Add `open_api(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
 
 ```rust
@@ -342,7 +470,7 @@ fn staff_panel<ApiTokens: RequestGuard<User = User>>(projects: Resource<Project,
 }
 ```
 
-Pass `staff_projects(projects)` to `staff_panel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes. Enabling the document doesn't enable any reads.
+Pass `staff_projects(projects)` to `staff_panel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
 
 Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
 

@@ -44,6 +44,19 @@ for path in files(["laravel-php"]):
             imports, method = source.split("\n\n", 1)
             source = imports + "\n\nclass ProjectResource extends \\Filament\\Resources\\Resource\n{\n" + method + "}\n"
             contextual.append(example)
+        elif path.name == "07-plugins.md" and re.match(r"(public|protected) ", source):
+            source = (
+                "class BillingPlugin implements \\Filament\\Contracts\\Plugin\n{\n"
+                + source
+                + "\npublic function getId(): string { return 'billing'; }\n"
+                + "public function register(\\Filament\\Panel $panel): void {}\n"
+                + "public function boot(\\Filament\\Panel $panel): void {}\n}\n"
+            )
+            contextual.append(example)
+        elif path.name == "07-plugins.md" and "class BillingPlugin implements" in source:
+            # Later examples use the finished plugin in `fixtures/php-plugin.php`.
+            source = source.replace("class BillingPlugin implements", "class FirstBillingPlugin implements")
+            contextual.append(example)
         elif "->withMiddleware(" in source and re.search(r"^->", source, re.M):
             source = source.replace(
                 "\n->withMiddleware(",
@@ -75,6 +88,7 @@ for name, (page, declaration) in {
     "MemberDirectory": ("03-schemas/05-custom-components.md", "class MemberDirectory"),
     r"App\Filament\Forms\Receipt": ("04-forms/11-upload-policies.md", "class Receipt"),
     r"App\Rules\Uppercase": ("04-forms/11-validation.md", "class Uppercase"),
+    r"App\Enums\OrderAttribute": ("08-resources/03-attributes.md", "enum OrderAttribute"),
 }.items():
     classes[name] = named_example("laravel-php/docs/" + page, "php", declaration)
 
@@ -84,6 +98,7 @@ for name, example in classes.items():
     snippet.write_text("<?php\n\n" + example.source)
     declarations[name] = str(snippet)
     origins[snippet.name] = example
+declarations[r"Acme\Billing\BillingPlugin"] = str(fixtures / "php-plugin.php")
 (directory / "declarations.json").write_text(json.dumps(declarations))
 report(standalone, contextual, "PHP syntax and Testbench construction")
 if not sources:

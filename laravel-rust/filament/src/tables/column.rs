@@ -6,13 +6,13 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::Context;
 use crate::forms::CallbackFuture;
 use crate::props::{Prop, browser_number, default_label, non_empty};
 #[cfg(feature = "database")]
 use crate::resources::Aggregate;
 use crate::resources::{AttributeName, IntoRequirements, Record, Rule};
 use crate::schemas::Node;
+use crate::{Attribute, Attributes, Context};
 
 type Compute = Box<dyn Fn(Context, Record<String>) -> CallbackFuture<Value> + Send + Sync>;
 type Transform = Box<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
@@ -58,6 +58,7 @@ where
 pub struct Column<A = Context> {
     pub(super) cell: Cell,
     pub(super) sortable: Option<Arc<Rule<A, bool>>>,
+    attribute_case: Option<Arc<Attribute>>,
 }
 
 impl<A> Column<A> {
@@ -87,7 +88,36 @@ impl<A> Column<A> {
                 props: None,
             },
             sortable: None,
+            attribute_case: None,
         }
+    }
+
+    /// Binds the field of the attribute that `case` describes to the registered React component
+    /// `kind`, as [`Column::custom`] binds a name or model column, with the attribute's label.
+    /// It's sortable when the attribute's `sortable()` is fixed at `true`.
+    ///
+    /// # Panics
+    /// Panics for a blank type or label.
+    #[must_use]
+    pub fn custom_from_attribute(case: impl Attributes, kind: impl Into<String>) -> Self {
+        let attribute = case.attribute();
+        let mut column = Self::custom(attribute.column_name(), kind);
+        if let Some(label) = &attribute.label {
+            column = column.label(label.clone());
+        }
+        // An attribute's sort callback takes the form's context, which sorting a list doesn't have.
+        if attribute.sortable.value() == Some(&true) {
+            column = column.sortable(true);
+        }
+        column.attribute_case = Some(Arc::new(attribute));
+        column
+    }
+
+    /// The attribute definition [`Column::custom_from_attribute`] built the column from, or
+    /// `None` for a column built with a name.
+    #[must_use]
+    pub fn attribute_case(&self) -> Option<&Attribute> {
+        self.attribute_case.as_deref()
     }
 
     /// Overrides the heading inferred from the name.
@@ -278,6 +308,13 @@ macro_rules! column_builders {
             pub fn without_requires(mut self) -> Self {
                 self.column = self.column.without_requires();
                 self
+            }
+
+            /// The attribute definition `from_attribute()` built the column from, or `None`
+            /// for a column built with a name.
+            #[must_use]
+            pub fn attribute_case(&self) -> Option<&$crate::Attribute> {
+                self.column.attribute_case()
             }
 
             /// Overrides the column heading.

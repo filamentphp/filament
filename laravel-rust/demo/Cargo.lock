@@ -3,6 +3,15 @@
 version = 4
 
 [[package]]
+name = "acme-billing"
+version = "0.1.0"
+dependencies = [
+ "filament-laravel",
+ "laravel-rust",
+ "serde_json",
+]
+
+[[package]]
 name = "addr2line"
 version = "0.27.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1271,6 +1280,7 @@ dependencies = [
 name = "demo"
 version = "0.1.0"
 dependencies = [
+ "acme-billing",
  "filament-laravel",
  "laravel-rust",
  "mimalloc",

@@ -79,6 +79,9 @@ enum Feedback {
     Message(Box<Prop<Notification>>),
 }
 
+/// The original values a protected edit compares with, then the draft it opens with.
+type Opening = (Map<String, Value>, Map<String, Value>);
+
 /// A form in a page's schema. Its `submit` method, which the browser calls when the user saves,
 /// runs the hooks of the changes not yet sent, validates the fields' values and passes them to
 /// [`Form::submit_using`].
@@ -109,6 +112,7 @@ pub struct Form {
     #[cfg(feature = "database")]
     pub(crate) action: Option<Arc<ActionForm>>,
     pub(crate) protects_against_conflicts: bool,
+    opened_from: Option<Arc<Opening>>,
     pub(crate) hidden: Prop<bool>,
     pub(crate) grow: Option<Prop<bool>>,
     pub(crate) disabled: Prop<bool>,
@@ -148,6 +152,7 @@ impl Form {
             #[cfg(feature = "database")]
             action: None,
             protects_against_conflicts: false,
+            opened_from: None,
             hidden: Prop::fixed(false),
             grow: None,
             disabled: Prop::fixed(false),
@@ -321,6 +326,18 @@ impl Form {
     #[must_use]
     pub fn protect_against_conflicts(mut self, condition: bool) -> Self {
         self.protects_against_conflicts = condition;
+        self
+    }
+
+    /// Opens a protected edit with `draft` as its values, compared with `original` instead of
+    /// the values the subject fills. After a save, the form shows what it fills again.
+    #[cfg(feature = "database")]
+    pub(crate) fn open_from(
+        mut self,
+        original: Map<String, Value>,
+        draft: Map<String, Value>,
+    ) -> Self {
+        self.opened_from = Some(Arc::new((original, draft)));
         self
     }
 
@@ -760,6 +777,7 @@ impl Form {
         &self,
         context: &Context,
         key: &str,
+        opening: bool,
     ) -> laravel::Result<(FormState, Arc<Tree>, Map<String, Value>, Option<String>)> {
         let context = &{
             let mut filling = context.clone();
@@ -788,7 +806,14 @@ impl Form {
         {
             hook(context.clone()).await?;
         }
-        let state = self.initial_state(context, key).await?;
+        let state = match self
+            .opened_from
+            .as_deref()
+            .filter(|_| opening && context.edit.is_some())
+        {
+            Some((original, _)) => self.state_from(context, key, original.clone()).await?,
+            None => self.initial_state(context, key).await?,
+        };
         #[cfg(feature = "database")]
         if let Some(hook) = self
             .action
@@ -806,10 +831,32 @@ impl Form {
         Ok((state, tree, displayed, None))
     }
 
+    /// Shows the draft a `protected` edit opened from, returning the displayed values it
+    /// replaces as the edit's `baselineState` prop.
+    async fn show_opened_draft(
+        &self,
+        context: &Context,
+        key: &str,
+        protected: bool,
+        displayed: &mut Map<String, Value>,
+    ) -> laravel::Result<Option<(String, Value)>> {
+        let Some((_, draft)) = self.opened_from.as_deref().filter(|_| protected) else {
+            return Ok(None);
+        };
+        let draft = self.state_from(context, key, draft.clone()).await?;
+        let tree = self.tree(context, key, &draft).await?;
+        let shown = Self::browser_flat(&tree, context, &draft).await?;
+        let baseline = mem::replace(displayed, shown);
+        Ok(Some(("baselineState".to_owned(), Value::Object(baseline))))
+    }
+
     /// The form as the frontend receives it, with its initial values.
     pub(crate) async fn render(&self, context: &Context, key: &str) -> laravel::Result<Node> {
         let mut bound = self.bound(context, key).await?;
-        let (state, tree, displayed, proof) = self.refill(&bound, key).await?;
+        let (state, tree, mut displayed, proof) = self.refill(&bound, key, true).await?;
+        let baseline = self
+            .show_opened_draft(&bound, key, proof.is_some(), &mut displayed)
+            .await?;
 
         if let Some(paths) = context.fill_paths.get(key) {
             for path in paths {
@@ -865,6 +912,7 @@ impl Form {
         }
         if let Some(proof) = proof {
             props.insert("editBaseline".to_owned(), proof.into());
+            props.extend(baseline);
             if let Some(subscription) = self.subscription(context, key).await? {
                 props.insert("realtime".to_owned(), json!(subscription));
             }
@@ -2688,7 +2736,7 @@ impl Form {
                         .refresh(context)
                         .await?;
                 }
-                self.refill(context, key).await?
+                self.refill(context, key, false).await?
             };
         self.render_surfaces(response, &tree, context, &reloaded)
             .await?;

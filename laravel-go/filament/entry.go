@@ -57,6 +57,8 @@ type EntryLabelBase[Self any] struct {
 	placeholder  Prop[string]
 	hiddenLabel  Prop[bool]
 	inlineLabel  *Prop[bool]
+
+	attributeCase HasAttribute
 }
 
 // NewEntryBase returns the base of the entry self. It panics if a path
@@ -156,6 +158,18 @@ func (e *EntryLabelBase[Self]) Label[V string | func(ctx *Context) (string, erro
 	e.label = OrIfBlank(NewProp[string](label), defaultLabel(e.name))
 
 	return e.self
+}
+
+// AttributeCase returns the case the entry was built from, such as by
+// infolists.NewTextEntryFromAttribute, or nil for an entry made with a name.
+func (e *EntryLabelBase[Self]) AttributeCase() HasAttribute { return e.attributeCase }
+
+// fromAttribute copies the label as Label would.
+func (e *EntryLabelBase[Self]) fromAttribute(attributeCase HasAttribute, attribute *Attribute) {
+	e.attributeCase = attributeCase
+	if attribute.label != nil {
+		e.label = OrIfBlank(*attribute.label, defaultLabel(e.name))
+	}
 }
 
 // Placeholder sets the text shown for a missing value, without changing it.

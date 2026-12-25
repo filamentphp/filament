@@ -4,6 +4,7 @@ mod embedding;
 mod json_api;
 #[cfg(feature = "database")]
 pub(crate) mod origin;
+mod plugin;
 #[cfg(feature = "database")]
 pub(crate) mod tenancy;
 
@@ -45,9 +46,12 @@ use serde_json::{Map, Value};
 use url::form_urlencoded;
 
 use self::auth::{Accounts, PanelAccess};
+pub use self::plugin::Plugin;
+use self::plugin::RegisteredPlugin;
 use crate::actions::{Action, Actions, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::database_notifications::{self, Mailbox};
+use crate::error_notifications::ErrorNotifications;
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, ResourcePage, filled};
 #[cfg(feature = "database")]
@@ -125,6 +129,7 @@ impl Panel {
                 id,
                 brand_name: None,
                 notifications: None,
+                error_notifications: ErrorNotifications::default(),
                 #[cfg(feature = "database")]
                 database_notifications: None,
                 #[cfg(feature = "database")]
@@ -150,6 +155,8 @@ impl Panel {
                 profile_action: OnceLock::new(),
                 actions: OnceLock::new(),
                 shared_actions: Actions::default(),
+                plugins: Vec::new(),
+                registering_plugin: None,
             },
             accounts: None,
             tenant: PhantomData,
@@ -225,6 +232,65 @@ impl<User, Tenant> Panel<User, Tenant> {
         self
     }
 
+    /// Replaces the browser's error page with a notification when a request fails, outside debug
+    /// mode. It's on by default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn error_notifications(mut self, condition: impl Into<crate::props::Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "error notifications do not support form expressions"
+        );
+        self.settings.error_notifications.enabled = Some(condition);
+        self
+    }
+
+    /// Sets the notification shown when a request fails with a status code that has none of its
+    /// own. An empty body shows only the title.
+    #[must_use]
+    pub fn register_error_notification(
+        mut self,
+        title: impl Into<crate::props::Prop<String>>,
+        body: impl Into<crate::props::Prop<String>>,
+    ) -> Self {
+        self.settings
+            .error_notifications
+            .register(None, title.into(), body.into());
+        self
+    }
+
+    /// Sets the notification shown when a request fails with this HTTP status code.
+    #[must_use]
+    pub fn register_error_notification_for(
+        mut self,
+        status_code: u16,
+        title: impl Into<crate::props::Prop<String>>,
+        body: impl Into<crate::props::Prop<String>>,
+    ) -> Self {
+        self.settings
+            .error_notifications
+            .register(Some(status_code), title.into(), body.into());
+        self
+    }
+
+    /// Shows nothing when a request fails with this HTTP status code.
+    #[must_use]
+    pub fn hidden_error_notification(mut self, status_code: u16) -> Self {
+        self.settings.error_notifications.hide(status_code);
+        self
+    }
+
+    /// Leaves a request that fails with this HTTP status code to the browser's own error
+    /// handling.
+    #[must_use]
+    pub fn disabled_error_notification(mut self, status_code: u16) -> Self {
+        self.settings.error_notifications.disable(status_code);
+        self
+    }
+
     /// Places popups horizontally, by default at the end of the reading direction.
     #[must_use]
     pub fn notifications_alignment(mut self, alignment: crate::Alignment) -> Self {
@@ -273,10 +339,16 @@ impl<User, Tenant> Panel<User, Tenant> {
 
     /// Replaces the panel's pages. They appear in the navigation in this order unless they set
     /// [`Page::navigation_sort`], and the panel's own path redirects to the first navigation
-    /// item.
+    /// item. Pages from [plugins](Plugin) stay. Inside [`Plugin::register`], this replaces the
+    /// plugin's pages instead.
     #[must_use]
     pub fn pages(mut self, pages: impl IntoIterator<Item = Page>) -> Self {
-        self.settings.pages = pages.into_iter().map(Page::prepare).collect();
+        let pages = pages.into_iter().map(Page::prepare).collect();
+        if let Some(index) = self.settings.registering_plugin {
+            self.settings.plugins[index].pages = pages;
+            return self;
+        }
+        self.settings.pages = pages;
         #[cfg(feature = "database")]
         for resource in &self.settings.resources {
             self.settings.pages.extend(resource.pages.iter().cloned());
@@ -416,6 +488,7 @@ pub(crate) struct Settings {
     pub(crate) path: String,
     brand_name: Option<String>,
     notifications: Option<crate::notifications::Settings>,
+    error_notifications: ErrorNotifications,
     #[cfg(feature = "database")]
     pub(crate) database_notifications: Option<crate::props::Prop<bool>>,
     #[cfg(feature = "database")]
@@ -441,6 +514,9 @@ pub(crate) struct Settings {
     profile_action: OnceLock<Schema>,
     actions: OnceLock<Schema>,
     pub(crate) shared_actions: Actions,
+    plugins: Vec<RegisteredPlugin>,
+    /// The index in `plugins` of the plugin whose registration is running.
+    registering_plugin: Option<usize>,
 }
 
 impl Settings {
@@ -639,10 +715,16 @@ impl Settings {
     async fn render_page(
         &self,
         context: &Context,
-        page: PageProps,
+        mut page: PageProps,
         current: Option<&Page>,
         protected: bool,
     ) -> laravel::Result<Response> {
+        page.error_notifications = ErrorNotifications::props(
+            &self.error_notifications,
+            current.map(|page| &page.error_notifications),
+            context,
+        )
+        .await?;
         let profile = self.profile_action.get().filter(|_| {
             current.is_some_and(|page| page.slug() != auth::PROFILE || self.has_tenancy())
         });
@@ -1073,7 +1155,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
             }
             Arc::new(accounts.clone())
         });
-        let panel = Arc::new(self.settings.clone());
+        let panel = Arc::new(self.settings.with_plugin_pages());
         if accounts
             .as_ref()
             .is_some_and(|accounts| accounts.verification.is_some())
@@ -1172,7 +1254,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
     /// can't work as configured, such as a select that searches the server without
     /// `get_option_labels_using()`, so the mistake shows at startup instead of on a request.
     fn boot(&self, app: &Container) -> impl Future<Output = laravel::Result<()>> + Send {
-        let panel = self.settings.clone();
+        let panel = self.settings.with_plugin_pages();
         let accounts = self.accounts.clone();
 
         async move {

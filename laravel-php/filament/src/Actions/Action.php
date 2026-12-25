@@ -2,13 +2,21 @@
 
 namespace Filament\Actions;
 
+use ArrayObject;
 use Closure;
 use Filament\Actions\Concerns\HasActionReceipts;
 use Filament\Actions\Concerns\RunsActions;
 use Filament\Actions\Concerns\RunsBulkActions;
+use Filament\Collaboration\Audience;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Form;
 use Filament\Notifications\Notification;
+use Filament\Proposals\Operation as ProposalOperation;
+use Filament\Proposals\Proposals;
+use Filament\Proposals\ProposalStore;
+use Filament\Proposals\RecordProposals;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -23,7 +31,9 @@ use Illuminate\Contracts\Container\ContextualAttribute;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Reflector;
+use Illuminate\Validation\ValidationException;
 use LogicException;
 use ReflectionAttribute;
 use ReflectionMethod;
@@ -79,6 +89,8 @@ class Action extends ActionTrigger
     protected ?Resource $resource = null;
 
     protected ?ActionApi $api = null;
+
+    protected ?Proposals $proposals = null;
 
     protected bool $requiresReadIdentifier = false;
 
@@ -449,6 +461,7 @@ class Action extends ActionTrigger
 
         if ($this->ensureRegistered !== null && $this->handler !== null) {
             $this->api = null;
+            $this->proposals = null;
         }
 
         $this->handler = null;
@@ -467,7 +480,125 @@ class Action extends ActionTrigger
         $this->resource = $resource;
         $this->registeredName = $this->getKey();
 
+        if (($proposals = $this->proposals) !== null) {
+            $this->ensureRecordHandler();
+            $proposals->fields($this->actionSchema);
+
+            if ($this->requiresReadIdentifier) {
+                // Applying compares the locked record with the reviewed values instead.
+                throw new LogicException('An action with proposals can\'t require a read identifier.');
+            }
+        }
+
         return $this;
+    }
+
+    public function proposals(Proposals $proposals): static
+    {
+        if ($this->ensureRegistered !== null) {
+            throw new LogicException('Configure proposals before registering the action.');
+        }
+
+        $this->proposals = clone $proposals;
+
+        return $this;
+    }
+
+    public function getProposals(): ?Proposals
+    {
+        return $this->proposals === null ? null : clone $this->proposals;
+    }
+
+    /**
+     * @return array<string, Field>
+     *
+     * @internal
+     */
+    public function getProposalFields(): array
+    {
+        return $this->proposals?->fields($this->actionSchema) ?? [];
+    }
+
+    /** Store the submitted changes as a proposal instead of running the action. */
+    public function suggest(): static
+    {
+        if ($this->proposals === null || $this->resource === null) {
+            throw new LogicException('Call `suggest()` on a registered resource action with `proposals()`.');
+        }
+
+        $proposals = $this->proposals;
+        $resource = $this->resource;
+        $fields = $proposals->fields($this->actionSchema);
+        $copy = clone $this;
+        $copy->label('Suggest changes');
+        // The action and its suggestion can share a schema.
+        $copy->key($this->getKey() . 'Suggestion');
+        // Reload the page so its timeline shows the new suggestion.
+        $copy->options['successRedirectUrl'] ??= static fn (Context $context): string => $context->request->url();
+        $copy->isRetryable = false;
+        $copy->requiresRecordLock = false;
+        $copy->requiresReadIdentifier = false;
+        $copy->usesDatabaseTransaction = false;
+        $copy->before = null;
+        $copy->after = null;
+        $copy->actionSchema = null;
+        $copy->fillForm = null;
+        $copy->action = null;
+        // Suggesting never inherits permission to run the action.
+        $copy->authorization = static function (Context $context) use ($copy, $proposals): bool {
+            try {
+                $record = $copy->resolveHandlerRecord(null, $context);
+            } catch (ModelNotFoundException) {
+                return false;
+            }
+
+            // The form shows every proposal attribute's saved value.
+            return $copy->resource?->canView($record) === true && $proposals->canReadAll($context) && $proposals->getAuthorizationResponse($context, ProposalOperation::Suggest, $record)->allowed();
+        };
+        $copy->modal(Modal::make()
+            ->submitActionLabel('Send suggestion')
+            ->lazy()
+            ->applyUsing('suggestion', static fn (): null => null)
+            ->schema(static function (Context $context) use ($copy, $proposals, $resource, $fields): array {
+                $record = $copy->resolveHandlerRecord(null, $context);
+                abort_unless($resource->canView($record) && $proposals->canReadAll($context), 404);
+                $proposals->getAuthorizationResponse($context, ProposalOperation::Suggest, $record)->authorize();
+                $store = ProposalStore::forRecord($context, $resource, $record) ?? abort(404);
+                $names = array_keys($fields);
+
+                // A protected form reviews saves made while it's open, so a suggestion can't revert them.
+                return [Form::make('suggestion')
+                    ->subject(static fn (): Model => $copy->resolveHandlerRecord(null, $context))
+                    ->subjectKey('proposals.' . $store->scope)
+                    ->fillUsing(static fn (Model $subject): array => RecordProposals::values($subject, $names))
+                    ->protectAgainstConflicts()
+                    ->schema(array_map(static fn (Field $field): Field => clone $field, array_values($fields)))
+                    ->submitAction(false)
+                    ->submitUsing(static function (Context $context, Model $subject, array $data) use ($copy, $proposals, $resource, $store, $names): void {
+                        abort_unless($resource->canView($subject) && $proposals->canReadAll($context), 404);
+                        $proposals->getAuthorizationResponse($context, ProposalOperation::Suggest, $subject)->authorize();
+                        $original = RecordProposals::values($subject, $names);
+                        $changes = [];
+
+                        foreach ($names as $name) {
+                            // Submitted values can differ in type from the model's, such as `'89'` and `89`.
+                            if (array_key_exists($name, $data) && $data[$name] != $original[$name]) {
+                                $changes[$name] = $data[$name];
+                            }
+                        }
+
+                        if ($changes === []) {
+                            throw ValidationException::withMessages([$names[0] => 'Change at least one value to suggest.']);
+                        }
+
+                        $user = Context::currentUser() ?? throw new AuthenticationException;
+                        $store->create((string) $copy->registeredName, Audience::identity($user), $original, $changes);
+
+                        Notification::make()->title('Suggestion sent')->success()->send();
+                    })];
+            }));
+
+        return $copy;
     }
 
     /** @param bool | ActionApi | (Closure(ActionApi): (ActionApi | null | void)) $api */
@@ -502,8 +633,58 @@ class Action extends ActionTrigger
 
         if ($this->api !== null) {
             $this->api = clone $this->api;
-            $this->api->prepare($this->actionSchema);
+            $this->api->prepare($this->actionSchema, $this->isRetryable());
         }
+    }
+
+    /**
+     * The JSON Schema of the input inferred from the fixed settings of the action's fields, keyed by field name,
+     * or `null` unless they're a fixed, flat list. Every interface maps it to its own names and validates input separately.
+     *
+     * @return array{type: 'object', properties: array<string, mixed>, required: list<string>} | null
+     *
+     * @internal
+     */
+    public function getInputJsonSchema(): ?array
+    {
+        if ($this->actionSchema instanceof Closure) {
+            return null;
+        }
+
+        $properties = [];
+        $required = [];
+
+        foreach ($this->actionSchema?->getComponents() ?? [] as $field) {
+            if (! $field instanceof Field || $field->getType() === 'hidden' || $field->getItemSchema() !== null || str_contains($field->getName(), '.')) {
+                return null;
+            }
+
+            // The API accepts and ignores values that the field doesn't submit.
+            $input = $field->describeInput();
+
+            if ($input === null) {
+                continue;
+            }
+
+            $name = $field->getName();
+            $schema = $input['schema'];
+
+            if ($input['required']) {
+                $required[] = $name;
+            }
+
+            if ($input['nullable'] && isset($schema['type'])) {
+                $schema['type'] = in_array('null', (array) $schema['type'], true) ? $schema['type'] : [...(array) $schema['type'], 'null'];
+
+                if (is_array($schema['enum'] ?? null)) {
+                    $schema['enum'] = [...$schema['enum'], null];
+                }
+            }
+
+            $properties[$name] = ($schema === []) ? new ArrayObject : $schema;
+        }
+
+        return ['type' => 'object', 'properties' => $properties, 'required' => $required];
     }
 
     private function ensureRecordHandler(): void
@@ -742,6 +923,7 @@ class Action extends ActionTrigger
         $target = $record?->getKey();
         $this->acceptWork = $this->isBulk ? static fn (): never => throw new LogicException('Bulk actions can\'t accept background work.') : function () use ($receipt, $target, $record, &$accepted): ActionReceipt {
             $receipts = app(ActionReceipts::class);
+
             if ($receipt !== null) {
                 if (! $receipts->accept($receipt->id)) {
                     throw new LogicException('The action receipt was already resolved.');
@@ -768,6 +950,7 @@ class Action extends ActionTrigger
 
         try {
             $result = app()->call($handler, $arguments);
+
             if (($accepted !== null || ($result instanceof ActionReceipt && $result->outcome === 'accepted')) && $result !== $accepted) {
                 throw new LogicException('Return the receipt from `accept()` in the action handler.');
             }

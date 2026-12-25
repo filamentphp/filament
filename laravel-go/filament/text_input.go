@@ -110,6 +110,7 @@ func NewTextInput(name string) *TextInput {
 	}
 	input.FieldBase = NewFieldBase(input, "text-input", name)
 	input.Affixes = NewAffixes(input)
+	input.input = inputHooks{schema: input.jsonSchema, fills: input.defaultFills}
 
 	return input
 }
@@ -658,6 +659,64 @@ func (t *TextInput) validateNumber(ctx *Context, value any, field ResolvedField,
 	}
 
 	return t.lengths.Validate(ctx, field.ValidationMessage, len(digits), digits != "", true)
+}
+
+// jsonSchema describes a number for a numeric input and text otherwise, with
+// its fixed bounds. Required text needs at least one character; empty optional
+// text is submitted as null.
+func (t *TextInput) jsonSchema(required bool) map[string]any {
+	inputType, fixed := t.inputType.Value()
+	if !fixed {
+		return map[string]any{}
+	}
+
+	if inputType.isNumber() {
+		schema := map[string]any{"type": "number"}
+		if inputType == InputTypeInteger {
+			schema["type"] = "integer"
+		}
+		for name, setting := range map[string]Prop[*float64]{"minimum": t.minValue, "maximum": t.maxValue} {
+			if bound, fixed := setting.Value(); fixed && bound != nil {
+				schema[name] = *bound
+			}
+		}
+
+		return schema
+	}
+
+	schema := map[string]any{"type": "string"}
+	switch inputType {
+	case InputTypeEmail:
+		schema["format"] = "email"
+	case InputTypeURL:
+		schema["format"] = "uri"
+	}
+	length := fixedLength(t.length)
+	if required {
+		schema["minLength"] = cmp.Or(length, fixedLength(t.minLength), 1)
+	}
+	if maxLength := cmp.Or(length, fixedLength(t.maxLength)); maxLength > 0 {
+		schema["maxLength"] = maxLength
+	}
+
+	return schema
+}
+
+// defaultFills reports whether the default fills a missing value: text that
+// isn't empty, or a callback or expression.
+func (t *TextInput) defaultFills() bool {
+	value, fixed := t.value.Value()
+
+	return !fixed || value != ""
+}
+
+// fixedLength returns a fixed, positive length, or 0.
+func fixedLength(setting Prop[int]) int {
+	if length, fixed := setting.Value(); fixed && length > 0 {
+		return length
+	}
+
+	return 0
 }
 
 func (t *TextInput) telPattern(ctx *Context, field ResolvedField) (*regexp.Regexp, error) {

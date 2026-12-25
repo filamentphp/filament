@@ -4,7 +4,9 @@ namespace Filament\Infolists\Concerns;
 
 use ArrayAccess;
 use Closure;
+use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Schemas\Concerns\HasHint;
 use Filament\Schemas\Concerns\HasName;
@@ -14,6 +16,7 @@ use LogicException;
 
 trait HasEntryName
 {
+    use HasAttributeCase;
     use HasHint;
     use HasName;
 
@@ -49,6 +52,19 @@ trait HasEntryName
         if (static::isBlank($this->defaultLabel)) {
             throw new LogicException('An entry name must generate a nonblank label.');
         }
+    }
+
+    public static function fromAttribute(HasAttribute $case): static
+    {
+        $attribute = $case->getAttribute();
+        $entry = static::make($attribute->getName());
+        $entry->attributeCase = $case;
+
+        if (($label = $attribute->getLabel()) !== null) {
+            $entry->label($label);
+        }
+
+        return $entry;
     }
 
     protected function getEntryPath(Context $context): string

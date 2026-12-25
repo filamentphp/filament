@@ -27,3 +27,9 @@ type TextInput = filament.TextInput
 
 // NewTextInput returns a text input for the form value name.
 func NewTextInput(name string) *TextInput { return filament.NewTextInput(name) }
+
+// NewTextInputFromAttribute returns a text input named after the case, with its
+// attribute's label and rules.
+func NewTextInputFromAttribute(attributeCase filament.HasAttribute) *TextInput {
+	return filament.FromAttribute(attributeCase, NewTextInput)
+}

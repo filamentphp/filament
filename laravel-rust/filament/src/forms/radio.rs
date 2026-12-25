@@ -1,16 +1,16 @@
 use std::collections::BTreeMap;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::option_disabling::{DisableOptionWhen, OptionDisabling};
-use super::select::{boolean_text, submitted_choice};
+use super::select::{boolean_text, fixed_values, submitted_choice};
 use super::{
     BoxFuture, Field, FieldBase, FieldName, ResolvedField, SelectOption, SelectOptionLabel, to_text,
 };
 use crate::expression::Node;
 use crate::props::{Prop, Props};
 use crate::schemas::Responsive;
-use crate::{Context, GridDirection};
+use crate::{Attribute, Attributes, Context, GridDirection};
 
 const OPTION_ERROR: &str = "radio options cannot contain groups or empty values";
 
@@ -63,6 +63,23 @@ impl Radio {
             cards: false.into(),
             columns: Responsive::default(),
             grid_direction: None,
+        }
+    }
+
+    /// Creates a radio group for the form value that `case` describes, with the attribute's label,
+    /// rules and options. Settings you call afterwards replace the attribute's, and `rules()` adds
+    /// to its rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        let field = super::from_attribute(case, Self::new);
+        match field
+            .field
+            .attribute_case()
+            .and_then(Attribute::option_list)
+            .cloned()
+        {
+            Some(options) => field.options(options),
+            None => field,
         }
     }
 
@@ -336,6 +353,17 @@ impl Field for Radio {
                 "The selected :attribute is invalid.",
             )))
         })
+    }
+
+    fn json_schema(&self, _: bool) -> Value {
+        let mut schema = json!({"type": "string"});
+        if let Some(values) = fixed_values(
+            self.options.value().map(Vec::as_slice),
+            self.boolean_labels.is_some(),
+        ) {
+            schema["enum"] = json!(values);
+        }
+        schema
     }
 
     fn validate(&self) -> Result<(), Vec<String>> {

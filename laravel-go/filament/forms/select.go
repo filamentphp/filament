@@ -69,6 +69,7 @@ type Select struct {
 	stateName          string
 	value              func(*filament.Context) (any, error)
 	dynamicDefault     bool
+	defaultFills       bool
 	placeholder        filament.Prop[string]
 	loadingPlaceholder filament.Prop[string]
 	native             filament.Prop[bool]
@@ -124,6 +125,23 @@ func NewSelect(name string) *Select {
 	}
 	field.FieldBase = filament.NewFieldBase(field, "select", name)
 	field.Affixes = NewAffixes(field)
+	fields.DescribeInputUsing(field, field.jsonSchema, field.requiresValue, func() bool { return field.defaultFills })
+
+	return field
+}
+
+// NewSelectFromAttribute returns a select named after the case, with its
+// attribute's label, rules and options set by [filament.Attribute.Options].
+func NewSelectFromAttribute(attributeCase filament.HasAttribute) *Select {
+	field := filament.FromAttribute(attributeCase, NewSelect)
+	switch options := fields.AttributeOptions(attributeCase.Attribute()).(type) {
+	case []SelectOption:
+		field.Options(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		field.Options(options)
+	case filament.Expression[[]SelectOption]:
+		field.Options(options)
+	}
 
 	return field
 }
@@ -397,11 +415,11 @@ func (s *Select) MaxItems[V int | func(ctx *filament.Context) (int, error) | fil
 func (s *Select) Default[V string | []string | func(ctx *filament.Context) (string, error) | func(ctx *filament.Context) ([]string, error) | filament.Expression[string] | filament.Expression[[]string]](value V) *Select {
 	switch value := any(value).(type) {
 	case []string:
-		s.value, s.dynamicDefault = defaultChoice[[]string](slices.Clone(value))
+		s.value, s.dynamicDefault, s.defaultFills = defaultChoice[[]string](slices.Clone(value))
 	case func(*filament.Context) ([]string, error), filament.Expression[[]string]:
-		s.value, s.dynamicDefault = defaultChoice[[]string](value)
+		s.value, s.dynamicDefault, s.defaultFills = defaultChoice[[]string](value)
 	default:
-		s.value, s.dynamicDefault = defaultChoice[string](value)
+		s.value, s.dynamicDefault, s.defaultFills = defaultChoice[string](value)
 	}
 
 	return s
@@ -949,6 +967,71 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 	return props, nil
 }
 
+// requiresValue reports whether a fixed multiple select with a fixed minimum
+// number of items rejects a missing value.
+func (s *Select) requiresValue() bool {
+	multiple, fixed := s.multiple.Value()
+
+	return fixed && multiple && fixedCount(s.itemCount.min) > 0
+}
+
+// jsonSchema lists fixed options unless the server searches or labels them. A
+// required multiple select needs at least one.
+func (s *Select) jsonSchema(required bool) map[string]any {
+	multiple, fixed := s.multiple.Value()
+	if !fixed {
+		return map[string]any{}
+	}
+
+	value := map[string]any{"type": "string"}
+	if !s.searchesServer() && s.optionLabels == nil {
+		if values := fixedOptionValues(s.options, s.boolean); values != nil {
+			value["enum"] = values
+		}
+	}
+	if !multiple {
+		return value
+	}
+
+	schema := map[string]any{"type": "array", "items": value, "uniqueItems": true}
+	minimum := 0
+	if required {
+		minimum = 1
+	}
+	if minItems := max(fixedCount(s.itemCount.min), minimum); minItems > 0 {
+		schema["minItems"] = minItems
+	}
+	if maxItems := fixedCount(s.itemCount.max); maxItems > 0 {
+		schema["maxItems"] = maxItems
+	}
+
+	return schema
+}
+
+// fixedOptionValues returns the values of fixed options that aren't disabled,
+// or nil when a callback or expression supplies them. It ignores
+// DisableOptionWhen, whose conditions may depend on the form.
+func fixedOptionValues(setting filament.Prop[[]SelectOption], boolean bool) []any {
+	if boolean {
+		return []any{"1", "0"}
+	}
+	options, fixed := setting.Value()
+	if !fixed {
+		return nil
+	}
+
+	return enabledValues(flattenOptions(options))
+}
+
+// fixedCount returns a fixed, positive item count, or 0.
+func fixedCount(setting filament.Prop[int]) int {
+	if count, fixed := setting.Value(); fixed && count > 0 {
+		return count
+	}
+
+	return 0
+}
+
 func (s *Select) searchesServer() bool {
 	return s.search != nil || s.optionsPage != nil
 }
@@ -1194,11 +1277,14 @@ func flattenOptions(options []SelectOption) []SelectOption {
 	return flat
 }
 
-func defaultChoice[T string | []string | bool](value any) (func(*filament.Context) (any, error), bool) {
+// defaultChoice returns the default's callback, whether it's dynamic, and
+// whether it fills a missing value: a dynamic one or a fixed one that isn't
+// blank.
+func defaultChoice[T string | []string | bool](value any) (func(*filament.Context) (any, error), bool, bool) {
 	setting := filament.NewProp[T](value)
-	_, fixed := setting.Value()
+	fixedValue, fixed := setting.Value()
 
-	return func(ctx *filament.Context) (any, error) { return setting.Resolve(ctx) }, !fixed
+	return func(ctx *filament.Context) (any, error) { return setting.Resolve(ctx) }, !fixed, !fixed || fields.Fills(fixedValue)
 }
 
 // maxLabels is the most chosen values a select looks up labels for when it
@@ -1311,6 +1397,18 @@ func selectedValues(value any) []string {
 	}
 
 	return nil
+}
+
+// enabledValues returns the distinct values of the enabled options, in order.
+func enabledValues(options []SelectOption) []any {
+	values := []any{}
+	for _, option := range options {
+		if !option.Disabled && !slices.Contains(values, any(option.Value)) {
+			values = append(values, option.Value)
+		}
+	}
+
+	return values
 }
 
 // enabledLabels returns the label of each enabled option by value, the first

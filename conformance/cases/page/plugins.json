@@ -1,0 +1,54 @@
+{
+    "description": "A plugin adds its page after the panel's own pages, and the page reads the plugin's setting on that panel.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/plugins/revenue",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "$etc": true,
+                            "navigation": [
+                                {
+                                    "items": [
+                                        {
+                                            "label": "Overview",
+                                            "url": "/plugins/overview",
+                                            "active": false
+                                        },
+                                        {
+                                            "label": "Revenue",
+                                            "url": "/plugins/revenue",
+                                            "active": true
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "content": "Revenue in GBP"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

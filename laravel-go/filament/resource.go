@@ -43,6 +43,8 @@ type ResourceReader interface {
 	embeddedTable() *Table
 	hasList(name string) bool
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
+	openAPIRecordProperties(ctx context.Context, api API) (map[string]any, error)
+	hasReadIdentifier() bool
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	resourceSlug() string
 	resourcePages() ([]*Page, error)

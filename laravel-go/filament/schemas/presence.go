@@ -7,6 +7,7 @@ import (
 	"go.laravel.com/auth"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/audience"
 	"github.com/filamentphp/filament-laravel-go/internal/collaboration"
 	"github.com/filamentphp/filament-laravel-go/internal/presence"
 )
@@ -50,14 +51,14 @@ func (p *Presence) AuthorizeUsing[U auth.Authenticatable](check func(ctx *filame
 			if auth.ID(ctx) == "" {
 				return "", "", nil
 			}
-			identity = collaboration.Identity(*auth.User[U](ctx))
+			identity = audience.Identity(*auth.User[U](ctx))
 		}
 		participant, err := collaboration.Participant(ctx, identity, check)
 		if participant == nil || err != nil {
 			return "", "", err
 		}
 
-		return identity, collaboration.DisplayName(participant), nil
+		return identity, audience.DisplayName(participant), nil
 	}
 
 	return p

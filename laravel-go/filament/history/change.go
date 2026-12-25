@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"strings"
 
+	store "github.com/filamentphp/filament-laravel-go/internal/history"
 	"go.laravel.com/auth"
 )
 
@@ -50,8 +51,6 @@ type Change struct {
 	guard            string
 	group, reason    *string
 }
-
-type currentChange struct{}
 
 // NewChange starts a change with unknown requester and performer.
 func NewChange(source string) *Change {
@@ -110,5 +109,5 @@ func (c *Change) Run(ctx context.Context, callback func(context.Context) error) 
 		change.requester = new(change.requester.WithGuard(change.guard))
 	}
 
-	return callback(context.WithValue(ctx, currentChange{}, change))
+	return callback(store.WithChange(ctx, change))
 }

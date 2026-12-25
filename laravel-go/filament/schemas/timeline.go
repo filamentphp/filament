@@ -3,6 +3,7 @@ package schemas
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -89,6 +90,27 @@ func (t *Timeline) ResolveDatabaseNotification(ctx *filament.Context, componentK
 	}
 
 	return nil, nil
+}
+
+// ProvidedSurfaces adds the surfaces its sources open, such as the review of a proposal.
+func (t *Timeline) ProvidedSurfaces() (map[string]filament.Surface, error) {
+	surfaces := map[string]filament.Surface{}
+	for _, source := range t.sources {
+		provider, ok := source.(interface {
+			Surfaces() map[string]filament.Surface
+		})
+		if !ok {
+			continue
+		}
+		for name, surface := range provider.Surfaces() {
+			if surfaces[name] != nil {
+				return nil, fmt.Errorf("filament: the timeline surface %q is already registered", name)
+			}
+			surfaces[name] = surface
+		}
+	}
+
+	return surfaces, nil
 }
 
 type timelineArguments struct {

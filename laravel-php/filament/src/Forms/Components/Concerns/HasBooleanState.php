@@ -66,4 +66,9 @@ trait HasBooleanState
     {
         return ['boolean'];
     }
+
+    public function getJsonSchema(bool $isRequired): array
+    {
+        return ['type' => 'boolean'];
+    }
 }

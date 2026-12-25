@@ -221,7 +221,7 @@ abstract class Component
     {
         $surfaces = $this->getSurfaces();
 
-        if ($surfaces !== [] && ($this->key === null || $this->key === '')) {
+        if ($surfaces !== [] && blank($this->getKey())) {
             throw new LogicException('A surface owner needs a key.');
         }
 

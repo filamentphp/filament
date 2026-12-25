@@ -3,7 +3,17 @@
 use Filament\Attribute;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
+use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\SelectOption;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TextFilter;
+use Filament\Tables\Columns\TextColumn;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
@@ -117,4 +127,153 @@ it('keeps callbacks deferred and view and update decisions independent', functio
         ->and($attribute->getViewAuthorizationResponse($context)->status())->toBe(404)
         ->and($attribute->getUpdateAuthorizationResponse($context)->message())->toBe('/')
         ->and($attribute->authorizeUpdate(null)->getUpdateAuthorizationResponse($context)->allowed())->toBeTrue();
+});
+
+enum InvoiceAttribute: string implements HasAttribute
+{
+    case Total = 'total';
+    case Status = 'status';
+    case Country = 'country';
+
+    public function getAttribute(): Attribute
+    {
+        return match ($this) {
+            self::Total => Attribute::make($this)
+                ->label('Invoice total')
+                ->rules(['numeric'])
+                ->rules(['min:0'])
+                ->rules(['max:1000'], static fn (): bool => true)
+                ->rules(['integer'], false)
+                ->sortable(),
+            self::Status => Attribute::make($this)
+                ->label('Payment status')
+                ->options(['pending' => 'Pending', 'paid' => 'Paid']),
+            self::Country => Attribute::make($this),
+        };
+    }
+}
+
+it('builds fields, columns, entries and filters from an attribute and overrides it for one component', function (): void {
+    $expected = json_decode(file_get_contents(__DIR__ . '/../../../conformance/attribute-components.json'), true, flags: JSON_THROW_ON_ERROR);
+    $fields = [
+        'create' => TextInput::fromAttribute(InvoiceAttribute::Total),
+        'refund' => TextInput::fromAttribute(InvoiceAttribute::Total)->label('Refund amount')->rules(['max:100']),
+        'plain' => TextInput::make('total'),
+        'status' => Select::fromAttribute(InvoiceAttribute::Status),
+    ];
+    Panel::make('admin')->pages([Page::make('invoices')->content(array_map(
+        static fn (string $form, Field $field): Form => Form::make($form)->schema([$field])->submitUsing(static fn (): null => null),
+        array_keys($fields),
+        $fields,
+    ))])->register();
+    $page = $this->get('/admin/invoices', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema');
+    $actual = [];
+
+    foreach (array_keys($fields) as $index => $form) {
+        $outcomes = [];
+
+        foreach ([...$expected['fields'][$index]['valid'], ...$expected['fields'][$index]['invalid']] as $value) {
+            $errors = $this->postJson('/admin/invoices', ['component' => $form, 'method' => 'submit', 'state' => [$fields[$form]->getName() => $value]])->assertOk()->json('errors');
+            $outcomes[$errors === null ? 'valid' : 'invalid'][] = $value;
+        }
+
+        $actual['fields'][] = [
+            'form' => $form,
+            'description' => $expected['fields'][$index]['description'],
+            'case' => $fields[$form]->getAttributeCase()?->value,
+            'label' => $page[$index]['schema'][0]['props']['label'],
+            'valid' => $outcomes['valid'] ?? [],
+            'invalid' => $outcomes['invalid'] ?? [],
+        ];
+    }
+
+    $context = new Context(Request::create('/'));
+    $columns = [
+        TextColumn::fromAttribute(InvoiceAttribute::Total),
+        TextColumn::fromAttribute(InvoiceAttribute::Total)->label('Amount'),
+        TextColumn::make('total'),
+    ];
+    $filters = [SelectFilter::fromAttribute(InvoiceAttribute::Status), TextFilter::fromAttribute(InvoiceAttribute::Country)];
+
+    foreach ($columns as $index => $column) {
+        $actual['columns'][] = [
+            'description' => $expected['columns'][$index]['description'],
+            'case' => $column->getAttributeCase()?->value,
+            'label' => $column->getLabel($context),
+            'sortable' => $column->getAttribute()->isSortable(),
+        ];
+    }
+
+    $entry = TextEntry::fromAttribute(InvoiceAttribute::Status);
+    $actual['entries'][] = [
+        'description' => $expected['entries'][0]['description'],
+        'case' => $entry->getAttributeCase()?->value,
+        'label' => $entry->getProps($context)['label'],
+    ];
+
+    foreach ($filters as $index => $filter) {
+        $actual['filters'][] = [
+            'description' => $expected['filters'][$index]['description'],
+            'case' => $filter->getAttributeCase()?->value,
+            'options' => $filter instanceof SelectFilter ? array_keys($filter->getOptions()) : null,
+        ];
+    }
+
+    expect($actual)->toBe($expected);
+});
+
+enum ShippingAttribute: string implements HasAttribute
+{
+    case Cost = 'cost';
+
+    public function getAttribute(): Attribute
+    {
+        return Attribute::make($this)
+            ->label(static fn (Request $request): string => 'Cost in ' . $request->query('currency', 'GBP'))
+            ->rules(static fn (Request $request): array => ['max:' . $request->query('limit', 10)]);
+    }
+}
+
+it('runs an attribute\'s callbacks for each request and resets an overridden label to the name', function (): void {
+    $field = TextInput::fromAttribute(ShippingAttribute::Cost);
+    $euros = new Context(Request::create('/?currency=EUR&limit=20'));
+    $pounds = new Context(Request::create('/'));
+
+    expect($field->getLabel($euros))->toBe('Cost in EUR')
+        ->and($field->getRules($euros))->toContain('max:20')
+        ->and($field->getLabel($pounds))->toBe('Cost in GBP')
+        ->and($field->getRules($pounds))->toContain('max:10')
+        ->and($field->label(null)->getLabel($pounds))->toBe('Cost')
+        ->and($field->getAttributeCase())->toBe(ShippingAttribute::Cost);
+});
+
+enum TicketAttribute: string implements HasAttribute
+{
+    case Priority = 'priority';
+    case Queue = 'queue';
+
+    public function getAttribute(): Attribute
+    {
+        return match ($this) {
+            self::Priority => Attribute::make($this)->options([
+                SelectOption::make('low', 'Low'),
+                SelectOption::make('high', 'High'),
+                SelectOption::make('legacy', 'Legacy')->disabled(),
+            ]),
+            self::Queue => Attribute::make($this)->options([
+                SelectOption::group('Support', ['billing' => 'Billing']),
+            ]),
+        };
+    }
+}
+
+it('filters by an attribute\'s enabled `SelectOption` choices and offers none for grouped choices', function (): void {
+    $priority = SelectFilter::fromAttribute(TicketAttribute::Priority);
+    $queue = SelectFilter::fromAttribute(TicketAttribute::Queue);
+
+    expect($priority->getOptions())->toBe(['low' => 'Low', 'high' => 'High'])
+        ->and($priority->resolveValue('legacy'))->toBeNull()
+        ->and($queue->getOptions())->toBe([])
+        ->and($queue->resolveValue('billing'))->toBeNull()
+        ->and($queue->getAttributeCase())->toBe(TicketAttribute::Queue);
 });

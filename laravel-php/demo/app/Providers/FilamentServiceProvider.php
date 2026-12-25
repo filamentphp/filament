@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use Acme\Billing\BillingPlugin;
 use App\Filament\Auth\EmailVerificationPrompt;
 use App\Filament\Auth\Login;
 use App\Filament\Auth\Register;
@@ -14,6 +15,8 @@ use App\Filament\FileUploads;
 use App\Filament\FollowUpCalls;
 use App\Filament\Icons;
 use App\Filament\Posts;
+use App\Filament\ProductResource;
+use App\Filament\Products;
 use App\Filament\ProjectResource;
 use App\Filament\Projects;
 use App\Filament\Publishing;
@@ -65,6 +68,8 @@ class FilamentServiceProvider extends ServiceProvider
             FilamentRealtime::observe(Project::class);
         }
 
+        $products = ProductResource::make();
+
         Panel::make('admin')
             ->brandName('Admin')
             ->databaseNotifications()
@@ -74,7 +79,8 @@ class FilamentServiceProvider extends ServiceProvider
             ->canAccessPanel(static fn (User $user): bool => $user->is_admin)
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->navigationGroups([NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth)])
-            ->resources([ProjectResource::class])
+            ->resources([ProjectResource::class, $products])
+            ->plugin(BillingPlugin::make()->currency('GBP'))
             ->pages([
                 Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
                 Sections::class,
@@ -85,6 +91,7 @@ class FilamentServiceProvider extends ServiceProvider
                 Teams::class,
                 Projects::class,
                 Discussions::class,
+                app(Products::class, ['products' => $products]),
                 Tables::class,
                 FileUploads::class,
                 Site::make()->navigationGroup('Settings'),

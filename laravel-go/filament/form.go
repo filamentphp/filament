@@ -85,6 +85,9 @@ type formSettings struct {
 	disabled                Prop[bool]
 	extraAttributes         []Prop[map[string]string]
 	afterUpdated            func(ctx *Context) error
+
+	// openedFrom holds the stored baseline and draft a protected form opens with.
+	openedFrom *[2]map[string]any
 }
 
 // Key replaces the key that addresses the form and, after it, the components
@@ -540,6 +543,7 @@ type formProps struct {
 	ExtraAttributes     map[string]any        `json:"extraAttributes,omitempty"`
 	State               map[string]any        `json:"state"`
 	EditBaseline        string                `json:"editBaseline,omitempty"`
+	BaselineState       map[string]any        `json:"baselineState,omitempty"`
 	Realtime            *realtimeSubscription `json:"realtime,omitempty"`
 	SubmitActionLabel   any                   `json:"submitActionLabel"`
 	SuccessNotification *popup                `json:"successNotification,omitempty"`
@@ -620,7 +624,15 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 			return wireNode{}, err
 		}
 	}
-	state, err := f.initialState(ctx, key)
+	// A protected form opened from stored values compares the draft with the
+	// baseline. After a save, the form reloads its subject's values instead.
+	opened := f.openedFrom != nil && f.protectAgainstConflicts && bound.subjectInstance() != nil
+	var state *FormState
+	if opened {
+		state, err = f.initialStateFrom(ctx, key, f.openedFrom[0])
+	} else {
+		state, err = f.initialState(ctx, key)
+	}
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -682,6 +694,21 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	if err != nil {
 		return wireNode{}, err
 	}
+	var baselineState map[string]any
+	if opened {
+		draft, err := f.initialStateFrom(ctx, key, f.openedFrom[1])
+		if err != nil {
+			return wireNode{}, err
+		}
+		drafted, err := f.tree(ctx, key, draft)
+		if err != nil {
+			return wireNode{}, err
+		}
+		baselineState = held
+		if held, err = flat(ctx, drafted, draft); err != nil {
+			return wireNode{}, err
+		}
+	}
 	surfaces, err := f.surfaces.render(settings)
 
 	return wireNode{
@@ -689,7 +716,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		Key:        key,
 		ColumnSpan: f.columnSpan,
 		Props: formProps{
-			ExtraAttributes: attributes, State: held, EditBaseline: baseline, Realtime: updates,
+			ExtraAttributes: attributes, State: held, EditBaseline: baseline, BaselineState: baselineState, Realtime: updates,
 			SubmitActionLabel: wire.TextOrNull(submitActionLabel), SubmitDirectly: f.submitDirectly,
 			SuccessNotification: successNotification, FailureNotification: failureNotification,
 			LocalItems: f.localItems(ctx, resolved, children),

@@ -225,7 +225,9 @@ tables.NewTable().
 	EmptyStateHeading("No matching projects")
 ```
 
-<DynamicSetting language="go" methods="Label() EmptyStateHeading()" expressions="none" />
+<DynamicSetting language="go" methods="Label()" expressions="server" />
+
+<DynamicSetting language="go" methods="EmptyStateHeading()" expressions="none" />
 
 ## Customizing the empty state
 
@@ -459,6 +461,12 @@ func NewStatusColumn(name string) *StatusColumn {
 
 	return column
 }
+
+func NewStatusColumnFromAttribute(attributeCase filament.HasAttribute) *StatusColumn {
+	return filament.FromAttribute(attributeCase, NewStatusColumn)
+}
 ```
+
+`filament.FromAttribute()` builds the column from a [record attribute](../resources/attributes#building-components-from-attributes) with its label and `Sortable()` setting, as `tables.NewTextColumnFromAttribute()` does.
 
 To supply extra props, implement `Props(ctx *filament.Context, state any) (map[string]any, error)` on your column. `Props()` receives the formatted Go value. For example, `uint64(9007199254740993)` stays a `uint64` in `Props()`, while the React renderer receives `state` as the exact string `"9007199254740993"`.

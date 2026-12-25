@@ -1,0 +1,75 @@
+{
+    "fields": [
+        {
+            "form": "create",
+            "description": "A text input built from total, whose maximum of 1000 applies when a callback allows it and whose integer rule never applies.",
+            "case": "total",
+            "label": "Invoice total",
+            "valid": ["0", "12.5"],
+            "invalid": ["-1", "many", "5000"]
+        },
+        {
+            "form": "refund",
+            "description": "A text input built from total, labelled Refund amount, with a maximum of 100.",
+            "case": "total",
+            "label": "Refund amount",
+            "valid": ["100"],
+            "invalid": ["-1", "150", "many"]
+        },
+        {
+            "form": "plain",
+            "description": "A text input made by the name total.",
+            "case": null,
+            "label": "Total",
+            "valid": ["-1", "many"],
+            "invalid": []
+        },
+        {
+            "form": "status",
+            "description": "A select built from status.",
+            "case": "status",
+            "label": "Payment status",
+            "valid": ["paid"],
+            "invalid": ["refunded"]
+        }
+    ],
+    "columns": [
+        {
+            "description": "A text column built from total.",
+            "case": "total",
+            "label": "Invoice total",
+            "sortable": true
+        },
+        {
+            "description": "A text column built from total, labelled Amount.",
+            "case": "total",
+            "label": "Amount",
+            "sortable": true
+        },
+        {
+            "description": "A text column made by the name total.",
+            "case": null,
+            "label": "Total",
+            "sortable": false
+        }
+    ],
+    "entries": [
+        {
+            "description": "A text entry built from status.",
+            "case": "status",
+            "label": "Payment status"
+        }
+    ],
+    "filters": [
+        {
+            "description": "A select filter built from status.",
+            "case": "status",
+            "options": ["pending", "paid"]
+        },
+        {
+            "description": "A text filter built from country.",
+            "case": "country",
+            "options": null
+        }
+    ]
+}

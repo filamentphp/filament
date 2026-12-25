@@ -11,6 +11,7 @@ mod color;
 mod context;
 #[cfg(feature = "database")]
 mod database_notifications;
+mod error_notifications;
 pub mod expression;
 mod font_family;
 mod font_weight;
@@ -35,6 +36,8 @@ pub mod notifications;
 mod page;
 mod panel;
 pub mod persistence;
+#[cfg(feature = "database")]
+pub mod proposals;
 pub mod props;
 pub mod realtime;
 pub mod resources;
@@ -75,7 +78,7 @@ pub use panel::tenancy::{HasTenants, TenantMenuItems};
 pub mod pages {
     pub use crate::panel::tenancy::pages as tenancy;
 }
-pub use panel::{Panel, auth};
+pub use panel::{Panel, Plugin, auth};
 pub use realtime::Realtime;
 pub use schemas::Schema;
 pub use size::Size;

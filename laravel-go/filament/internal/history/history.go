@@ -51,6 +51,22 @@ func Identity[T any](ctx context.Context, record *T) (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(encoded)), nil
 }
 
+type currentChange struct{}
+
+// Requested is a change Filament makes for one user, such as applying their proposal, and another user performs.
+type Requested struct {
+	Source                   string
+	RequestedBy, PerformedBy any
+}
+
+// WithChange describes the writes in ctx. A later call replaces it for the returned context only.
+func WithChange(ctx context.Context, change any) context.Context {
+	return context.WithValue(ctx, currentChange{}, change)
+}
+
+// CurrentChange returns the innermost value passed to WithChange, or nil.
+func CurrentChange(ctx context.Context) any { return ctx.Value(currentChange{}) }
+
 type panelUser struct{}
 
 type panelSave struct {

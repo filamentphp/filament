@@ -137,6 +137,10 @@ public function validate(): void
 }
 ```
 
+### Building the field from an attribute
+
+Your field inherits `fromAttribute()`, so `Rating::fromAttribute()` builds it from an [attribute](../resources/attributes#building-components-from-attributes) as it does for built-in fields.
+
 ## Linking existing records
 
 Extend `Select` to reuse its [relationship options](select#integrating-with-an-eloquent-relationship), search and authorization. For a different field, override `getAssociation(): ?\Filament\Persistence\Association` and return a configured relationship select or your own implementation. Filament loads and saves the links using the custom field's state path.
@@ -163,4 +167,4 @@ If each item holds one field, return its name from `getSimpleItem(): ?string`, a
 
 ## Shipping a custom field in a package
 
-You may ship a custom field in its own Composer package, for other apps to use. Put its React half in a `ui` directory beside the package's `composer.json`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the directory's `{ path }` in its Vite plugin's [`packages` option](../../../ui/docs/01-overview.md#copying-filament-packages).
+You may ship a custom field in its own Composer package, for other apps to use. Put its React half in a `ui` directory beside the package's `composer.json`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the directory's `{ path }` in its Vite plugin's [`packages` option](../../../ui/docs/01-overview.md#copying-filament-packages). To add the field with resources and pages to chosen panels, bundle them in a [plugin](../panels/plugins).
