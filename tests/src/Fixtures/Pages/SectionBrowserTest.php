@@ -3,6 +3,7 @@
 namespace Filament\Tests\Fixtures\Pages;
 
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
@@ -19,8 +20,11 @@ class SectionBrowserTest extends Page
 
     public ?array $data = [];
 
+    public bool $hasAfterHeaderActions = false;
+
     public function mount(): void
     {
+        $this->hasAfterHeaderActions = request()->boolean('after-header');
         $this->form->fill();
     }
 
@@ -30,6 +34,12 @@ class SectionBrowserTest extends Page
             ->schema([
                 Section::make('Personal Information')
                     ->description('Enter your personal details below.')
+                    ->when($this->hasAfterHeaderActions, static fn (Section $section): Section => $section
+                        ->collapsible()
+                        ->afterHeader(Schema::make()->components([
+                            Action::make('undo'),
+                            Action::make('redo'),
+                        ])->extraAttributes(['data-testid' => 'personal-actions'])))
                     ->schema([
                         TextInput::make('first_name')
                             ->label('First Name')
@@ -47,6 +57,11 @@ class SectionBrowserTest extends Page
                 Section::make('Shipping Address')
                     ->contained(false)
                     ->collapsible()
+                    ->when($this->hasAfterHeaderActions, static fn (Section $section): Section => $section
+                        ->afterHeader(Schema::between([
+                            Action::make('edit')->url('#edit'),
+                            Action::make('delete')->disabled(),
+                        ])->extraAttributes(['data-testid' => 'shipping-actions'])))
                     ->schema([
                         TextInput::make('shipping_address'),
                     ]),
