@@ -173,7 +173,21 @@ export interface Page {
      * key and current state. They don't submit changes or run update hooks.
      */
     methodsUrl: string
+    /**
+     * What to show when a request fails, by HTTP status code, with `''` for
+     * any other status and for network failures. Absent in debug mode or
+     * when the page turns error notifications off.
+     */
+    errorNotifications?: Record<string, ErrorNotification>
 }
+
+/**
+ * A `hidden` failure shows nothing. A `disabled` one falls back to the
+ * frontend's own handling: Inertia's error page for a visit, or the
+ * component's own notification.
+ */
+export type ErrorNotification =
+    { title: string; body?: string } | { hidden: true } | { disabled: true }
 
 /** A server-defined schema with its own read-only component methods. */
 export interface EmbeddedSchema {
@@ -406,7 +420,13 @@ export interface ActionReplacement {
 export interface MethodResponse<Result = unknown> {
     result: Result
     notifications?: Notification[]
-    outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown' | 'accepted'
+    outcome?:
+        | 'halt'
+        | 'cancel'
+        | 'failure'
+        | 'partialSuccess'
+        | 'unknown'
+        | 'accepted'
     /** The reference for checking work accepted by the action. */
     requestId?: string
     /** The action's plain-text feedback for a failure, partial success or unknown outcome. */

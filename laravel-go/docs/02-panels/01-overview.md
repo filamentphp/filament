@@ -92,6 +92,58 @@ func StaffPanel(group web.Stack) *filament.Panel {
 
 The group replaces `web` for this panel only, so it needs what `web` provided: cookies, sessions, the authentication guard, request forgery protection and your Inertia middleware. A replacement `middleware.StartSession` needs your `session.Store`. It doesn't isolate the panel's session cookie; set the cookie's name, path or domain for that.
 
+## Configuring error notifications
+
+When `APP_DEBUG` is off, Filament shows a notification instead of the error page when a visit, or a table or lazy-loaded content load, fails. A `419` response, such as an expired session, tells the user to reload the page. To turn error notifications off, use `ErrorNotifications(false)`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	ErrorNotifications(false)
+```
+
+To customize the notification's text, pass a title and body to `RegisterErrorNotification()`. An empty body shows only the title. Tables and lazy-loaded content keep their own text unless you register text for the status code:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	RegisterErrorNotification("An error occurred", "Please try again later.")
+```
+
+To register text for a specific HTTP status code, such as `404`, use `RegisterErrorNotificationFor()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	RegisterErrorNotification("An error occurred", "Please try again later.").
+	RegisterErrorNotificationFor(404, "Record not found", "The record you are looking for does not exist.")
+```
+
+To show nothing for a status code, such as `403`, use `HiddenErrorNotification()`. To keep the error page for a visit, and a table's or lazy-loaded content's own notification, use `DisabledErrorNotification()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	HiddenErrorNotification(403).
+	DisabledErrorNotification(503)
+```
+
+### Configuring a page's error notifications
+
+A page has the same methods, which override the panel's for the same status code:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPage("reports").
+	RegisterErrorNotificationFor(404, "Report not found", "").
+	HiddenErrorNotification(403)
+```
+
 ## Calling component methods
 
 Each panel page has a `GET` route that renders it and a `POST` route at the same path that runs component methods, [direct submissions](pages#submitting-a-form-directly) and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.

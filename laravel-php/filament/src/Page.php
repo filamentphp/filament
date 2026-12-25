@@ -8,6 +8,7 @@ use Filament\Collaboration\PresenceSession;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Http\UploadRequest;
+use Filament\Pages\Concerns\HasErrorNotifications;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Tree;
@@ -18,6 +19,8 @@ use UnitEnum;
 
 class Page
 {
+    use HasErrorNotifications;
+
     protected ?string $title = null;
 
     protected ?string $heading = null;

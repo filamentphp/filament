@@ -28,13 +28,16 @@ import { ownValue } from '../core/object'
 import { Badge } from './badge'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
+import {
+    ErrorNotificationsContext,
+    notifyRequestFailure,
+} from './error-notifications'
 import { FormContext, LocalFieldContext } from './form'
 import { hasValidationErrors, refused } from './form-updates'
 import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
 import { MethodError } from './method-error'
-import { sendNotification } from './notification-queue'
 import { denied } from './realtime'
 import {
     RefuseRefreshContext,
@@ -445,6 +448,7 @@ export function Table({
     retry?: () => Promise<void>
 }) {
     const { read } = useComponentMethod(componentKey)
+    const errorNotifications = useContext(ErrorNotificationsContext)
     const form = useContext(FormContext)
     const isVisible = useSchemaVisibility()
     const [loaded, setLoaded] = useState<TableProps | null>(null)
@@ -622,13 +626,16 @@ export function Table({
                 return
             }
             if (!reloading || !(rejected || refused(error)))
-                sendNotification({
-                    title:
-                        key === undefined
-                            ? 'Could not load records. Try again.'
-                            : 'Could not open this record. Try again.',
-                    status: 'danger',
-                })
+                notifyRequestFailure(
+                    errorNotifications,
+                    error instanceof MethodError ? error.status : undefined,
+                    {
+                        title:
+                            key === undefined
+                                ? 'Could not load records. Try again.'
+                                : 'Could not open this record. Try again.',
+                    },
+                )
         } finally {
             finishSlotRead?.(slot)
             if (!signal.aborted) {

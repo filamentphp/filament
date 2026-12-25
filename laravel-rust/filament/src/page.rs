@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use laravel::OrAbort;
@@ -8,8 +9,10 @@ use serde_json::{Map, Value, json};
 
 use crate::actions::ActionGroupItem;
 use crate::context::ActionStop;
+use crate::error_notifications::{ErrorNotification, ErrorNotifications};
 use crate::forms::BoxFuture;
 use crate::panel::MethodRequest;
+use crate::props::Prop;
 #[cfg(feature = "database")]
 use crate::resources::pages::Kind;
 #[cfg(feature = "database")]
@@ -52,6 +55,7 @@ pub struct Page {
     navigation_group: Option<String>,
     registers_navigation: bool,
     schema: Schema,
+    pub(crate) error_notifications: ErrorNotifications,
 }
 
 impl Page {
@@ -80,6 +84,7 @@ impl Page {
             navigation_group: None,
             registers_navigation: true,
             schema: Schema::default(),
+            error_notifications: ErrorNotifications::default(),
         }
     }
 
@@ -112,6 +117,60 @@ impl Page {
     #[must_use]
     pub fn subheading(mut self, subheading: impl Into<String>) -> Self {
         self.subheading = filled(subheading.into());
+        self
+    }
+
+    /// Turns the panel's error notifications on or off for this page.
+    #[must_use]
+    pub fn error_notifications(mut self, condition: bool) -> Self {
+        self.error_notifications.enabled = Some(Prop::fixed(condition));
+        self
+    }
+
+    /// Sets the notification this page shows when a request fails with a status code that has
+    /// none of its own. An empty body shows only the title.
+    #[must_use]
+    pub fn register_error_notification(
+        mut self,
+        title: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Self {
+        self.error_notifications.register(
+            None,
+            Prop::fixed(title.into()),
+            Prop::fixed(body.into()),
+        );
+        self
+    }
+
+    /// Sets the notification this page shows when a request fails with this HTTP status code.
+    #[must_use]
+    pub fn register_error_notification_for(
+        mut self,
+        status_code: u16,
+        title: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Self {
+        self.error_notifications.register(
+            Some(status_code),
+            Prop::fixed(title.into()),
+            Prop::fixed(body.into()),
+        );
+        self
+    }
+
+    /// Shows nothing on this page when a request fails with this HTTP status code.
+    #[must_use]
+    pub fn hidden_error_notification(mut self, status_code: u16) -> Self {
+        self.error_notifications.hide(status_code);
+        self
+    }
+
+    /// Leaves a request on this page that fails with this HTTP status code to the browser's own
+    /// error handling.
+    #[must_use]
+    pub fn disabled_error_notification(mut self, status_code: u16) -> Self {
+        self.error_notifications.disable(status_code);
         self
     }
 
@@ -336,6 +395,7 @@ impl Page {
             header_actions,
             header_layout,
             schema_layout: self.schema.layout.clone(),
+            error_notifications: None,
         })
     }
 
@@ -775,6 +835,8 @@ pub(crate) struct PageProps {
     schema: Vec<Node>,
     #[serde(skip_serializing_if = "SchemaLayout::is_default")]
     schema_layout: SchemaLayout,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) error_notifications: Option<BTreeMap<String, ErrorNotification>>,
 }
 
 /// `value`, or `None` when it's empty, which leaves a setting unset.

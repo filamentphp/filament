@@ -41,6 +41,7 @@ type Panel struct {
 	path                     string
 	brandName                string
 	notifications            notificationSettings
+	errorNotifications       errorNotifications
 	databaseNotifications    Prop[bool]
 	viteTheme                string
 	middlewareGroup          *web.Stack
@@ -567,6 +568,10 @@ type pageView struct {
 func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Response {
 	ctx := p.withMemo(r, page)
 	props, err := page.props(ctx, view.url)
+	if err != nil {
+		return web.Fail(err)
+	}
+	props.ErrorNotifications, err = errorNotificationProps(ctx, &p.errorNotifications, &page.errorNotifications)
 	if err != nil {
 		return web.Fail(err)
 	}

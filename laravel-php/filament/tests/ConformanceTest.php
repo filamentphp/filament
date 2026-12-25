@@ -147,6 +147,7 @@ dataset('conformance cases', static function (): iterable {
 });
 
 it('passes the shared HTTP contract', function (string $name): void {
+    // The Laravel Rust and Laravel Go hosts run in debug mode, which leaves out error notifications.
     config(['auth.providers.users.model' => User::class]);
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
@@ -163,9 +164,9 @@ it('passes the shared HTTP contract', function (string $name): void {
             'save' => Method::write(static fn (): never => throw new LogicException('Unexpected write.')),
         ]),
     ])->register();
-    Panel::make('staff')->brandName('Staff')->login()->canAccessPanel(true)->register();
-    Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
-    Panel::make('plugins')->plugin(ConformancePlugin::make()->currency('GBP'))->pages([Page::make('overview')])->register();
+    Panel::make('staff')->errorNotifications(false)->brandName('Staff')->login()->canAccessPanel(true)->register();
+    Panel::make('projects')->errorNotifications(false)->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
+    Panel::make('plugins')->errorNotifications(false)->plugin(ConformancePlugin::make()->currency('GBP'))->pages([Page::make('overview')])->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
     $validator = new Validator;
 
@@ -425,7 +426,7 @@ class ConformanceFixture
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
-        return Panel::make('admin')->resources([
+        return Panel::make('admin')->errorNotifications(false)->resources([
             Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
                 Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
                 Attribute::make('owner'),
@@ -1268,7 +1269,7 @@ class ConformanceFixture
 
     public static function navigationPanel(): Panel
     {
-        return Panel::make('navigation')->brandName('Acme')->navigationGroups([
+        return Panel::make('navigation')->errorNotifications(false)->brandName('Acme')->navigationGroups([
             NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth),
             NavigationGroup::make('Content'),
         ])->pages([

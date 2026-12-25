@@ -14,6 +14,7 @@ use Filament\Http\SetUpPanel;
 use Filament\Navigation\NavigationGroup;
 use Filament\Notifications\Notification;
 use Filament\Panel\Concerns\HasAuth;
+use Filament\Panel\Concerns\HasErrorNotifications;
 use Filament\Panel\Concerns\HasNotifications;
 use Filament\Panel\Concerns\HasPlugins;
 use Filament\Panel\Concerns\HasProfile;
@@ -36,6 +37,7 @@ class Panel
 {
     use HasActions;
     use HasAuth;
+    use HasErrorNotifications;
     use HasNotifications;
     use HasPlugins;
     use HasProfile;
@@ -493,6 +495,11 @@ class Panel
 
         $context = app(Context::class, ['request' => $request]);
         $props = $page->getProps($context, $url);
+
+        if (! app()->hasDebugModeEnabled() && $page->hasErrorNotifications()) {
+            $props['errorNotifications'] = $page->getErrorNotifications();
+        }
+
         $database = $page->isSimple() ? null : $this->getDatabaseNotifications($context);
 
         if ($database) {

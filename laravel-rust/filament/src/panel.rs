@@ -51,6 +51,7 @@ use self::plugin::RegisteredPlugin;
 use crate::actions::{Action, Actions, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::database_notifications::{self, Mailbox};
+use crate::error_notifications::ErrorNotifications;
 use crate::navigation::NavigationGroup;
 use crate::page::{Page, PageProps, ResourcePage, filled};
 #[cfg(feature = "database")]
@@ -128,6 +129,7 @@ impl Panel {
                 id,
                 brand_name: None,
                 notifications: None,
+                error_notifications: ErrorNotifications::default(),
                 #[cfg(feature = "database")]
                 database_notifications: None,
                 #[cfg(feature = "database")]
@@ -227,6 +229,65 @@ impl<User, Tenant> Panel<User, Tenant> {
         );
         self.settings.database_notifications =
             (condition.value() != Some(&false)).then_some(condition);
+        self
+    }
+
+    /// Replaces the browser's error page with a notification when a request fails, outside debug
+    /// mode. It's on by default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn error_notifications(mut self, condition: impl Into<crate::props::Prop<bool>>) -> Self {
+        let condition = condition.into();
+        assert!(
+            !condition.is_expression(),
+            "error notifications do not support form expressions"
+        );
+        self.settings.error_notifications.enabled = Some(condition);
+        self
+    }
+
+    /// Sets the notification shown when a request fails with a status code that has none of its
+    /// own. An empty body shows only the title.
+    #[must_use]
+    pub fn register_error_notification(
+        mut self,
+        title: impl Into<crate::props::Prop<String>>,
+        body: impl Into<crate::props::Prop<String>>,
+    ) -> Self {
+        self.settings
+            .error_notifications
+            .register(None, title.into(), body.into());
+        self
+    }
+
+    /// Sets the notification shown when a request fails with this HTTP status code.
+    #[must_use]
+    pub fn register_error_notification_for(
+        mut self,
+        status_code: u16,
+        title: impl Into<crate::props::Prop<String>>,
+        body: impl Into<crate::props::Prop<String>>,
+    ) -> Self {
+        self.settings
+            .error_notifications
+            .register(Some(status_code), title.into(), body.into());
+        self
+    }
+
+    /// Shows nothing when a request fails with this HTTP status code.
+    #[must_use]
+    pub fn hidden_error_notification(mut self, status_code: u16) -> Self {
+        self.settings.error_notifications.hide(status_code);
+        self
+    }
+
+    /// Leaves a request that fails with this HTTP status code to the browser's own error
+    /// handling.
+    #[must_use]
+    pub fn disabled_error_notification(mut self, status_code: u16) -> Self {
+        self.settings.error_notifications.disable(status_code);
         self
     }
 
@@ -427,6 +488,7 @@ pub(crate) struct Settings {
     pub(crate) path: String,
     brand_name: Option<String>,
     notifications: Option<crate::notifications::Settings>,
+    error_notifications: ErrorNotifications,
     #[cfg(feature = "database")]
     pub(crate) database_notifications: Option<crate::props::Prop<bool>>,
     #[cfg(feature = "database")]
@@ -653,10 +715,16 @@ impl Settings {
     async fn render_page(
         &self,
         context: &Context,
-        page: PageProps,
+        mut page: PageProps,
         current: Option<&Page>,
         protected: bool,
     ) -> laravel::Result<Response> {
+        page.error_notifications = ErrorNotifications::props(
+            &self.error_notifications,
+            current.map(|page| &page.error_notifications),
+            context,
+        )
+        .await?;
         let profile = self.profile_action.get().filter(|_| {
             current.is_some_and(|page| page.slug() != auth::PROFILE || self.has_tenancy())
         });
