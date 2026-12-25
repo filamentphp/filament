@@ -55,6 +55,7 @@ To load and save a Laravel Go model instead, use [persistence](persistence). To 
 Filament provides these fields:
 
 - [Text input](text-input)
+- [Textarea](textarea)
 - [Checkbox](checkbox)
 - [Toggle](toggle)
 - [Select](select)
@@ -247,7 +248,7 @@ forms.NewTextInput("site_name").
 	Default("Acme Inc.")
 ```
 
-Text inputs take a `string`, [checkboxes](checkbox) and [toggles](toggle) take a `bool`, [radio groups](radio) take a `string` or `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+Text inputs and textareas take a `string`, [checkboxes](checkbox) and [toggles](toggle) take a `bool`, [radio groups](radio) take a `string` or `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Disabling a field
 
@@ -572,7 +573,7 @@ forms.NewForm("settings").
 
 After the handler runs, the form shows the values that `FillUsing()` loads.
 
-An empty text input or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. In a struct, use a pointer for an optional field, and for a field that may be left out of the submission, such as a hidden one; a value that doesn't fit the type fails the request with a `500`.
+An empty text input, textarea or single select submits `null`, and an empty [multiple select](select#multi-select) submits an empty list. In a struct, use a pointer for an optional field, and for a field that may be left out of the submission, such as a hidden one; a value that doesn't fit the type fails the request with a `500`.
 
 You may read the [submit action's arguments](../actions/modals#customizing-the-footer), which come from the browser, with `ctx.MountArguments()`.
 

@@ -21,11 +21,12 @@ type OrderAttribute string
 const (
 	OrderTotal   OrderAttribute = "total"
 	OrderStatus  OrderAttribute = "status"
+	OrderNotes   OrderAttribute = "notes"
 	OrderCountry OrderAttribute = "country"
 	OrderCity    OrderAttribute = "city"
 )
 
-var OrderAttributes = []OrderAttribute{OrderTotal, OrderStatus, OrderCountry, OrderCity}
+var OrderAttributes = []OrderAttribute{OrderTotal, OrderStatus, OrderNotes, OrderCountry, OrderCity}
 
 func (a OrderAttribute) Attribute() *filament.Attribute {
 	switch a {
@@ -41,6 +42,10 @@ func (a OrderAttribute) Attribute() *filament.Attribute {
 	case OrderStatus:
 		return filament.NewAttribute(string(a)).
 			Options([][2]string{{"pending", "Pending"}, {"paid", "Paid"}})
+	case OrderNotes:
+		return filament.NewAttribute(string(a)).
+			Label("Delivery notes").
+			Rules([]validation.Rule{rule.Max(500)})
 	case OrderCity:
 		return filament.NewAttribute(string(a)).
 			DependsOn(OrderCountry).
@@ -100,6 +105,9 @@ import (
 )
 
 var input = forms.NewTextInputFromAttribute(models.OrderTotal)
+
+var notes = forms.NewTextareaFromAttribute(models.OrderNotes).
+	Autosize(true)
 
 var column = tables.NewTextColumnFromAttribute(models.OrderTotal)
 

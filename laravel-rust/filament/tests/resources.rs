@@ -21,7 +21,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::actions::{
     Action, ActionApi, ActionReceipt, ActionReceipts, ResultContext, StaleRecord,
 };
-use filament::forms::{Checkbox, Radio, Repeater, Select, SelectOption, TextInput, Toggle};
+use filament::forms::{
+    Checkbox, Radio, Repeater, Select, SelectOption, TextInput, Textarea, Toggle,
+};
 use filament::resources::filters::{BaseFilter, Filter, Indicator, SelectFilter, TextFilter};
 use filament::resources::{
     Attribute, AttributeGroup, AttributeName, Record, RecordList, RegisteredResource, Resource,
@@ -748,6 +750,13 @@ async fn inferred_input_describes_the_fixed_settings_of_each_kind_of_field() {
                 .required(true)
                 .default("Untitled")
                 .into(),
+            Textarea::new("summary")
+                .min_length(3)
+                .max_length(20)
+                .required(true)
+                .default("Draft")
+                .into(),
+            Textarea::new("remarks").min_length(2).max_length(5).into(),
             Select::new("status")
                 .options([
                     ("open", "Open"),

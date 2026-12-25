@@ -42,7 +42,7 @@ use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
     InputType, Radio, Repeater, ResolvedField, Select, SelectOption, SelectOptionPage,
-    SelectOptions, TextInput, Toggle,
+    SelectOptions, TextInput, Textarea, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
@@ -2151,8 +2151,43 @@ fn text_input_cleanup_form() -> Form {
     )
 }
 
-/// The page for the `text-input` cases, whose models' datalist follows the manufacturer beside
-/// them.
+fn textarea_form() -> Form {
+    recording(
+        "textarea",
+        vec![
+            Textarea::new("description")
+                .rows(3)
+                .cols(60)
+                .autosize(true)
+                .disable_grammarly(true)
+                .autocomplete("off")
+                .extra_input_attributes([("spellcheck", "false")])
+                .autofocus(true)
+                .live(true)
+                .strip_characters("#")
+                .trim(true)
+                .min_length(2)
+                .max_length(4)
+                .into(),
+            Textarea::new("reference")
+                .read_only(true)
+                .length(2)
+                .validation_messages([("size", "Use two characters.")])
+                .placeholder(|context: Context| async move {
+                    Ok(context.get_string("description").unwrap_or_default())
+                })
+                .autosize(state("description").is("short"))
+                .into(),
+            Repeater::new("notes")
+                .default_items(0)
+                .schema([Textarea::new("body").trim(true).max_length(3)])
+                .into(),
+        ],
+    )
+}
+
+/// The page for the `text-input` and `textarea` cases. The models' datalist follows the
+/// manufacturer beside them.
 fn text_inputs() -> Page {
     let models = || {
         TextInput::new("model").datalist(|context: Context| async move {
@@ -2225,6 +2260,7 @@ fn text_inputs() -> Page {
                     .schema((TextInput::new("manufacturer").live(true), models())),
             ],
         ),
+        textarea_form(),
     ))
 }
 

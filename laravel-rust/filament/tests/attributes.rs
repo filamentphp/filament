@@ -4,7 +4,7 @@ mod common;
 
 use std::any::TypeId;
 
-use filament::forms::{Field, Form, Select, SelectOption, TextInput};
+use filament::forms::{Field, Form, Select, SelectOption, TextInput, Textarea};
 use filament::infolists::TextEntry;
 use filament::props::Prop;
 use filament::resources::filters::{SelectFilter, TextFilter};
@@ -275,6 +275,7 @@ async fn callbacks_are_lazy_and_authorization_distinguishes_denials_from_errors(
 enum InvoiceAttribute {
     Total,
     Status,
+    Notes,
     Country,
 }
 
@@ -293,6 +294,9 @@ impl Attributes for InvoiceAttribute {
             Self::Status => Attribute::new("status")
                 .label("Payment status")
                 .options([("pending", "Pending"), ("paid", "Paid")]),
+            Self::Notes => Attribute::new("notes")
+                .label("Payment notes")
+                .rules([Rule::min_length(3)]),
             Self::Country => Attribute::new("country"),
         }
     }
@@ -344,7 +348,7 @@ fn table(key: &str) -> Table {
 #[laravel::test]
 async fn fields_built_from_an_attribute_take_its_label_rules_and_options_unless_overridden() {
     let expected = expected("fields");
-    let fields: [(&str, Value, Component); 4] = [
+    let fields: [(&str, Value, Component); 5] = [
         {
             let field = TextInput::from_attribute(InvoiceAttribute::Total);
             ("create", case(field.base().attribute_case()), field.into())
@@ -362,6 +366,10 @@ async fn fields_built_from_an_attribute_take_its_label_rules_and_options_unless_
         {
             let field = Select::from_attribute(InvoiceAttribute::Status);
             ("status", case(field.base().attribute_case()), field.into())
+        },
+        {
+            let field = Textarea::from_attribute(InvoiceAttribute::Notes).max_length(12);
+            ("notes", case(field.base().attribute_case()), field.into())
         },
     ];
     let mut cases = Vec::new();

@@ -72,6 +72,7 @@ import { MethodTransportContext, RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
+import { TextareaField } from './textarea'
 import { Timeline } from './timeline'
 import { ToggleField } from './toggle'
 import { UnorderedList } from './unordered-list'
@@ -257,6 +258,9 @@ export const builtInRenderers: {
         )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
     ),
+    textarea: ((props, { slots }) => (
+        <TextareaField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['textarea']>,
     hidden: (props) => <HiddenField {...props} />,
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />

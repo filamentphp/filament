@@ -1,0 +1,17 @@
+.fi-fo-textarea {
+    @apply overflow-hidden;
+
+    & textarea {
+        @apply w-full resize-y;
+    }
+
+    &.fi-autosizable textarea {
+        @apply resize-none;
+    }
+}
+
+.fi-fo-textarea-wrp.fi-fo-field-has-inline-label .fi-fo-field-label-col {
+    @media (width >= 40rem) {
+        @apply pt-fi-control-block;
+    }
+}

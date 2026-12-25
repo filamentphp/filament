@@ -234,6 +234,7 @@ export interface SchemaComponentProps {
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    textarea: TextareaFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
     toggle: ToggleFieldProps
@@ -1238,6 +1239,22 @@ export interface AffixProps {
     inlinePrefix: boolean
     /** Shows the suffix inside the input, without a divider. */
     inlineSuffix: boolean
+}
+
+/** The `props` of a `textarea` component. */
+export interface TextareaFieldProps extends FieldProps {
+    placeholder: string | null
+    /** Let the server clean up the raw text before applying length limits. */
+    hasStateCleanup?: boolean
+    maxLength: TextInputLength | null
+    minLength: TextInputLength | null
+    autocomplete: string | null
+    readOnly: boolean
+    /** Initial rows, or the minimum while autosizing. Defaults to two. */
+    rows: TextInputLength | null
+    cols: TextInputLength | null
+    autosize: boolean
+    grammarlyDisabled: boolean
 }
 
 /** The `props` of a `text-input` component. */

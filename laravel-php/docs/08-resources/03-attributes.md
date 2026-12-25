@@ -17,6 +17,7 @@ enum OrderAttribute: string implements HasAttribute
 {
     case Total = 'total';
     case Status = 'status';
+    case Notes = 'notes';
     case Country = 'country';
     case City = 'city';
 
@@ -31,6 +32,9 @@ enum OrderAttribute: string implements HasAttribute
                 ->description('Amount in cents'),
             self::Status => Attribute::make($this)
                 ->options(['pending' => 'Pending', 'paid' => 'Paid']),
+            self::Notes => Attribute::make($this)
+                ->label('Delivery notes')
+                ->rules(['max:500']),
             self::Country => Attribute::make($this),
             self::City => Attribute::make($this)
                 ->dependsOn(self::Country)
@@ -60,12 +64,16 @@ Pass a case to `fromAttribute()` to build a field, table column, infolist entry,
 
 ```php
 use App\Enums\OrderAttribute;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Tables\Columns\TextColumn;
 
 TextInput::fromAttribute(OrderAttribute::Total);
+
+Textarea::fromAttribute(OrderAttribute::Notes)
+    ->autosize();
 
 TextColumn::fromAttribute(OrderAttribute::Total);
 

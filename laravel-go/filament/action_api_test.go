@@ -567,6 +567,8 @@ func TestActionAPIDescribesTheFixedSettingsOfEachKindOfFieldAndChecksTheDescript
 		forms.NewTextInput("website").URL(),
 		forms.NewTextInput("code").Length(4).Required(true),
 		forms.NewTextInput("title").Required(true).Default("Untitled"),
+		forms.NewTextarea("summary").MinLength(3).MaxLength(20).Required(true).Default("Draft"),
+		forms.NewTextarea("remarks").MinLength(2).MaxLength(5),
 		forms.NewSelect("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}, {"archived", "Archived"}}).
 			DisableOptionWhen(func(_ *filament.Context, value, _ string) (bool, error) { return value == "archived", nil }).
 			Required(true),

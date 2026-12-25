@@ -12,6 +12,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Http\JsonApi;
@@ -718,6 +719,8 @@ it('describes the fixed settings of each kind of field and checks the descriptio
                 TextInput::make('website')->url(),
                 TextInput::make('code')->length(4)->required(),
                 TextInput::make('title')->required()->default('Untitled'),
+                Textarea::make('summary')->minLength(3)->maxLength(20)->required()->default('Draft'),
+                Textarea::make('remarks')->minLength(2)->maxLength(5),
                 Select::make('status')
                     ->options(['open' => 'Open', 'closed' => 'Closed', 'archived' => 'Archived'])
                     ->disableOptionWhen(static fn (string $value): bool => $value === 'archived')

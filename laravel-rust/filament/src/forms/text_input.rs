@@ -106,9 +106,7 @@ pub struct TextInput {
     pub(super) default: Prop<String>,
     pub(super) placeholder: Prop<String>,
     pub(super) affixes: Affixes,
-    pub(super) length: Prop<usize>,
-    pub(super) max_length: Prop<usize>,
-    pub(super) min_length: Prop<usize>,
+    lengths: TextLengths,
     pub(super) input_mode: Prop<String>,
     pub(super) autocomplete: Prop<String>,
     pub(super) autocapitalize: Prop<String>,
@@ -137,9 +135,7 @@ impl TextInput {
             default: Prop::fixed(String::new()),
             placeholder: Prop::fixed(String::new()),
             affixes: Affixes::default(),
-            length: Prop::fixed(0),
-            max_length: Prop::fixed(0),
-            min_length: Prop::fixed(0),
+            lengths: TextLengths::default(),
             input_mode: Prop::fixed(String::new()),
             autocomplete: Prop::fixed(String::new()),
             autocapitalize: Prop::fixed(String::new()),
@@ -312,10 +308,7 @@ impl TextInput {
     /// closure, or an [`Expression`](crate::expression::Expression) that the browser follows.
     #[must_use]
     pub fn length(mut self, length: impl Into<Prop<usize>>) -> Self {
-        let length = length.into();
-        self.max_length = length.clone();
-        self.min_length = length.clone();
-        self.length = length;
+        self.lengths = TextLengths::exact(length.into());
         self
     }
 
@@ -324,7 +317,7 @@ impl TextInput {
     /// [`Expression`](crate::expression::Expression) that the browser follows.
     #[must_use]
     pub fn max_length(mut self, length: impl Into<Prop<usize>>) -> Self {
-        self.max_length = length.into();
+        self.lengths.max = length.into();
         self
     }
 
@@ -332,7 +325,7 @@ impl TextInput {
     /// [`max_length()`](Self::max_length) takes it.
     #[must_use]
     pub fn min_length(mut self, length: impl Into<Prop<usize>>) -> Self {
-        self.min_length = length.into();
+        self.lengths.min = length.into();
         self
     }
 
@@ -414,8 +407,8 @@ impl Field for TextInput {
         self.input_type.is_local()
             && self.placeholder.is_local()
             && self.affixes.is_local()
-            && self.max_length.is_local()
-            && self.min_length.is_local()
+            && self.lengths.max.is_local()
+            && self.lengths.min.is_local()
             && self.input_mode.is_local()
             && self.autocomplete.is_local()
             && self.autocapitalize.is_local()
@@ -459,9 +452,9 @@ impl Field for TextInput {
                 .await?
                 .prop_map("placeholder", &self.placeholder, context, non_empty)
                 .await?
-                .prop_map("maxLength", &self.max_length, context, positive)
+                .prop_map("maxLength", &self.lengths.max, context, positive)
                 .await?
-                .prop_map("minLength", &self.min_length, context, positive)
+                .prop_map("minLength", &self.lengths.min, context, positive)
                 .await?
                 .prop_map("inputMode", &self.input_mode, context, non_empty)
                 .await?
@@ -556,28 +549,22 @@ impl Field for TextInput {
         let Some(&input_type) = self.input_type.value() else {
             return json!({});
         };
-        let fixed = |length: &Prop<usize>| length.value().copied().and_then(positive);
+        if !input_type.is_number() {
+            let mut schema = self.lengths.json_schema(required);
+            match input_type {
+                InputType::Email => schema["format"] = json!("email"),
+                InputType::Url => schema["format"] = json!("uri"),
+                _ => {}
+            }
+            return schema;
+        }
+
         let bound = |bound: &Prop<Option<f64>>| bound.value().copied().flatten().map(json_number);
-        let mut schema = if input_type.is_number() {
-            json!({
-                "type": if input_type == InputType::Integer { "integer" } else { "number" },
-                "minimum": bound(&self.min_value),
-                "maximum": bound(&self.max_value),
-            })
-        } else {
-            let length = fixed(&self.length);
-            json!({
-                "type": "string",
-                "format": match input_type {
-                    InputType::Email => Some("email"),
-                    InputType::Url => Some("uri"),
-                    _ => None,
-                },
-                // Empty optional text is submitted as `null`.
-                "minLength": required.then(|| length.or(fixed(&self.min_length)).unwrap_or(1)),
-                "maxLength": length.or(fixed(&self.max_length)),
-            })
-        };
+        let mut schema = json!({
+            "type": if input_type == InputType::Integer { "integer" } else { "number" },
+            "minimum": bound(&self.min_value),
+            "maximum": bound(&self.max_value),
+        });
         if let Value::Object(schema) = &mut schema {
             schema.retain(|_, value| !value.is_null());
         }
@@ -632,7 +619,8 @@ impl Field for TextInput {
             }
 
             if let Some(error) = self
-                .length_error(context, field, Some(text.chars().count()), false)
+                .lengths
+                .error(context, field, Some(text.chars().count()), false)
                 .await?
             {
                 return Ok(Some(error));
@@ -779,14 +767,48 @@ impl TextInput {
             .all(|byte| byte.is_ascii_digit())
             .then_some(text.len());
 
-        self.length_error(context, field, digits, true).await
+        self.lengths.error(context, field, digits, true).await
+    }
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct TextLengths {
+    length: Prop<usize>,
+    pub(super) max: Prop<usize>,
+    pub(super) min: Prop<usize>,
+}
+
+impl Default for TextLengths {
+    fn default() -> Self {
+        Self::exact(Prop::fixed(0))
+    }
+}
+
+impl TextLengths {
+    pub(super) fn exact(length: Prop<usize>) -> Self {
+        Self {
+            max: length.clone(),
+            min: length.clone(),
+            length,
+        }
     }
 
-    /// The message for a value of `count` characters, or digits of a number, outside the limits
-    /// that [`length()`](Self::length), [`max_length()`](Self::max_length) and
-    /// [`min_length()`](Self::min_length) set, or `None`. A number counts as `None` digits when
-    /// it has a sign or decimals, which no limit accepts, as in Laravel.
-    async fn length_error(
+    pub(super) fn json_schema(&self, required: bool) -> Value {
+        let fixed = |length: &Prop<usize>| length.value().copied().and_then(positive);
+        let length = fixed(&self.length);
+        let mut schema = json!({"type": "string"});
+        // Empty optional text is submitted as `null`.
+        if required {
+            schema["minLength"] = length.or(fixed(&self.min)).unwrap_or(1).into();
+        }
+        if let Some(max) = length.or(fixed(&self.max)) {
+            schema["maxLength"] = max.into();
+        }
+        schema
+    }
+
+    /// A number with a sign or decimals counts as `None` digits, which no limit accepts.
+    pub(super) async fn error(
         &self,
         context: &Context,
         field: &ResolvedField,
@@ -813,7 +835,7 @@ impl TextInput {
             }));
         }
 
-        if let Some(max) = positive(self.max_length.resolve(context).await?)
+        if let Some(max) = positive(self.max.resolve(context).await?)
             && count.is_none_or(|count| count > max)
         {
             let (key, default) = if number {
@@ -835,7 +857,7 @@ impl TextInput {
             ));
         }
 
-        if let Some(min) = positive(self.min_length.resolve(context).await?)
+        if let Some(min) = positive(self.min.resolve(context).await?)
             && count.is_none_or(|count| count < min)
         {
             let (key, default) = if number {
@@ -963,6 +985,6 @@ fn json_number(number: f64) -> Value {
 }
 
 /// `length`, or `None` for `0`, which means no limit.
-fn positive(length: usize) -> Option<usize> {
+pub(super) fn positive(length: usize) -> Option<usize> {
     (length > 0).then_some(length)
 }

@@ -6,6 +6,7 @@ use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\SelectOption;
 use Filament\Infolists\Components\TextEntry;
@@ -133,6 +134,7 @@ enum InvoiceAttribute: string implements HasAttribute
 {
     case Total = 'total';
     case Status = 'status';
+    case Notes = 'notes';
     case Country = 'country';
 
     public function getAttribute(): Attribute
@@ -148,6 +150,9 @@ enum InvoiceAttribute: string implements HasAttribute
             self::Status => Attribute::make($this)
                 ->label('Payment status')
                 ->options(['pending' => 'Pending', 'paid' => 'Paid']),
+            self::Notes => Attribute::make($this)
+                ->label('Payment notes')
+                ->rules(['min:3']),
             self::Country => Attribute::make($this),
         };
     }
@@ -160,6 +165,7 @@ it('builds fields, columns, entries and filters from an attribute and overrides 
         'refund' => TextInput::fromAttribute(InvoiceAttribute::Total)->label('Refund amount')->rules(['max:100']),
         'plain' => TextInput::make('total'),
         'status' => Select::fromAttribute(InvoiceAttribute::Status),
+        'notes' => Textarea::fromAttribute(InvoiceAttribute::Notes)->maxLength(12),
     ];
     Panel::make('admin')->pages([Page::make('invoices')->content(array_map(
         static fn (string $form, Field $field): Form => Form::make($form)->schema([$field])->submitUsing(static fn (): null => null),

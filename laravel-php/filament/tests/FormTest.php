@@ -7,6 +7,7 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
@@ -301,6 +302,64 @@ it('reports an invalid `telRegex()` callback when resolving the phone rules', fu
     $field->validate();
 
     expect(fn () => $field->getRules(new Context(Request::create('/'))))->toThrow(LogicException::class, 'telRegex()');
+});
+
+it('renders and validates text fields using overridden length getters', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('profile')->schema([
+            new class('name') extends TextInput
+            {
+                public function getMinLength(Context $context): ?int
+                {
+                    return 2;
+                }
+            },
+            new class('bio') extends Textarea
+            {
+                public function getMaxLength(Context $context): ?int
+                {
+                    return 3;
+                }
+            },
+        ]),
+    ])])->register();
+
+    $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.0.props.minLength', 2)
+        ->assertJsonPath('props.page.schema.0.schema.1.props.maxLength', 3);
+
+    $request = ['component' => 'profile', 'method' => 'submit'];
+    $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'A', 'bio' => "A\nBC"]])
+        ->assertOk()->assertJsonStructure(['errors' => ['name', 'bio']]);
+    $this->postJson('/admin/settings', [...$request, 'state' => ['name' => 'Al', 'bio' => "A\nB"]])
+        ->assertOk()->assertJsonStructure(['submitted']);
+});
+
+it('isolates `length()` callback writes from `submitted()`', function (): void {
+    $saved = null;
+
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('post')->schema([
+            TextInput::make('status'),
+            Textarea::make('summary')
+                ->length(static function (Set $set): int {
+                    $set('status', 'published');
+
+                    return 3;
+                })
+                ->submitted(static fn (Get $get): bool => $get('status') === 'published'),
+        ])->submitUsing(static function (array $data) use (&$saved): void {
+            $saved = $data;
+        }),
+    ])])->register();
+
+    $request = ['component' => 'post', 'method' => 'submit'];
+    $this->postJson('/admin/settings', [...$request, 'state' => ['status' => 'draft', 'summary' => 'AB']])
+        ->assertOk()->assertJsonStructure(['errors' => ['summary']]);
+    $this->postJson('/admin/settings', [...$request, 'state' => ['status' => 'draft', 'summary' => "A\nB"]])
+        ->assertOk()->assertJsonStructure(['submitted']);
+
+    expect($saved)->toBe(['status' => 'draft']);
 });
 
 it('cleans defaults and hook writes once before validation without replacing the raw field value', function (): void {
