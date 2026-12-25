@@ -200,6 +200,7 @@ type invoiceAttribute string
 const (
 	invoiceTotal   invoiceAttribute = "total"
 	invoiceStatus  invoiceAttribute = "status"
+	invoiceNotes   invoiceAttribute = "notes"
 	invoiceCountry invoiceAttribute = "country"
 )
 
@@ -216,6 +217,9 @@ func (a invoiceAttribute) Attribute() *filament.Attribute {
 	case invoiceStatus:
 		return attribute.Label("Payment status").
 			Options([][2]string{{"pending", "Pending"}, {"paid", "Paid"}})
+	case invoiceNotes:
+		return attribute.Label("Payment notes").
+			Rules([]validation.Rule{rule.Min(3)})
 	}
 
 	return attribute
@@ -241,6 +245,7 @@ func TestComponentsBuiltFromAnAttributeCopyItsSettingsUntilTheComponentOverrides
 		{"refund", "total", forms.NewTextInputFromAttribute(invoiceTotal).Label("Refund amount").Rules([]validation.Rule{atMost(100)})},
 		{"plain", "total", forms.NewTextInput("total")},
 		{"status", "status", forms.NewSelectFromAttribute(invoiceStatus)},
+		{"notes", "notes", forms.NewTextareaFromAttribute(invoiceNotes).MaxLength(12)},
 	}
 	columns := []*tables.TextColumn{
 		tables.NewTextColumnFromAttribute(invoiceTotal),

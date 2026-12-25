@@ -4,7 +4,7 @@ The [presence cases](presence.json) use two signed-in sessions on one page. Ada 
 
 The [record attributes](attributes.json) describe an order independently of any resource. Each host lists the fields in declaration order and checks their settings, accumulated rule count, inferred nullability and enum choices.
 
-The [attribute component cases](attribute-components.json) build fields, table columns, an infolist entry and filters from an invoice's total, status and country. Each host checks the case each component keeps, its label, whether columns sort and which options filters permit. Fields are submitted over HTTP: an override replaces the label, component rules add to the attribute's rules, and a rule group applies only when its condition holds.
+The [attribute component cases](attribute-components.json) build fields, table columns, an infolist entry and filters from an invoice's total, status, notes and country. Each host checks the case each component keeps, its label, whether columns sort and which options filters permit. Fields are submitted over HTTP: an override replaces the label, component rules add to the attribute's rules, and a rule group applies only when its condition holds.
 
 The [tenancy cases](tenancy.json) use a member of North and South visiting a tenant panel by slug. Three resources for the same project model show owned projects, sponsored projects and a shared catalogue. Each host checks membership, list keys, totals and individual lookups over HTTP. A query from the page context returns the owned projects regardless of the other resources' settings.
 

@@ -38,6 +38,12 @@ func NewTextarea(name string) *Textarea {
 	return field
 }
 
+// NewTextareaFromAttribute returns a textarea named after the case, with its
+// attribute's label and rules.
+func NewTextareaFromAttribute(attributeCase filament.HasAttribute) *Textarea {
+	return filament.FromAttribute(attributeCase, NewTextarea)
+}
+
 // Default sets the text the field starts with when the form has none.
 func (t *Textarea) Default[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](value V) *Textarea {
 	t.value = filament.NewProp[string](value)

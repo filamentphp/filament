@@ -2,8 +2,8 @@ use serde_json::Value;
 
 use super::text_input::{TextLengths, positive};
 use super::{BoxFuture, Field, FieldBase, FieldName, ResolvedField, to_text};
-use crate::Context;
 use crate::props::{Prop, Props, non_empty};
+use crate::{Attributes, Context};
 
 /// A multiline text field.
 #[derive(Clone, Debug)]
@@ -38,6 +38,14 @@ impl Textarea {
             autosize: Prop::fixed(false),
             grammarly_disabled: Prop::fixed(false),
         }
+    }
+
+    /// Creates a textarea for the form value that `case` describes, with the attribute's label
+    /// and rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     /// Sets the text the field starts with when the form has none.
