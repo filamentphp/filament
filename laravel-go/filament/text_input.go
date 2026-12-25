@@ -691,11 +691,11 @@ func (t *TextInput) jsonSchema(required bool) map[string]any {
 	case InputTypeURL:
 		schema["format"] = "uri"
 	}
-	length := fixedLength(t.length)
+	length := fixedLength(t.lengths.Exact)
 	if required {
-		schema["minLength"] = cmp.Or(length, fixedLength(t.minLength), 1)
+		schema["minLength"] = cmp.Or(length, fixedLength(t.lengths.Min), 1)
 	}
-	if maxLength := cmp.Or(length, fixedLength(t.maxLength)); maxLength > 0 {
+	if maxLength := cmp.Or(length, fixedLength(t.lengths.Max)); maxLength > 0 {
 		schema["maxLength"] = maxLength
 	}
 
