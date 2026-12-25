@@ -2171,7 +2171,7 @@ describe('relationships', function (): void {
 
         $schema
             ->saveRelationships();
-    })->throws(Exception::class, 'The relationship [missing] does not exist on the model [Filament\Tests\Fixtures\Models\Post].');
+    })->throws(Exception::class, 'The relationship [missing] does not exist on the model [' . Post::class . '].');
 });
 
 describe('nested singular relationships', function (): void {
