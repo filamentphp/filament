@@ -137,9 +137,9 @@ class Action extends ViewComponent implements Arrayable
 
     protected ?ActionStatus $status = null;
 
-    protected ?Action $parentAction = null;
+    protected ?self $parentAction = null;
 
-    protected ?Action $mountedParentAction = null;
+    protected ?self $mountedParentAction = null;
 
     /**
      * The render pass during which table actions may cache their visibility and authorization, or `null` outside of one.
