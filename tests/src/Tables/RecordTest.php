@@ -622,8 +622,8 @@ describe('reordering', function (): void {
         $component->call('moveTableRecord', (string) $shownKeys[0], 'down');
 
         $expectedKeys = $posts->map->getKey()->all();
-        $firstIndex = array_search($shownKeys[0], $expectedKeys);
-        $secondIndex = array_search($shownKeys[1], $expectedKeys);
+        $firstIndex = array_search($shownKeys[0], $expectedKeys, true);
+        $secondIndex = array_search($shownKeys[1], $expectedKeys, true);
         [$expectedKeys[$firstIndex], $expectedKeys[$secondIndex]] = [$expectedKeys[$secondIndex], $expectedKeys[$firstIndex]];
 
         expect(Post::query()->orderBy('sort', $direction)->pluck('id')->all())->toBe($expectedKeys)

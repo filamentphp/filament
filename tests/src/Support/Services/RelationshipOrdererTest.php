@@ -193,7 +193,7 @@ describe('relationship-defined joins', function (): void {
         expect(array_values(array_diff($orderedIds, [$users[2]->getKey()])))->toBe($direction === 'asc'
             ? [$users[1]->getKey(), $users[0]->getKey()]
             : [$users[0]->getKey(), $users[1]->getKey()]);
-        expect(array_search($users[2]->getKey(), $orderedIds))->toBeIn([0, 2]);
+        expect(array_search($users[2]->getKey(), $orderedIds, true))->toBeIn([0, 2]);
     })->with(['joinedProfile', 'joinedSubqueryProfile', 'latestJoinedProfile'])->with(['column', 'group'])->with(['asc', 'desc']);
 
     it('preserves explicit joins alongside recreated through joins at intermediate hops', function (string $relationship): void {
@@ -211,7 +211,7 @@ describe('relationship-defined joins', function (): void {
         $orderedIds = $query->get()->modelKeys();
 
         expect(array_values(array_diff($orderedIds, [$posts[2]->getKey()])))->toBe([$posts[1]->getKey(), $posts[0]->getKey()]);
-        expect(array_search($posts[2]->getKey(), $orderedIds))->toBeIn([0, 2]);
+        expect(array_search($posts[2]->getKey(), $orderedIds, true))->toBeIn([0, 2]);
 
         $query = RelationshipOrdererPost::query()->whereKey($posts[2]);
         expect($query->selectSub($this->orderer->buildSubquery($query, "{$relationship}.company", 'name'), 'related_value')
@@ -314,7 +314,7 @@ describe('intermediate relationship scopes', function (): void {
             ? [$users[2]->getKey(), $users[0]->getKey()]
             : [$users[0]->getKey(), $users[2]->getKey()]);
         // Null placement differs across database drivers.
-        expect(array_search($users[1]->getKey(), $orderedIds))->toBeIn([0, 2]);
+        expect(array_search($users[1]->getKey(), $orderedIds, true))->toBeIn([0, 2]);
     })->with(['column', 'group'])->with(['asc', 'desc']);
 });
 
