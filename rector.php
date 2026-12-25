@@ -53,6 +53,7 @@ return RectorConfig::configure()
         typeDeclarationDocblocks: true,
         privatization: true,
         rectorPreset: true,
+        phpunitCodeQuality: true,
     )
     ->withRules([
         ScopePestTestHelpersRector::class,
