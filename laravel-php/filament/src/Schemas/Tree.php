@@ -124,6 +124,7 @@ class Tree
         }
 
         $container = $entryFields === null ? '' : $context->getContainer();
+        $this->collectFields($schema, $context, $container);
         $this->resolve($schema->getComponents(), $schema->scopeContext($context->at($state, $container), $root, $container), $state, $root, $container, [], '');
 
         // A suffix action can depend on an option expression over a later field.
@@ -243,6 +244,15 @@ class Tree
 
             if ($component instanceof Field) {
                 $this->byPath[$path][] = $entry;
+
+                // Different types of field can share a path, where callbacks read the stored items.
+                if ($context->collectionFields !== null) {
+                    if ($component->getItemSchema() !== null && $component::class === $this->byPath[$path][0]->component::class) {
+                        $context->collectionFields[$path] = $component;
+                    } else {
+                        unset($context->collectionFields[$path]);
+                    }
+                }
             }
 
             if ($component instanceof Form) {
@@ -265,7 +275,7 @@ class Tree
             }
 
             if ($component instanceof Field && $component->getItemSchema() !== null) {
-                $items = Items::normalize($state, $path);
+                $items = Items::normalize($state, $path, $component);
 
                 if (! isset($this->maxItemsForProcessingByPath[$path])) {
                     $this->itemCount += count($items);
@@ -339,7 +349,33 @@ class Tree
             $this->resolve($component->getSlots(), $childContext, $state, $entry->key, $path, $ancestors, $entry->location . '/slots');
         }
 
+        $this->collectFields($children, $childContext, $path);
         $this->resolve($children->getComponents(), $childContext, $state, $entry->key, $path, $ancestors, $entry->location);
+    }
+
+    /** Lets a schema or visibility callback read a collection that comes after it. */
+    private function collectFields(Schema $schema, Context $context, string $container): void
+    {
+        $fields = $context->collectionFields;
+
+        if ($fields === null) {
+            return;
+        }
+
+        foreach ($schema->getComponents() as $component) {
+            // A nested form has its own state.
+            if ($component instanceof Form) {
+                continue;
+            }
+
+            $path = trim($container . '.' . ($component instanceof Field ? $component->getName() : $component->getStatePath()), '.');
+
+            if (! $component instanceof Field) {
+                $this->collectFields($component->getSchema(), $context, $path);
+            } elseif (! isset($this->byPath[$path]) && ! isset($fields[$path]) && $component->getItemSchema() !== null) {
+                $fields[$path] = $component;
+            }
+        }
     }
 
     /** @return list<ResolvedComponent> */

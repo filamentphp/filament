@@ -1,0 +1,162 @@
+{
+    "description": "Every row that repeats a key gets an error on its key input. Keys compare as exact text, so 1 and 01 differ. A value needs a key, even when the value is 0 or false, and a key of only spaces, including Unicode ones, counts as blank. Values can't be nested. Inside a repeater, keys only need to be unique within their own field, and an error a handler returns for a submitted key shows on that row's value, even when the field's own submit callback reorders the map. A field that submits a list maps the errors by position, and a blank row doesn't shift them.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "defaults",
+                    "method": "submit",
+                    "state": {
+                        "meta": [
+                            "a",
+                            "b",
+                            "c",
+                            "d",
+                            "e",
+                            "f",
+                            "g",
+                            "h",
+                            "i",
+                            "j",
+                            "k"
+                        ],
+                        "meta.a.key": "x",
+                        "meta.a.value": "1",
+                        "meta.b.key": "1",
+                        "meta.b.value": "1",
+                        "meta.c.key": "x",
+                        "meta.c.value": "2",
+                        "meta.d.key": "01",
+                        "meta.d.value": "3",
+                        "meta.e.key": "",
+                        "meta.e.value": "v",
+                        "meta.f.key": "n",
+                        "meta.f.value": {
+                            "deep": 1
+                        },
+                        "meta.g.key": " ",
+                        "meta.g.value": 0,
+                        "meta.h.key": "",
+                        "meta.h.value": false,
+                        "meta.i.key": " ",
+                        "meta.i.value": null,
+                        "meta.j.key": " ",
+                        "meta.j.value": "v",
+                        "meta.k.key": "​",
+                        "meta.k.value": 1
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "meta.a.key": "The key field has a duplicate value.",
+                        "meta.c.key": "The key field has a duplicate value.",
+                        "meta.e.key": "The key field is required.",
+                        "meta.f.value": "The value field must be text, a number, true or false.",
+                        "meta.g.key": "The key field is required.",
+                        "meta.h.key": "The key field is required.",
+                        "meta.j.key": "The key field is required."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "products",
+                    "method": "submit",
+                    "state": {
+                        "products": ["p", "q"],
+                        "products.p.meta": ["x", "y"],
+                        "products.p.meta.x.key": "a",
+                        "products.p.meta.x.value": "1",
+                        "products.p.meta.y.key": "b",
+                        "products.p.meta.y.value": "2",
+                        "products.q.meta": ["x", "y"],
+                        "products.q.meta.x.key": "a",
+                        "products.q.meta.x.value": "1",
+                        "products.q.meta.y.key": "a",
+                        "products.q.meta.y.value": "2"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "products.q.meta.x.key": "The key field has a duplicate value.",
+                        "products.q.meta.y.key": "The key field has a duplicate value."
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "rejected",
+                    "method": "submit",
+                    "state": {
+                        "products": ["p"],
+                        "products.p.meta": ["x", "y", "z"],
+                        "products.p.meta.x.key": "",
+                        "products.p.meta.x.value": "",
+                        "products.p.meta.y.key": "og.title",
+                        "products.p.meta.y.value": "A",
+                        "products.p.meta.z.key": "b",
+                        "products.p.meta.z.value": "B"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "products.p.meta.y.value": "Too long.",
+                        "products.p.meta.z.value": "Reserved."
+                    },
+                    "formErrors": ["Unknown key."]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "rejected-list",
+                    "method": "submit",
+                    "state": {
+                        "meta": ["x", "y", "z"],
+                        "meta.x.key": "",
+                        "meta.x.value": "",
+                        "meta.y.key": "a",
+                        "meta.y.value": "A",
+                        "meta.z.key": "b",
+                        "meta.z.value": "B"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": {
+                        "meta.z.key": "Reserved."
+                    },
+                    "formErrors": ["Unknown row."]
+                }
+            }
+        }
+    ]
+}

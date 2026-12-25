@@ -18,13 +18,15 @@ type memo struct {
 	formTargets *tree
 	fills       map[string]*FormState
 	// filling loads each form's filled values, which uploads trust.
-	filling  map[string]func() (*FormState, error)
-	trees    map[string]*tree
-	subjects map[string]resolvedSubject
-	request  *web.Request
-	method   *methodRequest
-	panel    *Panel
-	page     *Page
+	filling map[string]func() (*FormState, error)
+	trees   map[string]*tree
+	// collections holds the fields with items of each form by state path.
+	collections map[string]map[string]Field
+	subjects    map[string]resolvedSubject
+	request     *web.Request
+	method      *methodRequest
+	panel       *Panel
+	page        *Page
 	// remembered holds what fields.Remember loaded, with the form values it
 	// loaded them for.
 	remembered map[any]rememberedValue
@@ -44,7 +46,7 @@ func withMemo(ctx context.Context) context.Context {
 	request, _ := ctx.(*web.Request)
 
 	return context.WithValue(ctx, memoKey{}, &memo{
-		fills: map[string]*FormState{}, filling: map[string]func() (*FormState, error){}, trees: map[string]*tree{}, subjects: map[string]resolvedSubject{},
+		fills: map[string]*FormState{}, filling: map[string]func() (*FormState, error){}, trees: map[string]*tree{}, collections: map[string]map[string]Field{}, subjects: map[string]resolvedSubject{},
 		remembered: map[any]rememberedValue{},
 		request:    request,
 	})
@@ -76,6 +78,19 @@ func (m *memo) keepTree(form string, resolved *tree) {
 	if m != nil {
 		m.trees[form] = resolved
 	}
+}
+
+// collectionsOf returns the fields with items of the form whose absolute key
+// is form, by state path, which resolving the form's components fills in.
+func (m *memo) collectionsOf(form string) map[string]Field {
+	if m == nil {
+		return map[string]Field{}
+	}
+	if m.collections[form] == nil {
+		m.collections[form] = map[string]Field{}
+	}
+
+	return m.collections[form]
 }
 
 // fill returns the filled values of the form whose absolute key is form,

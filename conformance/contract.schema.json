@@ -2741,6 +2741,146 @@
                         "props"
                     ],
                     "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "key-value"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/KeyValueFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "key-value-input"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/KeyValueInputFieldProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
                 }
             ],
             "description": "One component of a schema: its `type`, which selects the React component that renders it, that component's `props`, and any child components.",
@@ -7340,6 +7480,295 @@
             ],
             "description": "The `props` of a `repeater-item` component: its key in its repeater, and whether the user can delete it, allowed when left out, whether the user can clone it, which follows the repeater's `cloneable` when left out, and its label. Copies start without record selectors."
         },
+        "KeyValueFieldProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "keyLabel": {
+                    "type": "string",
+                    "description": "The columns' headings, which also name each row's inputs."
+                },
+                "valueLabel": {
+                    "type": "string"
+                },
+                "addActionLabel": {
+                    "type": "string"
+                },
+                "deleteActionLabel": {
+                    "type": "string"
+                },
+                "reorderActionLabel": {
+                    "type": "string"
+                },
+                "addable": {
+                    "type": "boolean",
+                    "description": "Whether the user can add rows."
+                },
+                "reorderable": {
+                    "type": "boolean",
+                    "description": "Whether the user can reorder the rows."
+                }
+            },
+            "required": [
+                "addActionLabel",
+                "addable",
+                "deleteActionLabel",
+                "disabled",
+                "helperText",
+                "keyLabel",
+                "label",
+                "live",
+                "name",
+                "reorderActionLabel",
+                "reorderable",
+                "required",
+                "valueLabel"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `key-value` component, which edits named values in a table. As with a repeater, its value is its row keys in order, its `schema` holds a `repeater-item` for each row, and `add`, `delete` and `reorder` change the rows. Each row holds a `text-input` at `key` and a `key-value-input` at `value`."
+        },
+        "KeyValueInputFieldProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "placeholder": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "readOnly": {
+                    "type": "boolean",
+                    "description": "Whether the user can focus and copy the value but not change it. It's still submitted."
+                }
+            },
+            "required": [
+                "disabled",
+                "helperText",
+                "label",
+                "live",
+                "name",
+                "placeholder",
+                "readOnly",
+                "required"
+            ],
+            "additionalProperties": false,
+            "description": "The `props` of a `key-value-input` component, the value of one `key-value` row. An untouched number, boolean or `null` keeps its type, and typing replaces it with text."
+        },
         "CustomSchemaComponent": {
             "type": "object",
             "properties": {
@@ -7381,7 +7810,9 @@
                             "select",
                             "collection-item",
                             "repeater",
-                            "repeater-item"
+                            "repeater-item",
+                            "key-value",
+                            "key-value-input"
                         ]
                     }
                 },
@@ -8004,6 +8435,12 @@
                 },
                 "repeater-item": {
                     "$ref": "#/definitions/RepeaterItemProps"
+                },
+                "key-value": {
+                    "$ref": "#/definitions/KeyValueFieldProps"
+                },
+                "key-value-input": {
+                    "$ref": "#/definitions/KeyValueInputFieldProps"
                 }
             },
             "required": [
@@ -8041,7 +8478,9 @@
                 "select",
                 "collection-item",
                 "repeater",
-                "repeater-item"
+                "repeater-item",
+                "key-value",
+                "key-value-input"
             ],
             "additionalProperties": false,
             "description": "Each built-in schema component `type` that Filament backends send, and the `props` of the React component that renders it. Custom components register their own with `registerComponents()`."

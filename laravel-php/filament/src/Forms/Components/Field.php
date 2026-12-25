@@ -121,6 +121,47 @@ abstract class Field extends Component implements RendersDisabledState
         return null;
     }
 
+    /**
+     * The items for a filled value, after `fillUsing()`, or for a map or list a callback set with an entry that isn't an
+     * item, for a field with an item schema. Override it when the field's stored value has another shape.
+     */
+    public function getFilledItems(mixed $value): mixed
+    {
+        return $value;
+    }
+
+    /**
+     * The value callbacks read for a field with an item schema, such as through `$get()` and `$state`. It receives the
+     * items by their keys, or what a callback just set.
+     */
+    public function getCallbackState(mixed $value): mixed
+    {
+        return $value;
+    }
+
+    /**
+     * The names of the two fields each item holds, its key and its value, for a field with an item schema that submits a
+     * map, such as a key-value field, or `null` for a list. The form leaves out items without a key, the last item with a
+     * key wins, and a handler's error for a key belongs to that item's value.
+     *
+     * @return array{string, string} | null
+     */
+    public function getMapItem(): ?array
+    {
+        return null;
+    }
+
+    /**
+     * Whether one item belongs in the submitted value, for a field with an item schema. `$item` holds the values its fields
+     * submit. The form leaves out the others and still maps a handler's errors to the right items.
+     *
+     * @param  array<array-key, mixed>  $item
+     */
+    public function shouldSubmitItem(array $item): bool
+    {
+        return true;
+    }
+
     public function getItemIdentity(): ?string
     {
         return ($this->getRelationship() !== null && $this->getItemSchema() !== null) ? '_record' : null;
@@ -409,6 +450,7 @@ abstract class Field extends Component implements RendersDisabledState
     public function fillValue(Context $context, mixed $value): mixed
     {
         $value = $this->fillUsing === null ? $value : $this->evaluate($this->fillUsing, $context, ['state' => $value, 'rawState' => $value]);
+        $value = $this->getFilledItems($value);
 
         if (($name = $this->getSimpleItem()) !== null) {
             $value = $value instanceof stdClass ? (array) $value : $value;

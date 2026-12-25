@@ -2,6 +2,7 @@ package filament
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -263,6 +264,7 @@ func (f *formSettings) checkHandlers() error {
 
 func (f *formSettings) bound(ctx context.Context, key string) (*Context, error) {
 	here := rootPersistenceContext(newContext(ctx, nil))
+	here.collections = memoOf(ctx).collectionsOf(key)
 	if f.persistence != nil {
 		if err := f.checkHandlers(); err != nil {
 			return nil, err
@@ -837,7 +839,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		}
 		if entry.itemSchema() != nil {
 			// Even a numeric item key isn't a position in an omitted list.
-			paths[entry.path] = nil
+			paths[entry.path] = submittedItems{}
 		}
 
 		// A field's slots and items cannot opt back into a skipped subtree.
@@ -1056,11 +1058,19 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		}
 	}
 
-	// Repeaters inside others become lists first, while the outer ones'
-	// items still have their keys.
+	// Collections inside others become lists or maps first, while the outer
+	// ones' items still have their keys.
 	for _, index := range slices.Backward(repeaters) {
 		entry := &resolved.entries[index]
-		items, _ := values.Get(entry.path).(Items)
+		held, _ := values.Get(entry.path).(Items)
+		items := make(Items, 0, len(held))
+		for _, item := range held {
+			if !slices.ContainsFunc(resolved.fieldsAt(entry.path), func(owner int) bool {
+				return persisted[owner] && !resolved.entries[owner].field.ShouldSubmitItem(item.Values)
+			}) {
+				items = append(items, item)
+			}
+		}
 
 		// A simple repeater's items each become the value of the one field
 		// they hold.
@@ -1076,6 +1086,11 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		}
 
 		var submittedValue any = list
+		var named map[string]string
+		if keyName, valueName := entry.field.MapItem(); keyName != "" {
+			submittedValue, named = mapItems(items, keyName, valueName)
+		}
+		untransformed := submittedValue
 		for _, owner := range slices.Backward(transforms[entry.path]) {
 			// A callback can reorder the list in place.
 			here := resolved.contextFor(ctx, owner, state)
@@ -1083,8 +1098,8 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			if err != nil {
 				return nil, err
 			}
-			if !reflect.DeepEqual(list, submittedValue) {
-				items = nil
+			if !reflect.DeepEqual(untransformed, submittedValue) {
+				items, named = nil, nil
 			}
 		}
 		if edit := editing(ctx); edit != nil && entry.field.relationship != nil && edit.changedChildren[resolved.editPath(index, state)] != "" {
@@ -1099,7 +1114,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 				keys[position] = join(keys[position], simple)
 			}
 		}
-		paths[entry.path] = keys
+		paths[entry.path] = submittedItems{keys: keys, named: named}
 		values.Set(entry.path, submittedValue)
 	}
 
@@ -1112,6 +1127,8 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	var result any
 	writing := newContext(ctx, values).writing()
 	writing.where.tree = resolved
+	// The values already have their submitted shape.
+	writing.collections = nil
 	if f.createAction != nil {
 		err = f.submitCreate(writing, state, declared, request, response)
 		if response != nil {
@@ -1188,9 +1205,40 @@ type itemScope struct {
 	validate bool
 }
 
-// Each submitted list maps positions to item keys, including the field name
-// a simple repeater drops. Nested lists are keyed by their browser paths.
-type submittedLists map[string][]string
+// submittedLists holds the submitted items of each collection, by its browser
+// path.
+type submittedLists map[string]submittedItems
+
+// submittedItems finds the browser path of a submitted value inside its
+// collection.
+type submittedItems struct {
+	// keys are the item keys of a list by position, including the field name
+	// a simple repeater drops.
+	keys []string
+	// named are the paths of the values of a map by key, or nil for a list.
+	named map[string]string
+}
+
+// mapItems returns the values of items by their keys, and the path of each
+// value inside the collection. An unvalidated key can hold anything.
+func mapItems(items Items, keyName, valueName string) (map[string]any, map[string]string) {
+	values, paths := map[string]any{}, map[string]string{}
+	for _, item := range items {
+		var key string
+		switch value, _ := getPath(item.Values, keyName); value := value.(type) {
+		case string:
+			key = value
+		case json.Number:
+			key = value.String()
+		}
+		if key != "" {
+			values[key], _ = getPath(item.Values, valueName)
+			paths[key] = join(item.Key, valueName)
+		}
+	}
+
+	return values, paths
+}
 
 func (s *submissionErrors) inputError(key string) error {
 	var invalid validation.Errors
@@ -1238,8 +1286,16 @@ func (s submittedLists) validationErrors(err error) *submissionErrors {
 
 func (s submittedLists) field(path string) (string, bool) {
 	var field string
-	for segment := range strings.SplitSeq(path, ".") {
-		if keys, list := s[field]; list {
+	segments := strings.Split(path, ".")
+	for index, segment := range segments {
+		if items, collection := s[field]; collection {
+			if items.named != nil {
+				// The rest of the path is one key, which can contain dots.
+				value, found := items.named[strings.Join(segments[index:], ".")]
+
+				return join(field, value), found
+			}
+			keys := items.keys
 			position, err := strconv.Atoi(segment)
 			if err != nil || position < 0 || position >= len(keys) || strconv.Itoa(position) != segment {
 				return "", false
@@ -1737,7 +1793,11 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 			return value, ok, nil
 		}
 
-		if items, keyed := setItems(value); keyed {
+		items, keyed, err := setItems(field, value)
+		if err != nil {
+			return nil, false, err
+		}
+		if keyed {
 			after.Set(path, items)
 			value = items
 		}
@@ -1753,7 +1813,7 @@ func (f *formSettings) stateAfterChanges(ctx context.Context, key string, input 
 			return partialItems(after.itemEdits(path, identity, written)), false, nil
 		}
 
-		items := field.itemSkeleton(value)
+		items = field.itemSkeleton(value)
 		if canReplay && field.relationship != nil && len(items) > 0 {
 			previous, present := getPath(before.values, path)
 			rows, _ := previous.(Items)

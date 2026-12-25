@@ -6,6 +6,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
@@ -636,6 +637,28 @@ it('compares numeric input after a browser round trip', function (): void {
     $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'title' => 'Mine']])
         ->assertOk()->assertJsonStructure(['submitted']);
     expect($post->fresh()->subtitle)->toBe('12.00')->and($post->fresh()->title)->toBe('Mine');
+});
+
+it('saves a key-value field as a map in row order and keeps concurrent changes to untouched rows', function (): void {
+    $post = PersistedPost::create(['title' => 'Original', 'notes' => ['size' => 'L', 'og.count' => 5]]);
+    registerPersistenceForm(Form::make('form')->subject(static fn (): PersistedPost => $post->fresh())->persistence(postMapping())->schema([
+        TextInput::make('title'), KeyValue::make('notes'),
+    ]));
+    $form = loadPersistenceForm();
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'notes.0.value' => 'XL']])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->notes)->toBe(['size' => 'XL', 'og.count' => 5]);
+
+    $form = loadPersistenceForm();
+    $saved = ['size' => 'S'];
+    $post->fresh()->update(['notes' => $saved]);
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'title' => 'Mine']])
+        ->assertOk()->assertJsonStructure(['submitted']);
+    expect($post->fresh()->notes)->toBe($saved)->and($post->fresh()->title)->toBe('Mine');
+
+    $this->postJson('/admin/persistence', [...persistenceEdit($form), 'state' => [...$form['state'], 'notes.0.value' => 'XXL']])
+        ->assertOk()->assertJsonStructure(['conflict'])->assertJsonMissingPath('submitted');
+    expect($post->fresh()->notes)->toBe($saved);
 });
 
 it('keeps a concurrently added item without round-tripping its filled value', function (): void {

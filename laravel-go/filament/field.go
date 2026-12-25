@@ -98,7 +98,7 @@ type Field interface {
 	// them from a list or a map, sends the browser the item keys in order at
 	// the field's state path and each item's values under
 	// `<state path>.<item key>`, renders an item node for each, and
-	// submits them as a list; BrowserState and SubmittedState aren't
+	// submits them as a list, or as a map with MapItem; BrowserState and SubmittedState aren't
 	// called. A callback resolves inside each item with its subject and
 	// current values, and is skipped during startup checks.
 	ItemSchema() *Prop[*Schema]
@@ -115,6 +115,27 @@ type Field interface {
 	// An enclosing schema callback can replace the field, so in that case
 	// Filament always renders it with the item.
 	ShouldRenderWithItem() bool
+	// FilledItems converts a value the form filled, after FillUsing and
+	// decoded with `json.Number` for numbers, or a map or list a callback
+	// set with an entry that isn't a map, to a list or map of items, for a field
+	// with an ItemSchema whose stored value has another shape. Unchanged by
+	// default.
+	FilledItems(value any) (any, error)
+	// CallbackState returns what [Context.Get] returns for a field with an
+	// ItemSchema, from its [Items] or what a callback just set. Unchanged by
+	// default.
+	CallbackState(value any) any
+	// MapItem returns the names of the two fields each item holds, its key
+	// and its value, for a field with an ItemSchema that submits a map, such
+	// as a key-value field, or "" twice for a list, as by default. The form
+	// leaves out items without a key, the last item with a key wins, and a
+	// handler's error for a key belongs to that item's value.
+	MapItem() (key, value string)
+	// ShouldSubmitItem reports whether an item belongs in the submitted
+	// value, for a field with an ItemSchema. item holds the values its fields
+	// submit. The form leaves out the others and still maps a handler's
+	// errors to the right items. True by default.
+	ShouldSubmitItem(item map[string]any) bool
 	// ItemProps returns the props of one item's node besides
 	// its `item` key, for a field with an ItemSchema, as a map whose [Prop]
 	// values the browser follows as Props' do. ctx is inside the item, so
@@ -881,6 +902,18 @@ func (f *FieldBase[Self]) ItemType() string { return "collection-item" }
 // ShouldRenderWithItem allows partial renders of individual items by default.
 func (f *FieldBase[Self]) ShouldRenderWithItem() bool { return false }
 
+// FilledItems returns value unchanged, as fields do by default.
+func (f *FieldBase[Self]) FilledItems(value any) (any, error) { return value, nil }
+
+// CallbackState returns value unchanged, as fields do by default.
+func (f *FieldBase[Self]) CallbackState(value any) any { return value }
+
+// MapItem returns no names, as fields submit a list of their items by default.
+func (f *FieldBase[Self]) MapItem() (key, value string) { return "", "" }
+
+// ShouldSubmitItem submits every item by default.
+func (f *FieldBase[Self]) ShouldSubmitItem(map[string]any) bool { return true }
+
 // ItemProps returns no props for a field's items, as fields do by default.
 func (f *FieldBase[Self]) ItemProps(*Context) (map[string]any, error) { return nil, nil }
 
@@ -1216,6 +1249,10 @@ func (f *formField) fillValue(ctx context.Context, state *FormState, value any) 
 
 	if f.ItemSchema() != nil {
 		if _, isItems := value.(Items); !isItems {
+			value, err = f.FilledItems(value)
+			if err != nil {
+				return nil, err
+			}
 			value = keyedItems(value, f.SimpleItem())
 		}
 	}

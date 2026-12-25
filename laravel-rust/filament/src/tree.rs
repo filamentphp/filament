@@ -22,7 +22,7 @@ use crate::context::{BrowserPaths, ItemScope, ItemSelector, ParentRepeater, Pers
 use crate::forms::get_path;
 use crate::forms::{
     AfterStateUpdated, Field, Form, FormState, RESOLVE_LIMIT, ResolvedField, disabled_component,
-    item_keys, join, keyed_items,
+    item_keys, join, written_items,
 };
 use crate::infolists::EntryScope;
 use crate::props::{Prop, Props, attributes};
@@ -1868,6 +1868,17 @@ impl<'a> Children<'a> {
         ))
     }
 
+    fn expect_collections(&self, container: &[String], mode: Mode<'_>) {
+        if let Mode::Live { context, .. } = mode
+            && let Some(form) = &context.converts_for
+        {
+            let components = &self.body.components;
+            context
+                .memo()
+                .expect_collections(form, components, container);
+        }
+    }
+
     async fn subjects(
         &self,
         entries: &mut [Entry],
@@ -2029,6 +2040,9 @@ pub(crate) async fn resolve<'a>(
 
     let (paths, hidden_by_closure) = match mode {
         Mode::Live { context, state, .. } => {
+            if let Some(form) = &context.converts_for {
+                context.memo().keep_collections(form, &entries, &by_path);
+            }
             browser_paths(&entries, &by_path, &items, context, state).await?
         }
         Mode::Static => Default::default(),
@@ -2170,12 +2184,12 @@ async fn settle(
 
 /// The item keys of the repeater at `path` in `values`. Items a callback set as a list or an
 /// object of their values get keys first, so their fields find their values.
-fn live_items(values: &FormState, path: &str) -> Vec<String> {
-    if let Some(items) = keyed_items(values.get(path)) {
+fn live_items(field: &dyn Field, values: &FormState, path: &str) -> laravel::Result<Vec<String>> {
+    if let Some(items) = written_items(field, values.get(path))? {
         values.set(path, items);
     }
 
-    item_keys(&values.get(path)).collect()
+    Ok(item_keys(&values.get(path)).collect())
 }
 
 /// `levels` and then `level`.
@@ -2206,6 +2220,7 @@ fn push(entries: &mut Vec<Entry>, mut entry: Entry) -> usize {
                         path: entries[field].path.clone().unwrap_or_default(),
                         item_key: item_key.clone(),
                         item_index: *item_index,
+                        outer: entries[field].parent_repeater.clone(),
                     })
                 })
             }
@@ -2228,6 +2243,7 @@ fn walk<'f>(
 ) -> WalkFuture<'f> {
     Box::pin(async move {
         children.bind_lazy_schema(entries, parent)?;
+        children.expect_collections(state, mode);
         let (inherited, body) = children
             .subjects(entries, parent, keys, state, mode)
             .await?;
@@ -2734,7 +2750,7 @@ async fn walk_items(
     let location = entries[index].location.clone();
     let items: Vec<String> = match mode {
         Mode::Static => vec!["*".to_owned()],
-        Mode::Live { state, .. } => live_items(state, &path.join(".")),
+        Mode::Live { state, .. } => live_items(field, state, &path.join("."))?,
     };
     // An opt-in needs the same protected fields during fill, updates and submission.
     let hidden = dynamic
@@ -2842,6 +2858,8 @@ pub(crate) struct Memo {
     fills: Mutex<HashMap<String, Arc<Map<String, Value>>>>,
     trees: Mutex<HashMap<String, Arc<Tree>>>,
     remembered: Mutex<HashMap<RememberKey, Remembered>>,
+    /// The fields with items of each form, by state path, which convert what callbacks read.
+    collections: Mutex<HashMap<String, HashMap<String, Component>>>,
 }
 
 impl Memo {
@@ -2892,6 +2910,91 @@ impl Memo {
         lock(&self.remembered).insert(key, (values, Arc::new(value.clone())));
 
         Ok(value)
+    }
+
+    /// The value callbacks read for `value`, at the state path `path` of the form whose absolute
+    /// key is `form`.
+    pub(crate) fn callback_state(&self, form: &str, path: &str, value: Value) -> Value {
+        let component = self.collection(form, path);
+
+        match component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Field(field)) => field.callback_state(value),
+            _ => value,
+        }
+    }
+
+    /// The value to store for `value`, which a callback sets at the state path `path` of the form
+    /// whose absolute key is `form`. A list of text would otherwise be read as item keys.
+    pub(crate) fn written_state(&self, form: &str, path: &str, value: Value) -> Value {
+        let is_text_list = value
+            .as_array()
+            .is_some_and(|list| !list.is_empty() && list.iter().all(Value::is_string));
+        if !is_text_list {
+            return value;
+        }
+        let component = self.collection(form, path);
+
+        match component.as_ref().map(|component| &*component.0) {
+            Some(Inner::Field(field)) => field.filled_items(value.clone()).unwrap_or(value),
+            _ => value,
+        }
+    }
+
+    fn collection(&self, form: &str, path: &str) -> Option<Component> {
+        lock(&self.collections).get(form)?.get(path).cloned()
+    }
+
+    /// Lets a schema or visibility callback read a field with items that comes after it.
+    fn expect_collections(&self, form: &str, components: &[Component], container: &[String]) {
+        for component in components {
+            match &*component.0 {
+                Inner::Field(field) if field.item_schema().is_some() => {
+                    lock(&self.collections)
+                        .entry(form.to_owned())
+                        .or_default()
+                        .entry(with(container, field.name()).join("."))
+                        .or_insert_with(|| component.clone());
+                }
+                Inner::Node(node) => {
+                    if let Some(schema) = node.schema.value() {
+                        let path = node.nested_state_path().filter(|path| !path.is_empty());
+                        let container =
+                            path.map_or_else(|| container.to_vec(), |path| with(container, path));
+                        self.expect_collections(form, &schema.components, &container);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Different types of field can share a path, where callbacks read the stored items.
+    fn keep_collections(
+        &self,
+        form: &str,
+        entries: &[Entry],
+        by_path: &HashMap<String, Vec<usize>>,
+    ) {
+        let mut collections = lock(&self.collections);
+        let fields = collections.entry(form.to_owned()).or_default();
+
+        for (path, indexes) in by_path {
+            let kind = |index: usize| {
+                let field = entries[index].field()?;
+                field.item_schema().map(|_| field.base().kind.as_str())
+            };
+            let first = indexes[0];
+            let converts =
+                kind(first).is_some() && indexes.iter().all(|index| kind(*index) == kind(first));
+            match &entries[first].component {
+                Some(component) if converts => {
+                    fields.insert(path.clone(), component.clone());
+                }
+                _ => {
+                    fields.remove(path);
+                }
+            }
+        }
     }
 
     /// Forgets everything, once a submit succeeded.

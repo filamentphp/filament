@@ -301,7 +301,8 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// by default. The form then holds the value as items keyed in order, fills them from a
     /// list or an object, sends the browser the item keys in order at the field's state path
     /// and each item's values under `<state path>.<item key>`, renders a [`Field::item_kind`] node
-    /// for each item, and submits them as a list. [`Field::browser_state`] and
+    /// for each item, and submits them as a list, or as an object with [`Field::map_item`].
+    /// [`Field::browser_state`] and
     /// [`Field::submitted_state`] aren't called, and [`Field::default_state`] returns the items
     /// the field starts with, none by default.
     /// Return `Some` even for an empty schema to keep collection semantics. Its columns and gap
@@ -344,6 +345,40 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
     /// holding it under this name, and submits each item as its value.
     fn simple_item(&self) -> Option<&str> {
         None
+    }
+
+    /// The items for a value the form filled, after `fill_using()`, or for an object or a list a
+    /// callback set with an entry that isn't an object, for a field with [`Field::item_schema`]:
+    /// a list or an object of items. Unchanged by default. Override it when the field's stored
+    /// value has another shape.
+    ///
+    /// # Errors
+    ///
+    /// Return an error when the value doesn't fit the field.
+    fn filled_items(&self, value: Value) -> laravel::Result<Value> {
+        Ok(value)
+    }
+
+    /// The value [`Context::get`] returns for a field with [`Field::item_schema`], from an object
+    /// of its items by their keys, or from what a callback just set. Unchanged by default.
+    fn callback_state(&self, value: Value) -> Value {
+        value
+    }
+
+    /// The names of the two fields each item holds, its key and its value, for a field with
+    /// [`Field::item_schema`] that submits an object, such as a [`KeyValue`](super::KeyValue), or
+    /// `None` for a list, as by default. The form leaves out items without a key, the last item
+    /// with a key wins, and a handler's error for a key belongs to that item's value.
+    fn map_item(&self) -> Option<(&str, &str)> {
+        None
+    }
+
+    /// Whether one item belongs in the submitted value, for a field with [`Field::item_schema`].
+    /// `item` holds the values its fields submit. The form leaves out the others and still maps
+    /// a handler's errors to the right items. `true` by default.
+    fn should_submit_item(&self, item: &Value) -> bool {
+        let _ = item;
+        true
     }
 
     /// The props of one item's node besides its `item` key, for a field with

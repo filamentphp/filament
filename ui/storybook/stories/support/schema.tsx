@@ -537,6 +537,77 @@ export function repeater(
     return node
 }
 
+/** A key-value field in a form keyed `form`, with a row for each item key. */
+export function keyValue(
+    name: string,
+    label: string,
+    rows: string[],
+    {
+        props = {},
+        inputs = {},
+        deletable = true,
+    }: {
+        props?: Partial<Props<'key-value'>>
+        inputs?: Partial<
+            Pick<
+                Props<'key-value-input'>,
+                'disabled' | 'placeholder' | 'readOnly'
+            >
+        >
+        deletable?: boolean
+    } = {},
+): SchemaComponent {
+    const fieldProps: Props<'key-value'> = {
+        ...fieldDefaults,
+        name,
+        label,
+        keyLabel: 'Key',
+        valueLabel: 'Value',
+        addActionLabel: 'Add row',
+        deleteActionLabel: 'Delete row',
+        reorderActionLabel: 'Reorder row',
+        addable: true,
+        reorderable: false,
+        ...props,
+    }
+    const build = (keys: string[]) =>
+        component('key-value', fieldProps, {
+            key: `form.${name}`,
+            schema: keys.map((item) =>
+                component(
+                    'repeater-item',
+                    { item, ...(!deletable && { deletable }) },
+                    {
+                        key: `form.${name}.${item}`,
+                        schema: [
+                            textInput(
+                                `${name}.${item}.key`,
+                                fieldProps.keyLabel,
+                                inputs,
+                            ),
+                            component('key-value-input', {
+                                ...fieldDefaults,
+                                name: `${name}.${item}.value`,
+                                label: fieldProps.valueLabel,
+                                placeholder: null,
+                                readOnly: false,
+                                ...inputs,
+                            }),
+                        ],
+                    },
+                ),
+            ),
+        })
+    const node = build(rows)
+    repeaterTemplates.set(node, {
+        name,
+        template: build(['__fi__']),
+        state: { [`${name}.__fi__.key`]: '', [`${name}.__fi__.value`]: null },
+    })
+
+    return node
+}
+
 export function fieldset(
     label: string,
     schema: SchemaComponent[],

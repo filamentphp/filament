@@ -19,6 +19,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -920,6 +921,7 @@ class ConformanceFixture
             static::textEntriesPage(),
             static::repeatableEntriesPage(),
             static::keyValueEntriesPage(),
+            static::keyValuePage(),
             Page::make('form-settings')->content([
                 Form::make('draft')->key('shown')->extraAttributes(['class' => 'compact', 'data-step' => 'one'])->schema([TextInput::make('name')]),
                 Form::make('concealed')->hidden()->submitUsing(static fn (): null => null)->schema([TextInput::make('name')]),
@@ -1090,6 +1092,83 @@ class ConformanceFixture
                     RepeatableEntry::make('teams')->schema([TextEntry::make('/contacts.0.name')]),
                 ])),
         ]));
+    }
+
+    protected static function keyValuePage(): Page
+    {
+        return Page::make('key-value')->content([
+            static::recordingForm('defaults', [KeyValue::make('meta')]),
+            static::recordingForm('filled', [
+                KeyValue::make('map'),
+                KeyValue::make('rows')->required(),
+            ])->fillUsing(static fn (): array => [
+                'map' => ['count' => 5, 'active' => true, 'stock' => 0, 'sold' => false, 'note' => null],
+                'rows' => [['key' => 'b', 'value' => 'B'], ['key' => 'a', 'value' => 'A']],
+            ]),
+            static::recordingForm('custom', [
+                TextInput::make('mode'),
+                KeyValue::make('meta')
+                    ->keyLabel('Property')
+                    ->valueLabel(Expression::when(Expression::state('mode')->is('price'), then: 'Price', otherwise: ' '))
+                    ->keyPlaceholder('Name')
+                    ->valuePlaceholder(static fn (Context $context): string => 'Mode ' . $context->getString('mode'))
+                    ->addActionLabel('Add property')
+                    ->deleteActionLabel('Remove property')
+                    ->reorderActionLabel('Move property')
+                    ->reorderable()
+                    ->editableKeys(false)
+                    ->editableValues(Expression::state('mode')->isNot('locked')),
+            ])->fillUsing(static fn (): array => ['mode' => 'price', 'meta' => ['cost' => 5]]),
+            static::recordingForm('fixed', [KeyValue::make('meta')->addable(false)->deletable(false)])
+                ->fillUsing(static fn (): array => ['meta' => ['a' => 'A', 'b' => 'B']]),
+            static::recordingForm('products', [
+                Repeater::make('products')->defaultItems(0)->schema([KeyValue::make('meta')->reorderable()]),
+            ]),
+            Form::make('rejected')->schema([
+                Repeater::make('products')->defaultItems(0)->schema([
+                    KeyValue::make('meta')->submitUsing(static fn (array $state): array => array_reverse($state, preserve_keys: true)),
+                ]),
+            ])->submitUsing(static fn (): never => throw ValidationException::withMessages([
+                'products.0.meta.b' => 'Reserved.',
+                'products.0.meta.og.title' => 'Too long.',
+                'products.0.meta.1' => 'Unknown key.',
+            ])),
+            static::recordingForm('list', [KeyValue::make('meta')->submitAsList()]),
+            Form::make('rejected-list')->schema([KeyValue::make('meta')->submitAsList()])
+                ->submitUsing(static fn (): never => throw ValidationException::withMessages([
+                    'meta.1.key' => 'Reserved.',
+                    'meta.2.key' => 'Unknown row.',
+                ])),
+            static::recordingForm('nested', [
+                Repeater::make('products')->schema([
+                    TextInput::make('mode'),
+                    KeyValue::make('details.meta')
+                        ->valuePlaceholder(static fn (Context $context): string => 'Mode ' . $context->getString('mode'))
+                        ->editableValues(Expression::state('mode')->isNot('locked')),
+                ]),
+            ])->fillUsing(static fn (): array => ['products' => [['mode' => 'locked', 'details' => ['meta' => ['a' => 'A']]]]]),
+            static::recordingForm('hooks', [
+                Section::make('Keys')->schema(static fn (Context $context): array => [
+                    Text::make(implode(', ', array_map(strval(...), array_keys($context->get('meta'))))),
+                ]),
+                TextInput::make('source')->afterStateUpdated(static fn (Context $context) => $context->set('meta', match ($context->get('source')) {
+                    'append' => $context->get('meta') + ['count' => count($context->get('meta'))],
+                    'same' => $context->get('meta'),
+                    'texts' => ['A', 'B'],
+                    'row' => ['first' => $context->get('meta.x.key')],
+                    'map' => ['01' => null, '7' => 5, 'og.title' => 'Title'],
+                    'rows' => [['key' => 'b', 'value' => 'B'], ['key' => 'a', 'value' => 'A']],
+                    'list' => [true, 'B'],
+                    default => [],
+                })),
+                KeyValue::make('meta'),
+                KeyValue::make('list')->submitAsList()->afterStateUpdated(static fn (Context $context, array $state) => $context->set('meta', $state)),
+                Repeater::make('products')->defaultItems(0)->schema([
+                    TextInput::make('source')->afterStateUpdated(static fn (Context $context) => $context->set('meta', $context->get('meta') + ['z' => 'Z'])),
+                    KeyValue::make('meta'),
+                ]),
+            ]),
+        ]);
     }
 
     protected static function keyValueEntriesPage(): Page

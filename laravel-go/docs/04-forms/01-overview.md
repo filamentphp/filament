@@ -61,6 +61,7 @@ Filament provides these fields:
 - [Radio](radio)
 - [File upload](file-upload)
 - [Repeater](repeater)
+- [Key-value](key-value)
 - [Hidden](hidden)
 
 You may also build your own [custom fields](custom-fields).
@@ -247,7 +248,7 @@ forms.NewTextInput("site_name").
 	Default("Acme Inc.")
 ```
 
-Text inputs take a `string`, [checkboxes](checkbox) and [toggles](toggle) take a `bool`, [radio groups](radio) take a `string` or `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items, and custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
+Text inputs take a `string`, [checkboxes](checkbox) and [toggles](toggle) take a `bool`, [radio groups](radio) take a `string` or `bool`, and selects take a `string` or `[]string`. A [repeater](repeater#setting-default-items) takes its starting items and a [key-value field](key-value#setting-default-values) its starting rows. Custom fields with items don't accept a default yet. To show an existing [file upload](file-upload), fill the form with an authorized application ID.
 
 ## Disabling a field
 

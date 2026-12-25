@@ -840,7 +840,9 @@ mod field_name;
 mod file_upload;
 mod form;
 mod hidden;
+mod item_actions;
 mod item_count;
+mod key_value;
 mod limit;
 mod option_disabling;
 mod radio;
@@ -872,15 +874,17 @@ pub(crate) use form::disabled_component;
 #[cfg(feature = "database")]
 pub(crate) use form::submitted_anyway;
 pub use form::{DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING, Form, MAX_HOOKED_CHANGES};
-pub(crate) use form::{RESOLVE_LIMIT, keyed_items, within};
+pub(crate) use form::{RESOLVE_LIMIT, within, written_items};
 pub use hidden::Hidden;
+#[cfg(feature = "database")]
+pub(crate) use item_actions::ItemPermissions;
+pub use item_actions::RepeaterActionCustomizer;
+pub(crate) use item_actions::new_key as new_item_key;
+pub use key_value::KeyValue;
 pub use limit::Limit;
 pub use option_disabling::DisableOptionWhen;
 pub use radio::Radio;
-#[cfg(feature = "database")]
-pub(crate) use repeater::ItemPermissions;
-pub(crate) use repeater::new_key as new_item_key;
-pub use repeater::{IntoRepeaterLabel, Repeater, RepeaterActionCustomizer};
+pub use repeater::{IntoRepeaterLabel, Repeater};
 pub use rule_shortcut::DateComparison;
 #[doc(hidden)]
 pub use rule_shortcut::RuleShortcut;

@@ -89,6 +89,27 @@ impl<T: Clone + Send + 'static> Prop<T> {
         }
     }
 
+    /// A field's setting for a component in its items, which still resolves beside the field.
+    pub(crate) fn beside_items(self) -> Self {
+        Self(match self.0 {
+            Inner::Fixed(value) => Inner::Fixed(value),
+            Inner::Using(callback) => {
+                Inner::Using(Arc::new(move |context| callback(context.beside_items())))
+            }
+            Inner::Expression(node, from_json) => {
+                let node = node.map_paths(&|path| {
+                    if path.starts_with('/') {
+                        path.to_owned()
+                    } else {
+                        // One level for the item's key and one for the field's name.
+                        format!("../../{path}")
+                    }
+                });
+                Inner::Expression(node, from_json)
+            }
+        })
+    }
+
     /// The value for the request and the form's state in `context`. A closure gets its own copy
     /// of the values, so what it sets is dropped.
     ///

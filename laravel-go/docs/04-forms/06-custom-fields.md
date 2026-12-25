@@ -213,13 +213,13 @@ To add an item, check `field.ItemsFull(ctx, items)`, append a `filament.Item` wh
 
 To copy an item, use `field.CopyItem(ctx, item, items.NewKey())` for the new item. For an item with record identity, this clears the record selectors and gives nested items new keys.
 
-Alternatively, implement `ItemSchema() *filament.Prop[*filament.Schema]` on a field that embeds `FieldBase`, returning the address of a setting made with `filament.NewProp[*filament.Schema]()` from a schema or a callback. `nil` means a scalar field, and an empty schema still means a collection. The callback resolves inside each item with its values, subject, `ItemKey()` and zero-based `ItemIndex()`.
+If the field builds its own item schema, embed `filament.ItemsBase` instead, initialized with `filament.NewItemsBase(field, "tasks", name)`. It has the same item methods without the schema setters. Implement `ItemSchema() *filament.Prop[*filament.Schema]` on it, returning the address of a setting made with `filament.NewProp[*filament.Schema]()` from a schema or a callback. `nil` means a scalar field, and an empty schema still means a collection. The callback resolves inside each item with its values, subject, `ItemKey()` and zero-based `ItemIndex()`.
 
 The form submits the items as a list without their keys. A collection holds at most `filament.DefaultMaxItemsForProcessing` items. You may change that using `MaxItemsForProcessing()`, such as in the field's constructor. Its callback doesn't receive the form's state, so the user can't raise the limit.
 
 <DynamicSetting language="go" methods="MaxItemsForProcessing()" expressions="none" />
 
-If `DefaultState()` builds a list of items, call `field.CheckDefaultItems(ctx, count)` before allocating it and return any error. Both `FieldBase` and `CollectionBase` check the lowest limit for the state path and the remaining form budget.
+If `DefaultState()` builds a list of items, call `field.CheckDefaultItems(ctx, count)` before allocating it and return any error. It checks the lowest limit for the state path and the remaining form budget.
 
 Each item renders as a `collection-item` with its key in the `item` prop. To use your own [React renderer](../../../ui/docs/03-custom-components.md#rendering-a-component), implement `ItemType() string` with its registered type, and return more props, other than `item`, from `ItemProps()`, where `ctx.Get()` reads the item's fields.
 
@@ -228,6 +228,10 @@ By default, [targeting an item](live-updates#rendering-only-some-components-agai
 A custom field must enforce its own copying rules on the server, since neither a browser item key nor a record selector grants access to a record.
 
 If each item holds one field, use `Simple()` on `CollectionBase` or return the field's name from `SimpleItem()`, and the collection fills from and submits a flat list of that field's values, as a [simple repeater](repeater#simple-repeaters-with-one-field) does. A flat list can't carry record identity or map a relationship.
+
+If the field fills from a value that isn't a list of items, convert it in `FilledItems()`, which runs after `FillUsing()` and when a hook sets a map or list with an entry that isn't an item. To submit a map instead of a list, return the names of the two fields that hold each item's key and value from `MapItem() (key, value string)`. `ctx.Get()` reads the items as `filament.Items` unless you convert them in `CallbackState(value any) any`.
+
+To leave an item out of the submitted value, return `false` for it from `ShouldSubmitItem()`, as the [key-value field](key-value#key-value-validation) does for blank rows. It receives the values the item's fields submit.
 
 ## Shipping a custom field in a package
 

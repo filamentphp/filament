@@ -527,7 +527,7 @@ trait CanBeValidated
         }
 
         $path = Str::after(FormState::relative($context->getContainer(), $this->getName()), "{$repeaterPath}.{$itemKey}.");
-        $items = $context->get("/{$repeaterPath}");
+        $items = $context->getRaw("/{$repeaterPath}");
         $states = [];
 
         foreach (is_array($items) ? Arr::except($items, [$itemKey]) : [] as $key => $item) {

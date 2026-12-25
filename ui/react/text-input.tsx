@@ -595,7 +595,7 @@ function numberValue(value: string, integer: boolean): FormValue {
 }
 
 /** Keeps decimal notation when JavaScript's shortest number spelling uses an exponent. */
-function numberText(value: number): string {
+export function numberText(value: number): string {
     const [coefficient, exponent] = String(value).split('e')
     if (exponent === undefined) {
         return coefficient!

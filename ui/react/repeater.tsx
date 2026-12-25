@@ -61,6 +61,9 @@ interface RepeaterContextValue {
     draggable: boolean
     addBetween: boolean
     addBetweenActionLabel: string
+    deleteActionLabel: string
+    keepsItem: boolean
+    reorderActionLabel: string
     collapsible: boolean
     isCollapsed: (item: string) => boolean
     setCollapsed: (item: string, collapsed: boolean) => void
@@ -120,6 +123,9 @@ export function RepeaterField({
     reorderableWithButtons,
     addBetween,
     addBetweenActionLabel,
+    deleteActionLabel = 'Delete',
+    reorderActionLabel = 'Move',
+    keepsItem = false,
     addActionAlignment,
     maxItems,
     collapsible,
@@ -133,11 +139,17 @@ export function RepeaterField({
     simple,
     table,
     itemIdentity,
+    className,
     schema,
     slots = {},
     ...props
 }: RepeaterFieldProps & {
     componentKey: string
+    deleteActionLabel?: string
+    reorderActionLabel?: string
+    /** Whether deleting the last item leaves an empty one, as the field's server method does. */
+    keepsItem?: boolean
+    className?: string
     schema: SchemaComponent[]
     children?: ReactNode
     slots?: Record<string, ReactNode>
@@ -414,7 +426,7 @@ export function RepeaterField({
             slots={slots}
             field={field}
             group
-            className="fi-fo-repeater"
+            className={['fi-fo-repeater', className].filter(Boolean).join(' ')}
             rootProps={withInputAttributes(props.extraAttributes, {
                 ref: fieldset,
                 'aria-busy': running || undefined,
@@ -484,6 +496,9 @@ export function RepeaterField({
                     draggable,
                     addBetween,
                     addBetweenActionLabel,
+                    deleteActionLabel,
+                    keepsItem,
+                    reorderActionLabel,
                     collapsible,
                     isCollapsed: (item) =>
                         collapsible && collapsedItems.has(item),
@@ -698,6 +713,9 @@ export function RepeaterItem({
         draggable,
         addBetween,
         addBetweenActionLabel,
+        deleteActionLabel,
+        keepsItem,
+        reorderActionLabel,
         collapsible,
         isCollapsed,
         setCollapsed,
@@ -816,10 +834,10 @@ export function RepeaterItem({
             ? [
                   {
                       name: 'deleteButton',
-                      label: 'Delete',
+                      label: deleteActionLabel,
                       icon: 'forms::components.repeater.actions.delete',
                       color: 'danger',
-                      edit: () => ({ name, remove: item }),
+                      edit: () => ({ name, remove: item, keepsItem }),
                       unavailable: false,
                       focus: { deleted: item },
                       action: action('delete', { item }),
@@ -954,7 +972,7 @@ export function RepeaterItem({
                 {...handleAttributes}
                 type="button"
                 className="fi-fo-repeater-item-handle"
-                aria-label={`Move ${position}`}
+                aria-label={`${reorderActionLabel} ${position}`}
                 aria-disabled={busy || undefined}
                 onClick={(event) => event.stopPropagation()}
             >

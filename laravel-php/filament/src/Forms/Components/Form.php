@@ -2,6 +2,7 @@
 
 namespace Filament\Forms\Components;
 
+use ArrayObject;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionInterrupted;
@@ -197,7 +198,7 @@ class Form extends Component
     public function bindSubjectContext(Context $context, string $address): Context
     {
         $this->validate();
-        $context = parent::bindSubjectContext($context->withEntryScope(null), $address);
+        $context = parent::bindSubjectContext($context->withEntryScope(null)->withCollectionFields(new ArrayObject), $address);
 
         if ($this->shouldProtectAgainstConflicts() && $this->persistence === null && $context->getSubject() === null) {
             throw new LogicException('A protected manual form must resolve an existing subject.');
@@ -847,7 +848,7 @@ class Form extends Component
                 $inRevealedList = $revealed !== [] && $this->hasAncestorPath($revealed, $path);
                 $wasWritten = $values instanceof HookState && $values->wasWritten($path, $revealed);
 
-                $items = $values instanceof FormState && $field?->getItemSchema() !== null ? Items::normalize($values, $path) : null;
+                $items = $values instanceof FormState && $field?->getItemSchema() !== null ? Items::normalize($values, $path, $field) : null;
 
                 if (
                     $values instanceof HookState && $items !== null &&
@@ -1890,6 +1891,7 @@ class Form extends Component
         $leftOut = [];
         $unvalidated = [];
         $itemPaths = [];
+        $mapPaths = [];
         $itemIdentities = [];
         $outsideItem = [];
 
@@ -2065,26 +2067,52 @@ class Form extends Component
             }
         }
 
-        // Components can share a state path. Project its keyed rows to a list only once, after all descendants.
+        // Components can share a state path. Project its keyed rows to a list or map only once, after all descendants.
         foreach (array_reverse($collections) as $entries) {
             $path = $entries[0]->path;
             /** @var Field $field */
             $field = $entries[0]->component;
             $keyed = Items::keyed($values->get($path));
+
+            foreach ($entries as $entry) {
+                /** @var Field $collection */
+                $collection = $entry->component;
+                $keyed = array_filter($keyed, $collection->shouldSubmitItem(...));
+            }
             $items = array_values($keyed);
 
             // A simple repeater's items each become the value of the one field they hold.
             if (($name = $field->getSimpleItem()) !== null) {
                 $items = array_map(static fn (array $item): mixed => Arr::get($item, $name), $items);
             }
+            $namedPaths = [];
+
+            if (($mapItem = $field->getMapItem()) !== null) {
+                [$keyName, $valueName] = $mapItem;
+                $items = [];
+
+                foreach ($keyed as $itemKey => $item) {
+                    $mapKey = Arr::get($item, $keyName);
+
+                    // An unvalidated key can hold anything.
+                    if ((is_string($mapKey) && $mapKey !== '') || is_int($mapKey) || is_float($mapKey)) {
+                        $items[(string) $mapKey] = Arr::get($item, $valueName);
+                        $namedPaths[(string) $mapKey] = $itemKey . '.' . $valueName;
+                    }
+                }
+            }
             $transformed = $items;
             $canMap = true;
+            // Reordering a map keeps each value under its key.
+            $isUnchanged = static fn (mixed $transformed): bool => ($transformed === $items)
+                || (($mapItem !== null) && is_array($transformed) && (count($transformed) === count($items))
+                    && array_all($items, static fn (mixed $value, string | int $key): bool => array_key_exists($key, $transformed) && ($transformed[$key] === $value)));
 
             foreach (array_reverse($entries) as $entry) {
                 /** @var Field $field */
                 $field = $entry->component;
                 $transformed = $field->submitValue($entry->context($context, $state), $transformed);
-                $canMap = $canMap && $field->getSimpleItem() === $name && $transformed === $items;
+                $canMap = $canMap && $field->getSimpleItem() === $name && $field->getMapItem() === $mapItem && $isUnchanged($transformed);
             }
 
             if ($transformed !== $items && $context->editSnapshot?->changesCheckedItems($entries[0], $state, $items, $transformed)) {
@@ -2093,7 +2121,9 @@ class Form extends Component
             $values->set($path, $transformed);
 
             // A collection transform can reorder or replace items, even when the count stays the same.
-            if ($canMap) {
+            if ($canMap && $mapItem !== null) {
+                $mapPaths[$path] = $namedPaths;
+            } elseif ($canMap) {
                 $itemPaths[$path] = array_map(static fn (string | int $key): string => (string) $key . ($name === null ? '' : '.' . $name), array_keys($keyed));
             }
         }
@@ -2111,7 +2141,8 @@ class Form extends Component
             $submittedResult = null;
 
             if ($isSubmitting) {
-                $writing = $context->withFormUploads($tree, $state)->at($values)->writingSubjects();
+                // The values already have their submitted shape.
+                $writing = $context->withFormUploads($tree, $state)->at($values)->withCollectionFields(null)->writingSubjects();
 
                 if ($this->persistence !== null) {
                     // The signed-in user submitted this form.
@@ -2128,7 +2159,7 @@ class Form extends Component
             $handoff = static function () use ($afterSubmit, &$result, $values, $submittedResult, $context, $key, $writing, $tree, $state, $submittedLocations): void {
                 if ($afterSubmit !== null) {
                     // An action that persists this form needs the same resolved fields that passed validation.
-                    $save = static fn (ModelPersistence $persistence, Context $target) => $persistence->save($target->at($values), $state, $tree, $submittedLocations);
+                    $save = static fn (ModelPersistence $persistence, Context $target) => $persistence->save($target->at($values)->withCollectionFields(null), $state, $tree, $submittedLocations);
                     $result = $afterSubmit($values->all(), $submittedResult, $save);
                     $context->request->attributes->set('filament.appliedForm', $key);
                 } else {
@@ -2150,7 +2181,7 @@ class Form extends Component
                 throw $exception;
             }
 
-            return $this->validationErrors($exception, $itemPaths);
+            return $this->validationErrors($exception, $itemPaths, $mapPaths);
         }
 
         return [];
@@ -2158,9 +2189,10 @@ class Form extends Component
 
     /**
      * @param  array<string, list<string>>  $itemPaths
+     * @param  array<string, array<array-key, string>>  $mapPaths
      * @return array{errors?: object, formErrors?: list<string>}
      */
-    private function validationErrors(ValidationException $exception, array $itemPaths): array
+    private function validationErrors(ValidationException $exception, array $itemPaths, array $mapPaths = []): array
     {
         $messages = $exception->validator->errors();
 
@@ -2172,7 +2204,7 @@ class Form extends Component
         $formErrors = [];
 
         foreach ($messages->keys() as $path) {
-            $fieldPath = $this->submittedErrorPath((string) $path, $itemPaths);
+            $fieldPath = $this->submittedErrorPath((string) $path, $itemPaths, $mapPaths);
 
             if ($fieldPath === null) {
                 $formErrors[] = $messages->first($path);
@@ -2187,12 +2219,23 @@ class Form extends Component
         ];
     }
 
-    /** @param array<string, list<string>> $itemPaths */
-    private function submittedErrorPath(string $path, array $itemPaths): ?string
+    /**
+     * @param  array<string, list<string>>  $itemPaths
+     * @param  array<string, array<array-key, string>>  $mapPaths
+     */
+    private function submittedErrorPath(string $path, array $itemPaths, array $mapPaths): ?string
     {
         $resolved = '';
+        $segments = explode('.', $path);
 
-        foreach (explode('.', $path) as $segment) {
+        foreach ($segments as $position => $segment) {
+            if (isset($mapPaths[$resolved])) {
+                // The rest of the path is one key, which can contain dots.
+                $valuePath = $mapPaths[$resolved][implode('.', array_slice($segments, $position))] ?? null;
+
+                return $valuePath === null ? null : $resolved . '.' . $valuePath;
+            }
+
             if (isset($itemPaths[$resolved])) {
                 $index = (int) $segment;
 

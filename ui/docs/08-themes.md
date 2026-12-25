@@ -249,6 +249,7 @@ Each part of a component has a `fi-` class that you may style in your theme:
 - Sections: `.fi-section`, `.fi-section-header`, `.fi-section-header-heading`, `.fi-section-header-description` and `.fi-section-content`.
 - Fields: `.fi-fo-field`, `.fi-fo-field-label`, `.fi-fo-field-label-required-mark`, `.fi-fo-field-wrp-helper-text`, `.fi-fo-field-wrp-error-message`, `.fi-input-wrp`, `.fi-input`, `.fi-input-wrp-prefix` and `.fi-input-wrp-suffix`.
 - Repeaters: `.fi-fo-repeater`, `.fi-fo-repeater-items`, `.fi-fo-repeater-item` and `.fi-fo-repeater-item-actions`.
+- Key-value fields: `.fi-fo-key-value`, which also has the repeater and `.fi-repeatable-table` classes.
 - Entries: `.fi-in-entry`, `.fi-in-entry-label-col`, `.fi-in-entry-label`, `.fi-in-entry-content-col`, `.fi-in-entry-content`, `.fi-in-placeholder`, `.fi-in-text`, `.fi-in-text-item`, `.fi-in-repeatable` and `.fi-repeatable-table`.
 
 Style states, such as open or checked, with the `data-*` attributes components set, not classes. Leave UI SDK's `data-slot` attributes and positioning variables alone.

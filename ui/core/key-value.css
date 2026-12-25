@@ -1,0 +1,5 @@
+/* Rows that can't be moved or deleted don't need a column for their actions. */
+.fi-fo-key-value:not(:has(.fi-fo-repeater-item-actions))
+    .fi-repeatable-table-actions {
+    @apply hidden;
+}

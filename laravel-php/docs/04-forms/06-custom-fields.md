@@ -161,6 +161,10 @@ In `getItemProps()`, the context is inside one item, so pass the collection's st
 
 If each item holds one field, return its name from `getSimpleItem(): ?string`, and the collection fills from and submits a flat list of that field's values. Simple items can't carry record identity or map a relationship.
 
+If the field fills from a value that isn't a list of items, convert it in `getFilledItems(mixed $value): mixed`, which runs after `fillUsing()` and when a hook sets a map or list with an entry that isn't an item. To submit a map instead of a list, return the names of the two fields that hold each item's key and value from `getMapItem(): ?array`, such as `['key', 'value']`. `$get()` and `$state` read the items by their keys unless you convert them in `getCallbackState(mixed $value): mixed`.
+
+To leave an item out of the submitted value, return `false` for it from `shouldSubmitItem(array $item): bool`, as the [key-value field](key-value#key-value-validation) does for blank rows. `$item` holds the values the item's fields submit.
+
 ## Shipping a custom field in a package
 
 You may ship a custom field in its own Composer package, for other apps to use. Put its React half in a `ui` directory beside the package's `composer.json`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the directory's `{ path }` in its Vite plugin's [`packages` option](../../../ui/docs/01-overview.md#copying-filament-packages).

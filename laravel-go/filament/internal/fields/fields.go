@@ -66,14 +66,26 @@ func Fills(value any) bool {
 var DistinctWhen func(field any, condition any)
 
 // CollectionActionUsing binds configure to the built-in button of operation on
-// collection, a field embedding filament.CollectionBase, or restores the
-// default with a nil configure. label is a *filament.Prop[string] for add and
-// addBetween, newAction makes the button's action, and configure returns a
+// collection, a field embedding filament.ItemsBase, or restores the
+// default with a nil configure. label is a *filament.Prop[string], or nil for
+// the default label, newAction makes the button's action, and configure returns a
 // replacement component, or nil to keep the action. Package filament sets it.
 var CollectionActionUsing func(collection any, operation string, label any, newAction func() any, configure func(ctx context.Context, action any) (any, error))
 
+// KeyValueSettings are the settings of a key-value field's inputs, each a
+// filament.Prop[string], or a filament.Prop[bool] for the editable ones.
+type KeyValueSettings struct {
+	KeyLabel, ValueLabel             any
+	KeyPlaceholder, ValuePlaceholder any
+	EditableKeys, EditableValues     any
+}
+
+// KeyValueSchema returns the *filament.Prop[*filament.Schema] of each row of
+// a key-value field. Package filament sets it.
+var KeyValueSchema func(settings KeyValueSettings) any
+
 // CollectionGuards gives collection, a field embedding
-// filament.CollectionBase, the checks its own methods make before deleting an
+// filament.ItemsBase, the checks its own methods make before deleting an
 // item, in the item's *filament.Context, and reordering items, in the
 // collection's, so saving its relationship applies them to the submitted
 // items. Package filament sets it.

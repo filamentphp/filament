@@ -137,6 +137,8 @@ pub(crate) struct ParentRepeater {
     pub(crate) path: String,
     pub(crate) item_key: String,
     pub(crate) item_index: usize,
+    /// The one around the field itself.
+    pub(crate) outer: Option<Arc<ParentRepeater>>,
 }
 
 /// Works out the submitted data of the item at a state path, validating it when asked, for an
@@ -265,6 +267,9 @@ pub struct Context {
     container: Arc<[String]>,
     /// What the request worked out about its forms, which every context of the request shares.
     memo: Arc<Memo>,
+    /// The absolute key of the form whose fields with items convert what [`Context::get`] reads,
+    /// or `None` when the state holds values as the form submits them.
+    pub(crate) converts_for: Option<Arc<str>>,
     /// Whether a component around the form, outside it, is disabled, which disables the form's
     /// fields.
     disabled: bool,
@@ -356,6 +361,7 @@ impl Context {
             item_state: None,
             container: Arc::from([]),
             memo: Arc::default(),
+            converts_for: None,
             disabled: false,
             items: Arc::default(),
             paths: None,
@@ -632,6 +638,17 @@ impl Context {
         }
     }
 
+    /// The context beside the field whose item directly holds the component.
+    pub(crate) fn beside_items(&self) -> Self {
+        let levels = self.container.len().saturating_sub(2);
+        let mut context = self.at(&self.container[..levels]);
+        context.parent_repeater = self
+            .parent_repeater
+            .as_ref()
+            .and_then(|repeater| repeater.outer.clone());
+        context
+    }
+
     /// The stable key of the item whose schema is being resolved.
     #[must_use]
     pub fn item_key(&self) -> Option<&str> {
@@ -888,7 +905,9 @@ impl Context {
     /// The value at the state path `path` relative to the component's container, such as a sibling
     /// field's name, or `null` when the form has none. Each leading `../` leaves one level of the
     /// container, such as a repeater item, and a leading `/` starts from the form. Outside
-    /// repeaters and components with a `state_path()`, it reads the same as [`Context::state`].
+    /// repeaters and components with a `state_path()`, it reads the same as [`Context::state`],
+    /// except that a field can convert its value, as a [`KeyValue`](crate::forms::KeyValue) reads
+    /// as an object of its keys to their values.
     ///
     /// ```no_run
     /// use filament::Context;
@@ -905,14 +924,23 @@ impl Context {
     /// ```
     #[must_use]
     pub fn get(&self, path: &str) -> Value {
-        self.state.get(&relative(&self.container, &[], path))
+        let path = relative(&self.container, &[], path);
+        let value = self.state.get(&path);
+
+        match &self.converts_for {
+            Some(form) => self.memo.callback_state(form, &path, value),
+            None => value,
+        }
     }
 
     /// The text value at the state path `path` relative to the component's container, as
     /// [`Context::get`] reads it, or `None` when it's empty or not text.
     #[must_use]
     pub fn get_string(&self, path: &str) -> Option<String> {
-        self.state.get_string(&relative(&self.container, &[], path))
+        match self.get(path) {
+            Value::String(text) if !text.is_empty() => Some(text),
+            _ => None,
+        }
     }
 
     /// The upload [scope](crate::Upload::scope_using) in an
@@ -938,7 +966,14 @@ impl Context {
     /// Sets the value at the state path `path` relative to the component's container, as
     /// [`Context::get`] reads it.
     pub fn set(&self, path: &str, value: impl Into<Value>) {
-        self.state.set(relative(&self.container, &[], path), value);
+        let path = relative(&self.container, &[], path);
+        let value = value.into();
+        let value = match &self.converts_for {
+            Some(form) => self.memo.written_state(form, &path, value),
+            None => value,
+        };
+
+        self.state.set(path, value);
     }
 
     /// In an `after_state_updated()` hook, the field's value before the change: the value the
