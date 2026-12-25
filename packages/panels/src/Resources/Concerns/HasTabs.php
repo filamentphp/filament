@@ -2,15 +2,22 @@
 
 namespace Filament\Resources\Concerns;
 
+use Filament\Facades\Filament;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Database\Eloquent\Builder;
+use Livewire\Attributes\Url;
+use Livewire\Livewire;
+
+use function Filament\Support\encode_key_segments;
 
 trait HasTabs
 {
     public ?string $activeTab = null;
+
+    protected bool $persistsActiveTabInSession = false;
 
     /**
      * @var array<string | int, Tab>
@@ -19,11 +26,66 @@ trait HasTabs
 
     protected function loadDefaultActiveTab(): void
     {
-        if (filled($this->activeTab)) {
+        // The page mounted by `InteractsWithPageTable` may read a stale tab from the Referer header.
+        if ((! $this->persistsActiveTabInSession()) || (Livewire::current() !== $this)) {
+            if (blank($this->activeTab)) {
+                $this->activeTab = $this->getDefaultActiveTab();
+            }
+
             return;
         }
 
-        $this->activeTab = $this->getDefaultActiveTab();
+        // Livewire decodes JSON in URL values, but tab keys must match exactly.
+        $url = $this->getAttributes()->first(static fn ($attribute): bool => ($attribute instanceof Url) && ($attribute->getName() === 'activeTab'));
+
+        if ($url) {
+            // Distinguish a missing parameter from an empty tab key, which Laravel converts to `null`.
+            $tab = $url->getFromUrlQueryString($url->urlName(), false);
+
+            if ($tab !== false) {
+                $this->activeTab = is_array($tab) ? null : (string) $tab;
+            }
+        }
+
+        $this->syncActiveTabWithSession($this->activeTab);
+    }
+
+    protected function syncActiveTabWithSession(?string $activeTab): void
+    {
+        $sessionKey = $this->getActiveTabSessionKey();
+        $tabs = $this->getCachedTabs();
+
+        if (($activeTab !== null) && array_key_exists($activeTab, $tabs)) {
+            session()->put($sessionKey, $activeTab);
+
+            return;
+        }
+
+        $storedTab = session()->get($sessionKey);
+
+        $this->activeTab = (is_string($storedTab) && array_key_exists($storedTab, $tabs))
+            ? $storedTab
+            : $this->getDefaultActiveTab();
+    }
+
+    #[Unexposed]
+    public function getActiveTabSessionKey(): string
+    {
+        $namespace = $this::class;
+
+        if (filled($tenantKey = Filament::getTenant()?->getKey())) {
+            $namespace = encode_key_segments($namespace, (string) $tenantKey);
+        }
+
+        $livewire = hash('sha256', $namespace);
+
+        return "filament.resources.{$livewire}.active_tab";
+    }
+
+    #[Unexposed]
+    public function persistsActiveTabInSession(): bool
+    {
+        return $this->persistsActiveTabInSession;
     }
 
     /**
@@ -55,6 +117,11 @@ trait HasTabs
     #[Unexposed]
     public function updatedActiveTab(): void
     {
+        if ($this->persistsActiveTabInSession()) {
+            // Selecting a tab with an empty key sets `activeTab` to `null`.
+            $this->syncActiveTabWithSession($this->activeTab ?? '');
+        }
+
         $this->resetPage();
     }
 
