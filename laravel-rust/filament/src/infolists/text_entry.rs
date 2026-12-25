@@ -13,7 +13,9 @@ use super::entry::{Settings, blank};
 use crate::forms::CallbackFuture;
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::{Component, ComponentSchema, CustomComponent};
-use crate::{Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, TextSize};
+use crate::{
+    Attributes, Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, TextSize,
+};
 use aggregate::Operation;
 
 type FormatFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<FormattedState> + Send + Sync>;
@@ -49,6 +51,20 @@ impl TextEntry {
         Self::custom(path, CustomComponent::new("text-entry", ()))
     }
 
+    /// Selects the attribute that `case` describes by its field name, with the attribute's
+    /// label.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any segment of the name or the generated label is blank.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        Self::from_entry(Entry::custom_from_attribute(
+            case,
+            CustomComponent::new("text-entry", ()),
+        ))
+    }
+
     /// Adds the text entry's formatting and presentation settings to a custom component.
     ///
     /// # Panics
@@ -56,7 +72,10 @@ impl TextEntry {
     /// Panics if any path segment or the generated label is blank.
     #[must_use]
     pub fn custom(path: impl Into<String>, component: CustomComponent) -> Self {
-        let mut component = Entry::custom(path, component);
+        Self::from_entry(Entry::custom(path, component))
+    }
+
+    fn from_entry(mut component: Entry) -> Self {
         component.text_mut();
         Self { component }
     }

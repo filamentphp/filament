@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, to_text};
-use crate::Context;
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
+use crate::{Attributes, Context};
 
 /// A numeric bound that may be absent. `Kind` is inferred.
 pub trait IntoNumericBound<Kind> {
@@ -153,6 +153,14 @@ impl TextInput {
             max_value: Prop::fixed(None),
             step: Prop::fixed(None),
         }
+    }
+
+    /// Creates a text input for the form value that `case` describes, with the attribute's label
+    /// and rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     /// Sets what the input holds, as [`InputType`] describes: an `InputType`, a closure that

@@ -4,6 +4,7 @@ namespace Filament\Forms\Components;
 
 use Closure;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
 use Filament\Contracts\HasDescription;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\CanBeInline;
@@ -53,6 +54,15 @@ class Radio extends Field
     public function supportsLocalItems(bool $fromState): bool
     {
         return static::class === self::class && $this->hasFixedItemSettings() && $this->hasFixedOptions();
+    }
+
+    public static function fromAttribute(HasAttribute $case): static
+    {
+        $field = parent::fromAttribute($case);
+        $options = $case->getAttribute()->getOptions();
+
+        // An attribute's options may hold groups, which a radio rejects when it renders them.
+        return $options === null ? $field : $field->setOptions($options);
     }
 
     /** @param array<array-key, string | Htmlable | SelectOption | UnitEnum> | Arrayable<*, covariant string | Htmlable | SelectOption | UnitEnum> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */

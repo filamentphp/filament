@@ -70,6 +70,9 @@ for relative, declaration in {
     example = named_example(quickstart, "go", declaration)
     write(relative, example.source, example)
 
+attributes = named_example("laravel-go/docs/08-resources/03-attributes.md", "go", "type OrderAttribute")
+write("models/attributes.go", package(attributes.source, "models", attributes.location), attributes)
+
 fields = "laravel-go/docs/04-forms/06-custom-fields.md"
 rating = named_example(fields, "go", "type Rating")
 stars = named_example(fields, "go", r"func \(\w+ \*Rating\) Stars")

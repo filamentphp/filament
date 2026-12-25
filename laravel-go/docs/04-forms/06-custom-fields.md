@@ -28,6 +28,10 @@ func New(name string) *Rating {
 	return field
 }
 
+func NewFromAttribute(attributeCase filament.HasAttribute) *Rating {
+	return filament.FromAttribute(attributeCase, New)
+}
+
 func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 	return map[string]any{"stars": r.stars}, nil
 }
@@ -36,6 +40,7 @@ func (r *Rating) Props(*filament.Context, filament.ResolvedField) (any, error) {
 - The field embeds `FieldBase` with itself as its type parameter, so the setters it gets return the field and chain.
 - `NewFieldBase()` takes the field, the `type` of its React component, and the field's name.
 - `Props()` returns the props of the React component, besides those every field sends.
+- `filament.FromAttribute()` builds the field from a [record attribute](../resources/attributes#building-components-from-attributes) with its label and rules, as the built-in `…FromAttribute()` constructors do.
 - The `var _ filament.Field` line makes the build fail when a method's signature is wrong, instead of Filament silently treating the type as a plain component.
 
 Register the React component under the same `type` and connect it to the form with `useField()`, as the [UI documentation](../../../ui/docs/04-custom-fields.md#binding-a-field-to-its-state) explains.

@@ -455,3 +455,5 @@ filament::column_builders!(StatusColumn);
 ```
 
 Replace `TextColumn::new(Project::status)` with `StatusColumn::new(Project::status)`. The renderer receives the cell's `state`. Use `Column::props()` with an asynchronous callback receiving `Context` and the formatted state to supply additional props as a JSON object.
+
+To build the column from a [record attribute](../resources/attributes), use `Column::custom_from_attribute(OrderAttribute::Total, "status-column")` instead. The column gets the attribute's label and sortability as `TextColumn::from_attribute()` does, and `attribute_case()` returns the attribute.

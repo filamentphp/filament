@@ -4,7 +4,10 @@ namespace Filament\Tables\Columns;
 
 use BackedEnum;
 use Closure;
+use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
+use Filament\Expression;
 use Filament\Resources\Attribute;
 use Filament\Resources\Record;
 use Filament\Subject\HasRequiredAttributes;
@@ -13,14 +16,15 @@ use LogicException;
 
 abstract class Column
 {
+    use HasAttributeCase;
     use HasRequiredAttributes;
 
     protected Attribute $attribute;
 
     protected bool $hasSortable = false;
 
-    /** @var string | Closure(mixed ...): (string | null) | null */
-    protected string | Closure | null $label = null;
+    /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
+    protected string | Expression | Closure | null $label = null;
 
     protected bool $hasState = false;
 
@@ -113,6 +117,24 @@ abstract class Column
         return app(static::class, ['name' => $name]);
     }
 
+    public static function fromAttribute(HasAttribute $case): static
+    {
+        $attribute = $case->getAttribute();
+        $column = static::make($attribute->getName());
+        $column->attributeCase = $case;
+
+        if (($label = $attribute->getLabel()) !== null) {
+            $column->label($label);
+        }
+
+        // An attribute's sort callback takes form context, which sorting a list doesn't have.
+        if ($attribute->getSortableCondition() === true) {
+            $column->sortable();
+        }
+
+        return $column;
+    }
+
     public function __clone(): void
     {
         $this->attribute = clone $this->attribute;
@@ -125,8 +147,8 @@ abstract class Column
         return $this->name;
     }
 
-    /** @param string | Closure(mixed ...): (string | null) | null $label */
-    public function label(string | Closure | null $label): static
+    /** @param string | Expression<string | null> | Closure(mixed ...): (string | null) | null $label */
+    public function label(string | Expression | Closure | null $label): static
     {
         $this->label = $label;
 

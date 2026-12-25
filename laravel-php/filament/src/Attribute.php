@@ -5,8 +5,10 @@ namespace Filament;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Contracts\HasAttribute;
+use Filament\Forms\SelectOption;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -29,7 +31,7 @@ class Attribute
 
     protected Response | Closure | null $updateAuthorization = null;
 
-    /** @var array<array-key, mixed> | class-string<UnitEnum> | Expression<mixed> | Closure | null */
+    /** @var array<array-key, string | Htmlable | UnitEnum | SelectOption | array<array-key, string | Htmlable | UnitEnum | SelectOption>> | class-string<UnitEnum> | Expression<mixed> | Closure | null */
     protected array | string | Expression | Closure | null $options = null;
 
     /** @var list<string> */
@@ -129,17 +131,17 @@ class Attribute
         return $response;
     }
 
-    /** @param array<array-key, mixed> | Arrayable<*, *> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
+    /** @param array<array-key, string | Htmlable | UnitEnum | SelectOption | array<array-key, string | Htmlable | UnitEnum | SelectOption>> | Arrayable<array-key, string | Htmlable | UnitEnum | SelectOption | array<array-key, string | Htmlable | UnitEnum | SelectOption>> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
     public function options(array | Arrayable | string | Expression | Closure | null $options): static
     {
-        $this->options = $options instanceof Arrayable ? $options->toArray() : $options;
+        $this->options = (($options instanceof Arrayable) && (! $options instanceof Expression)) ? $options->toArray() : $options;
 
         return $this;
     }
 
     /**
      * @param  object | class-string | null  $record
-     * @return array<array-key, mixed> | class-string<UnitEnum> | Expression<mixed> | Closure | null
+     * @return array<array-key, string | Htmlable | UnitEnum | SelectOption | array<array-key, string | Htmlable | UnitEnum | SelectOption>> | class-string<UnitEnum> | Expression<mixed> | Closure | null
      */
     public function getOptions(object | string | null $record = null): array | string | Expression | Closure | null
     {
@@ -170,6 +172,12 @@ class Attribute
         $this->isSortable = $condition;
 
         return $this;
+    }
+
+    /** @internal */
+    public function getSortableCondition(): bool | Closure
+    {
+        return $this->isSortable;
     }
 
     public function isSortable(Context $context): bool

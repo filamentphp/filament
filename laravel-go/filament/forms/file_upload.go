@@ -114,6 +114,12 @@ func NewFileUpload(name string) *FileUpload {
 	return field
 }
 
+// NewFileUploadFromAttribute returns a single file picker named after the
+// case, with its attribute's label and rules.
+func NewFileUploadFromAttribute(attributeCase filament.HasAttribute) *FileUpload {
+	return filament.FromAttribute(attributeCase, NewFileUpload)
+}
+
 // Upload selects the policy that accepts and authorizes files instead of the
 // default one.
 func (f *FileUpload) Upload(upload *filament.Upload) *FileUpload {

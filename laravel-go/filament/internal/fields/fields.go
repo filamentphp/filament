@@ -12,6 +12,13 @@ var SetOptionKey func(option any, value string, key any)
 // DefaultLabelFrom changes the name used for a field's generated label.
 var DefaultLabelFrom func(field any, name string)
 
+// AttributeOptions returns the options set on attribute, a
+// *filament.Attribute: a []filament.SelectOption, a
+// func(*filament.Context) ([]filament.SelectOption, error), a
+// filament.Expression[[]filament.SelectOption], or nil without them. Package
+// filament sets it.
+var AttributeOptions func(attribute any) any
+
 // BindOption supplies an action's default fill and save handlers from the
 // related ModelPersistence. Resolve and selected use that model's pointer type.
 var BindOption func(action, persistence, resolve, selected any)

@@ -276,6 +276,7 @@ type fieldSettings struct {
 	relationshipBinding      relationshipBinding
 	orderColumn              string
 	input                    inputHooks
+	attributeCase            HasAttribute
 }
 
 // FieldBase holds what every field has, whatever its type, and the setters
@@ -386,6 +387,34 @@ func (f *FieldBase[Self]) Label[V string | func(ctx *Context) (string, error) | 
 	f.hasLabel = true
 
 	return f.self
+}
+
+// AttributeCase returns the case the field was built from, such as by
+// forms.NewTextInputFromAttribute, or nil for a field made with a name.
+func (f *FieldBase[Self]) AttributeCase() HasAttribute { return f.attributeCase }
+
+// fromAttribute copies the label and rules as Label and Rules would, so later
+// calls replace the label and add rules.
+func (f *fieldSettings) fromAttribute(attributeCase HasAttribute, attribute *Attribute) {
+	f.attributeCase = attributeCase
+	if attribute.label != nil {
+		f.label, f.hasLabel = *attribute.label, true
+	}
+
+	for _, setting := range attribute.rules {
+		switch applies, fixedCondition := setting.condition.Value(); {
+		case !fixedCondition:
+			f.rules = append(f.rules, Prop[[]validation.Rule]{using: func(ctx *Context) ([]validation.Rule, error) {
+				if applies, err := setting.condition.Resolve(ctx); err != nil || !applies {
+					return nil, err
+				}
+
+				return setting.rules.Resolve(ctx)
+			}})
+		case applies:
+			f.rules = append(f.rules, setting.rules)
+		}
+	}
 }
 
 func init() {

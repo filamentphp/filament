@@ -130,6 +130,22 @@ func NewSelect(name string) *Select {
 	return field
 }
 
+// NewSelectFromAttribute returns a select named after the case, with its
+// attribute's label, rules and options set by [filament.Attribute.Options].
+func NewSelectFromAttribute(attributeCase filament.HasAttribute) *Select {
+	field := filament.FromAttribute(attributeCase, NewSelect)
+	switch options := fields.AttributeOptions(attributeCase.Attribute()).(type) {
+	case []SelectOption:
+		field.Options(options)
+	case func(*filament.Context) ([]SelectOption, error):
+		field.Options(options)
+	case filament.Expression[[]SelectOption]:
+		field.Options(options)
+	}
+
+	return field
+}
+
 // Options sets the options: a list, a callback that loads them from
 // ctx each time the form renders, or an [filament.Expression] that the browser follows as
 // the user changes the form, such as a list for each country:

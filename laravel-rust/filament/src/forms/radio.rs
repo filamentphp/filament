@@ -10,7 +10,7 @@ use super::{
 use crate::expression::Node;
 use crate::props::{Prop, Props};
 use crate::schemas::Responsive;
-use crate::{Context, GridDirection};
+use crate::{Attribute, Attributes, Context, GridDirection};
 
 const OPTION_ERROR: &str = "radio options cannot contain groups or empty values";
 
@@ -63,6 +63,23 @@ impl Radio {
             cards: false.into(),
             columns: Responsive::default(),
             grid_direction: None,
+        }
+    }
+
+    /// Creates a radio group for the form value that `case` describes, with the attribute's label,
+    /// rules and options. Settings you call afterwards replace the attribute's, and `rules()` adds
+    /// to its rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        let field = super::from_attribute(case, Self::new);
+        match field
+            .field
+            .attribute_case()
+            .and_then(Attribute::option_list)
+            .cloned()
+        {
+            Some(options) => field.options(options),
+            None => field,
         }
     }
 

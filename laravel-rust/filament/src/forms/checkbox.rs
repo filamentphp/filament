@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 use super::field::FieldRules;
 use super::rule_shortcut::{RuleShortcut, sibling_repeater_item_states};
 use super::{AfterStateUpdated, BoxFuture, Field, FieldBase, ResolvedField};
-use crate::Context;
 use crate::props::{Prop, Props};
+use crate::{Attributes, Context};
 
 /// A checkbox for a `true` or `false` value, such as agreeing to terms.
 #[derive(Clone, Debug)]
@@ -32,6 +32,14 @@ impl Checkbox {
             inline: Prop::fixed(true),
             fix_indistinct_state: None,
         }
+    }
+
+    /// Creates a checkbox for the form value that `case` describes, with the attribute's label and
+    /// rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     /// Sets whether the box starts checked when the form has no value: a `bool`, a closure that

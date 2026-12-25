@@ -52,12 +52,15 @@ for filename, declaration in {
     example = named_example(quickstart, "rust", declaration)
     write(filename, example, example.source)
 
+attributes = named_example("laravel-rust/docs/08-resources/03-attributes.md", "rust", "pub enum OrderAttribute")
+write("attributes.rs", attributes, attributes.source)
 shutil.copy(fixtures / "models.rs", directory / "src")
 shutil.copy(fixtures / "rust-billing.rs", directory / "src")
 modules = ['''#![allow(unused)]
 // The plugin crate of the plugins guide, which its app examples import as `acme_billing`.
 extern crate self as acme_billing;
 include!("rust-billing.rs");
+mod attributes;
 mod models;
 mod settings;
 mod filament {

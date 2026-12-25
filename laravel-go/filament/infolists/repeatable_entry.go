@@ -38,6 +38,12 @@ func NewRepeatableEntry(name string) *RepeatableEntry {
 	return entry
 }
 
+// NewRepeatableEntryFromAttribute returns a repeatable entry named after the
+// case, with its attribute's label.
+func NewRepeatableEntryFromAttribute(attributeCase filament.HasAttribute) *RepeatableEntry {
+	return filament.FromAttribute(attributeCase, NewRepeatableEntry)
+}
+
 // State overrides the inherited source with a list, string-keyed map, nil or
 // a callback returning (any, error). Native records remain typed subjects.
 func (e *RepeatableEntry) State(state any) *RepeatableEntry {

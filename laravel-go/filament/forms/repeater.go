@@ -105,6 +105,12 @@ func NewRepeater(name string) *Repeater {
 	return repeater
 }
 
+// NewRepeaterFromAttribute returns a repeater named after the case, with its
+// attribute's label and rules.
+func NewRepeaterFromAttribute(attributeCase filament.HasAttribute) *Repeater {
+	return filament.FromAttribute(attributeCase, NewRepeater)
+}
+
 // actionCustomizer customizes a default button with a callback, or restores
 // the default with true.
 type actionCustomizer interface {

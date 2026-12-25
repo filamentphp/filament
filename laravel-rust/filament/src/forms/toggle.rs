@@ -7,9 +7,9 @@ use super::checkbox::{
 use super::field::FieldRules;
 use super::rule_shortcut::RuleShortcut;
 use super::{BoxFuture, Field, FieldBase, ResolvedField};
-use crate::Context;
 use crate::color::Color;
 use crate::props::{Prop, Props, non_empty};
+use crate::{Attributes, Context};
 
 /// An on/off switch for a `true` or `false` value, the switch-style alternative to a
 /// [`Checkbox`](super::Checkbox), which it stores and validates the same way.
@@ -43,6 +43,14 @@ impl Toggle {
             off_color: Prop::fixed(None),
             fix_indistinct_state: None,
         }
+    }
+
+    /// Creates a toggle for the form value that `case` describes, with the attribute's label and
+    /// rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     /// Sets whether the toggle starts on when the form has no value: a `bool`, a closure that

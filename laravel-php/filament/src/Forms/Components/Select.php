@@ -4,6 +4,7 @@ namespace Filament\Forms\Components;
 
 use Closure;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Forms\Components\Concerns\HasAffixes;
 use Filament\Forms\Components\Concerns\HasOptions;
@@ -153,6 +154,14 @@ class Select extends Field implements Association
 
         return parent::hasLocalItemDefault()
             || (is_array($this->default) && array_is_list($this->default) && array_all($this->default, static fn (mixed $value): bool => is_scalar($value)));
+    }
+
+    public static function fromAttribute(HasAttribute $case): static
+    {
+        $field = parent::fromAttribute($case);
+        $options = $case->getAttribute()->getOptions();
+
+        return $options === null ? $field : $field->options($options);
     }
 
     /** @param array<array-key, string | Htmlable | UnitEnum | array<array-key, string | Htmlable | UnitEnum | SelectOption> | SelectOption> | Arrayable<*, *> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */

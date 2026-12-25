@@ -29,6 +29,10 @@ func NewScore(name string) *Score {
 	return entry
 }
 
+func NewScoreFromAttribute(attributeCase filament.HasAttribute) *Score {
+	return filament.FromAttribute(attributeCase, NewScore)
+}
+
 func (s *Score) Maximum[V int | func(ctx *filament.Context) (int, error) | filament.Expression[int]](maximum V) *Score {
 	s.maximum = filament.NewProp[int](maximum)
 
@@ -53,6 +57,8 @@ NewScore("rating").
 	State(4).
 	Maximum(5)
 ```
+
+`filament.FromAttribute()` builds the entry from a [record attribute](../resources/attributes#building-components-from-attributes) with its label, as the built-in `…FromAttribute()` constructors do.
 
 Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [component methods](../schemas/custom-components#adding-server-methods) as other schema components. Custom prop callbacks can read `ctx.EntryState()` too.
 

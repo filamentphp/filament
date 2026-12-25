@@ -19,7 +19,9 @@ use serde_json::Value;
 
 use super::{AttributeName, IntoItems, Rule, invalid_selection};
 use crate::forms::{Select, TextInput};
+use crate::props::Prop;
 use crate::schemas::Component;
+use crate::{Attribute, Attributes};
 pub use filter::Filter;
 pub use indicator::Indicator;
 
@@ -84,7 +86,7 @@ fn option_key(value: &Value) -> Option<String> {
 /// A filter's field name, optionally supplied by a typed Laravel model column.
 #[derive(Clone, Copy, Debug)]
 pub struct FilterAttribute {
-    field: AttributeName,
+    pub(crate) field: AttributeName,
     #[cfg(feature = "database")]
     bind: Option<Bind>,
 }
@@ -119,6 +121,7 @@ pub struct TextFilter<A> {
     options: Option<OptionRule<A>>,
     api_options: Option<OptionRule<A>>,
     resolved: Option<Options>,
+    attribute_case: Option<Arc<Attribute>>,
 }
 
 impl<A> TextFilter<A> {
@@ -134,7 +137,25 @@ impl<A> TextFilter<A> {
             options: None,
             api_options: None,
             resolved: None,
+            attribute_case: None,
         }
+    }
+
+    /// Matches the attribute that `case` describes, as [`TextFilter::new()`] does with its name
+    /// or typed column.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        let attribute = case.attribute();
+        let mut filter = Self::new(attribute.filter_attribute());
+        filter.attribute_case = Some(Arc::new(attribute));
+        filter
+    }
+
+    /// The attribute definition [`TextFilter::from_attribute()`] built the filter from, or
+    /// `None` for a filter built with [`TextFilter::new()`].
+    #[must_use]
+    pub fn attribute_case(&self) -> Option<&Attribute> {
+        self.attribute_case.as_deref()
     }
 
     /// Identifies this filter when amending inherited filters.
@@ -306,6 +327,7 @@ impl<A> Clone for TextFilter<A> {
             options: self.options.clone(),
             api_options: self.api_options.clone(),
             resolved: None,
+            attribute_case: self.attribute_case.clone(),
         }
     }
 }
@@ -322,6 +344,40 @@ impl<A> SelectFilter<A> {
             options: Some(Arc::new(Rule(Box::new(|_| Ok(Options::default()))))),
             ..TextFilter::new(name)
         })
+    }
+
+    /// Matches the attribute that `case` describes, as [`TextFilter::from_attribute()`] does,
+    /// permitting its options when they're a fixed list of string or integer values without
+    /// groups, leaving out disabled options. Otherwise it permits no options, as
+    /// [`SelectFilter::new()`] does.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        let attribute = case.attribute();
+        // An options callback or expression takes the form's context, which filtering a list
+        // doesn't have.
+        let options: Vec<_> = attribute
+            .option_list()
+            .and_then(Prop::value)
+            .filter(|options| {
+                options
+                    .iter()
+                    .all(|option| option.options().is_none() && option_key(option.key()).is_some())
+            })
+            .into_iter()
+            .flatten()
+            .filter(|option| !option.is_disabled())
+            .map(|option| (option.key().clone(), option.label().to_owned()))
+            .collect();
+        let mut filter = Self::new(attribute.filter_attribute()).options(options);
+        filter.0.attribute_case = Some(Arc::new(attribute));
+        filter
+    }
+
+    /// The attribute definition [`SelectFilter::from_attribute()`] built the filter from, or
+    /// `None` for a filter built with [`SelectFilter::new()`].
+    #[must_use]
+    pub fn attribute_case(&self) -> Option<&Attribute> {
+        self.0.attribute_case()
     }
 
     /// Identifies this filter when amending inherited filters.

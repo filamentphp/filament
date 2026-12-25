@@ -43,7 +43,7 @@ Score::make('rating')
     ->maximum(5);
 ```
 
-Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](../schemas/custom-components#adding-server-methods) as other schema components.
+Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](../schemas/custom-components#adding-server-methods) as other schema components. `Score::fromAttribute()` builds one from an [attribute](../resources/attributes#building-components-from-attributes).
 
 If you override `getState()`, Filament renders your result and passes it to presentation callbacks, but it only updates on a server render.
 

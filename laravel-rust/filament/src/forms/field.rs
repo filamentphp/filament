@@ -20,7 +20,7 @@ use crate::schemas::{
     Spacing, Span, Surfaces,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
-use crate::{Context, Subject, Upload};
+use crate::{Attribute, Attributes, Context, Subject, Upload};
 
 pub(crate) type TransformFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<Value> + Send + Sync>;
 
@@ -554,6 +554,7 @@ pub struct FieldBase {
     pub allow_html_validation_messages: Prop<bool>,
     #[doc(hidden)]
     pub validated: Prop<bool>,
+    attribute_case: Option<Arc<Attribute>>,
 }
 
 /// The problem with an [`Expression`](crate::expression::Expression) given to `live()`,
@@ -855,7 +856,15 @@ impl FieldBase {
             show_all_validation_messages: Prop::fixed(false),
             allow_html_validation_messages: Prop::fixed(false),
             validated: Prop::fixed(true),
+            attribute_case: None,
         }
+    }
+
+    /// The attribute definition `from_attribute()` built the field from, or `None` for a field
+    /// built with `new()`.
+    #[must_use]
+    pub fn attribute_case(&self) -> Option<&Attribute> {
+        self.attribute_case.as_deref()
     }
 
     /// Whether `strip_characters()` or `trim()` is configured, including a callback that
@@ -1027,6 +1036,45 @@ impl FieldBase {
         #[cfg(not(feature = "database"))]
         false
     }
+}
+
+/// Builds a field with its ordinary constructor `new`, given the field name of the attribute
+/// that `case` describes, then adds the attribute's label and rules as `label()` and `rules()`
+/// do and keeps the attribute for [`FieldBase::attribute_case`]. A custom field's
+/// `from_attribute()` calls it with its own `new()`, as Filament's own fields do.
+pub fn from_attribute<F: Field>(case: impl Attributes, new: impl FnOnce(FieldName) -> F) -> F {
+    let attribute = case.attribute();
+    let mut field = new(attribute.field_name());
+    let base = field.base_mut();
+
+    if let Some(label) = &attribute.label {
+        base.set_label(label.clone());
+    }
+    for (rules, condition) in &attribute.rules {
+        base.add_rules(rules_when(rules.clone(), condition.clone()));
+    }
+    base.attribute_case = Some(Arc::new(attribute));
+
+    field
+}
+
+/// `rules`, active only while `condition` holds.
+fn rules_when(rules: Prop<Vec<Rule>>, condition: Prop<bool>) -> Prop<Vec<Rule>> {
+    match condition.value() {
+        Some(true) => return rules,
+        Some(false) => return Prop::fixed(Vec::new()),
+        None => {}
+    }
+    Prop::from(move |context: Context| {
+        let (rules, condition) = (rules.clone(), condition.clone());
+        async move {
+            if condition.resolve(&context).await? {
+                rules.resolve(&context).await
+            } else {
+                Ok(Vec::new())
+            }
+        }
+    })
 }
 
 /// Rules a field adds, in the order it adds them.

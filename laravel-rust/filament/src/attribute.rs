@@ -19,9 +19,8 @@ use serde::de::DeserializeOwned;
 
 use crate::forms::{FieldName, SelectOption};
 use crate::props::Prop;
-#[cfg(feature = "database")]
-use crate::resources::AttributeName;
-use crate::resources::IntoAttributeNames;
+use crate::resources::filters::FilterAttribute;
+use crate::resources::{AttributeName, IntoAttributeNames};
 use crate::{Context, HasLabel};
 
 /// An enumeration of independently defined record attributes, listed by `Self::VARIANTS`.
@@ -112,6 +111,7 @@ impl<T: Enum + HasLabel + Serialize + Clone> AttributeType for T {
 #[derive(Debug)]
 pub struct Attribute {
     field: FieldName,
+    filter: FilterAttribute,
     value_type: Option<TypeId>,
     nullable: Option<bool>,
     /// The optional display label.
@@ -144,7 +144,7 @@ impl Attribute {
 
     /// Infers metadata from a settings or data object's field without reading a record.
     #[must_use]
-    pub fn field<R, T: AttributeType>(name: &str, _field: fn(&R) -> &T) -> Self {
+    pub fn field<R, T: AttributeType>(name: &'static str, _field: fn(&R) -> &T) -> Self {
         Self::new(name).typed::<T>()
     }
 
@@ -165,6 +165,16 @@ impl Attribute {
     #[must_use]
     pub fn field_name(&self) -> FieldName {
         self.field.clone()
+    }
+
+    /// The field name together with any typed model column, for a table column.
+    pub(crate) fn column_name(&self) -> AttributeName {
+        self.filter.field
+    }
+
+    /// The field name together with any typed model column, for a filter.
+    pub(crate) fn filter_attribute(&self) -> FilterAttribute {
+        self.filter
     }
 
     /// The non-null field type, unknown for a name alone.
@@ -327,11 +337,12 @@ impl Attribute {
     }
 }
 
-impl From<&str> for Attribute {
-    fn from(name: &str) -> Self {
+impl From<&'static str> for Attribute {
+    fn from(name: &'static str) -> Self {
         assert!(!name.is_empty(), "an attribute needs a non-empty name");
         Self {
             field: name.into(),
+            filter: name.into(),
             value_type: None,
             nullable: None,
             label: None,
@@ -357,6 +368,7 @@ where
         let name: AttributeName = column.into();
         let mut attribute = Self::new(name.name).typed::<T>();
         attribute.field.attribute = FieldName::from(column).attribute;
+        attribute.filter = column.into();
         attribute
     }
 }

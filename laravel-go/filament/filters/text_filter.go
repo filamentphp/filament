@@ -11,8 +11,9 @@ import (
 
 // TextFilter compares a readable attribute to a scalar value.
 type TextFilter struct {
-	name      string
-	attribute string
+	name          string
+	attribute     string
+	attributeCase filament.HasAttribute
 }
 
 var _ filament.ListFilter = (*TextFilter)(nil)
@@ -21,6 +22,18 @@ var _ filament.ListFilter = (*TextFilter)(nil)
 func NewTextFilter(name string) *TextFilter {
 	return &TextFilter{name: name, attribute: name}
 }
+
+// NewTextFilterFromAttribute filters the case's attribute and keeps the case.
+func NewTextFilterFromAttribute(attributeCase filament.HasAttribute) *TextFilter {
+	filter := NewTextFilter(attributeCase.Attribute().Name())
+	filter.attributeCase = attributeCase
+
+	return filter
+}
+
+// AttributeCase returns the case the filter was built from, or nil for a
+// filter made with a name.
+func (f *TextFilter) AttributeCase() filament.HasAttribute { return f.attributeCase }
 
 // Name returns the key callers pass in [filament.ListOptions.Filters].
 func (f *TextFilter) Name() string { return f.name }

@@ -1,9 +1,9 @@
 use serde_json::{Value, json};
 
 use super::Entry;
-use crate::Context;
 use crate::props::{Prop, Props, browser_number};
 use crate::schemas::{Component, CustomComponent};
+use crate::{Attributes, Context};
 
 const KEY_LABEL: &str = "Key";
 const VALUE_LABEL: &str = "Value";
@@ -31,6 +31,20 @@ impl KeyValueEntry {
         Self::custom(path, CustomComponent::new("key-value-entry", ()))
     }
 
+    /// Selects the attribute that `case` describes by its field name, with the attribute's
+    /// label.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any segment of the name or the generated label is blank.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        Self::from_entry(Entry::custom_from_attribute(
+            case,
+            CustomComponent::new("key-value-entry", ()),
+        ))
+    }
+
     /// Adds the key-value entry's normalization and presentation settings to a custom component.
     ///
     /// # Panics
@@ -38,7 +52,11 @@ impl KeyValueEntry {
     /// Panics if any path segment or the generated label is blank.
     #[must_use]
     pub fn custom(path: impl Into<String>, component: CustomComponent) -> Self {
-        let mut component = Entry::custom(path, component).placeholder(PLACEHOLDER);
+        Self::from_entry(Entry::custom(path, component))
+    }
+
+    fn from_entry(component: Entry) -> Self {
+        let mut component = component.placeholder(PLACEHOLDER);
         component.key_value_mut();
         Self { component }
     }

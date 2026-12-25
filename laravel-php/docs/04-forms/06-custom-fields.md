@@ -137,6 +137,10 @@ public function validate(): void
 }
 ```
 
+### Building the field from an attribute
+
+Your field inherits `fromAttribute()`, so `Rating::fromAttribute()` builds it from an [attribute](../resources/attributes#building-components-from-attributes) as it does for built-in fields.
+
 ## Linking existing records
 
 Extend `Select` to reuse its [relationship options](select#integrating-with-an-eloquent-relationship), search and authorization. For a different field, override `getAssociation(): ?\Filament\Persistence\Association` and return a configured relationship select or your own implementation. Filament loads and saves the links using the custom field's state path.

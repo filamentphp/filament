@@ -3,7 +3,9 @@
 namespace Filament\Forms\Components;
 
 use Closure;
+use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Forms\Concerns\CanBeValidated;
 use Filament\Persistence\Association;
@@ -25,6 +27,7 @@ abstract class Field extends Component implements RendersDisabledState
 {
     use CanBeValidated;
     use CanLimitItemsForProcessing;
+    use HasAttributeCase;
     use HasContentSlots;
     use HasHint;
     use HasName;
@@ -207,6 +210,23 @@ abstract class Field extends Component implements RendersDisabledState
         protected string $name,
     ) {
         $this->key = $name;
+    }
+
+    public static function fromAttribute(HasAttribute $case): static
+    {
+        $attribute = $case->getAttribute();
+        $field = static::make($attribute->getName());
+        $field->attributeCase = $case;
+
+        if (($label = $attribute->getLabel()) !== null) {
+            $field->label($label);
+        }
+
+        foreach ($attribute->getRules() as [$rules, $condition]) {
+            $field->rules($rules, $condition);
+        }
+
+        return $field;
     }
 
     public function statePath(?string $path): static

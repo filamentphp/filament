@@ -23,7 +23,7 @@ use super::{Affixes, BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField,
 use crate::expression::Expression;
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::Method;
-use crate::{Context, HasLabel, HtmlString};
+use crate::{Attribute, Attributes, Context, HasLabel, HtmlString};
 use actions::OptionActions;
 
 pub use actions::SelectActionCustomizer;
@@ -465,6 +465,23 @@ impl Select {
             item_count: ItemCount::default(),
             messages: Messages::default(),
             boolean_labels: None,
+        }
+    }
+
+    /// Creates a select for the form value that `case` describes, with the attribute's label, rules
+    /// and options. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        let field = super::from_attribute(case, Self::new);
+        match field
+            .field
+            .attribute_case()
+            .and_then(Attribute::option_list)
+            .cloned()
+        {
+            Some(options) => field.options(options),
+            None => field,
         }
     }
 
