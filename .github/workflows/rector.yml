@@ -1,0 +1,36 @@
+name: rector
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rector:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Cache Composer package downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.composer/cache/files
+          key: composer-files-${{ hashFiles('composer.json') }}
+          restore-keys: |
+            composer-files-
+      - name: Set up PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: 8.5
+          coverage: none
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --no-scripts
+      - name: Run Rector
+        # Reports the changes only; the `format-and-build` workflow applies them after the merge.
+        run: ./vendor/bin/rector --dry-run
