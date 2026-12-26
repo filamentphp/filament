@@ -22,6 +22,7 @@ use League\Flysystem\UnableToWriteFile;
 class PrepareCsvExport implements ShouldQueue
 {
     use Batchable;
+    use Concerns\HasPivotRecordKeys;
     use Dispatchable;
     use InteractsWithQueue;
     use Queueable;
@@ -86,8 +87,9 @@ class PrepareCsvExport implements ShouldQueue
         }
 
         $query = EloquentSerializeFacade::unserialize($this->query);
-        $keyName = $query->getModel()->getKeyName();
-        $qualifiedKeyName = $query->getModel()->getQualifiedKeyName();
+        $qualifiedPivotKeyName = $this->getQualifiedPivotKeyName($query);
+        $keyName = $qualifiedPivotKeyName ? 'filament_pivot_key' : $query->getModel()->getKeyName();
+        $qualifiedKeyName = $qualifiedPivotKeyName ?? $query->getModel()->getQualifiedKeyName();
 
         $exportCsvJob = $this->getExportCsvJob();
 
@@ -175,7 +177,7 @@ class PrepareCsvExport implements ShouldQueue
         }
 
         $baseQuery
-            ->select([$qualifiedKeyName])
+            ->select([$qualifiedPivotKeyName ? "{$qualifiedPivotKeyName} as {$keyName}" : $qualifiedKeyName])
             ->orderedChunkById(
                 $chunkKeySize,
                 fn (Collection $records) => $dispatchRecords(
