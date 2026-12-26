@@ -285,7 +285,7 @@ describe('user isolation', function (): void {
     it('resolves matching private broadcast channels without confusing guards or model keys', function (string $component): void {
         Notifications::authGuard('notifications');
 
-        if (in_array($component, [PanelDatabaseNotifications::class, PanelNotifications::class])) {
+        if (in_array($component, [PanelDatabaseNotifications::class, PanelNotifications::class], true)) {
             DatabaseNotifications::authGuard('web');
             Notifications::authGuard('web');
         }
