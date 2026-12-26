@@ -52,6 +52,8 @@ pub use self::plugin::Plugin;
 use self::plugin::RegisteredPlugin;
 use crate::actions::{Action, Actions, RegisteredAction};
 #[cfg(feature = "database")]
+use crate::collaboration::audience::{PageSlug, Participant};
+#[cfg(feature = "database")]
 use crate::database_notifications::{self, Mailbox};
 use crate::error_notifications::ErrorNotifications;
 use crate::navigation::NavigationGroup;
@@ -1077,7 +1079,7 @@ impl Context {
         page: &Page,
     ) -> laravel::Result<Self> {
         #[cfg(feature = "database")]
-        if panel.database_notifications.is_some()
+        if request.extension::<Participant>().is_some()
             && panel
                 .pages
                 .iter()
@@ -1088,9 +1090,7 @@ impl Context {
         #[cfg(feature = "database")]
         request
             .extensions_mut()
-            .insert(crate::collaboration::audience::PageSlug(
-                page.slug().to_owned(),
-            ));
+            .insert(PageSlug(page.slug().to_owned()));
         if let Some(resource) = &page.resource {
             request.extensions_mut().insert(resource.clone());
         }

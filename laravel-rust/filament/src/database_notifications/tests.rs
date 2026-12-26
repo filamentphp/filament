@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::env;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
@@ -10,9 +11,10 @@ use laravel::testing::prelude::*;
 use laravel::view::Html;
 use serde_json::Value;
 
-use super::{COMPONENT, Resolver, store_reference};
+use super::{COMPONENT, store_reference};
+use crate::forms::BoxFuture;
 use crate::notifications::Notification;
-use crate::schemas::{CustomComponent, Section};
+use crate::schemas::{Method, Section, Timeline, TimelinePage, TimelineSource};
 use crate::{Context, Page, Panel, Subject};
 
 db::migrations!(fn migrations = "tests/fixtures/notifications");
@@ -40,6 +42,7 @@ fn user(id: u64) -> User {
     }
 }
 
+#[derive(Debug)]
 struct Access {
     status: AtomicU16,
     binds: AtomicUsize,
@@ -59,9 +62,44 @@ fn panel(id: &str, access: Arc<Access>) -> Panel<User> {
             Ok(json!({"project": context.request().route_as::<u64>("record")?}))
         }
     });
-    let mut source = CustomComponent::new("source", ())
-        .key("timeline")
-        .write_method("notify", |context: Context, _: Value| async move {
+    let timeline = Timeline::new().sources([
+        Source("discussion", Arc::clone(&access)),
+        Source("private", access),
+    ]);
+    Panel::new(id).can_access_panel::<User>(true).pages([
+        Page::new("dashboard"),
+        Page::new("projects/{record}/history")
+            .register_navigation(false)
+            .content([Section::new("Details")
+                .key("details")
+                .subject(project)
+                .schema([timeline])]),
+    ])
+}
+
+#[derive(Debug)]
+struct Source(&'static str, Arc<Access>);
+
+impl TimelineSource for Source {
+    fn key(&self) -> &str {
+        self.0
+    }
+
+    fn kind(&self) -> &str {
+        "text"
+    }
+
+    fn page<'a>(
+        &'a self,
+        _: &'a Context,
+        _: Option<&'a str>,
+        _: Option<&'a str>,
+    ) -> BoxFuture<'a, Option<TimelinePage>> {
+        Box::pin(async { Ok(None) })
+    }
+
+    fn methods(&self) -> BTreeMap<String, Method> {
+        let notify = Method::write(|context: Context, _: Value| async move {
             for (key, id) in [("discussion", 31), ("private", 32), ("discussion", 33)] {
                 store_reference(
                     &context,
@@ -74,8 +112,16 @@ fn panel(id: &str, access: Arc<Access>) -> Panel<User> {
             }
             Ok(())
         });
-    source.database_notification = Some(Resolver(Arc::new(move |context, key, reference| {
-        let status = access.status.load(Ordering::Relaxed);
+        BTreeMap::from([("notify".to_owned(), notify)])
+    }
+
+    fn resolve_database_notification<'a>(
+        &'a self,
+        context: &'a Context,
+        reference: &'a Value,
+    ) -> BoxFuture<'a, Option<Notification>> {
+        let status = self.1.status.load(Ordering::Relaxed);
+        let key = self.key();
         Box::pin(async move {
             assert_eq!(context.request().user::<User>().await?.unwrap().id, 1);
             assert_eq!(
@@ -89,7 +135,7 @@ fn panel(id: &str, access: Arc<Access>) -> Panel<User> {
                 json!({"project": 51})
             );
             if key == "private" {
-                assert_eq!(reference, json!({"id": 32}));
+                assert_eq!(reference, &json!({"id": 32}));
                 return Err(laravel::abort(403));
             }
             assert_eq!(key, "discussion");
@@ -101,16 +147,7 @@ fn panel(id: &str, access: Arc<Access>) -> Panel<User> {
                 status => Err(laravel::abort(status)),
             }
         })
-    })));
-    Panel::new(id).can_access_panel::<User>(true).pages([
-        Page::new("dashboard"),
-        Page::new("projects/{record}/history")
-            .register_navigation(false)
-            .content([Section::new("Details")
-                .key("details")
-                .subject(project)
-                .schema([source])]),
-    ])
+    }
 }
 
 fn app(current: Arc<Access>) -> Application {
@@ -161,7 +198,7 @@ async fn each_read_and_mutation_binds_the_source_once_for_the_recipient_and_chec
         app.post(format!("/{panel}/projects/51/history?draft=secret"))
             .acting_as(&user(2))
             .json(json!({
-                "component": "details.timeline", "method": "notify", "arguments": {}
+                "component": "details.timeline", "method": "discussion:notify", "arguments": {}
             }))
             .await
             .assert_ok();

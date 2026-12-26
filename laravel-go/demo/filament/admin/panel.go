@@ -47,6 +47,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 			pages.Publishing(),
 			pages.Teams(),
 			pages.Discussions(),
+			pages.CollaborationCenter(),
 			pages.Products(productResource),
 			projectsPage,
 			pages.Tables(projectResource),

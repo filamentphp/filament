@@ -2,13 +2,17 @@ package collaboration
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"time"
 
 	"go.laravel.com/db"
 	"go.laravel.com/web"
+
+	"github.com/filamentphp/filament-laravel-go"
 )
 
 type messageStore struct {
@@ -20,6 +24,34 @@ type message struct {
 	Author, Body, Mentions string
 	ReplyTo, Seen          *int64
 	CreatedAt              time.Time
+}
+
+type discussionOrigin struct {
+	filament.ComponentOrigin
+	Source string `json:"source"`
+}
+
+func (s messageStore) saveOrigin(ctx *filament.Context, source string) (string, error) {
+	origin := filament.CaptureComponentOrigin(ctx)
+	if origin == nil {
+		// Only messages predating origin tracking have a NULL origin.
+		return "", nil
+	}
+	directory, err := ctx.CollaborationDirectory()
+	if err != nil {
+		return "", err
+	}
+	location, err := json.Marshal(discussionOrigin{ComponentOrigin: *origin, Source: source})
+	if err != nil {
+		return "", err
+	}
+	id := fmt.Sprintf("%x", sha256.Sum256([]byte(s.key+string(location))))
+	// tenantquery:allow db.Table: Only the authorized scope and current panel and tenant are recorded.
+	_, err = db.Table(origins).InsertOrIgnore(ctx, db.Values{
+		"id": id, "directory": directory, "scope": s.key, "location": string(location),
+	})
+
+	return id, err
 }
 
 func (s messageStore) discussion() *db.Query {
@@ -74,17 +106,17 @@ func (s messageStore) page(ctx context.Context, cursor, focus *string) ([]messag
 	return query.OrderByDesc("id").Limit(26).Get[message](ctx)
 }
 
-func (s messageStore) post(ctx context.Context, body string, replyTo any, mentions []string) (string, error) {
+func (s messageStore) post(ctx *filament.Context, source, body string, replyTo any, mentions []string) (string, error) {
 	encoded, err := json.Marshal(mentions)
 	if err != nil {
 		return "", err
 	}
 	var id int64
-	err = db.Transaction(ctx, func(ctx context.Context) error {
-		if _, err := s.discussion().InsertOrIgnore(ctx, db.Values{"scope": s.key}); err != nil {
+	err = db.Transaction(ctx, func(transaction context.Context) error {
+		if _, err := s.discussion().InsertOrIgnore(transaction, db.Values{"scope": s.key}); err != nil {
 			return err
 		}
-		resolved, err := s.discussion().LockForUpdate().Value[bool](ctx, "resolved")
+		resolved, err := s.discussion().LockForUpdate().Value[bool](transaction, "resolved")
 		if err != nil {
 			return err
 		}
@@ -92,7 +124,7 @@ func (s messageStore) post(ctx context.Context, body string, replyTo any, mentio
 			return web.Errorf(http.StatusConflict, "This discussion has been resolved.")
 		}
 		if replyTo != nil {
-			found, err := s.hasMessage(ctx, replyTo)
+			found, err := s.hasMessage(transaction, replyTo)
 			if err != nil {
 				return err
 			}
@@ -101,15 +133,21 @@ func (s messageStore) post(ctx context.Context, body string, replyTo any, mentio
 			}
 		}
 
-		id, err = s.messages().InsertGetID(ctx, db.Values{
-			"scope": s.key, "author": s.identity, "body": body, "reply_to": replyTo,
+		writing := *ctx
+		writing.Context = transaction
+		origin, err := s.saveOrigin(&writing, source)
+		if err != nil {
+			return err
+		}
+		id, err = s.messages().InsertGetID(transaction, db.Values{
+			"scope": s.key, "origin": origin, "author": s.identity, "body": body, "reply_to": replyTo,
 			"mentions": string(encoded), "created_at": time.Now().UTC(),
 		})
 		if err != nil {
 			return err
 		}
 
-		return s.reads().Insert(ctx, db.Values{"message_id": id, "participant": s.participant})
+		return s.reads().Insert(transaction, db.Values{"message_id": id, "participant": s.participant})
 	})
 
 	return strconv.FormatInt(id, 10), err

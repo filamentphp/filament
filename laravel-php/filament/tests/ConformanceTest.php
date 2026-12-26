@@ -6,6 +6,7 @@ use Filament\Actor;
 use Filament\Alignment;
 use Filament\Auth\Pages\Login;
 use Filament\Breakpoint;
+use Filament\Collaboration\Discussion;
 use Filament\Color;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
@@ -51,6 +52,7 @@ use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Center;
+use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\EmptyState;
@@ -579,7 +581,8 @@ class ConformanceFixture
                 Timeline::make()->sources([new ConformanceTimelineSource('updates'), new ConformanceTimelineSource('private'), new ConformanceTimelineSource('notes')]),
             ]),
             Page::make('discussions')->content([
-                Timeline::make()->sources([\Filament\Collaboration\Discussion::forPage()->authorizeUsing(static fn (): bool => true)]),
+                Timeline::make()->sources([Discussion::forPage()->authorizeUsing(static fn (): bool => true)]),
+                CollaborationCenter::make(),
             ]),
             Page::make('history')->content([
                 Timeline::make()->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))

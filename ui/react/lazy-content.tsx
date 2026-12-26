@@ -45,6 +45,17 @@ export function LazyContent({
         const observer = new IntersectionObserver(([entry]) => {
             if (entry?.isIntersecting) void load()
         })
+        function linked() {
+            const timeline = new URLSearchParams(location.hash.slice(1)).get(
+                'timeline',
+            )
+            return (
+                timeline === component || timeline?.startsWith(`${component}.`)
+            )
+        }
+        function follow() {
+            if (linked()) void load()
+        }
         let started = false
         async function load() {
             if (started || controller.signal.aborted) return
@@ -79,7 +90,7 @@ export function LazyContent({
             // Coalesce edits made during this read into one request for the latest draft.
             if (latest.current.form?.currentValues() !== sent) {
                 started = false
-                if (invalid) void load()
+                if (invalid || linked()) void load()
                 else observer.observe(target)
                 return
             }
@@ -103,8 +114,13 @@ export function LazyContent({
                 new CustomEvent('filament:reveal', { bubbles: true }),
             )
             void load()
-        } else observer.observe(target)
+        } else {
+            observer.observe(target)
+            follow()
+            window.addEventListener('hashchange', follow)
+        }
         return () => {
+            window.removeEventListener('hashchange', follow)
             observer.disconnect()
             controller.abort()
         }

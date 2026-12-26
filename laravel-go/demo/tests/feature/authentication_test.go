@@ -45,6 +45,7 @@ func TestFreshDemoSeedsASecondDiscussionParticipant(t *testing.T) {
 	client.AssertDatabaseCount("users", 2)
 	client.Post("/admin/login", url.Values{"email": {"colleague@example.com"}, "password": {"password"}}).AssertAuthenticated()
 	client.Get("/admin/discussions").AssertOK()
+	client.Get("/admin/collaboration-center").AssertOK().AssertProp("page.schema.0.type", "collaboration-center")
 }
 
 func TestSeedingAnExistingDemoDoesNotPromoteAColleague(t *testing.T) {

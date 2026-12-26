@@ -406,6 +406,38 @@ test('`Section` persists under its component key, independently of its heading, 
     await expect(toggles.nth(0)).toHaveAttribute('aria-expanded', 'true')
 })
 
+test('a discussion link overrides a persisted collapse only for the linked visit', async (context) => {
+    const page = await renderDisclosure(context, [
+        section('details', { persistCollapsed: true }, [
+            {
+                type: 'timeline',
+                key: 'details.updates',
+                props: {
+                    sources: [
+                        {
+                            type: 'discussion',
+                            key: 'team',
+                            props: { scope: 'project', following: true },
+                            entries: [],
+                            nextCursor: null,
+                        },
+                    ],
+                },
+            },
+        ]),
+    ])
+    const toggle = page.getByRole('button', { name: 'Advanced', exact: true })
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await page.goto(
+        'http://filament.test/?ref=center#timeline=details.updates&source=team',
+    )
+    await expect(page.getByRole('group', { name: 'Team' })).toBeFocused()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await page.goto('http://filament.test/')
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+})
+
 test('`Section` remains usable when browser storage is unavailable', async (context) => {
     const page = await renderDisclosure(
         context,

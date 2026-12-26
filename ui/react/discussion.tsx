@@ -1,10 +1,11 @@
 import { Textarea } from '@ui-sdk/react/textarea'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import type { DiscussionMessage, DiscussionProps } from '../core/contract'
 import { Button } from './button'
 import { useClipboard } from './clipboard'
 import { useComponentMethod } from './component-methods'
+import { focusFragment } from './follow-fragment'
 import { InputWrapper } from './input-wrapper'
 import { isMethodResponse, MethodError, unconfirmed } from './method-error'
 import { closeNotification, sendNotification } from './notification-queue'
@@ -238,9 +239,28 @@ export function DiscussionControls(source: TimelineSourceProps) {
     const { disabled, write } = useDiscussionWrite(source)
     const [following, setFollowing] = useState(props.following)
     const label = discussionLabel(source.sourceKey)
+    const controls = useRef<HTMLDivElement>(null)
+
+    useEffect(() => {
+        function openDiscussion() {
+            const hash = new URLSearchParams(window.location.hash.slice(1))
+            if (
+                hash.get('timeline') === source.component &&
+                hash.get('source') === source.sourceKey &&
+                !hash.has('entry')
+            ) {
+                void focusFragment(controls.current)
+            }
+        }
+        openDiscussion()
+        window.addEventListener('hashchange', openDiscussion)
+        return () => window.removeEventListener('hashchange', openDiscussion)
+    }, [source.component, source.sourceKey])
 
     return (
         <div
+            ref={controls}
+            tabIndex={-1}
             className="fi-discussion-composer"
             role="group"
             aria-label={label ?? 'Discussion'}

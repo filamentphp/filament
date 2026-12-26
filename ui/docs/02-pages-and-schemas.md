@@ -75,6 +75,14 @@ An `inbox` contains `inbox-item` components. Each item's `InboxItemProps` suppli
 
 The browser filters the items by assignee type and ID. **Mine** includes people and groups with `mine: true`. Only send items the viewer may see, including items outside **Mine**.
 
+### Rendering a collaboration center
+
+The `collaboration-center` component receives `CollaborationCenterProps` with `counts` for all four tabs and the first page of **Joined** in `items`. **Joined** and **Following** show one item per discussion, while **Unread** and **Mentions** show individual messages.
+
+Each item links to the discussion using its `url` without marking the message as read. Send a plain-text `preview` and an `occurredAt` timestamp, or `null` for both when a followed discussion has no messages.
+
+Changing tabs or pages calls `getDiscussions` with `tab` (`joined`, `following`, `unread` or `mentions`) and `page` (starting at `1`, with 25 items per page). Return the same props, limiting both counts and items to discussions the viewer can still access.
+
 ### Rendering simple pages
 
 When `page.simple` is `true`, Filament renders the schema without the topbar or page header. Both submission modes work with either layout.

@@ -119,6 +119,7 @@ export function Disclosure({
         !canCollapse ||
         !(choice?.identity === identity ? choice.collapsed : collapsed)
     const fullyOpen = useRef(open)
+    const revealed = useRef(false)
 
     useLayoutEffect(() => {
         if (!open) {
@@ -127,7 +128,8 @@ export function Disclosure({
     }, [open])
 
     useEffect(() => {
-        if (!storageKey) {
+        // A linked child can request a reveal before this parent restores its preference.
+        if (!storageKey || revealed.current) {
             return
         }
 
@@ -143,9 +145,17 @@ export function Disclosure({
 
     const { panel, completeReveal } = useDisclosureReveal(
         useCallback(() => {
+            revealed.current = true
             if (controller.isOpen()) return !fullyOpen.current
             return controller.open()
         }, [controller]),
+    )
+
+    useLayoutEffect(
+        () => () => {
+            revealed.current = false
+        },
+        [identity],
     )
 
     return (

@@ -3,18 +3,15 @@
 namespace Filament\Notifications;
 
 use Filament\Context;
-use Filament\Forms\Components\Form;
-use Filament\Http\PageContinuation;
 use Filament\Panel;
-use Filament\Schemas\Tree;
+use Filament\Schemas\ComponentOrigin;
+use Filament\Schemas\Components\Component;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
-use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification as StoredNotification;
-use Illuminate\Routing\Router;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Notification as LaravelNotification;
@@ -74,14 +71,7 @@ class DatabaseNotifications
 
     public static function referenceComponentKey(Context $context): ?string
     {
-        $path = $context->getComponentDefinitionPath();
-
-        // Another request cannot reconstruct a mounted surface or browser item keys.
-        if (count($path) !== 1 || str_contains($path[0], '*') || ! Panel::fromRequest($context->request)->canStoreDatabaseNotificationReferences()) {
-            return null;
-        }
-
-        return $path[0];
+        return Panel::fromRequest($context->request)->canStoreDatabaseNotificationReferences() ? ComponentOrigin::key($context) : null;
     }
 
     /** @param array<string, mixed> $reference */
@@ -94,16 +84,11 @@ class DatabaseNotifications
         }
 
         $notifications = new self($context, $user);
-        $name = (string) $request->route()?->getName();
         LaravelNotification::sendNow($user, new DatabaseNotification([
             'format' => 'filament-reference',
             'scope' => $notifications->scope,
             'recipient' => $notifications->recipient,
-            'page' => $request->route('filamentPage'),
-            'route' => $request->isMethod('POST') ? Str::chopEnd($name, '.methods') : $name,
-            'record' => $request->route()?->originalParameter('record'),
-            'component' => $componentKey,
-            'source' => $sourceKey,
+            ...ComponentOrigin::capture($context, $componentKey, $sourceKey),
             'reference' => $reference,
         ]));
     }
@@ -144,117 +129,31 @@ class DatabaseNotifications
      */
     private function resolve(array $messages): ?array
     {
-        $data = reset($messages);
-        $request = $this->context->request;
-        $panel = Panel::fromRequest($request);
+        return ComponentOrigin::resolve($this->context, reset($messages), static function (Context $context, Component $component) use ($messages): array {
+            $visible = [];
 
-        try {
-            $registered = app(Router::class)->getRoutes()->getByName($data['route']);
-
-            if (! $registered || ($registered->defaults['filamentPanel'] ?? null) !== $panel->getId() || ($registered->defaults['filamentPage'] ?? null) !== $data['page']) {
-                return null;
-            }
-
-            $tenant = $request->attributes->get('filament.tenant');
-            $parameters = $tenant instanceof Model ? ['tenant' => $tenant->getAttribute($panel->getTenantSlugAttribute() ?? $tenant->getRouteKeyName())] : [];
-
-            if (str_contains($data['page'], '{record}')) {
-                if (! is_string($data['record'])) {
-                    return null;
-                }
-
-                $parameters['record'] = $data['record'];
-            }
-
-            $origin = Request::create(route($data['route'], $parameters));
-
-            if (! $registered->matches($origin)) {
-                return null;
-            }
-
-            $route = (clone $registered)->bind($origin);
-
-            if ($route->parameter('record') !== $data['record']) {
-                return null;
-            }
-
-            $origin->setRouteResolver(static fn () => $route);
-
-            if ($request->hasSession()) {
-                $origin->setLaravelSession($request->session());
-            }
-
-            // Laravel resolves `#[RouteParameter]` through the container's request.
-            $previous = request();
-            $previousResolver = $previous->getUserResolver();
-            try {
-                app()->instance('request', $origin);
-                $origin->setUserResolver($request->getUserResolver());
-
-                if ($tenant instanceof Model) {
-                    $route->setParameter('tenant', $tenant);
-                    $origin->attributes->set('filament.tenant', $tenant);
-                    $origin->attributes->set('filament.pageUrl', PageContinuation::url($origin, $tenant));
-                }
-
-                $page = $panel->getPage($data['page']);
-                $context = app(Context::class, ['request' => $origin]);
-                $tree = new Tree($page->getPageSchema(), $context, $context->state);
-                $owner = $tree->formFor($data['component']);
-
-                if ($owner?->component instanceof Form) {
-                    if ($owner->isHidden($context, $context->state)) {
-                        return null;
-                    }
-
-                    $context = $owner->component->bindSubjectContext($context, $owner->key);
-                    $tree = $owner->component->tree($context, $context->state, $owner->key);
-                }
-
-                $entry = $tree->find($data['component']);
-
-                if (! $entry?->component instanceof ResolvesDatabaseNotifications || $entry->isHidden($context, $context->state)) {
-                    return null;
-                }
-
-                $context = $entry->context($context, $context->state);
-                $visible = [];
-
-                foreach ($messages as $id => $message) {
-                    try {
-                        $notification = $entry->component->resolveDatabaseNotification($context, $message['source'], $message['reference']);
-                    } catch (AuthorizationException | ModelNotFoundException | ValidationException) {
-                        continue;
-                    } catch (HttpExceptionInterface $exception) {
-                        self::throwUnlessInaccessible($exception);
-
-                        continue;
-                    }
-
-                    if ($notification) {
-                        $visible[$id] = $notification;
-                    }
-                }
-
+            if (! $component instanceof ResolvesDatabaseNotifications) {
                 return $visible;
-            } finally {
-                app()->instance('request', $previous);
-                $previous->setUserResolver($previousResolver);
             }
-        } catch (AuthorizationException | ModelNotFoundException | ValidationException) {
-            return null;
-        } catch (HttpExceptionInterface $exception) {
-            self::throwUnlessInaccessible($exception);
 
-            return null;
-        }
-    }
+            foreach ($messages as $id => $message) {
+                try {
+                    $notification = $component->resolveDatabaseNotification($context, $message['source'], $message['reference']);
+                } catch (AuthorizationException | ModelNotFoundException | ValidationException) {
+                    continue;
+                } catch (HttpExceptionInterface $exception) {
+                    ComponentOrigin::throwUnlessInaccessible($exception);
 
-    private static function throwUnlessInaccessible(HttpExceptionInterface $exception): void
-    {
-        if (! in_array($exception->getStatusCode(), [400, 401, 403, 404, 422], true)) {
-            throw $exception;
-        }
+                    continue;
+                }
+
+                if ($notification) {
+                    $visible[$id] = $notification;
+                }
+            }
+
+            return $visible;
+        });
     }
 
     /** @return array<string, Notification> */

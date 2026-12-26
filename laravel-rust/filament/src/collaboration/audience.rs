@@ -16,6 +16,9 @@ use crate::panel::tenancy::Verified;
 #[derive(Clone)]
 pub(crate) struct PageSlug(pub(crate) String);
 
+#[derive(Clone)]
+pub(crate) struct Participant(pub(crate) String);
+
 pub(crate) type Policy<User> = Arc<dyn Fn(Context, User) -> CallbackFuture<Access> + Send + Sync>;
 pub(crate) type Target = fn(&Context, &str) -> laravel::Result<Option<Value>>;
 

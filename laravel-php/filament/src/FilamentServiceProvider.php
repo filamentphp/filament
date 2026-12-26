@@ -23,6 +23,9 @@ class FilamentServiceProvider extends ServiceProvider
         $this->publishesMigrations([
             __DIR__ . '/../database/stubs/create_filament_discussions.php.stub' => database_path('migrations/2026_12_21_000000_create_filament_discussions.php'),
         ], 'filament-discussions-migrations');
+        $this->publishesMigrations([
+            __DIR__ . '/../database/stubs/add_filament_discussion_origins.php.stub' => database_path('migrations/2026_12_26_000000_add_filament_discussion_origins.php'),
+        ], ['filament-discussions-migrations', 'filament-discussion-origins-migration']);
 
         $this->publishesMigrations([
             __DIR__ . '/../database/stubs/create_filament_proposals.php.stub' => database_path('migrations/2026_12_23_000000_create_filament_proposals.php'),

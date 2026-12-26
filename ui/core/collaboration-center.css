@@ -1,0 +1,168 @@
+.fi-collaboration-center {
+    @apply rounded-fi-surface bg-fi-surface text-fi-text min-w-0;
+
+    container: fi-collaboration-center / inline-size;
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-surface-shadow);
+
+    & .fi-tabs {
+        @apply mx-fi-section rounded-fi grid w-fit grid-cols-4 gap-1 p-0.5;
+
+        background-color: var(--fi-track-fill);
+    }
+
+    & [data-slot='tabs'] {
+        @apply pt-fi-group;
+    }
+
+    & .fi-tabs-item {
+        @apply px-fi-control-inline gap-fi-control-gap text-fi-label flex min-w-0 cursor-pointer flex-wrap items-center justify-center border-0 bg-transparent py-1 wrap-anywhere;
+
+        font: inherit;
+        font-weight: var(--font-weight-medium, 500);
+        min-height: var(--fi-control-min-height);
+        border-radius: max(
+            0px,
+            calc(var(--fi-corner-radius) - var(--spacing, 0.25rem) * 0.5)
+        );
+        transition: background-color var(--fi-motion-duration)
+            var(--fi-motion-easing);
+
+        &:hover {
+            @apply bg-fi-hover;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            box-shadow: 0 0 0 var(--fi-focus-halo-width)
+                var(--fi-focus-halo-color);
+        }
+
+        &[data-selected] {
+            @apply text-fi-text;
+
+            background-color: var(--fi-raised-bg);
+            box-shadow: var(--fi-raised-shadow);
+
+            @media (forced-colors: active) {
+                text-decoration: underline;
+            }
+        }
+
+        & .fi-badge {
+            @apply min-w-5 justify-center rounded-full px-1.5 py-0.5;
+        }
+    }
+
+    & [data-slot='tabs-panel'] {
+        @apply mt-fi-group;
+
+        border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
+
+        &[aria-busy='true'] {
+            @apply grid grid-cols-1;
+
+            & > * {
+                grid-area: 1 / 1;
+            }
+
+            & > [inert] {
+                @apply opacity-20;
+            }
+
+            & > [inert] + .fi-sc-loading {
+                @apply min-h-0;
+            }
+
+            & .fi-sc-loading-indicator {
+                @apply sticky top-24 self-start py-6;
+
+                & > span[aria-hidden] {
+                    @apply bg-fi-surface rounded-fi px-3 py-2;
+                }
+            }
+        }
+    }
+
+    & .fi-pagination {
+        @apply px-fi-section py-fi-action gap-fi-action flex flex-wrap items-center;
+    }
+
+    @container fi-collaboration-center (width < 40rem) {
+        & .fi-tabs {
+            @apply mx-fi-group w-auto grid-cols-2;
+        }
+
+        & .fi-tabs-item {
+            @apply px-fi-item;
+        }
+
+        & .fi-pagination {
+            @apply px-fi-group;
+        }
+    }
+}
+
+.fi-collaboration-center-list {
+    @apply m-0 list-none p-0;
+
+    & > li + li {
+        border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
+    }
+
+    & > li > a {
+        @apply px-fi-section py-fi-group text-fi-text grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-1 wrap-anywhere no-underline;
+
+        transition: background-color var(--fi-motion-duration)
+            var(--fi-motion-easing);
+
+        &:any-link:hover {
+            @apply bg-fi-hover;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: calc(-1 * var(--fi-focus-width));
+        }
+    }
+
+    &:last-child > li:last-child > a {
+        @apply rounded-b-fi-surface;
+    }
+
+    & .fi-collaboration-center-title {
+        @apply text-fi-tight font-medium;
+
+        &:has(.fi-collaboration-center-unread) {
+            @apply font-semibold;
+        }
+    }
+
+    & .fi-collaboration-center-unread {
+        @apply me-2 inline-block size-2 rounded-full align-middle;
+
+        background-color: var(--fi-selected-indicator-color);
+
+        & .fi-sr-only {
+            @apply sr-only;
+        }
+    }
+
+    & time {
+        @apply text-fi-caption text-fi-muted tabular-nums;
+    }
+
+    & .fi-collaboration-center-preview {
+        @apply text-fi-muted col-span-full line-clamp-2;
+    }
+
+    @container fi-collaboration-center (width < 32rem) {
+        & > li > a {
+            @apply px-fi-group grid-cols-1;
+        }
+
+        & time {
+            @apply order-last;
+        }
+    }
+}

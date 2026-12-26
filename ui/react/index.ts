@@ -9,6 +9,7 @@ export type {
     AffixProps,
     Alignment,
     CenterProps,
+    CollaborationCenterProps,
     FlexProps,
     CollectionItemProps,
     Color,
@@ -141,6 +142,7 @@ export { RepeatableTable, RepeatableTableCells } from './repeatable-table'
 export { TextEntry } from './infolists/text-entry'
 export { UnorderedList } from './unordered-list'
 export { Inbox, InboxItem } from './inbox'
+export { CollaborationCenter } from './collaboration-center'
 export { Button, type ButtonProps } from './button'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'

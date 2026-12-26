@@ -10,8 +10,8 @@ use std::future::ready;
 use std::io;
 
 use filament::collaboration::Discussion;
-use filament::forms::{Form, Repeater};
-use filament::schemas::Timeline;
+use filament::forms::{Form, Hidden, Repeater};
+use filament::schemas::{CollaborationCenter, Section, Timeline};
 use filament::{Context, HasTenants, Page, Panel, Subject};
 use laravel::auth::Access;
 use laravel::db::{self, col, values};
@@ -70,7 +70,10 @@ fn page(slug: &str, record: u64) -> Page {
                 return Err(io::Error::other("participant lookup failed").into());
             }
             Ok(Access::from(
-                participant.membership != "blocked" && context.subject::<Project>()?.is_some(),
+                participant.membership != "blocked"
+                    && (participant.membership != "limited"
+                        || context.request().route("record").is_none())
+                    && context.subject::<Project>()?.is_some(),
             ))
         })
         .mentionable_users_using(|context, _, term| async move {
@@ -119,6 +122,35 @@ fn page(slug: &str, record: u64) -> Page {
     ))
 }
 
+fn form_page() -> Page {
+    let form = Form::new("project")
+        .subject(
+            Subject::of::<Project>().resolve_using(|context| async move {
+                context
+                    .new_query::<Project>()?
+                    .find_or_fail(ProjectId(11))
+                    .await
+            }),
+        )
+        .fill_using(|context| async move {
+            let viewer = context.request().user::<User>().await?.unwrap();
+            let member = context.new_query::<User>()?.find_or_fail(viewer.id).await?;
+            Ok(if member.membership == "limited" {
+                json!({"status":"closed"})
+            } else {
+                json!({})
+            })
+        })
+        .schema((
+            Hidden::new("status").default("open"),
+            Timeline::new()
+                .visible(|context: Context| async move { Ok(context.get("status") == "open") })
+                .sources([Discussion::for_record::<Project>()
+                    .authorize_using(|_, _: User| async { Ok(true) })]),
+        ));
+    Page::new("planning").content([Section::new("Launch").schema([form])])
+}
+
 #[middleware]
 async fn rollback_post(request: Request, next: Next) -> laravel::Result<Response> {
     if request.header("rollback").is_none() {
@@ -149,7 +181,22 @@ async fn setup() -> (Application, User, User) {
                     .database_notifications(true)
                     .tenant::<Organization>()
                     .tenant_slug_attribute(Organization::handle)
-                    .pages([page("projects", 11), page("edit", 11), page("other", 13)]),
+                    .pages([
+                        page("projects", 11),
+                        page("edit", 11),
+                        page("other", 13),
+                        form_page(),
+                        Page::new("center").content([CollaborationCenter::new()]),
+                    ]),
+            );
+            providers.add(
+                Panel::new("quiet").can_access_panel::<User>(true).pages([
+                    page("projects", 11),
+                    page("projects/{record}", 11)
+                        .title("Project details")
+                        .register_navigation(false),
+                    Page::new("center").content([CollaborationCenter::new()]),
+                ]),
             );
         })
         .create();
@@ -214,6 +261,254 @@ async fn membership(app: &Application, user: &User, membership: &'static str) {
     .unwrap();
 }
 
+async fn center(app: &Application, user: &User, url: &str, tab: &str, page: usize) -> Value {
+    app.post(url)
+        .acting_as(user)
+        .json(common::call(
+            "collaborationCenter",
+            "getDiscussions",
+            json!({"tab":tab,"page":page}),
+            json!({}),
+        ))
+        .await
+        .assert_ok()
+        .json()["result"]
+        .clone()
+}
+
+#[laravel::test]
+async fn the_center_finds_mentions_and_replies_without_notifications_and_rechecks_access() {
+    let case: Value = serde_json::from_str(include_str!(
+        "../../../conformance/collaboration-center.json"
+    ))
+    .unwrap();
+    let (app, alice, bob) = setup().await;
+    let url = "/quiet/projects";
+    let scope = sources(&app, &alice, url).await[0]["props"]["scope"].clone();
+    let options = call(
+        &app,
+        &alice,
+        url,
+        "discussion:searchMentions",
+        json!({"scope":scope, "search":"Bob"}),
+    )
+    .await
+    .assert_ok()
+    .json();
+    let question = call(&app, &alice, url, "discussion:post", json!({
+        "scope":scope, "body":case["question"], "mentions":[{"search":"Bob", "key":options["result"][0]["key"]}]
+    })).await.assert_ok().json()["result"].clone();
+    call(
+        &app,
+        &alice,
+        url,
+        "discussion:post",
+        json!({"scope":scope,"body":case["update"]}),
+    )
+    .await
+    .assert_ok();
+    let for_bob = async |tab: &str| center(&app, &bob, "/quiet/center", tab, 1).await;
+    let unread = for_bob("unread").await;
+    assert_eq!(unread["counts"], case["mentioned"]);
+    assert_eq!(unread["items"][0]["preview"], case["update"]);
+    let mentions = for_bob("mentions").await;
+    assert_eq!(mentions["items"][0]["preview"], case["question"]);
+    assert_eq!(
+        mentions["items"][0]["url"],
+        format!(
+            "{url}#timeline=timeline&source=discussion&entry={}",
+            question.as_str().unwrap()
+        )
+    );
+    assert_eq!(mentions["items"][0]["read"], false);
+
+    let scope = sources(&app, &bob, url).await[0]["props"]["scope"].clone();
+    for (method, arguments) in [
+        (
+            "discussion:markRead",
+            json!({"scope":scope,"ids":[question]}),
+        ),
+        ("discussion:follow", json!({"scope":scope,"following":true})),
+        (
+            "discussion:post",
+            json!({"scope":scope,"body":case["reply"],"replyTo":question}),
+        ),
+    ] {
+        call(&app, &bob, url, method, arguments).await.assert_ok();
+    }
+    let mentions = for_bob("mentions").await;
+    assert_eq!(mentions["counts"], case["participating"]);
+    assert_eq!(mentions["items"][0]["read"], true);
+    assert_eq!(
+        for_bob("following").await["items"][0]["preview"],
+        case["reply"]
+    );
+    app.get("/quiet/center")
+        .acting_as(&alice)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.type", "collaboration-center")
+        .equals("page.schema.0.key", "collaborationCenter")
+        .equals("page.schema.0.props.counts", case["author"].clone())
+        .equals("page.schema.0.props.items.0.preview", case["reply"].clone())
+        .equals("page.schema.0.props.items.0.read", false);
+    app.assert_database_count("filament_notifications", 0).await;
+
+    membership(&app, &bob, "blocked").await;
+    assert_eq!(
+        for_bob("mentions").await,
+        json!({"counts":case["revoked"],"items":[]})
+    );
+}
+
+#[laravel::test]
+async fn the_center_preserves_message_origins_across_pages_and_omits_inaccessible_links() {
+    let (app, alice, bob) = setup().await;
+    let projects = "/quiet/projects";
+    let details = "/quiet/projects/11";
+    let scope = sources(&app, &alice, projects).await[1]["props"]["scope"].clone();
+    let first = call(
+        &app,
+        &alice,
+        projects,
+        "staff:post",
+        json!({"scope":scope,"body":"é".repeat(181)}),
+    )
+    .await
+    .assert_ok()
+    .json()["result"]
+        .clone();
+    for index in 1..=25 {
+        call(
+            &app,
+            &alice,
+            details,
+            "staff:post",
+            json!({"scope":scope, "body":format!("Update {index}")}),
+        )
+        .await
+        .assert_ok();
+    }
+    app.assert_database_count("filament_discussion_origins", 2)
+        .await;
+    let unread = async |page| center(&app, &bob, "/quiet/center", "unread", page).await;
+    let latest = unread(1).await;
+    assert_eq!(latest["counts"]["unread"], 26);
+    assert_eq!(latest["items"].as_array().unwrap().len(), 25);
+    let item = &latest["items"][0];
+    assert_eq!(item["title"], "Project details #11 · staff");
+    assert_eq!(item["preview"], "Update 25");
+    assert!(
+        item["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("/quiet/projects/11#timeline=timeline&source=staff&entry=")
+    );
+    assert_eq!(item.as_object().unwrap().len(), 5);
+    let older = unread(2).await;
+    assert_eq!(older["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        older["items"][0]["title"],
+        "Projects · Record discussion · staff"
+    );
+    assert_eq!(
+        older["items"][0]["preview"],
+        format!("{}…", "é".repeat(180))
+    );
+    assert_eq!(
+        older["items"][0]["url"],
+        format!(
+            "{projects}#timeline=timeline&source=staff&entry={}",
+            first.as_str().unwrap()
+        )
+    );
+    let joined = center(&app, &alice, "/quiet/center", "joined", 1).await;
+    assert_eq!(joined["counts"]["joined"], 1);
+    assert_eq!(joined["items"][0]["url"], item["url"]);
+    membership(&app, &bob, "limited").await;
+    let limited = unread(1).await;
+    assert_eq!(limited["counts"]["unread"], 1);
+    assert_eq!(limited["items"], older["items"]);
+
+    app.scope(async || {
+        db::table("projects")
+            .filter(col("id").eq(11))
+            .delete()
+            .await
+    })
+    .await
+    .unwrap();
+    let missing = unread(1).await;
+    assert_eq!(missing["counts"]["unread"], 0);
+    assert_eq!(missing["items"], json!([]));
+}
+
+#[laravel::test]
+async fn following_restores_legacy_posts_and_lists_empty_discussions_last_only_in_this_tenant()
+-> laravel::Result<()> {
+    let (app, alice, bob) = setup().await;
+    let url = methods(&app, &alice, "/app/north/projects").await;
+    let scope = sources(&app, &alice, &url).await[0]["props"]["scope"].clone();
+    call(
+        &app,
+        &alice,
+        &url,
+        "discussion:post",
+        json!({"scope":scope,"body":"Legacy post"}),
+    )
+    .await
+    .assert_ok();
+    app.scope(async || {
+        db::table("filament_discussion_messages")
+            .update(values! { origin: None::<String> })
+            .await?;
+        db::table("filament_discussion_origins").delete().await
+    })
+    .await?;
+    let north = methods(&app, &bob, "/app/north/center").await;
+    assert_eq!(
+        center(&app, &bob, &north, "unread", 1).await["counts"]["unread"],
+        0
+    );
+    let url = methods(&app, &bob, "/app/north/projects").await;
+    let timeline = sources(&app, &bob, &url).await;
+    for (index, method) in [(0, "discussion:follow"), (2, "planning:follow")] {
+        call(
+            &app,
+            &bob,
+            &url,
+            method,
+            json!({"scope":timeline[index]["props"]["scope"],"following":true}),
+        )
+        .await
+        .assert_ok();
+    }
+    let following = center(&app, &bob, &north, "following", 1).await;
+    assert_eq!(
+        following["counts"],
+        json!({"joined":0,"following":2,"unread":1,"mentions":0})
+    );
+    assert_eq!(following["items"][0]["preview"], "Legacy post");
+    assert_eq!(
+        following["items"][1],
+        json!({
+            "title":"Projects · planning", "url":"/app/north/projects#timeline=timeline&source=planning",
+            "preview":null,"occurredAt":null,"read":true
+        })
+    );
+    let south = methods(&app, &bob, "/app/south/center").await;
+    for url in [&south[..], "/quiet/center"] {
+        assert_eq!(
+            center(&app, &bob, url, "following", 1).await,
+            json!({
+                "counts":{"joined":0,"following":0,"unread":0,"mentions":0}, "items":[]
+            })
+        );
+    }
+    Ok(())
+}
+
 async fn inbox(app: &Application, user: &User, path: &str) -> Value {
     let page = app
         .get(path)
@@ -241,6 +536,53 @@ async fn inbox(app: &Application, user: &User, path: &str) -> Value {
         result["unreadCount"].clone(),
     );
     result
+}
+
+#[laravel::test]
+async fn the_center_and_notifications_rebind_a_form_timeline_with_its_current_fill_and_defaults() {
+    let (app, alice, bob) = setup().await;
+    for (user, method) in [(&bob, "discussion:follow"), (&alice, "discussion:post")] {
+        let page = app
+            .get("/app/north/planning")
+            .acting_as(user)
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
+        let scope = page
+            .prop("page.schema.0.schema.0.schema.1.props.sources.0.props.scope")
+            .unwrap();
+        app.post(url)
+            .acting_as(user)
+            .json(common::call(
+                "project.timeline",
+                method,
+                json!({"scope":scope,"following":true,"body":"Schedule"}),
+                json!({"status":"open"}),
+            ))
+            .await
+            .assert_ok();
+    }
+
+    let path = "/app/north/center";
+    let url = methods(&app, &bob, path).await;
+    let unread = async || center(&app, &bob, &url, "unread", 1).await;
+    assert_eq!(unread().await["items"][0]["preview"], "Schedule");
+    assert_eq!(unread().await["items"][0]["title"], "Planning · Launch");
+    assert_eq!(inbox(&app, &bob, path).await["unreadCount"], 1);
+    membership(&app, &bob, "limited").await;
+    app.get("/app/north/planning")
+        .acting_as(&bob)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.0.schema.0.schema.1.hidden", true)
+        .missing("page.schema.0.schema.0.schema.1.props.sources");
+    assert_eq!(
+        unread().await,
+        json!({"counts":{"joined":0,"following":0,"unread":0,"mentions":0},"items":[]})
+    );
+    assert_eq!(inbox(&app, &bob, path).await["unreadCount"], 0);
 }
 
 #[laravel::test]
@@ -453,6 +795,10 @@ async fn page_notifications_require_the_original_page_scope_and_a_surviving_mess
     .assert_ok();
     let mailbox = async || inbox(&app, &bob, "/app/north/edit").await;
     assert_eq!(mailbox().await["unreadCount"], 1);
+    let center_url = methods(&app, &bob, "/app/north/center").await;
+    let unread = center(&app, &bob, &center_url, "unread", 1).await;
+    assert_eq!(unread["counts"]["unread"], 1);
+    assert_eq!(unread["items"][0]["preview"], "Launch");
     let original = app
         .scope(async || {
             db::table("filament_notifications")

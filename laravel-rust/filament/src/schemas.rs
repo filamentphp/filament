@@ -3,6 +3,8 @@
 mod badge;
 mod button;
 mod center;
+#[cfg(feature = "database")]
+mod collaboration_center;
 mod display_items;
 mod dropdown;
 mod dropdown_item;
@@ -58,6 +60,8 @@ use crate::{Alignment, Context, HtmlString, Subject, Upload};
 pub use badge::Badge;
 pub use button::Button;
 pub use center::Center;
+#[cfg(feature = "database")]
+pub use collaboration_center::CollaborationCenter;
 pub use display_items::{DisplayItem, DisplayItems};
 pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
@@ -833,7 +837,7 @@ pub(crate) enum Inner {
 )]
 pub struct CustomComponent {
     #[cfg(feature = "database")]
-    pub(crate) database_notification: Option<crate::database_notifications::Resolver>,
+    pub(crate) timeline_sources: Option<Arc<[Box<dyn TimelineSource>]>>,
     #[cfg(feature = "database")]
     pub(crate) presence: Option<Arc<presence::Settings>>,
     #[cfg(feature = "database")]
@@ -985,7 +989,7 @@ impl CustomComponent {
     pub fn new<Kind>(kind: impl Into<String>, props: impl Into<ComponentProps<Kind>>) -> Self {
         Self {
             #[cfg(feature = "database")]
-            database_notification: None,
+            timeline_sources: None,
             #[cfg(feature = "database")]
             presence: None,
             #[cfg(feature = "database")]

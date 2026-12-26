@@ -1,0 +1,207 @@
+<?php
+
+namespace Filament\Schemas;
+
+use Closure;
+use Filament\Context;
+use Filament\Forms\Components\Form;
+use Filament\Http\PageContinuation;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Section;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\Request;
+use Illuminate\Routing\Router;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+use Symfony\Component\Routing\Exception\ExceptionInterface as RoutingException;
+use Symfony\Component\Routing\Matcher\CompiledUrlMatcher;
+use Symfony\Component\Routing\Matcher\Dumper\CompiledUrlMatcherDumper;
+use Symfony\Component\Routing\RequestContext;
+use Symfony\Component\Routing\RouteCollection;
+
+/** @internal */
+class ComponentOrigin
+{
+    public static function key(Context $context): ?string
+    {
+        $path = $context->getComponentDefinitionPath();
+
+        // Another request cannot reconstruct a mounted surface or browser item keys.
+        return count($path) === 1 && ! str_contains($path[0], '*') ? $path[0] : null;
+    }
+
+    /** @return array{route: string, page: string, record: ?string, component: string, source: string} */
+    public static function capture(Context $context, string $componentKey, string $sourceKey): array
+    {
+        $request = $context->request;
+        $name = (string) $request->route()?->getName();
+        /** @var string $page */
+        $page = $request->route('filamentPage');
+        /** @var ?string $record */
+        $record = $request->route()?->originalParameter('record');
+
+        return [
+            'page' => $page,
+            'route' => $request->isMethod('POST') ? Str::chopEnd($name, '.methods') : $name,
+            'record' => $record,
+            'component' => $componentKey,
+            'source' => $sourceKey,
+        ];
+    }
+
+    /**
+     * @template T
+     *
+     * @param  array{route: string, page: string, record: ?string, component: string}  $data
+     * @param  Closure(Context, Component, Page, Closure(): ?string): T  $resolve
+     * @return T|null
+     */
+    public static function resolve(Context $current, array $data, Closure $resolve): mixed
+    {
+        $request = $current->request;
+        $panel = Panel::fromRequest($request);
+
+        try {
+            $routes = app(Router::class)->getRoutes();
+            $registered = $routes->getByName($data['route']);
+
+            if (! $registered || ($registered->defaults['filamentPanel'] ?? null) !== $panel->getId() || ($registered->defaults['filamentPage'] ?? null) !== $data['page']) {
+                return null;
+            }
+
+            $tenant = $request->attributes->get('filament.tenant');
+            $parameters = $tenant instanceof Model ? ['tenant' => $tenant->getAttribute($panel->getTenantSlugAttribute() ?? $tenant->getRouteKeyName())] : [];
+
+            if (str_contains($data['page'], '{record}')) {
+                if (! is_string($data['record'])) {
+                    return null;
+                }
+
+                $parameters['record'] = $data['record'];
+            }
+
+            $origin = Request::create(route($data['route'], $parameters));
+
+            // A literal route can take over a record URL. Match without rebinding the live request's route.
+            if (! $registered->matches($origin) || ! self::matches($request, $origin, $data['route'])) {
+                return null;
+            }
+
+            $route = (clone $registered)->bind($origin);
+
+            if ($route->parameter('record') !== $data['record']) {
+                return null;
+            }
+
+            $origin->setRouteResolver(static fn () => $route);
+
+            if ($request->hasSession()) {
+                $origin->setLaravelSession($request->session());
+            }
+
+            // Laravel resolves `#[RouteParameter]` through the container's request.
+            $previous = request();
+            $previousResolver = $previous->getUserResolver();
+
+            try {
+                app()->instance('request', $origin);
+                $origin->setUserResolver($request->getUserResolver());
+
+                if ($tenant instanceof Model) {
+                    $route->setParameter('tenant', $tenant);
+                    $origin->attributes->set('filament.tenant', $tenant);
+                    $origin->attributes->set('filament.pageUrl', PageContinuation::url($origin, $tenant));
+                }
+
+                $page = $panel->getPage($data['page']);
+                $context = app(Context::class, ['request' => $origin]);
+                $pageContext = $context;
+                $state = $context->state;
+                $tree = new Tree($page->getPageSchema(), $context, $state);
+                $owner = $tree->formFor($data['component']);
+
+                if ($owner?->component instanceof Form) {
+                    if ($owner->isHidden($context, $state)) {
+                        return null;
+                    }
+
+                    [$context, $state, $tree] = $owner->component->resolveInitialState($context, $owner->key);
+                }
+
+                $entry = $tree->find($data['component']);
+
+                if (! $entry || $entry->isHidden($context, $state)) {
+                    return null;
+                }
+
+                $heading = static function () use ($entry, $context, $state, $owner, $pageContext): ?string {
+                    $isSection = static fn (ResolvedComponent $ancestor): bool => $ancestor->component instanceof Section;
+                    $section = array_find(array_reverse($entry->ancestors), $isSection);
+
+                    if (! $section && $owner) {
+                        $section = array_find(array_reverse($owner->ancestors), $isSection);
+                        $context = $pageContext;
+                        $state = $pageContext->state;
+                    }
+
+                    if (! $section) {
+                        return null;
+                    }
+
+                    $heading = $section->component->getProps($section->context($context, $state))['heading'] ?? null;
+
+                    return is_string($heading) && filled($heading) ? $heading : null;
+                };
+
+                return $resolve($entry->context($context, $state), $entry->component, $page, $heading);
+            } finally {
+                app()->instance('request', $previous);
+                $previous->setUserResolver($previousResolver);
+            }
+        } catch (AuthorizationException | ModelNotFoundException | ValidationException) {
+            return null;
+        } catch (HttpExceptionInterface $exception) {
+            self::throwUnlessInaccessible($exception);
+
+            return null;
+        }
+    }
+
+    private static function matches(Request $request, Request $origin, string $name): bool
+    {
+        $matcher = $request->attributes->get('filament.originMatcher');
+
+        if (! $matcher instanceof CompiledUrlMatcher) {
+            $routes = new RouteCollection;
+
+            foreach (app(Router::class)->getRoutes()->get('GET') as $key => $route) {
+                if (! $route->isFallback) {
+                    $routes->add((string) $key, $route->toSymfonyRoute()->setDefault('_origin', $route->getName()));
+                }
+            }
+
+            $matcher = new CompiledUrlMatcher((new CompiledUrlMatcherDumper($routes))->getCompiledRoutes(), new RequestContext);
+            $request->attributes->set('filament.originMatcher', $matcher);
+        }
+
+        $matcher->getContext()->fromRequest($origin);
+
+        try {
+            return ($matcher->matchRequest($origin)['_origin'] ?? null) === $name;
+        } catch (RoutingException) {
+            return false;
+        }
+    }
+
+    public static function throwUnlessInaccessible(HttpExceptionInterface $exception): void
+    {
+        if (! in_array($exception->getStatusCode(), [400, 401, 403, 404, 422], true)) {
+            throw $exception;
+        }
+    }
+}

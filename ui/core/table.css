@@ -317,7 +317,8 @@ button.fi-ta-col,
         & .fi-icon {
             @apply text-fi-muted;
 
-            &:dir(rtl) {
+            &:dir(rtl),
+            [dir='rtl'] & {
                 transform: scaleX(-1);
             }
         }

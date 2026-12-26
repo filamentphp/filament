@@ -1,0 +1,17 @@
+{
+    "description": "The collaboration center returns no discussion activity for guests and rejects invalid filters and pages.",
+    "steps": [
+        {
+            "request": { "method": "POST", "path": "/admin/discussions", "json": { "component": "collaborationCenter", "method": "getDiscussions", "arguments": { "tab": "unread", "page": 1 } } },
+            "response": { "status": 200, "json": { "$etc": true, "result": { "counts": { "joined": 0, "following": 0, "unread": 0, "mentions": 0 }, "items": [] } } }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/discussions", "json": { "component": "collaborationCenter", "method": "getDiscussions", "arguments": { "tab": "all", "page": 1 } } },
+            "response": { "status": 422 }
+        },
+        {
+            "request": { "method": "POST", "path": "/admin/discussions", "json": { "component": "collaborationCenter", "method": "getDiscussions", "arguments": { "tab": "mentions", "page": 0 } } },
+            "response": { "status": 422 }
+        }
+    ]
+}

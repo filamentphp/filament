@@ -46,6 +46,7 @@
 @import './key-value-entry.css' layer(filament.components);
 @import './table.css' layer(filament.components);
 @import './inbox.css' layer(filament.components);
+@import './collaboration-center.css' layer(filament.components);
 @import './timeline.css' layer(filament.components);
 @import './unordered-list.css' layer(filament.components);
 @import './discussion.css' layer(filament.components);

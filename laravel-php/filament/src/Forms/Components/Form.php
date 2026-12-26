@@ -514,7 +514,7 @@ class Form extends Component
      *
      * @return array{Context, FormState, Tree}
      */
-    public function resolveForPresence(Context $context, string $key): array
+    public function resolveInitialState(Context $context, string $key): array
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $state = $this->initialState($context, $key);

@@ -41,6 +41,7 @@ export async function callMethod<Result>(
         'filament:load',
         'getRecords',
         'getTimeline',
+        'getDiscussions',
         'readSurface',
     ].includes(body.method)
         ? 'manual'

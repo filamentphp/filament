@@ -28,4 +28,5 @@ var All = []db.Migration{
 	{Name: "2026_12_22_000002_add_project_follow_up", Run: addProjectFollowUp},
 	{Name: "2026_12_23_000000_create_filament_proposals", Run: proposals.CreateTable},
 	{Name: "2026_12_23_000001_create_products", Run: createProducts},
+	{Name: "2026_12_26_000000_create_filament_discussion_origins", Run: collaboration.AddOrigins},
 }

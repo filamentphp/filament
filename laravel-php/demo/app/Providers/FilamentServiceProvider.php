@@ -47,6 +47,7 @@ use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\Section;
 use Filament\Tables\Columns\TextColumn;
@@ -91,6 +92,7 @@ class FilamentServiceProvider extends ServiceProvider
                 Teams::class,
                 Projects::class,
                 Discussions::class,
+                Page::make('collaboration-center')->title('Collaboration center')->content([CollaborationCenter::make()]),
                 app(Products::class, ['products' => $products]),
                 Tables::class,
                 FileUploads::class,

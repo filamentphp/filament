@@ -453,7 +453,7 @@ impl Tree {
             // A later request cannot reconstruct a mounted surface or browser item keys.
             context.component_key = match entry.component.as_ref().map(|component| &*component.0) {
                 Some(Inner::Node(node))
-                    if node.database_notification.is_some()
+                    if node.timeline_sources.is_some()
                         && !context.is_mounted()
                         && entry.item_scope.is_none() =>
                 {

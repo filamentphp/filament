@@ -33,6 +33,8 @@ pub(super) use self::verification::VerificationPanels;
 pub use self::verification::verify_email;
 use super::{Host, Panel, Settings, dispatch, is_json, method_middleware, validation_redirect};
 use crate::actions::Action;
+#[cfg(feature = "database")]
+use crate::collaboration::audience::{self, Participant};
 use crate::forms::Form;
 use crate::props::Prop;
 use crate::{Color, Context, Page, Schema};
@@ -414,6 +416,10 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
         }
         #[cfg(feature = "database")]
         crate::database_notifications::identify(&mut request, &user, &self.panel)?;
+        #[cfg(feature = "database")]
+        request
+            .extensions_mut()
+            .insert(Participant(audience::identify(&user)?));
         #[cfg(feature = "database")]
         crate::history::identify(&mut request, &user);
         request.extensions_mut().insert(PanelUser(user));

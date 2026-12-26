@@ -8,6 +8,8 @@ Add `collaboration.ForPage[models.User]()` as a source of a [timeline](09-timeli
 
 Each participant marks messages as read independently. Your own messages start as read.
 
+Add a [collaboration center](11-collaboration-center.md) to let participants find conversations across pages.
+
 Keep the panel ID and page slug stable. Changing either starts a new page discussion.
 
 ```go
@@ -29,7 +31,7 @@ schemas.NewTimeline().
 	})
 ```
 
-Add this migration to your application's `database/migrations` list and run `go run . migrate` before opening the page:
+Add these migrations to your application's `database/migrations` list and run `go run . migrate` before opening the page. Both migrations are required even if you don't use the collaboration center:
 
 ```go
 import (
@@ -37,7 +39,10 @@ import (
 	"go.laravel.com/db"
 )
 
-db.Migration{Name: "2026_12_21_000000_create_filament_discussions", Run: collaboration.CreateTables}
+[]db.Migration{
+	{Name: "2026_12_21_000000_create_filament_discussions", Run: collaboration.CreateTables},
+	{Name: "2026_12_26_000000_create_filament_discussion_origins", Run: collaboration.AddOrigins},
+}
 ```
 
 Configure `CanAccessPanel()` for a database-backed session user model whose `AuthIdentifier()` returns its primary key as a string.

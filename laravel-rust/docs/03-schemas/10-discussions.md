@@ -8,6 +8,8 @@ Add `Discussion::for_page()` as a source of a [timeline](09-timeline.md) to give
 
 Each participant marks messages as read independently. Your own messages start as read.
 
+Add a [collaboration center](11-collaboration-center.md) to let participants find conversations across pages.
+
 Keep the panel ID and page slug stable. Changing either starts a new page discussion.
 
 ```rust
@@ -25,13 +27,23 @@ Timeline::new()
 
 Enable Filament's `database` feature, configure `can_access_panel()` and use an `Authenticatable` user model whose authentication ID is its primary key. Filament rechecks panel and tenant access before calling `authorize_using()`, so check the supplied participant's permissions, not the signed-in user's. Return a `bool` or `laravel::auth::Access` in the result.
 
-Create a migration in `database/migrations` and run `cargo run -- migrate` before opening the page:
+Create a migration in `database/migrations` for the discussion tables:
 
 ```rust
 use laravel::db::Transaction;
 
 pub async fn migrate(transaction: &mut Transaction<'_>) -> laravel::Result<()> {
     filament::collaboration::migrate_discussions(transaction).await
+}
+```
+
+In a second migration, add discussion origins. Run `cargo run -- migrate` before opening the page, even if you don't use the collaboration center:
+
+```rust
+use laravel::db::Transaction;
+
+pub async fn migrate(transaction: &mut Transaction<'_>) -> laravel::Result<()> {
+    filament::collaboration::migrate_discussion_origins(transaction).await
 }
 ```
 

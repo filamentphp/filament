@@ -126,7 +126,7 @@ class PresenceSession
             return null;
         }
 
-        return $this->forms[$key] ??= $entry->component->resolveForPresence($this->context, $key);
+        return $this->forms[$key] ??= $entry->component->resolveInitialState($this->context, $key);
     }
 
     /** @return Focus|null */

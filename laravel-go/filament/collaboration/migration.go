@@ -11,6 +11,7 @@ const (
 	messages    = "filament_discussion_messages"
 	followers   = "filament_discussion_followers"
 	reads       = "filament_discussion_reads"
+	origins     = "filament_discussion_origins"
 )
 
 // CreateTables is a migration for discussion messages, followers and read receipts.
@@ -46,5 +47,21 @@ func CreateTables(ctx context.Context) error {
 		table.BigInteger("message_id")
 		table.Char("participant").Length(64)
 		table.Primary("message_id", "participant")
+	})
+}
+
+// AddOrigins tracks each message's original timeline, leaving older messages unassigned.
+func AddOrigins(ctx context.Context) error {
+	if err := schema.Create(ctx, origins, func(table *schema.Blueprint) {
+		table.Char("id").Length(64).Primary()
+		table.Char("directory").Length(64).Index()
+		table.Char("scope").Length(64)
+		table.JSON("location")
+	}); err != nil {
+		return err
+	}
+
+	return schema.Alter(ctx, messages, func(table *schema.Blueprint) {
+		table.Char("origin").Length(64).Nullable()
 	})
 }

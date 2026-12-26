@@ -2,6 +2,7 @@
 
 pub(crate) mod audience;
 mod conversation;
+pub(crate) mod directory;
 mod store;
 
 use std::collections::BTreeMap;
@@ -13,9 +14,9 @@ use laravel::auth::{Access, Authenticatable};
 use laravel::model::Model;
 use serde_json::Value;
 
-use self::audience::{PAGE_TARGET, Policy, Target, record_target};
+use self::audience::{Policy, Target, record_target};
 use self::conversation::Conversation;
-pub use self::store::migrate_discussions;
+pub use self::store::{migrate_discussion_origins, migrate_discussions};
 use crate::Context;
 use crate::forms::{BoxFuture, CallbackFuture};
 use crate::notifications::Notification;
@@ -48,7 +49,7 @@ where
 /// An interactive timeline source shared by authorized participants.
 #[derive(Clone)]
 pub struct Discussion<User> {
-    target: Target,
+    record: Option<Target>,
     name: Option<String>,
     policy: Option<Policy<User>>,
     search: Option<Search<User>>,
@@ -62,7 +63,7 @@ impl<User> Discussion<User> {
     #[must_use]
     pub fn for_page() -> Self {
         Self {
-            target: PAGE_TARGET,
+            record: None,
             name: None,
             policy: None,
             search: None,
@@ -76,7 +77,7 @@ impl<User> Discussion<User> {
     #[must_use]
     pub fn for_record<M: Model>() -> Self {
         Self {
-            target: record_target::<M>,
+            record: Some(record_target::<M>),
             ..Self::for_page()
         }
     }
@@ -194,6 +195,21 @@ impl<User: Model + Authenticatable<Id = <User as Model>::Key>> TimelineSource fo
                 return Ok(None);
             };
             conversation.notification(reference).await
+        })
+    }
+
+    fn discussion_destination<'a>(
+        &'a self,
+        context: &'a Context,
+        scope: &'a str,
+        title: &'a str,
+        heading: BoxFuture<'a, Option<String>>,
+    ) -> BoxFuture<'a, Option<(String, String)>> {
+        Box::pin(async move {
+            let Some(conversation) = Conversation::open(self, context).await? else {
+                return Ok(None);
+            };
+            conversation.destination(scope, title, heading).await
         })
     }
 

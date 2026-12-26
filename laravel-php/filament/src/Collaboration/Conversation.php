@@ -28,7 +28,7 @@ class Conversation
         protected bool $resolvable,
         protected ?Closure $mentionableUsersUsing,
     ) {
-        $this->store = new MessageStore($audience->key, $identity);
+        $this->store = new MessageStore($audience->key, $identity, $audience->context, $sourceKey);
     }
 
     public function scope(): string
@@ -229,11 +229,21 @@ class Conversation
             return null;
         }
 
-        $url = $context->request->url() . '#' . http_build_query(['timeline' => $componentKey, 'source' => $this->sourceKey, 'entry' => $id]);
+        $url = $this->url($componentKey) . '&entry=' . $id;
 
         return Notification::make()
             ->title('New discussion message')
             ->body(new HtmlString('<a href="' . e($url) . '">View message</a>'));
+    }
+
+    public function url(string $componentKey): string
+    {
+        return $this->audience->context->request->url() . '#' . http_build_query(['timeline' => $componentKey, 'source' => $this->sourceKey]);
+    }
+
+    public function belongsTo(string $scope): bool
+    {
+        return $this->audience->key === $scope;
     }
 
     /** @param array<array-key, mixed> $arguments */

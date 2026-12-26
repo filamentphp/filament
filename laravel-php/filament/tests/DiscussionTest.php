@@ -6,13 +6,19 @@ use Filament\Collaboration\Discussion;
 use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Page;
 use Filament\Panel;
+use Filament\Resources\Pages\Page as ResourcePage;
+use Filament\Resources\Resource;
+use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Timeline;
 use Filament\Subject\SubjectScope;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Auth\User;
@@ -64,6 +70,7 @@ function discussionContext(Member $member, int $tenant = 1, int $record = 42, st
 
 beforeEach(function (): void {
     (require __DIR__ . '/../database/stubs/create_filament_discussions.php.stub')->up();
+    (require __DIR__ . '/../database/stubs/add_filament_discussion_origins.php.stub')->up();
     DB::statement('create table members (id integer primary key, name text, north boolean default true, staff boolean default true, allowed boolean default true)');
     config(['auth.providers.users.model' => Member::class]);
     $this->alice = Member::forceCreate(['name' => 'Alice']);
@@ -123,6 +130,8 @@ it('notifies current followers and mentions once and hides revoked references fr
     ])->assertOk();
     $notifications()->assertJsonPath('result.items.0.content.title', 'New discussion message')
         ->assertSee('timeline=details.timeline', false)->assertSee('source=team', false)->assertSee('entry=' . $id, false);
+    $call('markRead', $bob, ['ids' => [$id]]);
+    $notifications()->assertJsonPath('result.unreadCount', 1);
     $this->actingAs($this->alice);
     $call('post', $alice, ['body' => 'Followers only']);
     $this->actingAs($this->bob);
@@ -150,6 +159,152 @@ it('notifies current followers and mentions once and hides revoked references fr
     $id = $call('post', $alice, ['body' => 'Still delivered']);
     Exceptions::assertReported(static fn (RuntimeException $exception): bool => $exception->getMessage() === 'Policy failed');
     expect($carol->notifications()->sole()->data['reference']['id'])->toBe($id);
+});
+
+it('finds discussions and individual messages without notifications and rechecks access before counting them', function (): void {
+    $case = json_decode(file_get_contents(__DIR__ . '/../../../conformance/collaboration-center.json'), true, flags: JSON_THROW_ON_ERROR);
+    $discussion = Discussion::forPage()->name('dispatch')
+        ->authorizeUsing(static fn (Member $participant): bool => (bool) $participant->allowed)
+        ->mentionableUsersUsing(static fn () => Member::query()->get());
+    Panel::make('admin')->canAccessPanel(static fn (Member $user): bool => (bool) $user->staff)
+        ->pages([
+            Page::make('orders')->content([Timeline::make()->sources([$discussion])]),
+            Page::make('center')->content([CollaborationCenter::make()]),
+        ])->register();
+    $open = fn (Member $member) => $this->actingAs($member->refresh())->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk()
+        ->json('props.page.schema.0.props.sources.0.props.scope');
+    $call = fn (string $method, string $scope, array $arguments = []) => $this->postJson('/admin/orders', [
+        'component' => 'timeline', 'method' => 'dispatch:' . $method, 'arguments' => ['scope' => $scope] + $arguments,
+    ])->assertOk()->json('result');
+    $center = fn (string $tab) => $this->postJson('/admin/center', [
+        'component' => 'collaborationCenter', 'method' => 'getDiscussions', 'arguments' => ['tab' => $tab, 'page' => 1],
+    ])->assertOk();
+
+    $alice = $open($this->alice);
+    $key = $call('searchMentions', $alice, ['search' => 'Bob'])[0]['key'];
+    $question = $call('post', $alice, ['body' => $case['question'], 'mentions' => [['search' => 'Bob', 'key' => $key]]]);
+    $call('post', $alice, ['body' => $case['update']]);
+    $bob = $open($this->bob);
+    $center('unread')->assertJsonPath('result.counts', $case['mentioned'])->assertJsonPath('result.items.0.preview', $case['update']);
+    $center('mentions')->assertJsonPath('result.items.0.preview', $case['question'])
+        ->assertJsonPath('result.items.0.url', url('/admin/orders') . '#timeline=timeline&source=dispatch&entry=' . $question);
+
+    $call('markRead', $bob, ['ids' => [$question]]);
+    $call('follow', $bob, ['following' => true]);
+    $call('post', $bob, ['body' => $case['reply'], 'replyTo' => $question]);
+    $center('mentions')->assertJsonPath('result.counts', $case['participating'])->assertJsonPath('result.items.0.read', true);
+    $center('following')->assertJsonPath('result.items.0.preview', $case['reply']);
+    $this->actingAs($this->alice)->get('/admin/center', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.counts', $case['author'])->assertJsonPath('props.page.schema.0.props.items.0.preview', $case['reply']);
+
+    Member::query()->whereKey($this->bob)->update(['allowed' => false]);
+    $this->actingAs($this->bob);
+    $center('mentions')->assertJsonPath('result.counts', $case['revoked'])->assertJsonPath('result.items', []);
+    $this->postJson('/admin/orders', ['component' => 'timeline', 'method' => 'getTimeline', 'arguments' => ['focus' => ['source' => 'dispatch', 'id' => $question]]])
+        ->assertOk()->assertJsonPath('result.sources', []);
+});
+
+it('finds older messages after a follow only in the original tenant', function (): void {
+    DB::statement('create table organizations (id integer primary key, slug text)');
+    DB::table('organizations')->insert([['id' => 1, 'slug' => 'north'], ['id' => 2, 'slug' => 'south']]);
+    Panel::make('admin')->canAccessPanel(true)->tenant(Organization::class, 'slug')->pages([
+        Page::make('orders')->content([Timeline::make()->sources([Discussion::forPage()->authorizeUsing(static fn (): bool => true)])]),
+        Page::make('center')->content([CollaborationCenter::make()]),
+    ])->register();
+    $open = fn (string $tenant, string $page) => $this->get("/admin/{$tenant}/{$page}", ['X-Inertia' => 'true'])->assertOk()->json('props.page');
+    $call = function (string $tenant, string $method, array $arguments) use ($open): void {
+        $page = $open($tenant, 'orders');
+        $this->postJson($page['methodsUrl'], [
+            'component' => 'timeline', 'method' => 'discussion:' . $method,
+            'arguments' => ['scope' => $page['schema'][0]['props']['sources'][0]['props']['scope']] + $arguments,
+        ])->assertOk();
+    };
+    $unread = function (string $tenant) use ($open) {
+        return $this->postJson($open($tenant, 'center')['methodsUrl'], [
+            'component' => 'collaborationCenter', 'method' => 'getDiscussions', 'arguments' => ['tab' => 'unread', 'page' => 1],
+        ])->assertOk()->assertJsonCount(1, 'result.items')->assertJsonPath('result.counts.unread', 1);
+    };
+
+    $this->actingAs($this->alice->refresh());
+    $call('north', 'post', ['body' => 'Before the migration']);
+    DB::table('filament_discussion_messages')->update(['origin' => null]);
+    DB::table('filament_discussion_origins')->delete();
+    $call('south', 'post', ['body' => 'Southern order']);
+
+    $this->actingAs($this->bob->refresh());
+    expect($open('north', 'center')['schema'][0]['props']['counts']['unread'])->toBe(0);
+    $call('north', 'follow', ['following' => true]);
+    $unread('north')->assertJsonPath('result.items.0.preview', 'Before the migration')
+        ->assertJsonPath('result.items.0.url', url('/admin/north/orders') . '#timeline=timeline&source=discussion&entry=1');
+    $unread('south')->assertJsonPath('result.items.0.preview', 'Southern order')->assertJsonPath('result.counts.following', 0);
+});
+
+it('labels a record discussion inside a form with the enclosing section heading', function (): void {
+    $form = Form::make('details')
+        ->subject(static fn (): Project => (new Project)->newFromBuilder(['id' => 42]))
+        ->schema([Timeline::make()->sources([$this->discussion])]);
+    Panel::make('admin')->canAccessPanel(true)->pages([
+        Page::make('projects')->content([Section::make('Product launch')->schema([$form])]),
+        Page::make('center')->content([CollaborationCenter::make()]),
+    ])->register();
+    $scope = $this->actingAs($this->alice)->get('/admin/projects', ['X-Inertia' => 'true'])->assertOk()
+        ->json('props.page.schema.0.schema.0.schema.0.props.sources.0.props.scope');
+    $this->postJson('/admin/projects', ['component' => 'details.timeline', 'method' => 'discussion:post', 'arguments' => ['scope' => $scope, 'body' => 'Ready']])->assertOk();
+    $this->get('/admin/center', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.0.props.items.0.title', 'Projects · Product launch');
+});
+
+it('links to a nested record discussion and drops it when its owner or record disappears', function (): void {
+    DB::statement('create table projects (id integer primary key)');
+    DB::table('projects')->insert(['id' => 42]);
+    $checks = 0;
+    $this->discussion->authorizeUsing(static function () use (&$checks): bool {
+        $checks++;
+
+        return true;
+    });
+    $visibility = TextInput::make('visibility')->disabled()->default('shared');
+    $owner = Form::make('details')
+        ->subject(static fn (#[RouteParameter] string $record): Project => Project::findOrFail($record))
+        ->schema([
+            Timeline::make()->sources([$this->discussion])->hidden(static fn (Get $get): bool => $get('visibility') === 'private'),
+            $visibility,
+        ]);
+    $projects = Resource::make(Project::class)->pages(['activity' => ResourcePage::route('/{record}/activity')->content([$owner])]);
+    Panel::make('admin')->canAccessPanel(static fn (Member $user): bool => (bool) $user->staff)
+        ->resources([$projects])->pages([Page::make('center')->content([CollaborationCenter::make()])])->register();
+    $path = '/admin/projects/42/activity';
+    $open = fn (Member $member) => $this->actingAs($member->refresh())->get($path, ['X-Inertia' => 'true'])->assertOk()
+        ->json('props.page.schema.0.schema.0.props.sources.0.props.scope');
+    $center = fn (string $tab, int $page = 1) => $this->postJson('/admin/center', [
+        'component' => 'collaborationCenter', 'method' => 'getDiscussions', 'arguments' => compact('tab', 'page'),
+    ])->assertOk();
+    $bob = $open($this->bob);
+    $this->postJson($path, ['component' => 'details.timeline', 'method' => 'discussion:follow', 'arguments' => ['scope' => $bob, 'following' => true]])->assertOk();
+    $url = url($path) . '#timeline=details.timeline&source=discussion';
+    $center('following')->assertJsonPath('result.items.0.url', $url)->assertJsonPath('result.items.0.preview', null);
+
+    $alice = $open($this->alice);
+
+    foreach (range(1, 26) as $number) {
+        $this->postJson($path, ['component' => 'details.timeline', 'method' => 'discussion:post', 'arguments' => ['scope' => $alice, 'body' => "Update {$number}"]])->assertOk();
+    }
+    $this->actingAs($this->bob);
+    $checks = 0;
+    DB::enableQueryLog();
+    $center('unread')->assertJsonCount(25, 'result.items')->assertJsonPath('result.counts.unread', 26);
+    DB::disableQueryLog();
+    expect($checks)->toBe(1)->and(count(DB::getQueryLog()))->toBeLessThanOrEqual(6);
+    $center('unread', 2)->assertJsonCount(1, 'result.items')->assertJsonPath('result.items.0.preview', 'Update 1')->assertJsonPath('result.items.0.url', $url . '&entry=1');
+    $visibility->default('private');
+    expect($open($this->bob))->toBeNull();
+    $center('following')->assertJsonPath('result.items', [])->assertJsonPath('result.counts.unread', 0);
+    $visibility->default('shared');
+    $center('following')->assertJsonPath('result.counts.unread', 26);
+    $owner->hidden();
+    $center('following')->assertJsonPath('result.items', [])->assertJsonPath('result.counts.unread', 0);
+    $owner->hidden(false);
+    DB::table('projects')->delete();
+    $center('unread')->assertJsonPath('result.items', [])->assertJsonPath('result.counts.following', 0);
 });
 
 it('keeps page and record conversations separate and rejects stale submissions', function (): void {

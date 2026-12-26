@@ -7,8 +7,6 @@ use serde_json::{Map, Value};
 
 use super::{Component, CustomComponent, InvalidArguments, Method, Modal};
 use crate::Context;
-#[cfg(feature = "database")]
-use crate::database_notifications::Resolver;
 use crate::forms::BoxFuture;
 #[cfg(feature = "database")]
 use crate::notifications::Notification;
@@ -90,19 +88,7 @@ impl From<Timeline> for Component {
 
         #[cfg(feature = "database")]
         {
-            let sources = Arc::clone(&sources);
-            component.database_notification =
-                Some(Resolver(Arc::new(move |context, key, reference| {
-                    let sources = Arc::clone(&sources);
-                    Box::pin(async move {
-                        let Some(source) = sources.iter().find(|source| source.key() == key) else {
-                            return Ok(None);
-                        };
-                        source
-                            .resolve_database_notification(&context, &reference)
-                            .await
-                    })
-                })));
+            component.timeline_sources = Some(Arc::clone(&sources));
         }
 
         let initial = Arc::clone(&sources);
@@ -153,6 +139,19 @@ pub trait TimelineSource: Debug + Send + Sync + 'static {
         _context: &'a Context,
         _reference: &'a Value,
     ) -> BoxFuture<'a, Option<Notification>> {
+        Box::pin(std::future::ready(Ok(None)))
+    }
+
+    /// Resolves the current title and URL only for an accessible discussion in this scope.
+    #[doc(hidden)]
+    #[cfg(feature = "database")]
+    fn discussion_destination<'a>(
+        &'a self,
+        _context: &'a Context,
+        _scope: &'a str,
+        _title: &'a str,
+        _heading: BoxFuture<'a, Option<String>>,
+    ) -> BoxFuture<'a, Option<(String, String)>> {
         Box::pin(std::future::ready(Ok(None)))
     }
 }

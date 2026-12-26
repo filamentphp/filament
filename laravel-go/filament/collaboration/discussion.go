@@ -133,8 +133,7 @@ func (d *Discussion[U]) ResolveDatabaseNotification(ctx *filament.Context, compo
 	if err != nil || !found {
 		return nil, err
 	}
-	request := ctx.Request()
-	link := request.Root() + request.URL.EscapedPath() + "#timeline=" + url.QueryEscape(componentKey) + "&source=" + url.QueryEscape(sourceKey) + "&entry=" + message.ID
+	link := d.url(ctx, componentKey) + "&entry=" + message.ID
 
 	return filament.NewNotification().Title("New discussion message").Body(filament.HTMLString(`<a href="` + html.EscapeString(link) + `">View message</a>`)), nil
 }
@@ -148,6 +147,26 @@ func (d *Discussion[U]) Methods() map[string]filament.Method {
 		"resolve":        filament.NewWriteMethod(d.request((*conversation[U]).resolve)),
 		"markRead":       filament.NewWriteMethod(d.request((*conversation[U]).markRead)),
 	}
+}
+
+func (d *Discussion[U]) url(ctx *filament.Context, componentKey string) string {
+	return ctx.Request().URL.EscapedPath() + "#timeline=" + url.QueryEscape(componentKey) + "&source=" + url.QueryEscape(d.Key())
+}
+
+func (d *Discussion[U]) destination(ctx *filament.Context, origin discussionOrigin, scope string, resolveTitle func(bool) (string, error)) (*destination, error) {
+	conversation, err := d.conversation(ctx)
+	if err != nil || conversation == nil || conversation.store.key != scope {
+		return nil, err
+	}
+	title, err := resolveTitle(d.forRecord)
+	if err != nil {
+		return nil, err
+	}
+	if d.named {
+		title += " · " + d.name
+	}
+
+	return &destination{store: conversation.store, title: title, url: d.url(ctx, origin.Component)}, nil
 }
 
 func flag[U any, V bool | func(*filament.Context, *U) (bool, error)](condition V) func(*filament.Context, *U) (bool, error) {

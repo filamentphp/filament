@@ -12,11 +12,14 @@ use laravel_http::http::MiddlewareConfig;
 use laravel_http::routing::assets::Assets;
 use laravel_http::routing::table::{self, Serving};
 use laravel_http::routing::{Router, Routing};
+use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 use tower::layer::util::Identity;
 
 use super::{Page, Settings, TenantRoute, tenancy};
 use crate::Context;
+use crate::schemas::{Inner, NodeProps, TimelineSource};
+use crate::tree::Tree;
 
 #[derive(Clone)]
 pub(crate) struct Origin {
@@ -91,11 +94,120 @@ impl Settings {
     }
 }
 
-pub(crate) async fn rebind(
-    context: &Context,
-    page: &Page,
-    record: Option<&str>,
-) -> laravel::Result<Context> {
+#[derive(Serialize, Deserialize, PartialEq, Eq, Hash)]
+pub(crate) struct Location {
+    page: String,
+    record: Option<String>,
+    component: String,
+}
+
+impl Location {
+    pub(crate) fn capture(context: &Context, component: &str) -> Option<Self> {
+        let request = context.request();
+        Some(Self {
+            page: request.extension::<Origin>()?.slug.clone(),
+            record: request.route("record").map(str::to_owned),
+            component: component.to_owned(),
+        })
+    }
+
+    pub(crate) async fn bind(&self, context: &Context) -> laravel::Result<Option<Binding>> {
+        let page = context
+            .panel
+            .pages
+            .iter()
+            .find(|page| page.slug() == self.page)
+            .or_abort(404)?;
+        let context = rebind(context, page, self.record.as_deref()).await?;
+        let tree = page.tree(&context).await?;
+        let index = Page::target(&tree, &self.component, None).or_abort(404)?;
+        if !tree.usable(index, &context, context.state(), false).await? {
+            return Ok(None);
+        }
+        let entry = &tree.entries[index];
+        let at = tree.at(&context, index);
+        let (component, at, section) = if let Some(form) = entry.form() {
+            let key = entry.key.as_deref().or_abort(404)?;
+            let bound = form.bound(&at, key).await?;
+            let state = form.initial_state(&bound, key).await?;
+            let children = form.tree(&bound, key, &state).await?;
+            let child = children.index_of(&self.component).or_abort(404)?;
+            if !children.usable(child, &bound, &state, false).await? {
+                return Ok(None);
+            }
+            let bound = bound.sharing(&state);
+            (
+                children.entries[child].component.clone(),
+                children.at(&bound, child),
+                section(&children, &bound, child).or_else(|| section(&tree, &context, index)),
+            )
+        } else {
+            (entry.component.clone(), at, section(&tree, &context, index))
+        };
+        let Some(Inner::Node(node)) = component.as_ref().map(|component| &*component.0) else {
+            return Ok(None);
+        };
+        Ok(node.timeline_sources.clone().map(|sources| Binding {
+            context: at,
+            title: page.title_text(),
+            section,
+            sources,
+        }))
+    }
+}
+
+fn section(tree: &Tree, context: &Context, index: usize) -> Option<(NodeProps, Context)> {
+    let mut parent = tree.entries[index].parent;
+    while let Some(index) = parent {
+        let entry = &tree.entries[index];
+        if let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+            && node.kind == "section"
+        {
+            return Some((node.props.clone(), tree.at(context, index)));
+        }
+        parent = entry.parent;
+    }
+    None
+}
+
+pub(crate) struct Binding {
+    pub(crate) context: Context,
+    pub(crate) title: String,
+    section: Option<(NodeProps, Context)>,
+    sources: Arc<[Box<dyn TimelineSource>]>,
+}
+
+impl Binding {
+    pub(crate) async fn heading(&self) -> laravel::Result<Option<String>> {
+        let Some((props, context)) = &self.section else {
+            return Ok(None);
+        };
+        let props = props.resolve(context.clone()).await?;
+        Ok(props
+            .values
+            .get("heading")
+            .and_then(|value| value.as_str())
+            .filter(|heading| !heading.trim().is_empty())
+            .map(str::to_owned))
+    }
+
+    pub(crate) fn source(&self, key: &str) -> Option<&dyn TimelineSource> {
+        self.sources
+            .iter()
+            .find(|source| source.key() == key)
+            .map(AsRef::as_ref)
+    }
+}
+
+pub(crate) fn accessible<T>(result: laravel::Result<Option<T>>) -> laravel::Result<Option<T>> {
+    match result {
+        // A source may require query input that isn't part of the stored reference.
+        Err(error) if matches!(error.status().as_u16(), 400 | 401 | 403 | 404 | 422) => Ok(None),
+        result => result,
+    }
+}
+
+async fn rebind(context: &Context, page: &Page, record: Option<&str>) -> laravel::Result<Context> {
     let panel = &context.panel;
     let recipient = context.request();
     let prefix = panel.current_path(recipient).trim_end_matches('/');
@@ -113,7 +225,7 @@ pub(crate) async fn rebind(
             .body(Body::empty())
     };
     let router = panel.origin_router()?;
-    let mut response = LaravelContext::expect("database notifications")
+    let mut response = LaravelContext::expect("timeline origin")
         .of_application()
         .scope(router.oneshot(make_request()?))
         .await

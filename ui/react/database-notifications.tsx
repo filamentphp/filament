@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 
 import type {
     DatabaseNotificationList,
@@ -7,6 +7,7 @@ import type {
 import { Badge } from './badge'
 import { Button } from './button'
 import { callMethod } from './call-method'
+import { followFragment } from './follow-fragment'
 import { Icon } from './icon'
 import { Modal } from './modal'
 import { NotificationContent } from './notifications'
@@ -24,33 +25,6 @@ const date = new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     timeStyle: 'short',
 })
-
-function followFragment(event: MouseEvent) {
-    if (
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-    )
-        return
-    const link =
-        event.target instanceof Element && event.target.closest('a[href]')
-    if (
-        !(link instanceof HTMLAnchorElement) ||
-        !link.hash ||
-        link.origin !== location.origin ||
-        link.pathname !== location.pathname ||
-        link.search !== location.search
-    )
-        return
-
-    // A fragment alone skips destination authorization and leaves the dialog over the target.
-    event.preventDefault()
-    if (location.hash !== link.hash) location.hash = link.hash
-    location.reload()
-}
 
 function Center({ scope, unreadCount, methodsUrl }: Props) {
     const prefix = useId()

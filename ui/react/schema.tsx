@@ -31,6 +31,7 @@ import { Button } from './button'
 import { EmbeddedSchemaContext, MethodsUrlContext } from './call-method'
 import { Center } from './center'
 import { CheckboxField } from './checkbox'
+import { CollaborationCenter } from './collaboration-center'
 import { useComponentTransport } from './component-methods'
 import {
     type ComponentRenderer,
@@ -203,6 +204,9 @@ export const builtInRenderers: {
     ),
     'inbox-item': (props, { children }) => (
         <InboxItem {...props}>{children}</InboxItem>
+    ),
+    'collaboration-center': (props, { key }) => (
+        <CollaborationCenter {...props} component={key} />
     ),
     'unordered-list': Object.assign(
         (

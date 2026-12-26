@@ -683,6 +683,76 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "collaboration-center"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/CollaborationCenterProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "simple-header"
                         },
                         "key": {
@@ -3728,6 +3798,83 @@
                 "assignee"
             ],
             "additionalProperties": false
+        },
+        "CollaborationCenterProps": {
+            "type": "object",
+            "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "counts": {
+                    "type": "object",
+                    "properties": {
+                        "joined": {
+                            "type": "number"
+                        },
+                        "following": {
+                            "type": "number"
+                        },
+                        "unread": {
+                            "type": "number"
+                        },
+                        "mentions": {
+                            "type": "number"
+                        }
+                    },
+                    "required": [
+                        "joined",
+                        "following",
+                        "unread",
+                        "mentions"
+                    ],
+                    "additionalProperties": false
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "title": {
+                                "type": "string"
+                            },
+                            "url": {
+                                "type": "string",
+                                "description": "The original timeline URL, including the message fragment when available."
+                            },
+                            "preview": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ],
+                                "description": "A plain-text excerpt, or `null` for a discussion without messages."
+                            },
+                            "occurredAt": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "read": {
+                                "type": "boolean"
+                            }
+                        },
+                        "required": [
+                            "title",
+                            "url",
+                            "preview",
+                            "occurredAt",
+                            "read"
+                        ],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": [
+                "counts",
+                "items"
+            ],
+            "additionalProperties": false,
+            "description": "The first page of Joined, or the page returned by `getDiscussions`."
         },
         "SimpleHeaderProps": {
             "type": "object",
@@ -7628,6 +7775,7 @@
                             "section",
                             "inbox",
                             "inbox-item",
+                            "collaboration-center",
                             "simple-header",
                             "empty-state",
                             "slot",
@@ -8213,6 +8361,9 @@
                 "inbox-item": {
                     "$ref": "#/definitions/InboxItemProps"
                 },
+                "collaboration-center": {
+                    "$ref": "#/definitions/CollaborationCenterProps"
+                },
                 "simple-header": {
                     "$ref": "#/definitions/SimpleHeaderProps"
                 },
@@ -8345,6 +8496,7 @@
                 "section",
                 "inbox",
                 "inbox-item",
+                "collaboration-center",
                 "simple-header",
                 "empty-state",
                 "slot",

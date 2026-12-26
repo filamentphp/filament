@@ -15,21 +15,9 @@ import (
 // CollaborationScope identifies the page or model in the current panel and tenant.
 // An empty scope means there is no shared target.
 func (c *Context) CollaborationScope(forRecord bool, name string) (string, error) {
-	memo := memoOf(c)
-	if memo == nil || memo.page == nil || memo.panel == nil {
-		return "", nil
-	}
-	parts := []string{memo.panel.id, name}
-	if memo.panel.HasTenancy() {
-		tenant, ok := c.Value(tenantKey{}).(*identifiedTenant)
-		if !ok || tenant.panel != memo.panel {
-			return "", nil
-		}
-		id, err := keys.Identity(tenant.key)
-		if err != nil {
-			return "", err
-		}
-		parts = append(parts, "tenant", memo.panel.tenancy.model.PkgPath(), memo.panel.tenancy.model.Name(), id)
+	parts, err := c.collaborationParts(name)
+	if err != nil || parts == nil {
+		return "", err
 	}
 	if forRecord {
 		record := reflect.Indirect(reflect.ValueOf(c.subjectInstance()))
@@ -54,10 +42,42 @@ func (c *Context) CollaborationScope(forRecord bool, name string) (string, error
 		}
 		parts = append(parts, identity...)
 	} else {
-		parts = append(parts, "page", memo.page.slug)
+		parts = append(parts, "page", memoOf(c).page.slug)
 	}
 
 	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q", parts))), nil
+}
+
+// CollaborationDirectory is internal to Filament components. It identifies the
+// current panel and verified tenant across pages.
+func (c *Context) CollaborationDirectory() (string, error) {
+	parts, err := c.collaborationParts("")
+	if err != nil || parts == nil {
+		return "", err
+	}
+
+	return fmt.Sprintf("%x", sha256.Sum256(fmt.Appendf(nil, "%q", parts))), nil
+}
+
+func (c *Context) collaborationParts(name string) ([]string, error) {
+	memo := memoOf(c)
+	if memo == nil || memo.page == nil || memo.panel == nil {
+		return nil, nil
+	}
+	parts := []string{memo.panel.id, name}
+	if memo.panel.HasTenancy() {
+		tenant, ok := c.Value(tenantKey{}).(*identifiedTenant)
+		if !ok || tenant.panel != memo.panel {
+			return nil, nil
+		}
+		id, err := keys.Identity(tenant.key)
+		if err != nil {
+			return nil, err
+		}
+		parts = append(parts, "tenant", memo.panel.tenancy.model.PkgPath(), memo.panel.tenancy.model.Name(), id)
+	}
+
+	return parts, nil
 }
 
 // AllowsParticipant rechecks panel access, email verification and tenant membership

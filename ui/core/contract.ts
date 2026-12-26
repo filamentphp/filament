@@ -209,6 +209,7 @@ export interface SchemaComponentProps {
     section: SectionProps
     inbox: InboxProps
     'inbox-item': InboxItemProps
+    'collaboration-center': CollaborationCenterProps
     'simple-header': SimpleHeaderProps
     'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
@@ -991,6 +992,26 @@ export interface InboxItemProps {
         mine: boolean
     } | null
     extraAttributes?: ExtraAttributes
+}
+
+/** The first page of Joined, or the page returned by `getDiscussions`. */
+export interface CollaborationCenterProps {
+    extraAttributes?: ExtraAttributes
+    counts: {
+        joined: number
+        following: number
+        unread: number
+        mentions: number
+    }
+    items: {
+        title: string
+        /** The original timeline URL, including the message fragment when available. */
+        url: string
+        /** A plain-text excerpt, or `null` for a discussion without messages. */
+        preview: string | null
+        occurredAt: string | null
+        read: boolean
+    }[]
 }
 
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */
