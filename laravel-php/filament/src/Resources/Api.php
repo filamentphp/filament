@@ -118,6 +118,12 @@ class Api
     }
 
     /** @internal */
+    public function hasListModifier(?string $name): bool
+    {
+        return ($name === null ? $this->modifyDefaultListUsing : ($this->listModifiers[$name] ?? null)) !== null;
+    }
+
+    /** @internal */
     public function applyToList(RecordList $list, ?string $name): RecordList
     {
         $modify = $name === null ? $this->modifyDefaultListUsing : ($this->listModifiers[$name] ?? null);

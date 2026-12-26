@@ -9,6 +9,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Heroicon;
+use Filament\Inspection;
 use Filament\Notifications\Notification;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\SaveRejectedException;
@@ -72,6 +73,11 @@ class CreateAction extends ResourceAction
         $this->actionSchema ??= $resource->getForm();
 
         return $this;
+    }
+
+    protected function inspectPolicy(Inspection $inspection): ?array
+    {
+        return $this->resource?->inspectAuthorization($inspection, 'create');
     }
 
     protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response

@@ -341,7 +341,7 @@ impl<A> SelectFilter<A> {
     #[must_use]
     pub fn new(name: impl Into<FilterAttribute>) -> Self {
         Self(TextFilter {
-            options: Some(Arc::new(Rule(Box::new(|_| Ok(Options::default()))))),
+            options: Some(Arc::new(Rule(Box::new(|_| Ok(Options::default())), None))),
             ..TextFilter::new(name)
         })
     }

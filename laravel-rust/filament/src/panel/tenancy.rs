@@ -420,12 +420,7 @@ impl TenantRoutes {
         panel: &Arc<Settings>,
         routes: impl FnOnce(&mut Router, &str),
     ) {
-        let base = format!("/{}", panel.id);
-        let prefix = match (&self.domain, self.prefix.as_str()) {
-            (Some(_), _) => base,
-            (None, "") => format!("{base}/{{tenant}}"),
-            (None, prefix) => format!("{base}/{prefix}/{{tenant}}"),
-        };
+        let prefix = self.api_mount(&panel.id);
         let identify = IdentifyTenant {
             panel: Arc::clone(panel),
             api: true,
@@ -446,6 +441,16 @@ impl TenantRoutes {
     /// The domain pattern of tenant routes, such as `{tenant}.example.com`.
     pub(super) fn domain(&self) -> Option<&str> {
         self.domain.as_deref()
+    }
+
+    /// The path that the panel's API routes start with, after the application's API prefix.
+    pub(super) fn api_mount(&self, panel: &str) -> String {
+        let base = format!("/{panel}");
+        match (&self.domain, self.prefix.as_str()) {
+            (Some(_), _) => base,
+            (None, "") => format!("{base}/{{tenant}}"),
+            (None, prefix) => format!("{base}/{prefix}/{{tenant}}"),
+        }
     }
 }
 

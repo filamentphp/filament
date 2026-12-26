@@ -1,0 +1,250 @@
+<?php
+
+namespace Filament\Resources\Concerns;
+
+use ArrayObject;
+use Closure;
+use Filament\History;
+use Filament\Inspection;
+use Filament\Panel;
+use Filament\Realtime;
+use Filament\Resources\Api;
+use Filament\Resources\Attribute;
+use Filament\Resources\AttributeGroup;
+use Filament\Resources\Resource;
+use Illuminate\Auth\Access\Gate as AccessGate;
+use Illuminate\Contracts\Auth\Access\Gate as GateContract;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Gate;
+use InvalidArgumentException;
+use ReflectionMethod;
+use ReflectionProperty;
+
+trait CanBeInspected
+{
+    private bool $isInspecting = false;
+
+    /**
+     * Describes a policy ability together with its `authorize*Using()` callback, resolved for the caller
+     * when it doesn't need a record.
+     *
+     * @param  'viewAny' | 'create' | 'view' | 'delete'  $ability
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function inspectAuthorization(Inspection $inspection, string $ability): array
+    {
+        $callback = match ($ability) {
+            'viewAny' => $this->authorizeResourceUsing,
+            'create' => $this->authorizeCreateUsing,
+            'view' => $this->authorizeRecordUsing,
+            'delete' => $this->authorizeDeleteUsing,
+        };
+        $policy = Gate::getPolicyFor($this->getModel());
+        $sources = array_filter([
+            (is_object($policy) && method_exists($policy, $ability)) ? $policy::class . "::{$ability}()" : null,
+            $callback === null ? null : 'authorize' . ['viewAny' => 'Resource', 'create' => 'Create', 'view' => 'Record', 'delete' => 'Delete'][$ability] . 'Using() callback',
+        ]);
+
+        $gate = app(GateContract::class);
+
+        // `Gate::before()` callbacks can deny abilities that have no policy method.
+        if (($sources === []) && ($gate instanceof AccessGate) && (new ReflectionProperty($gate, 'beforeCallbacks')->getValue($gate) !== [])) {
+            $sources[] = 'Gate::before() callbacks';
+        }
+
+        if ($sources === []) {
+            return Inspection::none();
+        }
+
+        return $inspection->dynamic(implode(' and ', $sources), match ($ability) {
+            'viewAny' => fn (): bool => $this->canViewAny(),
+            'create' => fn (): bool => $this->canCreate(),
+            default => null,
+        });
+    }
+
+    /**
+     * @param  array<string, string>  $routes
+     * @param  array<string, array<string, mixed> | null>  $ui
+     * @param  array<string, mixed> | null  $unplaced
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function getInspectionFacts(Inspection $inspection, Panel $panel, ?Api $api, array $routes, array $ui, ?array $unplaced, ?string $embedded): array
+    {
+        $facts = [
+            'model' => $this->getModel(),
+            'access' => [
+                'viewAny' => $this->inspectAuthorization($inspection, 'viewAny'),
+                'view' => $this->inspectAuthorization($inspection, 'view'),
+                'query' => $this->inspectQuery(),
+            ],
+        ];
+
+        if ($panel->hasTenancy()) {
+            $facts['access']['tenant'] = $this->isScopedToTenant() ? Inspection::fixed('scoped') : Inspection::none();
+        }
+
+        $facts['reads'] = [];
+        $model = app($this->getModel());
+        $table = $this->getTableDefinition();
+        // A resource table with a default list is served to the panel without a page.
+        $embeddable = (($embedded !== null) && ($table->getColumns() !== null)) ? $table->inspectEmbeddable($inspection) : null;
+
+        foreach ($this->getInspectedReads() as $read => $list) {
+            $reads = [];
+
+            $reads['ui'] = $ui[$read] ?? $unplaced;
+
+            if (($read === 'list') && ($embeddable !== null)) {
+                $reads['ui'] = [...($reads['ui'] ?? []), 'embedded' => ['route' => $embedded, 'when' => $embeddable]];
+            }
+
+            $reads['api'] = null;
+
+            if (isset($routes[$read]) && ($api !== null)) {
+                $reads['api'] = [
+                    'route' => $routes[$read],
+                    'attributes' => $this->attributes instanceof Closure
+                        ? Inspection::unknown('attributes() lists the attributes in a callback.')
+                        : new ArrayObject($this->inspectAttributes($inspection, $this->inspectedAttributeNames($model, $api, $read, $list))),
+                    ...((($read !== 'record') && $api->hasListModifier($list)) ? ['modifyList' => $inspection->dynamic('API list callback')] : []),
+                ];
+            }
+
+            // Named lists nest under `lists`.
+            $reads = array_filter($reads, static fn (?array $value): bool => $value !== null);
+            // An empty group is a JSON object, as in the other implementations.
+            Arr::set($facts['reads'], $read, ($reads === []) ? new ArrayObject : $reads);
+        }
+
+        $facts['readIdentifier'] = $this->readIdentifierUsing === null ? Inspection::none() : $inspection->dynamic('readIdentifierUsing() callback');
+        $facts['liveUpdates'] = app(Realtime::class)->isObserving($this->getModel()) ? Inspection::fixed(true) : Inspection::none();
+        $tracking = app(History::class)->getTracking($this->getModel());
+        $facts['history'] = $tracking === null ? Inspection::none() : [
+            'fields' => $tracking->getFields(),
+            'withoutValues' => $tracking->getFieldsWithoutValues(),
+            'when' => $tracking->hasCondition() ? $inspection->dynamic('when() callback') : Inspection::none(),
+        ];
+
+        return $facts;
+    }
+
+    /**
+     * @return array<string, string | null>
+     */
+    private function getInspectedReads(): array
+    {
+        $reads = ['record' => null];
+
+        try {
+            $this->resolveList();
+            $reads['list'] = null;
+        } catch (InvalidArgumentException) {
+            // The resource has no default list.
+        }
+
+        foreach (array_keys($this->getLists()) as $name) {
+            $reads["lists.{$name}"] = (string) $name;
+        }
+
+        return $reads;
+    }
+
+    /** @return array<string, mixed> */
+    private function inspectQuery(): array
+    {
+        if (new ReflectionMethod($this, 'getEloquentQuery')->getDeclaringClass()->getName() !== Resource::class) {
+            return Inspection::unknown('[' . static::class . '::getEloquentQuery()] restricts records in code.');
+        }
+
+        return $this->queryModifiers === [] ? Inspection::none() : ['state' => 'dynamic', 'source' => 'modifyQueryUsing() callback'];
+    }
+
+    /**
+     * @param  list<string>  $names
+     * @return array<string, array<string, mixed>>
+     */
+    private function inspectAttributes(Inspection $inspection, array $names): array
+    {
+        $facts = [];
+
+        foreach ($this->getAttributes() as $definition) {
+            $group = $definition instanceof AttributeGroup ? $definition->getReadableInspection($inspection) : Inspection::none();
+
+            foreach ($definition instanceof AttributeGroup ? $definition->getAttributes() : [$definition] as $attribute) {
+                /** @var Attribute $attribute */
+                if (! in_array($attribute->getName(), $names, true)) {
+                    continue;
+                }
+
+                $facts[$attribute->getName()] = ['readable' => $this->combineReadable($inspection, $group, $attribute->getReadableInspection($inspection))];
+            }
+        }
+
+        return $facts;
+    }
+
+    /**
+     * Combines a group's and an attribute's `readable()` facts. Both must allow the read.
+     *
+     * @param  array<string, mixed> | null  $group
+     * @param  array<string, mixed> | null  $attribute
+     * @return array<string, mixed> | null
+     */
+    private function combineReadable(Inspection $inspection, ?array $group, ?array $attribute): ?array
+    {
+        if (($group === null) || ($attribute === null) || (($group['state'] ?? null) === 'none')) {
+            return ($group === null) ? null : $attribute;
+        }
+
+        if (($attribute['state'] ?? null) === 'none') {
+            return $group;
+        }
+
+        $fact = ['state' => 'dynamic', 'source' => implode(' and ', array_filter([$group['source'] ?? null, $attribute['source'] ?? null], is_string(...)))];
+
+        if (array_key_exists('resolved', $group) && array_key_exists('resolved', $attribute)) {
+            $fact['resolved'] = ($group['resolved'] === true) && ($attribute['resolved'] === true);
+        }
+
+        return $fact;
+    }
+
+    /**
+     * Lists the attributes an API read returns, without running list or sort callbacks.
+     *
+     * @return list<string>
+     */
+    private function inspectedAttributeNames(Model $model, Api $api, string $read, ?string $list): array
+    {
+        $this->isInspecting = true;
+        $previous = $this->readingTable;
+        $this->readingTable = $this->getTableDefinition();
+
+        try {
+            // Attribute access decisions run the caller's callbacks, so inspection lists attributes before them.
+            if ($read === 'record') {
+                return array_keys($this->getReadableAttributes($model, $api->getRecordOnly()));
+            }
+
+            $names = array_keys($this->getReadableAttributes($model, $this->resolveList($list)->getSourceOnly()));
+            $only = $api->getOnly();
+
+            return ($only === null) ? $names : array_values(array_intersect($names, $only));
+        } finally {
+            $this->isInspecting = false;
+            $this->readingTable = $previous;
+        }
+    }
+
+    /** Reads a `readable()` setting, keeping callbacks without running them while inspecting. */
+    private function allowsRead(Attribute | AttributeGroup $definition): bool
+    {
+        return $this->isInspecting ? ! $definition->isNeverReadable() : $definition->isReadable();
+    }
+}

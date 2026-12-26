@@ -26,6 +26,7 @@ use ReflectionMethod;
 class Resource
 {
     use Concerns\BelongsToTenant;
+    use Concerns\CanBeInspected;
     use Concerns\EvaluatesResourceCallbacks;
     use Concerns\HasApi;
     use Concerns\HasLabels;
@@ -304,7 +305,7 @@ class Resource
         $seen = [];
 
         foreach ($this->getAttributes() as $definition) {
-            $allowed = (! $definition instanceof AttributeGroup) || $definition->isReadable();
+            $allowed = (! $definition instanceof AttributeGroup) || $this->allowsRead($definition);
 
             foreach ($definition instanceof AttributeGroup ? $definition->getAttributes() : [$definition] as $attribute) {
                 $name = $attribute->getName();
@@ -315,7 +316,7 @@ class Resource
 
                 $seen[$name] = true;
 
-                if ($allowed && (($only === null) || in_array($name, $only, true)) && $attribute->isReadable()) {
+                if ($allowed && (($only === null) || in_array($name, $only, true)) && $this->allowsRead($attribute)) {
                     $readable[$name] = $attribute;
                 }
             }

@@ -6,6 +6,7 @@ use laravel::auth::Authenticatable;
 use laravel::model::{self, Model};
 use serde::de::IgnoredAny;
 
+use super::action::{HandlerKind, ResourceAbility};
 use super::handle::UiHandler;
 use super::resource_action::{self, Prebuilt};
 use super::{Action, RegisteredAction};
@@ -16,6 +17,9 @@ use crate::schemas::{Method, Modal};
 use crate::{Color, Context, Heroicon};
 
 type Callback<M, A> = Arc<dyn Fn(&A, M) -> BoxFuture<'_, ()> + Send + Sync>;
+
+const BUILT_IN: HandlerKind =
+    HandlerKind::BuiltIn("filament::actions::DeleteAction", ResourceAbility::Delete);
 
 /// A registered action that deletes one scoped model after checking its resource policies.
 #[derive(Clone)]
@@ -44,6 +48,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
             .requires_confirmation(true)
             .success_notification_title("Deleted")
             .resource_action(true);
+        let action = action.with_handler_kind(BUILT_IN);
         Self {
             action: Arc::new(action),
             before: None,
@@ -69,7 +74,8 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
         mut self,
         handler: impl for<'a> UiHandler<'a, A, (M,), (), IgnoredAny, ()> + Send + Sync + 'static,
     ) -> Self {
-        Arc::make_mut(&mut self.action);
+        Arc::make_mut(&mut self.action).handler_kind =
+            Some(HandlerKind::Using(ResourceAbility::Delete));
         self.using = Some(callback(handler));
         self
     }
@@ -77,7 +83,7 @@ impl<M: Model, A: 'static> DeleteAction<M, A> {
     /// Restores the normal model delete operation, keeping the hooks.
     #[must_use]
     pub fn without_using(mut self) -> Self {
-        Arc::make_mut(&mut self.action);
+        Arc::make_mut(&mut self.action).handler_kind = Some(BUILT_IN);
         self.using = None;
         self
     }

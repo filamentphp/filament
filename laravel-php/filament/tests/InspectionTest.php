@@ -1,0 +1,286 @@
+<?php
+
+namespace Filament\Tests\Inspection;
+
+use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
+use Filament\Attribute as FilamentAttribute;
+use Filament\Contracts\HasAttribute;
+use Filament\Facades\FilamentHistory;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\History\Tracking;
+use Filament\Inspection;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Realtime;
+use Filament\Resources\Api;
+use Filament\Resources\Attribute;
+use Filament\Resources\RecordList;
+use Filament\Resources\Resource;
+use Filament\Schema;
+use Filament\Schemas\Components\Section;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Auth\GenericUser;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Foundation\Auth\User;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+
+class Project extends Model
+{
+    public $timestamps = false;
+}
+
+class VerifiedUser extends User implements MustVerifyEmail {}
+
+enum ProjectAttribute: string implements HasAttribute
+{
+    case Name = 'name';
+
+    public function getAttribute(): FilamentAttribute
+    {
+        return FilamentAttribute::make($this)->authorizeView(static fn (): Response => Auth::user()->manager ? Response::allow() : Response::deny());
+    }
+}
+
+class RenameProject
+{
+    /** @param array<string, mixed> $data */
+    public function __invoke(Project $record, array $data): void
+    {
+        $record->update($data);
+    }
+}
+
+class ArchiveProject
+{
+    public function __invoke(Project $record): void
+    {
+        $record->delete();
+    }
+}
+
+function registerStaff(int $rateLimit = 5, bool $renameApi = true): Panel
+{
+    $manager = static fn (): bool => Auth::user()?->manager === true;
+    $projects = Resource::make(Project::class)
+        ->attributes([
+            Attribute::make('name')->sortable(),
+            Attribute::make('budget')->readable($manager),
+        ])
+        ->table(Table::make()->columns([TextColumn::make('name')]))
+        ->lists(['active' => RecordList::make()->only(['name'])])
+        ->readIdentifierUsing(static fn (Project $record): string => (string) $record->getAttribute('name'))
+        ->authorizeDeleteUsing(static fn (): bool => true)
+        ->api(static fn (Api $api) => $api->lists(['active']))
+        ->actions([
+            Action::make('rename')
+                ->authorize($manager)
+                ->disabled(static fn (): bool => Auth::user()?->manager !== true)
+                ->schema([
+                    TextInput::make('name')
+                        ->required(),
+                    Select::make('owner')
+                        ->options(['ana' => 'Ana', 'ben' => 'Ben'])
+                        ->required(static fn (callable $get): bool => $get('name') === 'x'),
+                ])
+                ->requiresReadIdentifier()
+                ->rateLimit($rateLimit)
+                ->api($renameApi)
+                ->action(RenameProject::class),
+            Action::make('archive')
+                ->retryable()
+                ->authorizeResultUsing(static fn (): bool => true)
+                ->api()
+                ->action(ArchiveProject::class),
+            DeleteAction::make(),
+        ]);
+
+    Panel::make('staff')
+        ->resources([$projects])
+        ->pages([Page::make('overview')->content([$projects->getAction('rename'), $projects->getAction('delete'), $projects->getTable()])])
+        ->openApi()
+        ->register();
+
+    return app('filament.panels.staff');
+}
+
+/** @return array<string, mixed> */
+function fixture(): array
+{
+    return json_decode((string) file_get_contents(__DIR__ . '/../../../conformance/inspection.json'), true, flags: JSON_THROW_ON_ERROR);
+}
+
+function matches(mixed $expected, mixed $actual): bool
+{
+    if ($expected === '$any') {
+        return $actual !== null;
+    }
+
+    if (is_array($expected) && is_array($actual) && (array_is_list($expected) === array_is_list($actual)) && (array_keys($expected) === array_keys($actual))) {
+        return array_all($expected, static fn (mixed $value, int | string $key): bool => matches($value, $actual[$key]));
+    }
+
+    return $expected === $actual;
+}
+
+/** @param array<string, mixed> $expected */
+function assertFacts(array $expected, array $facts): void
+{
+    foreach ($expected as $path => $value) {
+        expect(matches($value, Arr::get($facts, $path)))->toBeTrue("[{$path}] is " . json_encode(Arr::get($facts, $path)));
+    }
+}
+
+beforeEach(function (): void {
+    DB::statement('create table projects (id integer primary key, name text, budget integer)');
+    DB::table('projects')->insert(['id' => 1, 'name' => 'Elm', 'budget' => 10]);
+    FilamentHistory::observe(Project::class, Tracking::make()->fields(['name'])->withoutValues(['budget']));
+    app(Realtime::class)->observe(Project::class);
+});
+
+it('shows which interfaces expose each read and action without reading or writing records', function (): void {
+    $panel = registerStaff();
+    DB::enableQueryLog();
+
+    $facts = $panel->inspect()->toArray();
+
+    assertFacts(fixture()['facts'], $facts);
+    expect(DB::getQueryLog())->toBe([])
+        ->and(DB::table('projects')->count())->toBe(1);
+});
+
+it('resolves dynamic settings for a caller and form state', function (): void {
+    $fixture = fixture()['resolved'];
+    $panel = registerStaff();
+    DB::enableQueryLog();
+
+    $facts = $panel->inspect()->as(new GenericUser($fixture['caller']), $fixture['state'])->toArray();
+
+    assertFacts($fixture['facts'], $facts);
+    expect(Auth::user())->toBeNull()
+        ->and(DB::getQueryLog())->toBe([]);
+
+    $signedIn = new GenericUser(['id' => 2, 'manager' => false]);
+    Auth::setUser($signedIn);
+    $resolver = request()->getUserResolver();
+    $panel->inspect()->as(new GenericUser($fixture['caller']))->toArray();
+
+    expect(Auth::user())->toBe($signedIn)
+        ->and(request()->getUserResolver())->toBe($resolver);
+});
+
+it('lists a change in exposure and a change to a restriction', function (): void {
+    $fixture = fixture()['changes'];
+    $before = registerStaff()->inspect()->toArray();
+    $this->refreshApplication();
+    DB::statement('create table projects (id integer primary key, name text, budget integer)');
+    FilamentHistory::observe(Project::class, Tracking::make()->fields(['name'])->withoutValues(['budget']));
+    app(Realtime::class)->observe(Project::class);
+
+    $changes = Inspection::compare($before, registerStaff($fixture['rateLimit'], $fixture['renameApi'])->inspect());
+
+    expect(array_column($changes, 'path'))->toBe($fixture['paths'])
+        ->and($changes[0])->toMatchArray(['before' => Inspection::fixed(['attempts' => 5, 'seconds' => 60]), 'after' => Inspection::fixed(['attempts' => 10, 'seconds' => 60])])
+        ->and($changes[1]['after'])->toBeNull();
+});
+
+it('reports a custom query and a schema built in a callback as unknown', function (): void {
+    $projects = new class(Project::class) extends Resource
+    {
+        protected function getEloquentQuery(): Builder
+        {
+            return parent::getEloquentQuery()->where('budget', '>', 0);
+        }
+    };
+    $projects->actions([Action::make('rename')->action(RenameProject::class)]);
+    Panel::make('staff')
+        ->resources([$projects])
+        ->pages([
+            Page::make('overview')->content([Section::make()->schema(static fn (): array => [])]),
+            Page::make('archive')->content([$projects->getAction('rename')]),
+        ])
+        ->register();
+
+    $facts = app('filament.panels.staff')->inspect()->toArray();
+
+    expect(Arr::get($facts, 'resources.projects.access.query.state'))->toBe('unknown')
+        ->and(Arr::get($facts, 'resources.projects.actions.rename.ui.pages'))->toBe(Inspection::unknown('Placed on [archive]. Page [overview] builds part of its content in a callback.'))
+        ->and(Arr::get($facts, 'resources.projects.reads.record.ui.pages'))->toMatchArray(['state' => 'unknown']);
+});
+
+it('finds actions in embedded schemas and fields in layouts without running callbacks that need a caller', function (): void {
+    config(['auth.providers.users.model' => VerifiedUser::class]);
+    Gate::before(static fn (): ?bool => null);
+    $projects = Resource::make(Project::class)
+        ->attributes(static fn (): array => [Attribute::make('name')->readable(Auth::user()->manager)])
+        ->api()
+        ->actions([
+            Action::make('rename')
+                ->authorize('rename')
+                ->schema([Section::make()->schema([
+                    Select::make('owner')
+                        ->options(['ana' => 'Ana'])
+                        ->required(static fn (): bool => true),
+                ])])
+                ->action(RenameProject::class),
+        ]);
+    $sorted = Resource::make(Project::class)
+        ->slug('sorted-projects')
+        ->attributes([Attribute::make('name')->sortable(static fn (): bool => Auth::user()->manager)])
+        ->lists(['mine' => RecordList::make()->defaultSort(static fn (): string => Auth::user()->manager ? 'name' : 'id')])
+        ->api(static fn (Api $api) => $api->lists(['mine']));
+    $viewed = Resource::make(Project::class)
+        ->slug('viewed-projects')
+        ->table(Table::make()->columns([TextColumn::fromAttribute(ProjectAttribute::Name)]))
+        ->api();
+    Panel::make('staff')
+        ->login()
+        ->canAccessPanel(true)
+        ->emailVerification(isRequired: static fn (): bool => true)
+        ->resources([$projects, $sorted, $viewed])
+        ->embeddableSchemas([Schema::make('widget')->components([$projects->getAction('rename')])])
+        ->register();
+    $panel = app('filament.panels.staff');
+
+    $facts = $panel->inspect()->toArray();
+    $resolved = $panel->inspect()->as(new GenericUser(['id' => 1, 'manager' => true]))->toArray();
+
+    expect(Arr::get($facts, 'resources.projects.reads.record.api.attributes.state'))->toBe('unknown')
+        ->and(array_keys(Arr::get($facts, 'resources.sorted-projects.reads.list.api.attributes')))->toBe(['name'])
+        ->and(array_keys(Arr::get($facts, 'resources.sorted-projects.reads.lists.mine.api.attributes')))->toBe(['name'])
+        ->and(array_keys(Arr::get($facts, 'resources.viewed-projects.reads.record.api.attributes')))->toBe(['name'])
+        ->and(array_keys(Arr::get($facts, 'resources.viewed-projects.reads.list.api.attributes')))->toBe(['name'])
+        ->and(Arr::get($facts, 'resources.projects.access.viewAny'))->toBe(['state' => 'dynamic', 'source' => 'Gate::before() callbacks'])
+        ->and(Arr::get($facts, 'interfaces.ui.emailVerification'))->toBe(['state' => 'dynamic', 'source' => 'requiresEmailVerification() callback'])
+        ->and(Arr::get($facts, 'resources.projects.actions.rename.ui.pages'))->toBe(['_schemas/widget'])
+        ->and(Arr::get($facts, 'resources.projects.actions.rename.ui.fields.owner.required.state'))->toBe('dynamic')
+        ->and(Arr::get($resolved, 'interfaces.ui.emailVerification.resolved'))->toBeTrue()
+        ->and(Arr::get($resolved, 'resources.projects.actions.rename.ui.authorize'))->toBe(['state' => 'dynamic', 'source' => 'Gate ability [rename]']);
+});
+
+it('saves an inspection as JSON and compares it from the command line', function (): void {
+    registerStaff();
+    Artisan::call('filament:inspect', ['panel' => 'staff', '--json' => true]);
+    $path = tempnam(sys_get_temp_dir(), 'inspection');
+    file_put_contents($path, Artisan::output());
+
+    $this->artisan('filament:inspect', ['panel' => 'staff', '--compare' => $path])
+        ->expectsOutputToContain('Nothing changed.')
+        ->assertSuccessful();
+    $this->artisan('filament:inspect', ['panel' => 'staff'])
+        ->expectsOutputToContain('resources.projects.actions.rename.api.readIdentifier')
+        ->assertSuccessful();
+    $this->artisan('filament:inspect', ['panel' => 'missing'])->assertFailed();
+    $this->artisan('filament:inspect', ['panel' => 'staff', '--user' => '1', '--state' => '[1]'])
+        ->expectsOutputToContain('The form state must be a JSON object.')
+        ->assertFailed();
+});

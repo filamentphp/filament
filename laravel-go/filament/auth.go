@@ -22,12 +22,16 @@ type panelAuthentication interface {
 	protect(string) web.Middleware
 	registerProfileRoutes(*routing.Router, authScreen, int64)
 	authScreens(string) ([]authScreen, func(*routing.Router, map[*Page]int64))
+	inspectAccess(*inspectionRun) map[string]any
+	inspectEmailVerification(*inspectionRun) map[string]any
+	inspectAs(ctx context.Context, inspection *Inspection, id string) (*Inspection, error)
 }
 
 // PanelLogin binds the panel's access decision to the application's session user type.
 type PanelLogin[U auth.Authenticatable] struct {
 	*Panel
 	allows                  func(*U) bool
+	fixedAccess             *bool
 	verificationCondition   func(*U) bool
 	resetRoute, verifyRoute authMailRoute
 }
@@ -62,9 +66,9 @@ func (p *Panel) sessionUser[U auth.Authenticatable]() *PanelLogin[U] {
 func (a *PanelLogin[U]) CanAccessPanel[V bool | func(*U) bool](condition V) *Panel {
 	switch decision := any(condition).(type) {
 	case bool:
-		a.allows = func(*U) bool { return decision }
+		a.allows, a.fixedAccess = func(*U) bool { return decision }, &decision
 	case func(*U) bool:
-		a.allows = decision
+		a.allows, a.fixedAccess = decision, nil
 	}
 
 	return a.Panel
@@ -204,6 +208,47 @@ func (a *PanelLogin[U]) checkAuth() []error {
 	}
 
 	return problems
+}
+
+func (a *PanelLogin[U]) inspectAccess(run *inspectionRun) map[string]any {
+	if a.fixedAccess != nil {
+		return fixedFact(*a.fixedAccess)
+	}
+
+	return run.dynamic("CanAccessPanel() callback", func(context.Context) (any, error) {
+		user, ok := run.user.(*U)
+		if !ok {
+			return nil, errInspectedUserType
+		}
+
+		return a.allows(user), nil
+	})
+}
+
+func (a *PanelLogin[U]) inspectEmailVerification(run *inspectionRun) map[string]any {
+	if a.requiresVerification != nil {
+		return fixedFact(*a.requiresVerification)
+	}
+
+	return run.dynamic("RequiresEmailVerification() callback", func(context.Context) (any, error) {
+		user, ok := run.user.(*U)
+		if !ok {
+			return nil, errInspectedUserType
+		}
+
+		return a.verificationCondition(user), nil
+	})
+}
+
+// inspectAs resolves an inspection for the user with this ID, loaded with
+// auth.ModelUsers.
+func (a *PanelLogin[U]) inspectAs(ctx context.Context, inspection *Inspection, id string) (*Inspection, error) {
+	user, err := auth.ModelUsers[U]{}.Find(ctx, id)
+	if err != nil || user == nil {
+		return nil, err
+	}
+
+	return inspection.As(user), nil
 }
 
 func (a *PanelLogin[U]) verificationRequired(user *U) bool {

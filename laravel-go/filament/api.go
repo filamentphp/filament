@@ -14,11 +14,13 @@ type apiListOverride func(context.Context, *RecordList) (*RecordList, error)
 
 // API selects the reads a resource exposes over HTTP.
 type API struct {
-	enabled          bool
-	record           bool
-	recordOnly       []string
-	defaultList      bool
-	defaultOverride  apiListOverride
+	enabled         bool
+	record          bool
+	recordOnly      []string
+	defaultList     bool
+	defaultOverride apiListOverride
+	// defaultFixed is whether defaultOverride returns a fixed list rather than run a callback.
+	defaultFixed     bool
 	listModifiers    map[string]apiListOverride
 	lists            []string
 	only             []string
@@ -64,7 +66,7 @@ func (a *API) WithoutRecordOnly() *API {
 func (a *API) DefaultList[V bool | *RecordList | func(context.Context, *RecordList) (*RecordList, error)](list V) *API {
 	switch value := any(list).(type) {
 	case bool:
-		a.defaultList, a.defaultOverride = value, nil
+		a.defaultList, a.defaultOverride, a.defaultFixed = value, nil, false
 	case *RecordList:
 		if value == nil {
 			panic("filament: use DefaultList(true) to reset the default API list")
@@ -77,13 +79,13 @@ func (a *API) DefaultList[V bool | *RecordList | func(context.Context, *RecordLi
 			}
 			snapshot.filters = filters
 		}
-		a.defaultList = true
+		a.defaultList, a.defaultFixed = true, true
 		a.defaultOverride = func(context.Context, *RecordList) (*RecordList, error) { return &snapshot, nil }
 	case func(context.Context, *RecordList) (*RecordList, error):
 		if value == nil {
 			panic("filament: use DefaultList(true) to reset the default API list")
 		}
-		a.defaultList, a.defaultOverride = true, value
+		a.defaultList, a.defaultOverride, a.defaultFixed = true, value, false
 	}
 
 	return a

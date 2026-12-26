@@ -54,6 +54,12 @@ var SiblingRepeaterItemStates func(ctx context.Context, field any, skipLaterUpda
 // Package filament sets it.
 var DescribeInputUsing func(field any, schema func(required bool) map[string]any, requiresValue, fills func() bool)
 
+// InspectSettingsUsing adds settings of field, a field embedding
+// filament.FieldBase, that inspection reports when a callback or expression
+// decides them. settings returns each filament.Prop[bool] by its fact name,
+// the setter's name in camel case, such as multiple. Package filament sets it.
+var InspectSettingsUsing func(field any, settings func() map[string]any)
+
 // Fills reports whether a fixed default fills a missing value, unlike nil,
 // empty text or an empty list.
 func Fills(value any) bool {

@@ -24,7 +24,19 @@ type resourceAction struct {
 	defaults   func(*Context, map[string]any) error
 	heading    anyProp
 	failure    string
+	// builtIn names the constructor of the built-in operation, for inspection.
+	builtIn string
+	// ability is the resource authorization the built-in operation checks.
+	ability resourceAbility
 }
+
+// resourceAbility is the resource authorization a built-in action checks.
+type resourceAbility int
+
+const (
+	abilityCreate resourceAbility = iota + 1
+	abilityDelete
+)
 
 // Using replaces a built-in operation without replacing its policy or hooks.
 func (a *Action) Using[T any](using func(*Context, *T) error) *Action {

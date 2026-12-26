@@ -56,6 +56,10 @@ class FilamentServiceProvider extends ServiceProvider
                 ->response($response);
         });
 
+        if ($this->app->runningInConsole()) {
+            $this->commands([Commands\InspectCommand::class]);
+        }
+
         Blade::directive('filamentVite', static fn (string $expression): string => "<?php echo app(\\Filament\\Vite::class)->render(\$filament ?? null, {$expression}); ?>");
     }
 }

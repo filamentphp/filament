@@ -51,6 +51,11 @@ impl Surfaces {
         self.0.is_empty()
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn modals(&self) -> impl Iterator<Item = &Modal> {
+        self.0.values()
+    }
+
     pub(crate) async fn validate(
         &self,
         key: Option<&str>,
@@ -202,6 +207,24 @@ pub(crate) struct Surface {
 }
 
 impl Surface {
+    /// The content and footer components, or `None` when a callback builds the content.
+    #[cfg(feature = "database")]
+    pub(crate) fn fixed_components(&self) -> Option<Vec<Component>> {
+        let content = self.schema.value()?;
+        Some(
+            content
+                .components
+                .iter()
+                .chain(
+                    self.footer
+                        .iter()
+                        .flat_map(|footer| footer.components.iter()),
+                )
+                .cloned()
+                .collect(),
+        )
+    }
+
     pub(crate) fn has_body(&self) -> bool {
         self.schema
             .value()

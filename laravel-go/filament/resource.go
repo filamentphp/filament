@@ -45,6 +45,9 @@ type ResourceReader interface {
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	openAPIRecordProperties(ctx context.Context, api API) (map[string]any, error)
 	hasReadIdentifier() bool
+	inspectionFacts(*inspectionRun, *inspectionPlacements) map[string]any
+	inspectPolicy(run *inspectionRun, ability resourceAbility) map[string]any
+	registeredActions() actionRegistry
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	resourceSlug() string
 	resourcePages() ([]*Page, error)
@@ -77,6 +80,7 @@ type Resource[T any] struct {
 	authorizeDelete     func(context.Context, *T) error
 	version             func(context.Context, *T) (string, error)
 	attributes          func(context.Context) ([]ResourceAttribute, error)
+	attributesUsing     bool
 	relationships       func(context.Context) ([]Relationship, error)
 	table               *Table
 	list                *RecordList
@@ -225,12 +229,12 @@ func (r *Resource[T]) Attributes[V []ResourceAttribute | func(context.Context) (
 	switch value := any(attributes).(type) {
 	case []ResourceAttribute:
 		fixed := slices.Clone(value)
-		r.attributes = func(context.Context) ([]ResourceAttribute, error) { return fixed, nil }
+		r.attributes, r.attributesUsing = func(context.Context) ([]ResourceAttribute, error) { return fixed, nil }, false
 	case func(context.Context) ([]ResourceAttribute, error):
 		if value == nil {
 			panic("filament: Attributes takes a callback, not nil")
 		}
-		r.attributes = value
+		r.attributes, r.attributesUsing = value, true
 	}
 
 	return r
@@ -282,6 +286,7 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 	// The registered resource's conditions apply in the query instead.
 	table.defaults.conditions = nil
 	slug := r.slug
+	table.list = &tableList{slug: slug, name: name}
 	table.checkFilters = checkFilterModels[T]
 
 	table.resource = func(ctx *Context) (ResourceReader, error) {
@@ -775,14 +780,12 @@ func (r *Resource[T]) readableAttributes(ctx context.Context, only []string) ([]
 			if !allowed || only != nil && !slices.Contains(only, column) {
 				continue
 			}
-			if attribute.readable != nil {
-				readable, err := attribute.readable(ctx)
-				if err != nil {
-					return nil, err
-				}
-				if !readable {
-					continue
-				}
+			readable, err := isReadable(ctx, attribute.readable, attribute.readableUsing)
+			if err != nil {
+				return nil, err
+			}
+			if !readable {
+				continue
 			}
 			readableAttributes = append(readableAttributes, attribute)
 		}

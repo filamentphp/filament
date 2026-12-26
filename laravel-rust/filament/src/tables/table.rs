@@ -19,6 +19,8 @@ use serde_json::{Map, Value, json};
 use super::column::Cell;
 use super::{Column, Direction, IntoColumns};
 use crate::forms::{BoxFuture, CallbackFuture, Form};
+#[cfg(feature = "database")]
+use crate::inspection;
 use crate::props::Prop;
 use crate::resources::filters::{BaseFilter, Filters, SelectFilter};
 #[cfg(feature = "database")]
@@ -245,6 +247,23 @@ impl<A> Table<A> {
         self
     }
 
+    /// The `when` fact of the embedded table, or `None` when it has no columns or embedding is
+    /// off.
+    #[cfg(feature = "database")]
+    pub(crate) fn inspect_embeddable(&self) -> Option<Value> {
+        if self.columns.is_empty() {
+            return None;
+        }
+        match self.is_embeddable.value() {
+            Some(true) => Some(inspection::none()),
+            Some(false) => None,
+            None if self.is_embeddable.is_expression() => {
+                Some(inspection::dynamic("embeddable() expression", None))
+            }
+            None => Some(inspection::dynamic("embeddable() callback", None)),
+        }
+    }
+
     #[cfg(feature = "database")]
     pub(crate) async fn is_embeddable(&self, context: &Context) -> laravel::Result<bool> {
         Ok(!self.columns.is_empty() && self.is_embeddable.resolve(context).await?)
@@ -437,6 +456,7 @@ impl<A> Table<A> {
     where
         A: Send + Sync + 'static,
     {
+        self.component.resource_read = Some(Arc::new((slug.clone(), list.clone())));
         self.query = Some(Box::new(move |table, context, access, arguments| {
             let (slug, list) = (slug.clone(), list.clone());
             Box::pin(async move {
@@ -488,7 +508,7 @@ impl<A> Table<A> {
             return Ok(component.clone());
         }
 
-        let default = match &self.empty_state.heading {
+        let default = default_empty_state(match &self.empty_state.heading {
             None => EmptyState::new("No records"),
             Some(heading) => {
                 let heading = heading.clone();
@@ -499,15 +519,36 @@ impl<A> Table<A> {
                     async move { heading.resolve(&context).await }
                 })
             }
-        }
-        .icon("tables::empty-state")
-        .icon_color(Color::Gray)
-        .contained(false);
+        });
 
         if let Some(Content::Using(configure)) = empty_state {
             return configure(context.clone(), default).await;
         }
         Ok(default.into())
+    }
+
+    /// The empty state when it needs no callback, so the slot's schema is fixed.
+    fn fixed_empty_state(&self) -> Option<Component> {
+        match (&self.empty_state.content, &self.empty_state.heading) {
+            (Some(Content::Fixed(component)), _) => Some(component.clone()),
+            (None, None) => Some(default_empty_state(EmptyState::new("No records")).into()),
+            (None, Some(heading)) => Some(
+                default_empty_state(if let Some(heading) = heading.value() {
+                    EmptyState::new(heading.clone())
+                } else {
+                    let heading = heading.clone();
+                    // The slot nests its content under its name, and the heading reads the
+                    // table's container, as the table's own callbacks do.
+                    EmptyState::new(move |context: Context| {
+                        let heading = heading.clone();
+                        let context = context.in_parent_container();
+                        async move { heading.resolve(&context).await }
+                    })
+                })
+                .into(),
+            ),
+            (Some(Content::Using(_)), _) => None,
+        }
     }
 
     async fn read(&self, context: &Context, mut arguments: Arguments) -> laravel::Result<Value>
@@ -719,8 +760,8 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                 .then_some("emptyState")
         });
         let table = Arc::new(table);
-        component = if let Some(Content::Fixed(content)) = &table.empty_state.content {
-            component.slot("emptyState", [content.clone()])
+        component = if let Some(content) = table.fixed_empty_state() {
+            component.slot("emptyState", [content])
         } else {
             let table = Arc::clone(&table);
             component.slot("emptyState", move |context: Context| {
@@ -772,6 +813,13 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
         }
         component.into()
     }
+}
+
+fn default_empty_state(empty_state: EmptyState) -> EmptyState {
+    empty_state
+        .icon("tables::empty-state")
+        .icon_color(Color::Gray)
+        .contained(false)
 }
 
 #[derive(Deserialize)]

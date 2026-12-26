@@ -223,13 +223,16 @@ where
 {
     fn into_relationships(self) -> Rule<A, Relationships<M>> {
         let relations: Vec<_> = self.into_iter().collect();
-        Rule(Box::new(move |_| {
-            let mut result = Relationships(BTreeMap::new());
-            for relation in &relations {
-                result.insert(*relation);
-            }
-            result
-        }))
+        Rule(
+            Box::new(move |_| {
+                let mut result = Relationships(BTreeMap::new());
+                for relation in &relations {
+                    result.insert(*relation);
+                }
+                result
+            }),
+            None,
+        )
     }
 }
 
@@ -239,9 +242,10 @@ where
     I: IntoRelationships<M, A, Kind>,
 {
     fn into_relationships(self) -> Rule<A, Relationships<M>> {
-        Rule(Box::new(move |access| {
-            (self(access).into_relationships().0)(access)
-        }))
+        Rule(
+            Box::new(move |access| (self(access).into_relationships().0)(access)),
+            None,
+        )
     }
 }
 
@@ -253,7 +257,7 @@ macro_rules! relationships {
                     let mut result = Relationships(BTreeMap::new());
                     $(result.insert(self.$index);)+
                     result
-                }))
+                }), None)
             }
         }
     };

@@ -89,8 +89,8 @@ type Opening = (Map<String, Value>, Map<String, Value>);
 pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Schema,
-    header: Option<Component>,
-    footer: Option<Component>,
+    pub(crate) header: Option<Component>,
+    pub(crate) footer: Option<Component>,
     pub(crate) surfaces: Surfaces,
     columns: Option<Responsive<usize>>,
     spacing: crate::schemas::Spacing,

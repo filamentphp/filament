@@ -12,6 +12,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Inspection;
 use Filament\Notifications\Notification;
 use Filament\Proposals\Operation as ProposalOperation;
 use Filament\Proposals\Proposals;
@@ -789,6 +790,167 @@ class Action extends ActionTrigger
     public function isReadIdentifierRequired(): bool
     {
         return $this->requiresReadIdentifier;
+    }
+
+    /**
+     * Returns the owning resource slug (`null` for the panel) and the name this action was registered under.
+     *
+     * @return array{?string, string} | null
+     *
+     * @internal
+     */
+    public function getRegistration(): ?array
+    {
+        return $this->registeredName === null ? null : [$this->resource?->getSlug(), $this->registeredName];
+    }
+
+    /**
+     * Describes the restrictions each interface applies to this registered action, without running it.
+     *
+     * @param  array<string, mixed> | null  $ui
+     * @param  array{route?: string, results?: string} | null  $api
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function getInspectionFacts(Inspection $inspection, ?array $ui, ?array $api): array
+    {
+        $facts = ['handler' => $this->inspectHandler()];
+        $policy = $this->inspectPolicy($inspection);
+        $retries = $this->isRetryable() ? Inspection::fixed(true) : Inspection::none();
+
+        if ($ui !== null) {
+            $context = $inspection->context();
+            $confirmation = $this->requiresConfirmation;
+            $facts['ui'] = [
+                ...$ui,
+                'authorize' => match (true) {
+                    // A resource action's ability takes the record or model it runs on, which inspection doesn't have.
+                    is_string($this->authorization) => $inspection->dynamic("Gate ability [{$this->authorization}]", $this->resource === null ? fn (): bool => $this->allowsAuthorization($context) : null),
+                    $this->authorization instanceof Closure => $inspection->dynamic('authorize() callback', fn (): bool => $this->allowsAuthorization($context)),
+                    $this->authorization === true => Inspection::none(),
+                    default => Inspection::fixed(false),
+                },
+                ...($policy === null ? [] : ['policy' => $policy]),
+                'hidden' => $inspection->setting($this->isHidden, 'hidden()', fn (): bool => $this->evaluateBoolean($this->isHidden, $context)),
+                'disabled' => $inspection->setting($this->isDisabled, 'disabled()', fn (): bool => $this->evaluateBoolean($this->isDisabled, $context)),
+                'confirmation' => match (true) {
+                    $this->actionSchema !== null => Inspection::fixed('form'),
+                    isset($this->surfaces['modal']) => Inspection::fixed('dialog'),
+                    ($confirmation instanceof Closure) || ($confirmation instanceof Expression) => $inspection->setting($confirmation, 'requiresConfirmation()', fn (): bool => $this->evaluateBoolean($confirmation, $context)),
+                    $confirmation === true => Inspection::fixed('dialog'),
+                    default => Inspection::none(),
+                },
+                'rateLimit' => match (true) {
+                    $this->rateLimit instanceof Closure => $inspection->dynamic('rateLimit() callback', fn (): mixed => $this->evaluate($this->rateLimit, $context)),
+                    $this->rateLimit === null => Inspection::none(),
+                    default => Inspection::fixed(['attempts' => $this->rateLimit, 'seconds' => $this->decaySeconds]),
+                },
+                'readIdentifier' => $this->requiresReadIdentifier ? Inspection::fixed('required') : Inspection::none(),
+                'retries' => $retries,
+            ];
+
+            $fields = $this->inspectFields($inspection, $context);
+
+            if ($fields !== []) {
+                $facts['ui']['fields'] = $fields;
+            }
+        }
+
+        if ($api !== null) {
+            $configuration = $this->api ?? ActionApi::make();
+            $input = $configuration->getInputSchema($this);
+
+            $facts['api'] = [
+                ...array_intersect_key($api, ['route' => true]),
+                'input' => match (true) {
+                    $configuration->hasInputUsing() => Inspection::unknown('inputUsing() validates the input.'),
+                    $input === ['type' => 'object'] => Inspection::unknown('Filament can\'t describe the fields of this action\'s form.'),
+                    default => Inspection::fixed($input),
+                },
+                'authorize' => Inspection::none(),
+                ...($policy === null ? [] : ['policy' => $policy]),
+                'hidden' => Inspection::none(),
+                'disabled' => Inspection::none(),
+                'confirmation' => Inspection::none(),
+                'rateLimit' => Inspection::none(),
+                'readIdentifier' => match (true) {
+                    $this->requiresReadIdentifier => Inspection::fixed('required'),
+                    $this->resource?->hasReadIdentifier() === true => Inspection::fixed('optional'),
+                    default => Inspection::none(),
+                },
+                'retries' => $retries,
+                ...(isset($api['results']) ? ['results' => [
+                    'route' => $api['results'],
+                    'authorize' => $inspection->dynamic('authorizeResultUsing() callback'),
+                ]] : []),
+            ];
+        }
+
+        return $facts;
+    }
+
+    /** @return array<string, mixed> */
+    protected function inspectHandler(): array
+    {
+        if ($this->handler === null) {
+            return $this->action === null ? Inspection::none() : Inspection::unknown('The action() callback runs its own checks and writes.');
+        }
+
+        return in_array($this->handler, [CreateRecord::class, DeleteRecord::class], true)
+            ? Inspection::fixed($this->handler)
+            : Inspection::unknown("[{$this->handler}] runs its own checks and writes.");
+    }
+
+    /**
+     * Describes a check that the action applies on every interface before its handler runs.
+     *
+     * @return array<string, mixed> | null
+     */
+    protected function inspectPolicy(Inspection $inspection): ?array
+    {
+        return null;
+    }
+
+    /** @return array<string, mixed> */
+    private function inspectFields(Inspection $inspection, Context $context): array
+    {
+        if ($this->actionSchema instanceof Closure) {
+            return ['*' => Inspection::unknown('schema() builds the form in a callback.')];
+        }
+
+        $fields = [];
+        $this->collectFieldSettings($this->actionSchema?->getComponents() ?? [], $inspection, $context, $fields);
+
+        return $fields;
+    }
+
+    /**
+     * @param  list<Component>  $components
+     * @param  array<string, mixed>  $fields
+     */
+    private function collectFieldSettings(array $components, Inspection $inspection, Context $context, array &$fields): void
+    {
+        foreach ($components as $component) {
+            if ($component instanceof Field) {
+                $settings = $component->getDynamicSettings($inspection, $context);
+
+                if ($settings !== []) {
+                    $fields[$component->getName()] = $settings;
+                }
+
+                continue;
+            }
+
+            // Layout components group fields without changing their names.
+            if ($component->hasDynamicSchema()) {
+                $fields['*'] = Inspection::unknown('A layout in the form builds its fields in a callback.');
+
+                continue;
+            }
+
+            $this->collectFieldSettings($component->getSchema()->getComponents(), $inspection, $context, $fields);
+        }
     }
 
     public function run(int | string | null $key = null, mixed $data = [], ?string $readIdentifier = null): mixed

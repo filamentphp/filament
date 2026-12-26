@@ -13,12 +13,12 @@ use serde_json::{Map, Value, json};
 use super::handle::UiHandler;
 use super::receipts::{Attempt, Claim, Pending, Target, settle, valid_id};
 use super::{Action, ActionHandle, ActionReceipt, ActionReceipts};
-use crate::Context;
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 use crate::resources::{MEDIA_TYPE, RecordCheck, Resource};
 use crate::schemas::Inner;
 use crate::tables::ResolveAccess;
 use crate::tree::lock;
+use crate::{Context, inspection};
 
 /// The action requires a fresh read of the record.
 #[derive(Debug)]
@@ -348,6 +348,21 @@ pub(crate) struct Description {
 }
 
 impl Description {
+    /// The `input` fact of an exposed action: its described input, unless a callback validates
+    /// it or its fields can't be described.
+    pub(crate) fn input_fact(&self, action: &Action) -> Value {
+        if self.fields.is_none() && self.input_schema.is_none() {
+            return inspection::unknown("input_using() validates the input.");
+        }
+        let input = self.input(action);
+        if input == json!({"type": "object"}) {
+            return inspection::unknown(
+                "Filament can't describe the fields of this action's form.",
+            );
+        }
+        inspection::fixed(input)
+    }
+
     /// Describes `meta.input` as `input_schema()` sets it, an object for `input_using()`, or the
     /// fields under their public names.
     pub(crate) fn input(&self, action: &Action) -> Value {

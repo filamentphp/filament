@@ -279,6 +279,7 @@ type fieldSettings struct {
 	relationshipBinding      relationshipBinding
 	orderColumn              string
 	input                    inputHooks
+	inspectedSettings        func() map[string]any
 	attributeCase            HasAttribute
 }
 
@@ -429,6 +430,9 @@ func init() {
 	}
 	fields.DescribeInputUsing = func(field any, schema func(bool) map[string]any, requiresValue, fills func() bool) {
 		field.(Field).base().input = inputHooks{schema: schema, requiresValue: requiresValue, fills: fills}
+	}
+	fields.InspectSettingsUsing = func(field any, settings func() map[string]any) {
+		field.(Field).base().inspectedSettings = settings
 	}
 }
 

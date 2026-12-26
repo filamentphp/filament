@@ -54,7 +54,7 @@ pub struct Page {
     navigation_sort: Option<i32>,
     navigation_group: Option<String>,
     registers_navigation: bool,
-    schema: Schema,
+    pub(crate) schema: Schema,
     pub(crate) error_notifications: ErrorNotifications,
 }
 

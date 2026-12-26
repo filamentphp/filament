@@ -113,6 +113,12 @@ impl Realtime {
         self
     }
 
+    /// Whether writes of `M` broadcast a signal.
+    #[cfg(feature = "database")]
+    pub(crate) fn is_observing<M: Model>(&self) -> bool {
+        self.models.contains_key(&TypeId::of::<M>())
+    }
+
     /// Adds a trusted viewer scope, such as a guest's session ID.
     /// Returning an empty string denies access. The signed-in account and verified panel
     /// tenant remain part of the viewer's identity.

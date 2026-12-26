@@ -10,6 +10,8 @@ func NewDeleteAction() *Action {
 	action.requiresRecordLock = true
 	action.resourceAction = &resourceAction{
 		failure: "The record could not be deleted.",
+		builtIn: "actions.NewDeleteAction",
+		ability: abilityDelete,
 		bind: func(source ActionSource, template *Action) registeredAction {
 			resource, ok := source.(interface {
 				bindDelete(*Action) registeredAction

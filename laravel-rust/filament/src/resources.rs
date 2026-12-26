@@ -9,6 +9,8 @@ mod attribute_name;
 mod display;
 pub mod filters;
 #[cfg(feature = "database")]
+mod inspection;
+#[cfg(feature = "database")]
 pub mod pages;
 mod record_list;
 #[cfg(feature = "database")]
@@ -138,7 +140,11 @@ type AuthorizeRecord<M, A> =
     Box<dyn for<'a> Fn(&'a A, &'a M) -> BoxFuture<'a, Access> + Send + Sync>;
 
 /// A fixed value or a callback evaluated for the current caller.
-pub struct Rule<A, T>(pub(crate) Box<dyn Fn(&A) -> T + Send + Sync>);
+pub struct Rule<A, T>(
+    pub(crate) Box<dyn Fn(&A) -> T + Send + Sync>,
+    /// The fixed value, or `None` for a callback.
+    pub(crate) Option<T>,
+);
 
 impl<A, T> fmt::Debug for Rule<A, T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -148,32 +154,33 @@ impl<A, T> fmt::Debug for Rule<A, T> {
 
 impl<A> From<bool> for Rule<A, bool> {
     fn from(value: bool) -> Self {
-        Self(Box::new(move |_| value))
+        Self(Box::new(move |_| value), Some(value))
     }
 }
 
 impl<A> From<u64> for Rule<A, u64> {
     fn from(value: u64) -> Self {
-        Self(Box::new(move |_| value))
+        Self(Box::new(move |_| value), Some(value))
     }
 }
 
 impl<A> From<Direction> for Rule<A, Direction> {
     fn from(direction: Direction) -> Self {
-        Self(Box::new(move |_| direction))
+        Self(Box::new(move |_| direction), Some(direction))
     }
 }
 
 #[cfg(feature = "database")]
 impl<A> From<Condition> for Rule<A, Condition> {
     fn from(condition: Condition) -> Self {
-        Self(Box::new(move |_| condition.clone()))
+        let fixed = condition.clone();
+        Self(Box::new(move |_| condition.clone()), Some(fixed))
     }
 }
 
 impl<A, T, F: Fn(&A) -> T + Send + Sync + 'static> From<F> for Rule<A, T> {
     fn from(rule: F) -> Self {
-        Self(Box::new(rule))
+        Self(Box::new(rule), None)
     }
 }
 
@@ -192,7 +199,7 @@ impl<A, I: IntoIterator> IntoItems<A, I, ()> for I {
         collect: fn(I) -> laravel::Result<T>,
     ) -> Rule<A, laravel::Result<T>> {
         let items = collect(self).unwrap_or_else(|error| panic!("{error}"));
-        Rule(Box::new(move |_| Ok(items.clone())))
+        Rule(Box::new(move |_| Ok(items.clone())), None)
     }
 }
 
@@ -203,7 +210,7 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
         self,
         collect: fn(I) -> laravel::Result<T>,
     ) -> Rule<A, laravel::Result<T>> {
-        Rule(Box::new(move |access| collect(self(access))))
+        Rule(Box::new(move |access| collect(self(access))), None)
     }
 }
 

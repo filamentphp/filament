@@ -53,6 +53,12 @@ pub trait PanelAccess<User>: Send + Sync + 'static {
     fn disabled(&self) -> bool {
         false
     }
+
+    /// The fixed decision, or `None` for a predicate.
+    #[doc(hidden)]
+    fn fixed(&self) -> Option<bool> {
+        None
+    }
 }
 
 impl<User> PanelAccess<User> for bool {
@@ -62,6 +68,10 @@ impl<User> PanelAccess<User> for bool {
 
     fn disabled(&self) -> bool {
         !self
+    }
+
+    fn fixed(&self) -> Option<bool> {
+        Some(*self)
     }
 }
 
@@ -161,7 +171,9 @@ pub(super) struct Accounts<User> {
     pub(super) verification: Option<Verification<User>>,
     pub(super) revealable_passwords: Prop<bool>,
     logout_action: Arc<dyn Fn(Action) -> Action + Send + Sync>,
-    requires_verification: Arc<dyn PanelAccess<User>>,
+    pub(super) requires_verification: Arc<dyn PanelAccess<User>>,
+    #[cfg(feature = "database")]
+    pub(super) find_user: super::inspection::FindUser,
     registration: Option<Arc<dyn Fn(Form) -> Form + Send + Sync>>,
     profile: Option<Profile<User>>,
     profile_action: Option<Arc<dyn Fn(Action) -> Action + Send + Sync>>,
@@ -189,6 +201,8 @@ impl<User> Accounts<User> {
             },
             verification: None,
             requires_verification: Arc::new(false),
+            #[cfg(feature = "database")]
+            find_user: |id| Box::pin(super::inspection::find_user::<User>(id)),
             revealable_passwords: true.into(),
             logout_action: Arc::new(|action| action),
             registration: None,

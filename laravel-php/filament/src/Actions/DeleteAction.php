@@ -4,6 +4,7 @@ namespace Filament\Actions;
 
 use Filament\Context;
 use Filament\Heroicon;
+use Filament\Inspection;
 use Filament\Panel;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Modal;
@@ -36,6 +37,11 @@ class DeleteAction extends ResourceAction
         $modal = isset($this->surfaces['modal']) ? parent::configuredModal() : Modal::make()->icon(Heroicon::OutlinedTrash)->submitActionLabel('Delete');
 
         return $modal->withDefaultHeading('Delete ' . ($this->resource?->getModelLabel() ?? 'record'));
+    }
+
+    protected function inspectPolicy(Inspection $inspection): ?array
+    {
+        return $this->resource?->inspectAuthorization($inspection, 'delete');
     }
 
     protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response

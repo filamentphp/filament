@@ -50,7 +50,7 @@ func (s *Schema) Register(route *routing.Router) {
 	if err := standalone.checkSchemas(); err != nil {
 		panic(err)
 	}
-	standalone.schemaRoutes(route, "")
+	standalone.schemaRoutes(route, "", nil)
 }
 
 func (p *Panel) checkSchemas() error {
@@ -78,16 +78,19 @@ func (p *Panel) checkSchemas() error {
 	return nil
 }
 
-func (p *Panel) schemaRoutes(route *routing.Router, path string) {
+// schemaRoutes records each resource table's route in routes, unless it's nil.
+func (p *Panel) schemaRoutes(route *routing.Router, path string, routes *inspectedRoutes) {
 	prefix := "filament."
 	if p.id != "" {
 		prefix += p.id + "."
 	}
-	register := func(slug string, handler web.Handler) {
+	register := func(slug string, handler web.Handler) *routing.Route {
 		path := strings.TrimSuffix(path, "/") + "/_schemas/" + slug
 		name := prefix + "schemas." + strings.ReplaceAll(slug, "/", ".")
-		route.Get(path, handler).Name(name)
+		read := route.Get(path, handler).Name(name)
 		route.Post(path, handler).Name(name + ".methods").Limits(web.Limits{Body: maxMethodBody})
+
+		return read
 	}
 	for _, schema := range p.embeddableSchemas {
 		register(schema.name, func(r *web.Request) *web.Response {
@@ -100,7 +103,7 @@ func (p *Panel) schemaRoutes(route *routing.Router, path string) {
 	}
 	for _, resource := range p.orderedResources {
 		slug := "resources/" + resource.resourceSlug()
-		register(slug, func(r *web.Request) *web.Response {
+		read := register(slug, func(r *web.Request) *web.Response {
 			// A public panel may have no authentication guard at all.
 			if auth.ID(r) == "" {
 				return web.Abort(http.StatusUnauthorized)
@@ -126,6 +129,9 @@ func (p *Panel) schemaRoutes(route *routing.Router, path string) {
 
 			return p.serveSchema(r, slug, NewSchema(table))
 		})
+		if routes != nil {
+			routes.byName["embedded."+resource.resourceSlug()] = read
+		}
 	}
 }
 

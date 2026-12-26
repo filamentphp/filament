@@ -330,6 +330,15 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return err
 	}
 
+	inspected := laravel.Builder[inspectedPanels](app)
+	if inspected.panels == nil {
+		inspected.panels = map[string]*Panel{}
+		inspected.routes = map[*Panel]*inspectedRoutes{}
+		app.Commands(&inspectCommand{})
+	}
+	routes := &inspectedRoutes{byName: map[string]*routing.Route{}}
+	inspected.panels[p.id], inspected.routes[p] = p, routes
+
 	app.ViewFuncs(viteFuncs)
 	app.Middleware(func(stack *laravel.Middleware) {
 		stack.Global.Prepend(p.decodeUploadState(uploadLimits))
@@ -347,7 +356,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		if len(p.pages) == 0 && !p.HasTenantRegistration() && !p.HasTenantProfile() {
 			route, path := p.tenantGroup(route, p.path)
-			p.schemaRoutes(route, path)
+			p.schemaRoutes(route, path, routes)
 
 			return
 		}
@@ -357,7 +366,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			p.registerTenantScreen(route, p.path, name+".tenant.registration", screen, uploadLimits[screen.page])
 		}
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
-		p.schemaRoutes(route, path)
+		p.schemaRoutes(route, path, routes)
 		if screen := p.tenancy.profile; screen != nil {
 			p.registerTenantScreen(route, path, name+".tenant.profile", screen, uploadLimits[screen.page])
 		}
@@ -408,7 +417,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		app.Bare(register)
 	}
 	if p.hasOpenAPI || len(p.apis) > 0 {
-		app.API(p.registerAPIRoutes)
+		app.API(func(route *routing.Router, _ *config.Config) { p.registerAPIRoutes(route, routes) })
 	}
 	if registerAuthRoutes != nil {
 		// Laravel registers application web routes after package web routes.

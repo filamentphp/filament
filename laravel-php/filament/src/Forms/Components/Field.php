@@ -8,6 +8,7 @@ use Filament\Context;
 use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Forms\Concerns\CanBeValidated;
+use Filament\Inspection;
 use Filament\Persistence\Association;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
@@ -368,6 +369,36 @@ abstract class Field extends Component implements RendersDisabledState
     public function isRequired(Context $context): bool
     {
         return $this->evaluateBoolean($this->isRequired, $context);
+    }
+
+    /**
+     * Describes the settings a callback or expression decides, resolved for the inspection's caller and form state.
+     *
+     * @return array<string, array<string, mixed>>
+     *
+     * @internal
+     */
+    public function getDynamicSettings(Inspection $inspection, Context $context): array
+    {
+        $settings = [];
+
+        foreach ($this->getInspectedSettings($context) as $name => [$value, $resolve]) {
+            if (($value instanceof Closure) || ($value instanceof Expression)) {
+                $settings[$name] = $inspection->setting($value, "{$name}()", $resolve);
+            }
+        }
+
+        return $settings;
+    }
+
+    /** @return array<string, array{mixed, Closure(): mixed}> */
+    protected function getInspectedSettings(Context $context): array
+    {
+        return [
+            'required' => [$this->isRequired, fn (): bool => $this->isRequired($context)],
+            'hidden' => [$this->isHidden, fn (): bool => $this->isHidden($context)],
+            'disabled' => [$this->isDisabled, fn (): bool => $this->isDisabled($context)],
+        ];
     }
 
     public function default(mixed $state): static

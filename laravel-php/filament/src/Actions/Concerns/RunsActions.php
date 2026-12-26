@@ -52,6 +52,12 @@ trait RunsActions
 
     public function isAuthorized(Context $context): bool
     {
+        return $this->allowsAuthorization($context);
+    }
+
+    /** Evaluates `authorize()` alone, without the checks an action type adds. */
+    protected function allowsAuthorization(Context $context): bool
+    {
         if (is_string($this->authorization)) {
             return Gate::forUser(Context::currentUser())->allows($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
         }

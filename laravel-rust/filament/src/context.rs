@@ -771,6 +771,16 @@ impl Context {
         }
     }
 
+    /// The same context in the container around this one, such as a slot's owner for the
+    /// content that the slot nests under its name.
+    pub(crate) fn in_parent_container(&self) -> Self {
+        let levels = self.container.len().saturating_sub(1);
+        Self {
+            container: Arc::from(&self.container[..levels]),
+            ..self.clone()
+        }
+    }
+
     /// The same request and state, for a component inside the container whose state path has
     /// the levels `container`. Display items keep their selectors throughout their schema.
     pub(crate) fn at(&self, container: &[String]) -> Self {

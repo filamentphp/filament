@@ -1,0 +1,288 @@
+package filament
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/filamentphp/filament-laravel-go/internal/history"
+	"github.com/filamentphp/filament-laravel-go/internal/subjects"
+)
+
+func (r *Resource[T]) inspectionFacts(run *inspectionRun, placements *inspectionPlacements) map[string]any {
+	access := map[string]any{
+		"viewAny": noneFact(),
+		"view":    noneFact(),
+		"query":   noneFact(),
+	}
+	if r.authorizeResource != nil {
+		access["viewAny"] = allowedFact(run, "AuthorizeResourceUsing() callback", r.AuthorizeViewAny)
+	}
+	if r.authorizeRecord != nil {
+		access["view"] = run.dynamic("AuthorizeRecordUsing() callback", nil)
+	}
+	if len(r.modifiers) > 0 {
+		access["query"] = run.dynamic("ModifyQueryUsing() callback", nil)
+	}
+	if run.panel.HasTenancy() {
+		access["tenant"] = noneFact()
+		if r.isScopedToTenant {
+			access["tenant"] = fixedFact("scoped")
+		}
+	}
+
+	facts := map[string]any{
+		"model":          reflect.TypeFor[T]().String(),
+		"access":         access,
+		"reads":          r.inspectReads(run, placements),
+		"readIdentifier": noneFact(),
+		"liveUpdates":    noneFact(),
+		"history":        noneFact(),
+	}
+	if r.version != nil {
+		facts["readIdentifier"] = run.dynamic("ReadIdentifierUsing() callback", nil)
+	}
+	if registry, found := optionalServices[*subjects.Registry[Context]](run.ctx); found {
+		if _, observed := registry.Models[reflect.TypeFor[T]()]; observed {
+			facts["liveUpdates"] = fixedFact(true)
+		}
+	}
+	if registry, found := optionalServices[history.Registry](run.ctx); found {
+		if tracking := registry[reflect.TypeFor[T]()]; tracking != nil {
+			when := noneFact()
+			if history.HasCondition(tracking) {
+				when = run.dynamic("When() callback", nil)
+			}
+			facts["history"] = map[string]any{
+				"fields":        append([]string{}, tracking.GetFields()...),
+				"withoutValues": append([]string{}, tracking.GetFieldsWithoutValues()...),
+				"when":          when,
+			}
+		}
+	}
+
+	return facts
+}
+
+// inspectReads describes the record read, the default list and each named
+// list, with the pages that show them and their API route.
+func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPlacements) map[string]any {
+	var recordPages []string
+	for _, page := range run.panel.pages {
+		if page.resource == ResourceReader(r) && strings.Contains(page.slug, "{record}") {
+			recordPages = appendPage(recordPages, page.slug)
+		}
+	}
+	api := r.resourceAPI()
+	read := func(ui map[string]any, embedded map[string]any, route string, attributes func(context.Context) (map[string]resourceField, error), modifier func(context.Context, *RecordList) (*RecordList, error), modifierSource string) map[string]any {
+		facts := map[string]any{}
+		if embedded != nil {
+			if ui == nil {
+				ui = map[string]any{}
+			}
+			ui["embedded"] = embedded
+		}
+		if ui != nil {
+			facts["ui"] = ui
+		}
+		if route == "" {
+			return facts
+		}
+
+		exposed := map[string]any{"route": route, "attributes": r.inspectAttributes(run, attributes)}
+		if modifier != nil {
+			exposed["modifyList"] = run.dynamic(modifierSource, nil)
+		}
+		facts["api"] = exposed
+
+		return facts
+	}
+
+	// Record pages come from routes, so callbacks can't add more.
+	recordUI := placements.uiFact(nil)
+	if recordPages != nil {
+		recordUI = map[string]any{"pages": recordPages}
+	}
+	slug := r.resourceSlug()
+	reads := map[string]any{
+		"record": read(recordUI, nil, run.routes.route(slug+".show"), func(ctx context.Context) (map[string]resourceField, error) {
+			return r.inspectedFields(ctx, intersectAllowed(api.only, api.recordOnly))
+		}, nil, ""),
+	}
+	// The attributes a list read may return, without resolving the list, whose
+	// sizes, sort and filters may run callbacks. Only a fixed DefaultList list
+	// applies, since it runs no application code.
+	listAttributes := func(name string) func(context.Context) (map[string]resourceField, error) {
+		return func(ctx context.Context) (map[string]resourceField, error) {
+			read := api.listRead(name)
+			definition := r.listDefinition(name)
+			if definition == nil {
+				return nil, errors.New("filament: unknown resource list")
+			}
+			if name == "" && api.defaultFixed {
+				override, err := read.override(ctx, NewRecordList())
+				if err != nil {
+					return nil, err
+				}
+				definition = definition.forAPI(override, r.list, r.lists[name])
+				read.only = intersectAllowed(read.only, override.only)
+			}
+
+			fields, err := r.inspectedFields(ctx, definition.only)
+			if err != nil || read.only == nil {
+				return fields, err
+			}
+			maps.DeleteFunc(fields, func(field string, _ resourceField) bool { return !slices.Contains(read.only, field) })
+
+			return fields, nil
+		}
+	}
+	if r.list != nil {
+		modifier := api.defaultOverride
+		if api.defaultFixed {
+			modifier = nil
+		}
+		reads["list"] = read(placements.uiFact(placements.reads[slug][""]), r.inspectEmbedded(run), run.routes.route(slug+".index"), listAttributes(""), modifier, "DefaultList() callback")
+	}
+	lists := map[string]any{}
+	for _, name := range slices.Sorted(maps.Keys(r.lists)) {
+		lists[name] = read(placements.uiFact(placements.reads[slug][name]), nil, run.routes.route(slug+".lists."+name), listAttributes(name), api.listModifiers[name], "ModifyListUsing() callback")
+	}
+	if len(lists) > 0 {
+		reads["lists"] = lists
+	}
+
+	return reads
+}
+
+// inspectEmbedded describes the route that serves the resource's table for
+// embedding without a page, or returns nil when there's none.
+func (r *Resource[T]) inspectEmbedded(run *inspectionRun) map[string]any {
+	route := run.routes.route("embedded." + r.resourceSlug())
+	table := r.embeddedTable()
+	if route == "" || table == nil {
+		return nil
+	}
+
+	when := noneFact()
+	switch embeddable, fixed := table.embeddable.Value(); {
+	case !fixed:
+		when = run.dynamic("Embeddable() callback", nil)
+	case !embeddable:
+		return nil
+	}
+
+	return map[string]any{"route": route, "when": when}
+}
+
+// inspectAttributes describes the readable restriction of each attribute a
+// read may return, listing callbacks without running them.
+func (r *Resource[T]) inspectAttributes(run *inspectionRun, read func(context.Context) (map[string]resourceField, error)) any {
+	if r.attributesUsing {
+		return unknownFact("Attributes() builds the attributes in a callback.")
+	}
+
+	fields, err := recovered(func() (map[string]resourceField, error) {
+		return read(context.WithValue(run.ctx, inspectingReadability{}, true))
+	})
+	if err != nil {
+		return unknownFact("Filament can't list the attributes: " + err.Error())
+	}
+
+	var definitions []ResourceAttribute
+	if r.attributes != nil {
+		definitions, _ = r.attributes(run.ctx)
+	} else if r.table != nil {
+		definitions = r.table.boundAttributes()
+	}
+	facts := map[string]any{}
+	for _, definition := range definitions {
+		members := []*Attribute{}
+		group := noneFact()
+		switch definition := definition.(type) {
+		case *Attribute:
+			members = append(members, definition)
+		case *AttributeGroup:
+			members = definition.attributes
+			group = readableFact(run, definition.readable, definition.readableUsing)
+		}
+		for _, attribute := range members {
+			if _, readable := fields[attribute.name]; !readable || !isJSONAPIAttribute(attribute.name) {
+				continue
+			}
+			if fact := combineReadable(group, readableFact(run, attribute.readable, attribute.readableUsing)); fact != nil {
+				facts[attribute.name] = map[string]any{"readable": fact}
+			}
+		}
+	}
+
+	return facts
+}
+
+// readableFact describes a readable setting, or returns nil when it's never
+// readable. A fixed setting ignores its context.
+func readableFact(run *inspectionRun, readable func(context.Context) (bool, error), using bool) map[string]any {
+	if !using {
+		if allowed, err := isReadable(run.ctx, readable, false); err == nil && !allowed {
+			return nil
+		}
+
+		return noneFact()
+	}
+
+	return run.dynamic("Readable() callback", func(ctx context.Context) (any, error) { return readable(ctx) })
+}
+
+// combineReadable combines a group's and an attribute's readable facts, since
+// both must allow the read.
+func combineReadable(group, attribute map[string]any) map[string]any {
+	switch {
+	case group == nil || attribute == nil:
+		return nil
+	case group["state"] == "none":
+		return attribute
+	case attribute["state"] == "none":
+		return group
+	}
+
+	source, _ := group["source"].(string)
+	if other, _ := attribute["source"].(string); other != "" {
+		source += " and " + other
+	}
+	fact := map[string]any{"state": "dynamic", "source": source}
+	groupResolved, groupOK := group["resolved"]
+	attributeResolved, attributeOK := attribute["resolved"]
+	if groupOK && attributeOK {
+		fact["resolved"] = groupResolved == true && attributeResolved == true
+	}
+
+	return fact
+}
+
+// inspectPolicy describes the policy of a built-in resource action.
+func (r *Resource[T]) inspectPolicy(run *inspectionRun, ability resourceAbility) map[string]any {
+	switch {
+	case ability == abilityDelete && r.authorizeDelete != nil:
+		return run.dynamic("AuthorizeDeleteUsing() callback", nil)
+	case ability == abilityCreate && r.authorizeCreate != nil:
+		return allowedFact(run, "AuthorizeCreateUsing() callback", r.AuthorizeCreate)
+	}
+
+	return noneFact()
+}
+
+// inspectedFields is [Resource.fields] without attribute access decisions,
+// which run the caller's callbacks.
+func (r *Resource[T]) inspectedFields(ctx context.Context, only []string) (map[string]resourceField, error) {
+	attributes, err := r.readableAttributes(ctx, only)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.modelFields(ctx, slices.DeleteFunc(attributes, func(attribute *Attribute) bool {
+		return strings.Contains(attribute.name, ".")
+	}))
+}

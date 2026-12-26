@@ -154,6 +154,42 @@ async fn filter_forms_require_direct_submit_components() {
 }
 
 #[laravel::test]
+async fn the_default_empty_state_resolves_a_heading_callback_with_the_draft() {
+    let table = Table::new()
+        .columns([TextColumn::new("name")])
+        .records(|_, _| async { Ok(Vec::new()) })
+        .empty_state_heading(|context: Context| async move {
+            Ok(format!(
+                "No {} projects",
+                context.get_string("status").unwrap_or_default()
+            ))
+        });
+    let app = common::form_app(
+        Form::new("settings").schema((TextInput::new("status").default("active"), table)),
+    );
+    app.get(common::PAGE)
+        .await
+        .assert_inertia()
+        .equals(
+            "page.schema.0.schema.1.schema.0.schema.0.props.heading",
+            "No active projects",
+        );
+    app.post(common::PAGE)
+        .json(common::call(
+            "settings.table",
+            "getRecords",
+            json!({}),
+            json!({"status":"archived"}),
+        ))
+        .await
+        .assert_ok()
+        .assert_json_path(
+            "result.emptyState.0.schema.0.props.heading",
+            "No archived projects",
+        );
+}
+
+#[laravel::test]
 async fn the_table_empty_state_refreshes_with_the_draft_and_its_action_has_its_own_form() {
     let loads = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&loads);

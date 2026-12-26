@@ -1,0 +1,84 @@
+{
+    "panel": "staff",
+    "facts": {
+        "interfaces.ui.path": "/staff",
+        "interfaces.ui.access": { "state": "none" },
+        "interfaces.api.path": "/api/staff",
+        "interfaces.api.authentication": { "state": "fixed", "value": "user" },
+        "interfaces.api.openApi": true,
+        "resources.projects.access.viewAny": { "state": "none" },
+        "resources.projects.access.query": { "state": "none" },
+        "resources.projects.reads.record.api.route": "GET /api/staff/projects/{key}",
+        "resources.projects.reads.record.api.attributes": {
+            "name": { "readable": { "state": "none" } },
+            "budget": { "readable": { "state": "dynamic", "source": "$any" } }
+        },
+        "resources.projects.reads.list.ui.pages": ["overview"],
+        "resources.projects.reads.list.ui.embedded": { "route": "GET /staff/_schemas/resources/projects", "when": { "state": "none" } },
+        "resources.projects.reads.list.api.route": "GET /api/staff/projects",
+        "resources.projects.reads.lists.active.ui": null,
+        "resources.projects.reads.lists.active.api.route": "GET /api/staff/projects/lists/active",
+        "resources.projects.reads.lists.active.api.attributes": {
+            "name": { "readable": { "state": "none" } }
+        },
+        "resources.projects.readIdentifier": { "state": "dynamic", "source": "$any" },
+        "resources.projects.liveUpdates": { "state": "fixed", "value": true },
+        "resources.projects.history.fields": ["name", "budget"],
+        "resources.projects.history.withoutValues": ["budget"],
+        "resources.projects.history.when": { "state": "none" },
+        "resources.projects.actions.rename.handler": { "state": "unknown", "reason": "$any" },
+        "resources.projects.actions.rename.ui.pages": ["overview"],
+        "resources.projects.actions.rename.ui.authorize": { "state": "dynamic", "source": "$any" },
+        "resources.projects.actions.rename.ui.hidden": { "state": "none" },
+        "resources.projects.actions.rename.ui.disabled": { "state": "dynamic", "source": "$any" },
+        "resources.projects.actions.rename.ui.confirmation": { "state": "fixed", "value": "form" },
+        "resources.projects.actions.rename.ui.rateLimit": { "state": "fixed", "value": { "attempts": 5, "seconds": 60 } },
+        "resources.projects.actions.rename.ui.readIdentifier": { "state": "fixed", "value": "required" },
+        "resources.projects.actions.rename.ui.retries": { "state": "none" },
+        "resources.projects.actions.rename.ui.fields.owner.required": { "state": "dynamic", "source": "$any" },
+        "resources.projects.actions.rename.api.route": "POST /api/staff/projects/{key}/actions/rename",
+        "resources.projects.actions.rename.api.input": {
+            "state": "fixed",
+            "value": {
+                "type": "object",
+                "properties": { "name": { "type": "string", "minLength": 1 }, "owner": { "type": ["string", "null"], "enum": ["ana", "ben", null] } },
+                "required": ["name"],
+                "additionalProperties": false
+            }
+        },
+        "resources.projects.actions.rename.api.authorize": { "state": "none" },
+        "resources.projects.actions.rename.api.hidden": { "state": "none" },
+        "resources.projects.actions.rename.api.disabled": { "state": "none" },
+        "resources.projects.actions.rename.api.confirmation": { "state": "none" },
+        "resources.projects.actions.rename.api.rateLimit": { "state": "none" },
+        "resources.projects.actions.rename.api.readIdentifier": { "state": "fixed", "value": "required" },
+        "resources.projects.actions.rename.api.retries": { "state": "none" },
+        "resources.projects.actions.archive.ui": null,
+        "resources.projects.actions.archive.api.retries": { "state": "fixed", "value": true },
+        "resources.projects.actions.archive.api.readIdentifier": { "state": "fixed", "value": "optional" },
+        "resources.projects.actions.archive.api.results.route": "GET /api/staff/projects/actions/archive/results/{requestId}",
+        "resources.projects.actions.archive.api.results.authorize": { "state": "dynamic", "source": "$any" },
+        "resources.projects.actions.delete.handler": { "state": "fixed", "value": "$any" },
+        "resources.projects.actions.delete.ui.confirmation": { "state": "fixed", "value": "dialog" },
+        "resources.projects.actions.delete.ui.policy": { "state": "dynamic", "source": "$any" },
+        "resources.projects.actions.delete.api": null
+    },
+    "resolved": {
+        "caller": { "id": 1, "manager": true },
+        "state": { "name": "x" },
+        "facts": {
+            "resources.projects.reads.record.api.attributes.budget.readable": { "state": "dynamic", "source": "$any", "resolved": true },
+            "resources.projects.actions.rename.ui.authorize": { "state": "dynamic", "source": "$any", "resolved": true },
+            "resources.projects.actions.rename.ui.disabled": { "state": "dynamic", "source": "$any", "resolved": false },
+            "resources.projects.actions.rename.ui.fields.owner.required": { "state": "dynamic", "source": "$any", "resolved": true }
+        }
+    },
+    "changes": {
+        "rateLimit": 10,
+        "renameApi": false,
+        "paths": [
+            "resources.projects.actions.rename.ui.rateLimit",
+            "resources.projects.actions.rename.api"
+        ]
+    }
+}

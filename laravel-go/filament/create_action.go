@@ -74,6 +74,8 @@ func NewCreateAction() *Action {
 	action.create = &createSettings{another: fixed(true)}
 	action.resourceAction = &resourceAction{
 		failure: "The record could not be created.",
+		builtIn: "actions.NewCreateAction",
+		ability: abilityCreate,
 		bind: func(source ActionSource, template *Action) registeredAction {
 			resource, ok := source.(interface {
 				bindCreate(*Action) registeredAction

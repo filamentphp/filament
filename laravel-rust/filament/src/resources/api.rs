@@ -22,7 +22,9 @@ use super::{
 };
 use crate::actions::Exposed;
 use crate::forms::BoxFuture;
+use crate::inspection::Inspector;
 use crate::panel::Settings;
+use crate::panel::inspection::ResourceExposure;
 use crate::tables::ResolveAccess;
 use crate::{Context, Schema};
 
@@ -87,7 +89,7 @@ impl<A> Api<A> {
         self
     }
 
-    fn record_fields<M: Model>(&self) -> laravel::Result<Option<Vec<AttributeName>>> {
+    pub(super) fn record_fields<M: Model>(&self) -> laravel::Result<Option<Vec<AttributeName>>> {
         let (Some(only), Some(record)) = (&self.only, &self.record_only) else {
             return Ok(self.record_only.as_ref().or(self.only.as_ref()).cloned());
         };
@@ -187,7 +189,23 @@ impl<A> Api<A> {
         self
     }
 
-    fn routes(&self, base: &str, has_list: bool) -> Vec<(String, Endpoint)> {
+    /// Whether a callback adjusts the named list's route, or the default list's for `None`.
+    pub(super) fn has_list_modifier(&self, name: Option<&str>) -> bool {
+        match name {
+            Some(name) => self.list_modifiers.contains_key(name),
+            None => matches!(self.default_list, DefaultList::Using(_)),
+        }
+    }
+
+    /// The fields that a list route's fixed settings narrow its response to, if any.
+    pub(super) fn route_only(&self, name: Option<&str>) -> Option<&[AttributeName]> {
+        match (name, &self.default_list) {
+            (None, DefaultList::Custom(list)) => list.only.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn routes(&self, base: &str, has_list: bool) -> Vec<(String, Endpoint)> {
         let mut routes = Vec::new();
         if has_list && !matches!(self.default_list, DefaultList::Enabled(false)) {
             routes.push((base.to_owned(), Endpoint::List(None)));
@@ -278,8 +296,8 @@ impl<A, F: FnOnce(Api<A>) -> Api<A>> ApiConfiguration<A> for F {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Endpoint {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Endpoint {
     Record,
     List(Option<&'static str>),
 }
@@ -300,6 +318,16 @@ pub(super) struct Exposure<M: Model, A> {
     access: ResolveAccess<A>,
     read: Read<M, A>,
     describe: Describe<M, A>,
+}
+
+impl<M: Model, A> Resource<M, A> {
+    /// The API settings, while the API is enabled.
+    pub(super) fn enabled_api(&self) -> Option<&Api<A>> {
+        self.api
+            .as_ref()
+            .map(|api| &api.settings)
+            .filter(|api| api.enabled)
+    }
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
@@ -473,6 +501,12 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
         panel: &'a str,
         prefix: &str,
     ) -> BoxFuture<'a, Map<String, Value>>;
+    fn exposes_api(&self) -> bool;
+    fn inspect<'a>(
+        &'a self,
+        inspector: &'a Inspector,
+        exposure: &'a ResourceExposure<'a>,
+    ) -> BoxFuture<'a, Map<String, Value>>;
 }
 
 impl<M: Model, A: 'static> Definition for Resource<M, A> {
@@ -567,15 +601,27 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
         }
         Box::pin(async { Ok(Map::new()) })
     }
+
+    fn exposes_api(&self) -> bool {
+        self.enabled_api().is_some()
+    }
+
+    fn inspect<'a>(
+        &'a self,
+        inspector: &'a Inspector,
+        exposure: &'a ResourceExposure<'a>,
+    ) -> BoxFuture<'a, Map<String, Value>> {
+        Box::pin(self.inspection_facts(inspector, exposure))
+    }
 }
 
 /// The route template that runs the action `name` on a record.
-fn action_path(base: &str, name: &str) -> String {
+pub(super) fn action_path(base: &str, name: &str) -> String {
     format!("{base}/{{key}}/actions/{name}")
 }
 
 /// The route template that reads a stored result of the action `name`.
-fn action_results_path(base: &str, name: &str) -> String {
+pub(super) fn action_results_path(base: &str, name: &str) -> String {
     format!("{base}/actions/{name}/results/{{requestId}}")
 }
 

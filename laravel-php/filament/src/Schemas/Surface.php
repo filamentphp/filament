@@ -76,6 +76,22 @@ abstract class Surface
         return $this->key;
     }
 
+    /**
+     * Returns the content and footer components without running callbacks, or `null` when a callback builds the content.
+     *
+     * @return list<Component> | null
+     *
+     * @internal
+     */
+    public function getFixedComponents(): ?array
+    {
+        if ($this->schema instanceof Closure) {
+            return null;
+        }
+
+        return [...Schema::from($this->schema)->getComponents(), ...($this->footer?->getComponents() ?? [])];
+    }
+
     public function lazy(bool $condition = true): static
     {
         $this->isLazy = $condition;

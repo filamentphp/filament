@@ -129,6 +129,12 @@ class ActionApi
     }
 
     /** @internal */
+    public function hasInputUsing(): bool
+    {
+        return ($this->inputUsing !== null) && ($this->inputSchema === null);
+    }
+
+    /** @internal */
     public function hasResultUsing(): bool
     {
         return $this->resultUsing !== null;

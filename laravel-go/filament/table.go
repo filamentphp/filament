@@ -34,7 +34,11 @@ type Table struct {
 	emptyState       func(*Context, *EmptyState) (Component, error)
 	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
+	// list names the resource list a resource's table displays, for inspection.
+	list *tableList
 }
+
+type tableList struct{ slug, name string }
 
 // NewTable starts a table without a data source.
 func NewTable() *Table {

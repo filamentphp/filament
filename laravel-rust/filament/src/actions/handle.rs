@@ -1,3 +1,5 @@
+#[cfg(feature = "database")]
+use std::any::type_name;
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
@@ -13,6 +15,8 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use super::Action;
 #[cfg(feature = "database")]
 use super::ActionReceipts;
+#[cfg(feature = "database")]
+use super::action::HandlerKind;
 #[cfg(feature = "database")]
 use super::receipts::{BoundReceipts, Guard, Pending, Target};
 use crate::Panel;
@@ -64,6 +68,8 @@ pub struct ActionHandle<F, S: Signature> {
 
 impl<F, S: Signature> ActionHandle<F, S> {
     pub(super) fn new(action: Action, handler: F) -> Self {
+        #[cfg(feature = "database")]
+        let action = action.with_handler_kind(HandlerKind::Function(type_name::<F>()));
         Self {
             action: Arc::new(action),
             handler: Arc::new(handler),
@@ -697,7 +703,7 @@ impl Actions {
     pub(crate) fn get(&self, name: &str) -> laravel::Result<Action> {
         self.0
             .get(name)
-            .map(|action| action.placement())
+            .map(Action::registered_placement)
             .ok_or_else(|| laravel::Error::msg(format!("unknown action [{name}]")))
     }
 }

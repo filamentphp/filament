@@ -201,6 +201,14 @@ class Select extends Field implements Association
         return $this->evaluateBoolean($this->isMultiple, $context);
     }
 
+    protected function getInspectedSettings(Context $context): array
+    {
+        return [
+            ...parent::getInspectedSettings($context),
+            'multiple' => [$this->isMultiple, fn (): bool => $this->isMultiple($context)],
+        ];
+    }
+
     public function default(mixed $state): static
     {
         $this->hasDefault = true;

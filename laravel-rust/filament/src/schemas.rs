@@ -35,6 +35,8 @@ use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::Weak;
 use std::time::Duration;
 
 use laravel::validation::{InvalidInput, Rules};
@@ -42,6 +44,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+#[cfg(feature = "database")]
+use crate::actions::Action;
 use crate::actions::ParentForm;
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, FormState};
 use crate::infolists::EntryScope;
@@ -845,6 +849,10 @@ pub struct CustomComponent {
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
     #[cfg(feature = "database")]
     pub(crate) list_subscription: Option<Arc<ListSubscription>>,
+    /// For a resource's table, the resource's slug and the list it reads, or `None` for the
+    /// default list.
+    #[cfg(feature = "database")]
+    pub(crate) resource_read: Option<Arc<(String, Option<String>)>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -900,6 +908,9 @@ pub(crate) struct ActionNode {
     /// For an action group, whether it draws its actions in a dropdown menu, as it does unless
     /// it's a button group or has no dropdown.
     pub(crate) menu: Option<bool>,
+    /// For an action, the registered definition it places.
+    #[cfg(feature = "database")]
+    pub(crate) registration: Option<Weak<Action>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -990,6 +1001,8 @@ impl CustomComponent {
             subject_key: None,
             #[cfg(feature = "database")]
             list_subscription: None,
+            #[cfg(feature = "database")]
+            resource_read: None,
             subject: None,
             kind: kind.into(),
             key: None,

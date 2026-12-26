@@ -27,17 +27,18 @@ type ResourceAttribute interface {
 // Attribute describes a field independently of the record that holds it.
 // Resources use only its name, readability and sortability.
 type Attribute struct {
-	name         string
-	readable     func(context.Context) (bool, error)
-	sortable     func(context.Context) (bool, error)
-	searchable   func(context.Context) (bool, error)
-	label        *Prop[string]
-	description  *Prop[string]
-	rules        []attributeRules
-	options      *Prop[[]SelectOption]
-	dependencies []string
-	view         func(*Context) error
-	update       func(*Context) error
+	name          string
+	readable      func(context.Context) (bool, error)
+	readableUsing bool
+	sortable      func(context.Context) (bool, error)
+	searchable    func(context.Context) (bool, error)
+	label         *Prop[string]
+	description   *Prop[string]
+	rules         []attributeRules
+	options       *Prop[[]SelectOption]
+	dependencies  []string
+	view          func(*Context) error
+	update        func(*Context) error
 	// attributeCase is the case of the column a resource inferred this
 	// attribute from, whose view decision applies to its reads, or nil.
 	attributeCase HasAttribute
@@ -285,6 +286,7 @@ func componentAttributeDenial(ctx context.Context, attributeCase HasAttribute, u
 // Readable controls whether this caller may read, filter or sort by the column.
 func (a *Attribute) Readable[V bool | func(context.Context) (bool, error)](condition V) *Attribute {
 	a.readable = resourceSetting[bool](condition)
+	_, a.readableUsing = any(condition).(func(context.Context) (bool, error))
 
 	return a
 }
@@ -387,9 +389,10 @@ func attributeText(ctx *Context, setting *Prop[string]) (*string, error) {
 
 // AttributeGroup adds a shared readability check without nesting the values.
 type AttributeGroup struct {
-	name       string
-	readable   func(context.Context) (bool, error)
-	attributes []*Attribute
+	name          string
+	readable      func(context.Context) (bool, error)
+	readableUsing bool
+	attributes    []*Attribute
 }
 
 // NewAttributeGroup returns an empty group.
@@ -403,6 +406,7 @@ func (g *AttributeGroup) Name() string { return g.name }
 // Readable adds a check that must pass before each member's own check.
 func (g *AttributeGroup) Readable[V bool | func(context.Context) (bool, error)](condition V) *AttributeGroup {
 	g.readable = resourceSetting[bool](condition)
+	_, g.readableUsing = any(condition).(func(context.Context) (bool, error))
 
 	return g
 }
@@ -415,10 +419,22 @@ func (g *AttributeGroup) Attributes(attributes ...*Attribute) *AttributeGroup {
 }
 
 func (g *AttributeGroup) members(ctx context.Context) ([]*Attribute, bool, error) {
-	if g.readable == nil {
-		return g.attributes, true, nil
-	}
-	allowed, err := g.readable(ctx)
+	allowed, err := isReadable(ctx, g.readable, g.readableUsing)
 
 	return g.attributes, allowed, err
 }
+
+// isReadable runs a readable setting, except that while inspection lists the
+// attributes a read may return, a callback counts as readable without running.
+func isReadable(ctx context.Context, readable func(context.Context) (bool, error), using bool) (bool, error) {
+	if readable == nil {
+		return true, nil
+	}
+	if using && ctx.Value(inspectingReadability{}) != nil {
+		return true, nil
+	}
+
+	return readable(ctx)
+}
+
+type inspectingReadability struct{}

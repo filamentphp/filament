@@ -94,6 +94,9 @@ impl<A> From<Attribute<A>> for AttributeGroup<A> {
 
 type Select<A> = Box<dyn Fn(&A) -> Vec<AttributeGroup<A>> + Send + Sync>;
 
+/// An attribute's name, with its group's read rule and its own.
+pub(super) type DeclaredAttribute<'a, A> = (&'static str, &'a Rule<A, bool>, &'a Rule<A, bool>);
+
 /// Fixed or caller-dependent attributes for [`Resource::attributes`](super::Resource::attributes).
 pub struct Attributes<A> {
     fixed: Vec<AttributeGroup<A>>,
@@ -178,6 +181,25 @@ impl<A> Attributes<A> {
             }
         }
         Ok(())
+    }
+
+    /// Each declared attribute's name, with its group's read rule and its own, or `None` when
+    /// a callback selects the attributes.
+    pub(super) fn declared<M: Model>(&self) -> Option<Vec<DeclaredAttribute<'_, A>>> {
+        if self.using.is_some() {
+            return None;
+        }
+        Some(
+            self.fixed
+                .iter()
+                .flat_map(|group| {
+                    group.attributes.iter().filter_map(move |attribute| {
+                        attribute.field.resolve::<M>().ok()?;
+                        Some((attribute.field.name, &group.readable, &attribute.readable))
+                    })
+                })
+                .collect(),
+        )
     }
 
     /// The readable attributes' names, each with the definition it was inferred from.

@@ -13,6 +13,7 @@ use Filament\Http\SchemaController;
 use Filament\Http\SetUpPanel;
 use Filament\Navigation\NavigationGroup;
 use Filament\Notifications\Notification;
+use Filament\Panel\Concerns\CanBeInspected;
 use Filament\Panel\Concerns\HasAuth;
 use Filament\Panel\Concerns\HasErrorNotifications;
 use Filament\Panel\Concerns\HasNotifications;
@@ -35,6 +36,7 @@ use UnitEnum;
 
 class Panel
 {
+    use CanBeInspected;
     use HasActions;
     use HasAuth;
     use HasErrorNotifications;

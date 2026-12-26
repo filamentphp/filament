@@ -32,6 +32,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Bulk actions](docs/06-actions/01-overview.md#running-an-action-on-selected-records) for selected resource records with a separate transaction and result for each key
 - [Resources](docs/08-resources/01-overview.md) with [list pages](docs/08-resources/03-listing-records.md), scoped lookups, readable attributes, named lists, filtering, sorting and pagination
 - An opt-in [resource API](docs/08-resources/02-api.md) for individual records, lists and shared record actions, with an optional OpenAPI 3.1 document for reads
+- [Panel inspection](docs/02-panels/08-inspection.md) of which interfaces expose each read and action, and the restrictions each applies
 - [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, and record links
 - [Database notifications](docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups
 - [Testing pages and forms](docs/11-testing/01-overview.md) with Laravel HTTP tests

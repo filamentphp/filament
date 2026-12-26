@@ -10,7 +10,7 @@ use laravel::rate_limit::{self, Limit};
 use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
 
-use super::action::Feedback;
+use super::action::{Feedback, HandlerKind, ResourceAbility};
 use super::resource_action::Prebuilt;
 use super::{Action, FormFill, Placement, RegisteredAction};
 use crate::context::ActionStop;
@@ -27,6 +27,9 @@ use crate::{Color, Context, Heroicon, Schema};
 type Data = Map<String, Value>;
 type Hook = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 type Transform = Arc<dyn Fn(Context, Data) -> CallbackFuture<Data> + Send + Sync>;
+
+const BUILT_IN: HandlerKind =
+    HandlerKind::BuiltIn("filament::actions::CreateAction", ResourceAbility::Create);
 
 /// Field paths or a callback that returns the next draft's retained values.
 pub struct PreservedData<Kind>(Preserve, PhantomData<fn() -> Kind>);
@@ -203,6 +206,7 @@ impl<M: Model> CreateAction<M> {
                 })
             })
             .resource_action(false);
+        let action = action.with_handler_kind(BUILT_IN);
         Self {
             action: Arc::new(action),
             label: None,
@@ -315,7 +319,8 @@ impl<M: Model> CreateAction<M> {
         F: Fn(Context, CreateBuilder<M>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = laravel::Result<M>> + Send + 'static,
     {
-        Arc::make_mut(&mut self.action);
+        Arc::make_mut(&mut self.action).handler_kind =
+            Some(HandlerKind::Using(ResourceAbility::Create));
         self.mapping = self.mapping.create_using(create);
         self
     }
@@ -323,7 +328,7 @@ impl<M: Model> CreateAction<M> {
     /// Restores the default insert.
     #[must_use]
     pub fn without_using(mut self) -> Self {
-        Arc::make_mut(&mut self.action);
+        Arc::make_mut(&mut self.action).handler_kind = Some(BUILT_IN);
         self.mapping.create = None;
         self
     }

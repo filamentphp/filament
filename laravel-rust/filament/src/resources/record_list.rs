@@ -38,7 +38,7 @@ pub trait IntoDefaultSort<A, Kind> {
 impl<A, N: Into<AttributeName>> IntoDefaultSort<A, ()> for N {
     fn into_default_sort(self) -> Rule<A, Option<AttributeName>> {
         let field = self.into();
-        Rule(Box::new(move |_| Some(field)))
+        Rule(Box::new(move |_| Some(field)), None)
     }
 }
 
@@ -46,7 +46,7 @@ impl<A, N: Into<AttributeName>, F: Fn(&A) -> N + Send + Sync + 'static> IntoDefa
     for F
 {
     fn into_default_sort(self) -> Rule<A, Option<AttributeName>> {
-        Rule(Box::new(move |access| Some(self(access).into())))
+        Rule(Box::new(move |access| Some(self(access).into())), None)
     }
 }
 
@@ -54,7 +54,7 @@ impl<A, N: Into<AttributeName>, F: Fn(&A) -> Option<N> + Send + Sync + 'static>
     IntoDefaultSort<A, Option<N>> for F
 {
     fn into_default_sort(self) -> Rule<A, Option<AttributeName>> {
-        Rule(Box::new(move |access| self(access).map(Into::into)))
+        Rule(Box::new(move |access| self(access).map(Into::into)), None)
     }
 }
 
@@ -64,7 +64,7 @@ type PageSizes<A> = Rule<A, laravel::Result<Arc<[u64]>>>;
 /// A bounded list of records. Named lists inherit unspecified settings from the default list.
 #[derive(Debug)]
 pub struct RecordList<A> {
-    only: Option<Vec<AttributeName>>,
+    pub(super) only: Option<Vec<AttributeName>>,
     #[cfg(feature = "database")]
     conditions: Vec<Rule<A, Condition>>,
     filters: Option<Filters<A>>,
@@ -147,7 +147,7 @@ impl<A> RecordList<A> {
     pub fn default_sort_direction(mut self, direction: impl Into<Rule<A, Direction>>) -> Self {
         let field = self
             .default_sort
-            .map_or_else(|| Rule(Box::new(|_| None)), |(field, _)| field);
+            .map_or_else(|| Rule(Box::new(|_| None), None), |(field, _)| field);
         self.default_sort = Some((field, direction.into()));
         self
     }
@@ -155,7 +155,7 @@ impl<A> RecordList<A> {
     /// Restores ascending primary-key ordering when the caller doesn't request a sort.
     #[must_use]
     pub fn without_default_sort(mut self) -> Self {
-        self.default_sort = Some((Rule(Box::new(|_| None)), Direction::Asc.into()));
+        self.default_sort = Some((Rule(Box::new(|_| None), None), Direction::Asc.into()));
         self
     }
 

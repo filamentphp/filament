@@ -20,6 +20,13 @@ type Action struct {
 	tenantPage      func(*Panel) *tenantScreen
 	proposals       *Proposals
 	proposalBinding *proposalBinding
+	// lookup is the registration a placement from LookupAction comes from.
+	lookup *actionLookup
+}
+
+type actionLookup struct {
+	source ActionSource
+	name   string
 }
 
 // Retryable enables durable attempts for a registered handler with result authorization.

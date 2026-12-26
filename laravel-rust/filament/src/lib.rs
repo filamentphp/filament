@@ -30,6 +30,8 @@ mod icon_position;
 mod icon_size;
 pub mod infolists;
 #[cfg(feature = "database")]
+mod inspection;
+#[cfg(feature = "database")]
 mod models;
 pub mod navigation;
 pub mod notifications;
@@ -68,6 +70,8 @@ pub use history::{Actor, History};
 pub use html_string::HtmlString;
 pub use icon_position::IconPosition;
 pub use icon_size::IconSize;
+#[cfg(feature = "database")]
+pub use inspection::{Inspect, Inspection, InspectionChange};
 #[cfg(feature = "database")]
 pub use models::associate_with_tenant;
 pub use page::Page;

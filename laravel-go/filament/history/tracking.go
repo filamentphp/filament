@@ -3,6 +3,8 @@ package history
 import (
 	"context"
 	"slices"
+
+	store "github.com/filamentphp/filament-laravel-go/internal/history"
 )
 
 // Tracking selects the columns and writes to keep for a model.
@@ -49,6 +51,16 @@ func (t *Tracking[T]) GetFields() []string {
 
 // GetFieldsWithoutValues returns the columns tracked by name only.
 func (t *Tracking[T]) GetFieldsWithoutValues() []string { return slices.Clone(t.withoutValues) }
+
+func (t *Tracking[T]) hasCondition() bool { return t.condition != nil }
+
+func init() {
+	store.HasCondition = func(tracking store.Fields) bool {
+		conditional, ok := tracking.(interface{ hasCondition() bool })
+
+		return ok && conditional.hasCondition()
+	}
+}
 
 // ShouldTrack evaluates the condition against the model at write time.
 func (t *Tracking[T]) ShouldTrack(ctx context.Context, record *T) (bool, error) {

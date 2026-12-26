@@ -1,0 +1,485 @@
+//! Which interfaces expose a panel's reads and actions, inspected without running an action or
+//! reading a record, against the fixture panel that `conformance/inspection.json` describes.
+#![cfg(feature = "database")]
+
+mod common;
+
+use std::env;
+use std::fs;
+use std::sync::{Arc, Mutex};
+
+use filament::actions::{Action, DeleteAction, ResultContext};
+use filament::forms::{Select, TextInput};
+use filament::history::Tracking;
+use filament::resources::{Api, Attribute, AttributeGroup, RecordList, Resource};
+use filament::schemas::Section;
+use filament::tables::TextColumn;
+use filament::{Context, History, Inspection, Page, Panel, Realtime, Schema};
+use laravel::auth::{self, RememberToken};
+use laravel::db::{self, values};
+use laravel::hash::PasswordHash;
+use laravel::http::MiddlewareGroup;
+use laravel::http::middleware::PreventRequestForgery;
+use laravel::model::model;
+use laravel::rate_limit::Limit;
+use laravel::session::StartSession;
+use laravel::testing::prelude::*;
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+db::migrations!(fn migrations = "tests/fixtures/resources");
+
+#[model]
+struct Project {
+    id: u64,
+    name: String,
+    budget: i64,
+}
+
+#[model]
+#[derive(Default, auth::Authenticatable)]
+struct User {
+    id: u64,
+    manager: bool,
+    #[serde(skip)]
+    password: Option<PasswordHash>,
+    #[serde(skip)]
+    remember_token: Option<RememberToken>,
+}
+
+#[derive(Deserialize)]
+struct Rename {
+    name: String,
+}
+
+async fn rename_project(_: &User, mut project: Project, input: Rename) -> laravel::Result<()> {
+    project.update().name(input.name).await?;
+    Ok(())
+}
+
+async fn archive_project(_: &User, project: Project) -> laravel::Result<Project> {
+    Ok(project)
+}
+
+async fn is_manager(context: Context) -> laravel::Result<bool> {
+    Ok(context
+        .request()
+        .user::<User>()
+        .await?
+        .is_some_and(|user| user.manager))
+}
+
+fn staff(rate_limit: u32, rename_api: bool) -> Panel {
+    let rename = Action::new("rename")
+        .authorize(is_manager)
+        .disabled(|context: Context| async move { Ok(!is_manager(context).await?) })
+        .schema((
+            TextInput::new("name").required(true),
+            Select::new("owner")
+                .options([("ana", "Ana"), ("ben", "Ben")])
+                .required(|context: Context| async move {
+                    Ok(context.get_string("name").as_deref() == Some("x"))
+                }),
+        ))
+        .rate_limit("rename", Limit::per_minute(rate_limit))
+        .handler(rename_project)
+        .requires_read_identifier(true)
+        .api(rename_api);
+    let archive = Action::new("archive")
+        .retryable(true)
+        .record_handler(archive_project)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .api(true);
+    let delete = DeleteAction::<Project, User>::new();
+    let projects = Arc::new(
+        Resource::new(Project::query)
+            .attributes([
+                Attribute::new("name").sortable(true),
+                Attribute::new("budget").readable(|user: &User| user.manager),
+            ])
+            .table(|table| table.columns([TextColumn::new("name")]))
+            .lists([("active", RecordList::new().only(["name"]))])
+            .read_identifier_using(|project: &Project| project.name.clone())
+            .authorize_delete_using(|_: &User, _: &Project| true)
+            .api(|api: Api<User>| api.lists(["active"]))
+            .actions([&rename, &archive, &delete]),
+    );
+    let overview = Page::new("overview").content((
+        rename.for_subject(&projects).unwrap(),
+        delete.for_subject(&projects).unwrap(),
+        projects.get_table(),
+    ));
+
+    Panel::new("staff")
+        .resources([Arc::clone(&projects)])
+        .pages([overview])
+        .open_api(true)
+}
+
+fn app(panel: Panel) -> Application {
+    common::configure([panel])
+        .with_providers(|providers| {
+            providers.add(
+                History::new().observe::<Project>(
+                    Tracking::new().fields(["name"]).without_values(["budget"]),
+                ),
+            );
+            providers.add(Realtime::new().observe::<Project>());
+        })
+        .with_migrations(migrations())
+        .create()
+}
+
+fn fixture() -> Value {
+    serde_json::from_str(include_str!("../../../conformance/inspection.json")).unwrap()
+}
+
+/// Whether a fact matches the fixture's, where `$any` matches any value and `null` an absent one.
+fn matches(expected: &Value, actual: Option<&Value>) -> bool {
+    match (expected, actual) {
+        (Value::Null, actual) => actual.is_none_or(Value::is_null),
+        (Value::String(any), actual) if any == "$any" => {
+            actual.is_some_and(|value| !value.is_null())
+        }
+        (Value::Object(expected), Some(Value::Object(actual))) => {
+            expected.len() == actual.len()
+                && expected
+                    .iter()
+                    .all(|(key, value)| matches(value, actual.get(key)))
+        }
+        (Value::Array(expected), Some(Value::Array(actual))) => {
+            expected.len() == actual.len()
+                && expected
+                    .iter()
+                    .zip(actual)
+                    .all(|(expected, actual)| matches(expected, Some(actual)))
+        }
+        (expected, actual) => actual == Some(expected),
+    }
+}
+
+/// The fact or group of facts at a dotted path, such as `interfaces.ui.path`.
+fn fact<'a>(inspection: &'a Inspection, path: &str) -> Option<&'a Value> {
+    let (first, rest) = path.split_once('.').unwrap_or((path, ""));
+    let value = inspection.facts().get(first)?;
+    if rest.is_empty() {
+        return Some(value);
+    }
+    value.pointer(&format!("/{}", rest.replace('.', "/")))
+}
+
+fn assert_facts(expected: &Map<String, Value>, inspection: &Inspection) {
+    for (path, expected) in expected {
+        let actual = fact(inspection, path);
+        assert!(matches(expected, actual), "[{path}] is {actual:?}");
+    }
+}
+
+#[laravel::test]
+async fn shows_which_interfaces_expose_each_read_and_action_without_reading_or_writing_records() {
+    let panel = staff(5, true);
+    app(panel.clone())
+        .scope(async || {
+            db::table("projects")
+                .insert(values! {
+                    id: 1, organization_id: 1, active: true, name: "Elm", status: "open", budget: 10,
+                })
+                .await?;
+            let queries = Arc::new(Mutex::new(Vec::new()));
+            let log = Arc::clone(&queries);
+            db::listen(move |query| log.lock().unwrap().push(query.sql.clone()));
+
+            let inspection = panel.inspect().await?;
+
+            assert_facts(fixture()["facts"].as_object().unwrap(), &inspection);
+            assert_eq!(*queries.lock().unwrap(), Vec::<String>::new());
+            assert_eq!(db::table("projects").count().await?, 1);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn resolves_dynamic_settings_for_a_caller_and_form_state() {
+    let fixture = &fixture()["resolved"];
+    let caller = User {
+        id: fixture["caller"]["id"].as_u64().unwrap(),
+        manager: fixture["caller"]["manager"] == true,
+        ..User::default()
+    };
+    let panel = staff(5, true);
+    app(panel.clone())
+        .scope(async || {
+            let queries = Arc::new(Mutex::new(Vec::new()));
+            let log = Arc::clone(&queries);
+            db::listen(move |query| log.lock().unwrap().push(query.sql.clone()));
+
+            let inspection = panel
+                .inspect()
+                .as_user(&caller)
+                .state(fixture["state"].clone())
+                .await?;
+
+            assert_facts(fixture["facts"].as_object().unwrap(), &inspection);
+            assert_eq!(*queries.lock().unwrap(), Vec::<String>::new());
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn lists_a_change_in_exposure_and_a_change_to_a_restriction() {
+    let fixture = &fixture()["changes"];
+    let before_panel = staff(5, true);
+    let before = app(before_panel.clone())
+        .scope(async || before_panel.inspect().await)
+        .await
+        .unwrap();
+    let after_panel = staff(
+        u32::try_from(fixture["rateLimit"].as_u64().unwrap()).unwrap(),
+        fixture["renameApi"] == true,
+    );
+    let after = app(after_panel.clone())
+        .scope(async || after_panel.inspect().await)
+        .await
+        .unwrap();
+
+    let changes = before.compare(&after);
+
+    let paths: Vec<_> = changes.iter().map(|change| change.path.as_str()).collect();
+    assert_eq!(serde_json::to_value(paths).unwrap(), fixture["paths"]);
+    let rate_limit =
+        |attempts: u32| json!({"state": "fixed", "value": {"attempts": attempts, "seconds": 60}});
+    assert_eq!(changes[0].before, Some(rate_limit(5)));
+    assert_eq!(changes[0].after, Some(rate_limit(10)));
+    assert_eq!(changes[1].after, None);
+    assert_eq!(
+        Inspection::from(serde_json::to_value(&before).unwrap()).compare(&before),
+        []
+    );
+}
+
+#[laravel::test]
+async fn reports_a_custom_query_and_a_schema_built_in_a_callback_as_unknown() {
+    let rename = Action::new("rename").handler(rename_project);
+    let projects = Arc::new(
+        Resource::<Project, User>::new(|| Project::query().filter(Project::budget.gt(0)))
+            .actions([&rename]),
+    );
+    let panel = Panel::new("staff")
+        .resources([Arc::clone(&projects)])
+        .pages([
+            Page::new("overview").content([
+                Section::new("Details").schema(|_: Context| async { Ok(Schema::default()) })
+            ]),
+            Page::new("archive").content([rename.for_subject(&projects).unwrap()]),
+        ]);
+    app(panel.clone())
+        .scope(async || {
+            let inspection = panel.inspect().await?;
+
+            assert_eq!(
+                fact(&inspection, "resources.projects.access.query.state"),
+                Some(&Value::from("unknown"))
+            );
+            assert_eq!(
+                fact(&inspection, "resources.projects.actions.rename.ui.pages"),
+                Some(&json!({
+                    "state": "unknown",
+                    "reason": "Placed on [archive]. Page [overview] builds part of its content in a callback.",
+                }))
+            );
+            assert_eq!(
+                fact(&inspection, "resources.projects.reads.record.ui.pages.reason"),
+                Some(&Value::from("Page [overview] builds part of its content in a callback."))
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn describes_fields_in_layouts_grouped_attributes_and_embedded_placements() {
+    let rename = Action::new("rename")
+        .schema((
+            Section::new("Owner").schema([Select::new("owner")
+                .options([("ana", "Ana")])
+                .required(|_: Context| async { Ok(true) })]),
+            Section::new("Later").schema(|_: Context| async { Ok(Schema::default()) }),
+        ))
+        .handler(rename_project);
+    let projects = Arc::new(
+        Resource::new(Project::query)
+            .attributes([AttributeGroup::new("money")
+                .readable(|user: &User| user.manager)
+                .attributes([Attribute::new("budget").readable(|user: &User| user.id == 1)])])
+            .table(|table| {
+                table
+                    .columns([TextColumn::new("name")])
+                    .embeddable(|_: Context| async { Ok(true) })
+            })
+            .api(true)
+            .actions([&rename]),
+    );
+    let widget = Schema::new([rename.for_subject(&projects).unwrap()]).name("widget");
+    let panel = Panel::new("staff")
+        .resources([Arc::clone(&projects)])
+        .embeddable_schemas([widget]);
+    app(panel.clone())
+        .scope(async || {
+            let inspection = panel.inspect().await?;
+            let resolved = panel
+                .inspect()
+                .as_user(&User {
+                    id: 2,
+                    manager: true,
+                    ..User::default()
+                })
+                .await?;
+
+            let rename = "resources.projects.actions.rename.ui";
+            assert_eq!(
+                fact(&inspection, &format!("{rename}.pages")),
+                Some(&json!(["_schemas/widget"]))
+            );
+            assert_eq!(
+                fact(&inspection, &format!("{rename}.fields")),
+                Some(&json!({
+                    "owner": {"required": {"state": "dynamic", "source": "required() callback"}},
+                    "*": {
+                        "state": "unknown",
+                        "reason": "A layout in the form builds its fields in a callback.",
+                    },
+                }))
+            );
+            let budget = "resources.projects.reads.record.api.attributes.budget.readable";
+            let source = "readable() callback and readable() callback";
+            assert_eq!(
+                fact(&inspection, budget),
+                Some(&json!({"state": "dynamic", "source": source}))
+            );
+            assert_eq!(
+                fact(&resolved, budget),
+                Some(&json!({"state": "dynamic", "source": source, "resolved": false}))
+            );
+            assert_eq!(
+                fact(&inspection, "resources.projects.reads.list.ui"),
+                Some(&json!({
+                    // The rename modal's second layout builds its schema in a callback.
+                    "pages": {
+                        "state": "unknown",
+                        "reason": "Page [_schemas/widget] builds part of its content in a callback.",
+                    },
+                    "embedded": {
+                        "route": "GET /staff/_schemas/resources/projects",
+                        "when": {"state": "dynamic", "source": "embeddable() callback"},
+                    },
+                }))
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn keeps_a_page_known_when_only_a_table_empty_state_heading_is_a_callback() {
+    let projects = Arc::new(
+        Resource::<Project, User>::new(Project::query).table(|table| {
+            table
+                .columns([TextColumn::new("name")])
+                .empty_state_heading(|_: Context| async { Ok("No projects".to_owned()) })
+        }),
+    );
+    let panel = Panel::new("staff")
+        .resources([Arc::clone(&projects)])
+        .pages([Page::new("overview").content([projects.get_table()])]);
+    app(panel.clone())
+        .scope(async || {
+            let inspection = panel.inspect().await?;
+
+            assert_eq!(
+                fact(&inspection, "resources.projects.reads.list.ui.pages"),
+                Some(&json!(["overview"]))
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn saves_an_inspection_as_json_and_compares_it_from_the_command_line() {
+    let app = app(staff(5, true));
+    let saved = app.command("filament:inspect staff --json").await;
+    saved.assert_successful();
+    let path = env::temp_dir().join(format!("filament-inspection-{}.json", std::process::id()));
+    fs::write(&path, saved.output()).unwrap();
+
+    app.command(&format!(
+        "filament:inspect staff --compare={}",
+        path.display()
+    ))
+    .await
+    .assert_successful()
+    .assert_output_contains("Nothing changed.");
+    app.command("filament:inspect staff")
+        .await
+        .assert_successful()
+        .assert_output_contains("resources.projects.actions.rename.api.readIdentifier  required");
+    app.command("filament:inspect missing")
+        .await
+        .assert_failed();
+    app.command(r#"filament:inspect staff --state={"name":"x"}"#)
+        .await
+        .assert_failed()
+        .assert_error_output_contains("Pass --user with --state.");
+    app.command(r#"filament:inspect staff --user= --state={"name":"x"}"#)
+        .await
+        .assert_failed()
+        .assert_error_output_contains("Pass --user with --state.");
+    app.command("filament:inspect staff --user=999 --state=[]")
+        .await
+        .assert_failed()
+        .assert_error_output_contains("The form state must be a JSON object.");
+    fs::remove_file(&path).unwrap();
+    app.command(&format!(
+        "filament:inspect staff --compare={}",
+        path.display()
+    ))
+    .await
+    .assert_failed()
+    .assert_error_output_contains(&format!("There is no inspection at [{}].", path.display()));
+}
+
+#[laravel::test]
+async fn lists_a_custom_middleware_group_before_the_panel_middleware_on_the_ui() {
+    let panel = staff(5, true)
+        .middleware_group(MiddlewareGroup::new().with(StartSession))
+        .middleware(PreventRequestForgery::new());
+    app(panel.clone())
+        .scope(async || {
+            let inspection = panel.inspect().await?;
+
+            let reason = fact(&inspection, "interfaces.ui.middleware.reason")
+                .and_then(Value::as_str)
+                .unwrap();
+            let (session, forgery) = (
+                reason.find("StartSession").unwrap(),
+                reason.find("PreventRequestForgery").unwrap(),
+            );
+            assert!(session < forgery, "{reason}");
+            assert!(
+                !fact(&inspection, "interfaces.api.middleware.reason")
+                    .and_then(Value::as_str)
+                    .unwrap()
+                    .contains("StartSession")
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+}
