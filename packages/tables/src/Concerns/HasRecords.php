@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use LogicException;
 
@@ -348,15 +349,24 @@ trait HasRecords
         $qualifiedKeyName = $this->getQualifiedTablePivotKeyName();
         $query->addSelect("{$qualifiedKeyName} as filament_pivot_key");
 
-        if ($this->getTable()->getPaginationMode() === PaginationMode::Cursor) {
+        $isCursorPaginated = $this->getTable()->getPaginationMode() === PaginationMode::Cursor;
+        $orders = $query->getQuery()->orders ?? [];
+        $orderColumns = array_column($orders, 'column');
+
+        // Duplicates share the key of their related record, so only the pivot key keeps them in a consistent order across pages.
+        if (
+            ($isCursorPaginated || $this->getTable()->hasDefaultKeySort()) &&
+            (! in_array($qualifiedKeyName, $orderColumns, true)) &&
+            (! in_array('filament_pivot_key', $orderColumns, true))
+        ) {
+            $query->orderBy($qualifiedKeyName, Arr::last($orders)['direction'] ?? 'asc');
+        }
+
+        if ($isCursorPaginated) {
             foreach ($query->getQuery()->orders ?? [] as $orderIndex => $order) {
                 if (($order['column'] ?? null) === $qualifiedKeyName) {
                     $query->getQuery()->orders[$orderIndex]['column'] = 'filament_pivot_key';
                 }
-            }
-
-            if (! in_array('filament_pivot_key', array_column($query->getQuery()->orders ?? [], 'column'), true)) {
-                $query->orderBy('filament_pivot_key');
             }
         }
 
