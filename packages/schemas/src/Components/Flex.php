@@ -14,8 +14,6 @@ use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\VerticalAlignment;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Js;
 
 class Flex extends Component implements HasEmbeddedView
 {
@@ -72,57 +70,15 @@ class Flex extends Component implements HasEmbeddedView
         ob_start(); ?>
 
         <div <?= $attributes->toHtml() ?>>
-            <?php foreach ($this->getChildSchema()->getComponents() as $schemaComponent) { ?>
+            <?php foreach ($this->getChildSchema()->getComponents(withHidden: true) as $schemaComponent) { ?>
                 <?php if (($schemaComponent instanceof Action) || ($schemaComponent instanceof ActionGroup)) { ?>
-                    <div>
-                        <?= $schemaComponent->toHtml() ?>
-                    </div>
+                    <?php if ($schemaComponent->isVisible()) { ?>
+                        <div>
+                            <?= $schemaComponent->toHtml() ?>
+                        </div>
+                    <?php } ?>
                 <?php } else { ?>
-                    <?php
-                        $hiddenJs = $schemaComponent->getHiddenJs();
-                    $visibleJs = $schemaComponent->getVisibleJs();
-                    $schemaComponentStatePath = $schemaComponent->getStatePath();
-
-                    $visibilityJs = match ([filled($hiddenJs), filled($visibleJs)]) {
-                        [true, true] => "(! ({$hiddenJs})) && ({$visibleJs})",
-                        [true, false] => "! ({$hiddenJs})",
-                        [false, true] => $visibleJs,
-                        default => null,
-                    };
-
-                    // As in `Component::toSchemaHtml()`, a `disabled` `<fieldset>` bars the controls
-                    // of a hidden component from native browser validation.
-                    $wrapperTag = filled($visibilityJs) ? 'fieldset' : 'div';
-
-                    $wrapperClasses = Arr::toCssClasses([
-                        'fi-growable' => $schemaComponent->canGrow(),
-                        'fi-sc-visibility-fieldset' => $wrapperTag === 'fieldset',
-                    ]);
-                    ?>
-                    <<?= $wrapperTag ?>
-                        <?php if ($wrapperTag === 'fieldset') { ?>
-                            disabled
-                            role="none"
-                        <?php } ?>
-                        wire:key="<?= e($schemaComponent->getLivewireKey()) ?>"
-                        x-data="filamentSchemaComponent(<?= Js::from($schemaComponent->getAlpineScopeConfiguration()) ?>)"
-                        <?php if ($afterStateUpdatedJs = $schemaComponent->getAfterStateUpdatedJs()) { ?>
-                            x-init="<?= implode(';', array_map(
-                                fn (string $js): string => '$wire.watch(' . Js::from($schemaComponentStatePath) . ', ($state, $old) => isStateChanged($state, $old) && eval(' . Js::from($js) . '))',
-                                $afterStateUpdatedJs,
-                            )) ?>"
-                        <?php } ?>
-                        <?php if (filled($visibilityJs)) { ?>
-                            x-bind:class="{ 'fi-hidden': ! (<?= $visibilityJs ?>) }"
-                            x-bind:disabled="! (<?= $visibilityJs ?>)"
-                            x-cloak
-                        <?php } ?>
-                        <?php if (filled($wrapperClasses)) { ?>
-                            class="<?= $wrapperClasses ?>"
-                        <?php } ?>
-                    >
-                        <?= $schemaComponent->toHtml() ?>
-                    </<?= $wrapperTag ?>>
+                    <?= $schemaComponent->toSchemaHtml() ?>
                 <?php } ?>
             <?php } ?>
         </div>
