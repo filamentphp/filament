@@ -60,7 +60,8 @@ func (t *ActionTriggerBase[Self]) TriggerUsing[T Trigger](callback func(T) T) Se
 }
 
 // DefaultTrigger sets the trigger a slot gives its actions. An explicit
-// Trigger() or shortcut wins regardless of order.
+// Trigger() or shortcut wins regardless of order, and uses this trigger's
+// size unless it sets its own.
 func (t *ActionTriggerBase[Self]) DefaultTrigger(trigger Trigger) Self {
 	if nilTrigger(trigger) {
 		panic("filament: a default trigger cannot be nil")
@@ -88,6 +89,7 @@ func (t *ActionTriggerBase[Self]) Badge() Self { t.trigger = &Badge{}; return t.
 func (t *ActionTriggerBase[Self]) resolveTrigger(ctx *Context, group bool) (Trigger, error) {
 	inMenu := ctx.where.inMenu
 	var trigger Trigger
+	var candidates []Trigger
 	switch {
 	case inMenu:
 		// Actions in a dropdown, or listed in place of one, are always its items, as in Classic.
@@ -98,20 +100,36 @@ func (t *ActionTriggerBase[Self]) resolveTrigger(ctx *Context, group bool) (Trig
 		if _, ok := t.trigger.(*DropdownItem); ok {
 			trigger = t.trigger
 		}
-	case t.trigger != nil:
-		trigger = t.trigger
-	case t.defaultTrigger != nil:
-		trigger = t.defaultTrigger
-	case group && ctx.where.triggers.group != nil:
-		trigger = ctx.where.triggers.group
-	case !group && ctx.where.triggers.action != nil:
-		trigger = ctx.where.triggers.action
-	case group:
-		trigger = &IconButton{}
 	default:
-		trigger = &Button{}
+		slot := ctx.where.triggers.action
+		if group {
+			slot = ctx.where.triggers.group
+		}
+		for _, candidate := range []Trigger{t.trigger, t.defaultTrigger, slot} {
+			if candidate != nil {
+				candidates = append(candidates, candidate)
+			}
+		}
+		switch {
+		case len(candidates) > 0:
+			trigger, candidates = candidates[0], candidates[1:]
+		case group:
+			trigger = &IconButton{}
+		default:
+			trigger = &Button{}
+		}
 	}
 	trigger = cloneTrigger(trigger)
+	// A slot's small size also applies to a trigger that replaces its default.
+	if _, sized := trigger.settings().options["size"]; !sized {
+		for _, candidate := range candidates {
+			if size, ok := candidate.settings().options["size"]; ok {
+				trigger.settings().options.set("size", size)
+
+				break
+			}
+		}
+	}
 	for _, callback := range t.callbacks {
 		result, err := callback(trigger)
 		if err != nil {

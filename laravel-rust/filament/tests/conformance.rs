@@ -46,13 +46,13 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Callout, Center, Component, CustomComponent, EmptyState, Flex, HeadingLevel, Icon,
-    Image, Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text, Timeline,
-    UnorderedList,
+    Breakpoint, Button, Callout, Center, Component, CustomComponent, EmptyState, Flex,
+    HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text,
+    Timeline, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
-    IconPosition, IconSize, Page, Panel, Realtime, Schema, Subject, TextSize, Upload, Width,
+    IconPosition, IconSize, Page, Panel, Realtime, Schema, Size, Subject, TextSize, Upload, Width,
 };
 use laravel::Enum as _;
 use laravel::http::client::Attachment;
@@ -3346,7 +3346,7 @@ fn entry_wrapper() -> Page {
                     .suffix_action(Action::new("inspect").icon(Heroicon::MagnifyingGlass))
                     .prefix_actions(|_: Context| async { Ok([Action::new("first").button()]) })
                     .suffix_action(Action::new("open").button())
-                    .prefix_action(Action::new("second").button())
+                    .prefix_action(Action::new("second").trigger(Button::new().size(Size::Large)))
                     .helper_text(|context: Context| async move {
                         let length = context.entry_state().as_str().map_or(0, str::len);
                         Ok(format!("Length: {length}"))
@@ -3533,6 +3533,7 @@ fn field_wrapper() -> Page {
             .above_content([
                 Component::from(Action::new("expand")),
                 ActionGroup::new("tools")
+                    .button()
                     .actions([Action::new("export")])
                     .into(),
             ])

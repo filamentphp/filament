@@ -52,7 +52,8 @@ macro_rules! trigger_methods {
             }
 
             /// Sets the trigger to use unless [`trigger()`](Self::trigger) or a shortcut such
-            /// as [`link()`](Self::link) sets one, regardless of order.
+            /// as [`link()`](Self::link) sets one, regardless of order. That trigger uses this
+            /// one's size unless it sets its own.
             #[must_use]
             pub fn default_trigger(mut self, trigger: impl Into<crate::schemas::Trigger>) -> Self {
                 self.triggers.set_default(trigger.into());

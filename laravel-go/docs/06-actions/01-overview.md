@@ -20,7 +20,7 @@ Filament uses the name to generate a label, such as “View projects” for `vie
 
 Actions appear as buttons by default. You may use `Button()`, `Link()`, `IconButton()` or `Badge()` to choose a different style.
 
-Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons.
+Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons. A trigger you choose in these slots, such as `Button()`, stays small unless you set its size.
 
 Pass a `schemas.Trigger` such as a `Button`, `Link`, `IconButton` or `Badge` to `Trigger()`. To customize the current trigger, pass a callback to `TriggerUsing()`:
 
@@ -50,7 +50,7 @@ actions.NewAction("share").
 	})
 ```
 
-An explicit trigger or shortcut overrides the default set by `DefaultTrigger()`. Passing a new trigger to `Trigger()` clears earlier callbacks, while returning `nil` from a callback keeps the current trigger.
+An explicit trigger or shortcut overrides the default set by `DefaultTrigger()`, and uses the default's size unless it sets its own. Passing a new trigger to `Trigger()` clears earlier callbacks, while returning `nil` from a callback keeps the current trigger.
 
 In a [dropdown](grouping-actions), the callback always receives a `DropdownItem`. Use `schemas.Trigger` and `Shared()` for settings common to all triggers.
 

@@ -20,7 +20,7 @@ Filament uses the name to generate a label, such as “View projects” for `vie
 
 Actions appear as buttons by default. You may use `button()`, `link()`, `iconButton()` or `badge()` to choose a different style.
 
-Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons.
+Actions in field and entry content slots and hints default to small links. The same applies to section slots before and after the label and above and below the content. Action groups in these slots default to small icon buttons. A trigger you choose in these slots, such as `button()`, stays small unless you set its size.
 
 To customize the trigger, pass a `Button`, `Link`, `IconButton` or `Badge` to `trigger()`. You may also pass a callback to customize the current trigger:
 
@@ -43,7 +43,7 @@ Action::make('archive')
     ->trigger(static fn (Trigger $trigger): Trigger => $trigger->tooltip('Archive this post'));
 ```
 
-An explicit trigger or shortcut overrides the default set by `defaultTrigger()`. Passing a new trigger replaces any earlier callbacks.
+An explicit trigger or shortcut overrides the default set by `defaultTrigger()`, and uses the default's size unless it sets its own. Passing a new trigger replaces any earlier callbacks.
 
 In a [dropdown](grouping-actions), the callback always receives a `DropdownItem`. Use `Trigger` for a callback that accepts any trigger.
 

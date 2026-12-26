@@ -244,7 +244,7 @@ func TestActionGroupsRejectDropdownSettingsTheUICannotDraw(t *testing.T) {
 	}
 }
 
-func TestAnExplicitTriggerWinsOverADefaultRegardlessOfOrderThenCallbacksRunInOrder(t *testing.T) {
+func TestAnExplicitTriggerWinsOverADefaultRegardlessOfOrderUsingItsSizeThenCallbacksRunInOrder(t *testing.T) {
 	action := func(key string) *actions.Action { return actions.NewAction(key).Icon("heroicon-pencil") }
 	tooltip := func(text string) func(schemas.Trigger) schemas.Trigger {
 		return func(trigger schemas.Trigger) schemas.Trigger { return trigger.Shared().Tooltip(text) }
@@ -263,17 +263,19 @@ func TestAnExplicitTriggerWinsOverADefaultRegardlessOfOrderThenCallbacksRunInOrd
 		actions.NewActionGroup("more").Actions([]filament.Component{shared}),
 		actions.NewActionGroup("row").ButtonGroup(true).Actions([]filament.Component{action("inRow").Link()}),
 		shared,
+		action("sized").Trigger(schemas.NewLink().Size(filament.SizeLarge)).DefaultTrigger(schemas.NewIconButton().Size(filament.SizeSmall)),
 	)
 	client.Get(editPage).AssertOK().
 		AssertProp("page.schema.0.props.trigger", "button").AssertPropMissing("page.schema.0.props.size").
-		AssertProp("page.schema.1.props.trigger", "link").AssertPropMissing("page.schema.1.props.size").
+		AssertProp("page.schema.1.props.trigger", "link").AssertProp("page.schema.1.props.size", "sm").
 		AssertProp("page.schema.2.props.trigger", "link").AssertProp("page.schema.2.props.size", "sm").
 		AssertProp("page.schema.3.props.trigger", "link").AssertProp("page.schema.3.props.size", "lg").AssertProp("page.schema.3.props.tooltip", "Second").
 		AssertProp("page.schema.4.props.trigger", "badge").AssertPropMissing("page.schema.4.props.tooltip").
 		AssertProp("page.schema.5.props.trigger", "iconButton").
 		AssertProp("page.schema.5.schema.0.props.trigger", "dropdownItem").AssertProp("page.schema.5.schema.0.props.tooltip", "Edit it").
 		AssertProp("page.schema.6.schema.0.props.trigger", "link").
-		AssertProp("page.schema.7.props.trigger", "link").AssertProp("page.schema.7.props.tooltip", "Edit it")
+		AssertProp("page.schema.7.props.trigger", "link").AssertProp("page.schema.7.props.tooltip", "Edit it").
+		AssertProp("page.schema.8.props.trigger", "link").AssertProp("page.schema.8.props.size", "lg")
 
 	newPage(t, action("item").Trigger(schemas.NewDropdownItem())).Get(editPage).AssertServerError()
 	newPage(t, actions.NewActionGroup("more").Actions([]filament.Component{

@@ -155,6 +155,7 @@
                                                     "props": {
                                                         "$etc": true,
                                                         "trigger": "button",
+                                                        "size": "sm",
                                                         "url": "/plans"
                                                     }
                                                 }

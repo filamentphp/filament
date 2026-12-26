@@ -920,7 +920,7 @@ class ConformanceFixture
                 ->suffixAction(Action::make('inspect')->icon(Heroicon::MagnifyingGlass))
                 ->prefixActions(static fn (): array => [Action::make('first')->button()])
                 ->suffixAction(Action::make('open')->button())
-                ->prefixAction(Action::make('second')->button())
+                ->prefixAction(Action::make('second')->trigger(Button::make()->size(Size::Large)))
                 ->helperText(static fn (string $state): string => 'Length: ' . strlen($state))
                 ->action(Action::make('edit')->action(static fn (): string => 'Edited'))
                 ->extraAttributes(['data-value' => 'name'])
@@ -965,7 +965,7 @@ class ConformanceFixture
                     ->suffixAction(ActionGroup::make('options')->actions([Action::make('manage')])),
             ])),
             Section::make('Details')->id('details')->extraAttributes(['data-section' => 'details'])
-                ->aboveContent([Action::make('expand'), ActionGroup::make('tools')->actions([Action::make('export')])])
+                ->aboveContent([Action::make('expand'), ActionGroup::make('tools')->button()->actions([Action::make('export')])])
                 ->footer([Action::make('save')])->schema([
                     Text::make('Note')->id('note')->extraAttributes(['data-text' => 'note']),
                     UnorderedList::make()->id('removed')->id(null)->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),

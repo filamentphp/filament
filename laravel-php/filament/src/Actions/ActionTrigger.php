@@ -155,7 +155,7 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
         return $this;
     }
 
-    /** Sets the trigger a slot gives its actions. An explicit `trigger()` or shortcut wins regardless of order. */
+    /** Sets the trigger a slot gives its actions. An explicit `trigger()` or shortcut wins regardless of order, and uses this trigger's size unless it sets its own. */
     public function defaultTrigger(?Trigger $trigger): static
     {
         $this->defaultTrigger = $trigger;
@@ -214,6 +214,10 @@ abstract class ActionTrigger extends Component implements RendersDisabledState
             default => $this->trigger ?? $this->defaultTrigger ?? $this->getBuiltInTrigger(),
         };
         $trigger = clone $trigger;
+
+        if ((! $this->isInMenu) && ($this->trigger !== null) && ($this->defaultTrigger !== null)) {
+            $trigger->defaultSizeFrom($this->defaultTrigger);
+        }
 
         foreach ($this->triggerCallbacks as $callback) {
             $result = $callback($trigger);

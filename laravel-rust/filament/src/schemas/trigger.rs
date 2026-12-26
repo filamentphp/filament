@@ -352,7 +352,8 @@ impl Triggers {
 
     /// The trigger an action (or, with `group`, an action group) is drawn with in `context`:
     /// in a dropdown menu, always a dropdown item; otherwise the explicit trigger, its own
-    /// default, its slot's default or the built-in one, in that order, customized by the
+    /// default, its slot's default or the built-in one, in that order, taking the size of the
+    /// first one after it that sets a size unless it sets its own, then customized by the
     /// callbacks in the order they were added.
     fn resolve(&self, context: &Context, group: bool) -> laravel::Result<Trigger> {
         let mut trigger = if context.in_menu {
@@ -369,18 +370,22 @@ impl Triggers {
                         if group { action_group } else { action }
                     },
                 );
-            self.explicit
-                .as_ref()
-                .or(self.default.as_ref())
-                .or(slot)
-                .cloned()
-                .unwrap_or_else(|| {
-                    if group {
-                        IconButton::new().into()
-                    } else {
-                        Button::new().into()
-                    }
-                })
+            let mut candidates = [self.explicit.as_ref(), self.default.as_ref(), slot]
+                .into_iter()
+                .flatten();
+            let mut trigger = candidates.next().cloned().unwrap_or_else(|| {
+                if group {
+                    IconButton::new().into()
+                } else {
+                    Button::new().into()
+                }
+            });
+            // A slot's small size also applies to a trigger that replaces its default.
+            if trigger.settings().size.is_none() {
+                trigger.settings_mut().size =
+                    candidates.find_map(|candidate| candidate.settings().size.clone());
+            }
+            trigger
         };
         for callback in &self.callbacks {
             trigger = callback(trigger)?;

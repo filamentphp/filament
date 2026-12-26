@@ -3887,7 +3887,7 @@ func entryWrapperConformancePage() *filament.Page {
 				return []filament.Component{actions.NewAction("first").Button()}, nil
 			}).
 			SuffixAction(actions.NewAction("open").Button()).
-			PrefixAction(actions.NewAction("second").Button()).
+			PrefixAction(actions.NewAction("second").Trigger(schemas.NewButton().Size(filament.SizeLarge))).
 			HelperText(func(ctx *filament.Context) (string, error) {
 				return fmt.Sprintf("Length: %d", len(fmt.Sprint(ctx.EntryState()))), nil
 			}).
@@ -3991,7 +3991,7 @@ func fieldWrapperConformancePage() *filament.Page {
 				SuffixAction(actions.NewActionGroup("options").Actions([]filament.Component{actions.NewAction("manage")})),
 		).InlineLabel(true)),
 		schemas.NewSection("Details").ID("details").ExtraAttributes(map[string]string{"data-section": "details"}).
-			AboveContent([]filament.Component{actions.NewAction("expand"), actions.NewActionGroup("tools").Actions([]filament.Component{actions.NewAction("export")})}).
+			AboveContent([]filament.Component{actions.NewAction("expand"), actions.NewActionGroup("tools").Button().Actions([]filament.Component{actions.NewAction("export")})}).
 			Footer([]filament.Component{actions.NewAction("save")}).Schema([]filament.Component{
 			schemas.NewText("Note").ID("note").ExtraAttributes(map[string]string{"data-text": "note"}),
 			schemas.NewUnorderedList([]string{"Terms"}).ID("removed").WithoutID().ExtraAttributes(map[string]string{"data-list": "terms"}),

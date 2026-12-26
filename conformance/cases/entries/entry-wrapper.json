@@ -1,5 +1,5 @@
 {
-    "description": "Entries send hints, helper text, extra attributes for the value and the wrapper, and an empty tooltip, as fields do. Hint actions and the entry's `action()` render in `hintActions` and `action` slots, keyed by the entry's name when it has no key, and run like other actions. Helper text callbacks receive the entry's state.",
+    "description": "Entries send hints, helper text, extra attributes for the value and the wrapper, and an empty tooltip, as fields do. Hint actions and the entry's `action()` render in `hintActions` and `action` slots, keyed by the entry's name when it has no key, and run like other actions. A trigger an action chooses in a slot stays small unless it sets its own size. Helper text callbacks receive the entry's state.",
     "steps": [
         {
             "request": {
@@ -67,7 +67,8 @@
                                                     "$etc": true,
                                                     "props": {
                                                         "$etc": true,
-                                                        "trigger": "button"
+                                                        "trigger": "button",
+                                                        "size": "sm"
                                                     }
                                                 }
                                             ]
@@ -82,14 +83,18 @@
                                                     "$etc": true,
                                                     "props": {
                                                         "$etc": true,
-                                                        "label": "First"
+                                                        "label": "First",
+                                                        "trigger": "button",
+                                                        "size": "sm"
                                                     }
                                                 },
                                                 {
                                                     "$etc": true,
                                                     "props": {
                                                         "$etc": true,
-                                                        "label": "Second"
+                                                        "label": "Second",
+                                                        "trigger": "button",
+                                                        "size": "lg"
                                                     }
                                                 }
                                             ]
