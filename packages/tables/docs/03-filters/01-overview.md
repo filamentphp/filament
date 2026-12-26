@@ -122,6 +122,26 @@ public function table(Table $table): Table
 }
 ```
 
+### Persisting filters separately for each owner record
+
+When you enable filter persistence on a relation manager, it shares filters across owner records by default. To remember separate filters for each author's posts, include the author's key in the [table identifier](../overview#identifying-tables).
+
+```php
+use Filament\Tables\Table;
+
+public function table(Table $table): Table
+{
+    return $table
+        ->identifier('posts-' . $this->getOwnerRecord()->getKey())
+        ->filters([
+            // ...
+        ])
+        ->persistFiltersInSession();
+}
+```
+
+Filament stores all persisted table settings separately for each identifier, so the session can grow as you visit more records. `queryStringIdentifier()` only changes the pagination parameter in the URL.
+
 ## Live filters
 
 By default, filter changes are deferred and do not affect the table, until the user clicks an "Apply" button. To disable this and make the filters "live" instead, use the `deferFilters(false)` method:
