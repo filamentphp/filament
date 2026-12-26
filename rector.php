@@ -14,8 +14,6 @@ use Rector\DeadCode\Rector\ClassMethod\RemoveReturnTagIncompatibleWithNativeType
 use Rector\DeadCode\Rector\FunctionLike\NarrowWideUnionReturnTypeRector;
 use Rector\DeadCode\Rector\If_\RemoveAlwaysTrueIfConditionRector;
 use Rector\DeadCode\Rector\If_\UnwrapFutureCompatibleIfPhpVersionRector;
-use Rector\DeadCode\Rector\MethodCall\RemoveNullArgOnNullDefaultParamRector;
-use Rector\DeadCode\Rector\MethodCall\RemoveNullNamedArgOnNullDefaultParamRector;
 use Rector\Php55\Rector\String_\StringClassNameToClassConstantRector;
 use Rector\Php71\Rector\FuncCall\RemoveExtraParametersRector;
 use Rector\Php74\Rector\Closure\ClosureToArrowFunctionRector;
@@ -69,7 +67,8 @@ return RectorConfig::configure()
         ],
         // Testing macros accept parameters on their returned closures.
         RemoveExtraParametersRector::class,
-        // Applied only to a part of the code, see #21363.
+        // Applied only to a part of the code, see #21363. Rector 2.9.7 no longer registers it,
+        // but the skip stops a future set from rewriting the rest.
         ClosureToArrowFunctionRector::class,
         // Class names in the upgrade config are kept as strings, as old ones no longer exist;
         // the generator test names a class to be generated.
@@ -105,10 +104,8 @@ return RectorConfig::configure()
         ],
         // Inferred common types can weaken inherited contracts and discard array key types.
         AddReturnDocblockForCommonObjectDenominatorRector::class,
-        // Explicit `null` arguments can clarify intent and affect argument-count checks.
+        // Explicit default arguments in `parent::` calls can clarify intent and affect argument-count checks.
         RemoveArgumentFromDefaultParentCallRector::class,
-        RemoveNullArgOnNullDefaultParamRector::class,
-        RemoveNullNamedArgOnNullDefaultParamRector::class,
         // Kept uninitialized on purpose to test unset properties.
         RestoreDefaultNullToNullableTypePropertyRector::class => [
             __DIR__ . '/tests/src/Schemas/Concerns/InteractsWithSchemasTest.php',
