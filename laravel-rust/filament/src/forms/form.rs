@@ -1697,7 +1697,9 @@ impl Form {
                         .unwrap_or_default()
                         .snake()
                         .replace('_', " ");
-                    let value = shaped.get(&absolute).or_else(|| get_path(&checked, &absolute));
+                    let value = shaped
+                        .get(&absolute)
+                        .or_else(|| get_path(&checked, &absolute));
                     named.push((key.clone(), label, value.cloned().unwrap_or(Value::Null)));
                     key
                 })

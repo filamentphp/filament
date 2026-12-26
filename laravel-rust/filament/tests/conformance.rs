@@ -3594,22 +3594,7 @@ fn key_value() -> Page {
                     .into(),
             ],
         ),
-        Form::new("rejected")
-            .schema([Repeater::new("products")
-                .default_items(0)
-                .schema([KeyValue::new("meta").submit_using(|_, value| async move {
-                    let values = value.as_object().cloned().unwrap_or_default();
-                    Ok(Value::Object(values.into_iter().rev().collect()))
-                })])])
-            .submit_using(|_, _: Value| async {
-                Err::<(), _>(
-                    InvalidInput::new()
-                        .with("products.0.meta.b", "Reserved.")
-                        .with("products.0.meta.og.title", "Too long.")
-                        .with("products.0.meta.1", "Unknown key.")
-                        .into(),
-                )
-            }),
+        rejected_key_value(),
         recording(
             "list",
             vec![KeyValue::new("meta").submit_as_list(true).into()],
@@ -3695,6 +3680,25 @@ fn key_value_hooks() -> Vec<Component> {
             ))
             .into(),
     ]
+}
+
+fn rejected_key_value() -> Form {
+    Form::new("rejected")
+        .schema([Repeater::new("products")
+            .default_items(0)
+            .schema([KeyValue::new("meta").submit_using(|_, value| async move {
+                let values = value.as_object().cloned().unwrap_or_default();
+                Ok(Value::Object(values.into_iter().rev().collect()))
+            })])])
+        .submit_using(|_, _: Value| async {
+            Err::<(), _>(
+                InvalidInput::new()
+                    .with("products.0.meta.b", "Reserved.")
+                    .with("products.0.meta.og.title", "Too long.")
+                    .with("products.0.meta.1", "Unknown key.")
+                    .into(),
+            )
+        })
 }
 
 fn rejected_key_value_list() -> Form {
