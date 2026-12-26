@@ -348,6 +348,8 @@ func (a *Attribute) members(context.Context) ([]*Attribute, bool, error) {
 // entry base it embeds, and keeps the case for AttributeCase. A custom
 // component's constructor uses it as the built-in ones do:
 //
+//	import "github.com/filamentphp/filament-laravel-go"
+//
 //	func NewRatingFromAttribute(attributeCase filament.HasAttribute) *Rating {
 //		return filament.FromAttribute(attributeCase, NewRating)
 //	}
