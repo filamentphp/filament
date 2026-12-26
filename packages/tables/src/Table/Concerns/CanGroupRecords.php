@@ -516,6 +516,25 @@ trait CanGroupRecords
                     $groupHeaderColspan--;
                 }
             }
+
+            $isGroupSummaryInHeader = $this->isRenderGroupSummariesInHeader();
+            $recordActionsPosition = $this->hasRenderRecordActions() ? $this->getRecordActionsPosition() : null;
+
+            if ($isGroupSummaryInHeader) {
+                $groupSummaryQuery = $this->getGrouping()->scopeQuery($livewire->getAllTableSummaryQuery(), $record);
+                [$groupHeaderColspan, $groupSummaryCells] = $this->resolveGroupHeaderSummaryLayout($groupSummaryQuery);
+
+                // The title cell also covers record actions rendered before the columns, unless they already have a cell before the checkbox.
+                if (
+                    ($recordActionsPosition === RecordActionsPosition::BeforeColumns) ||
+                    (
+                        ($recordActionsPosition === RecordActionsPosition::BeforeCells) &&
+                        (! ($this->isRenderSelectionEnabled() && ($this->getRecordCheckboxPosition() === RecordCheckboxPosition::BeforeCells)))
+                    )
+                ) {
+                    $groupHeaderColspan++;
+                }
+            }
             ?>
 
                 <?= $this->generateMorphMarkerHtml(); ?>
@@ -583,6 +602,16 @@ trait CanGroupRecords
                     </div>
                 </td>
 
+                <?= $this->generateMorphMarkerHtml(); ?>
+                <?php if ($isGroupSummaryInHeader) { ?>
+                    <?= $this->generateGroupHeaderSummaryCellsHtml($groupSummaryCells, $groupSummaryQuery, $this->getRenderGroupedSummarySelectedState()[$recordGroupKey] ?? []); ?>
+
+                    <?php if ($recordActionsPosition === RecordActionsPosition::AfterColumns) { ?>
+                        <td></td>
+                    <?php } ?>
+                <?php } ?>
+                <?= $this->generateMorphMarkerHtml(isEnd: true); ?>
+
                 <?php if ($this->isRenderSelectionEnabled() && $this->getRecordCheckboxPosition() === RecordCheckboxPosition::AfterCells) { ?>
                     <td
                         class="fi-ta-cell fi-ta-group-selection-cell"
@@ -591,6 +620,10 @@ trait CanGroupRecords
                             <?= $this->generateGroupCheckboxHtml($recordGroupTitle, $recordGroupKey); ?>
                         <?php } ?>
                     </td>
+                <?php } ?>
+
+                <?php if ($isGroupSummaryInHeader && ($recordActionsPosition === RecordActionsPosition::AfterCells)) { ?>
+                    <td></td>
                 <?php } ?>
             </tr>
         <?php }

@@ -246,6 +246,34 @@ public function table(Table $table): Table
 
 You can use [summaries](summaries) with groups to display a summary of the records inside a group. This works automatically if you choose to add a summariser to a column in a grouped table.
 
+### Showing the summary in the group header
+
+By default, the summary of a group is shown in a row after its records. You may show it in the group header instead, aligned with the columns, using the `summariesInHeader()` method on a `Group` object. The summary stays visible when a [collapsible group](#collapsible-groups) is collapsed:
+
+```php
+use Filament\Tables\Columns\Summarizers\Sum;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Grouping\Group;
+use Filament\Tables\Table;
+
+public function table(Table $table): Table
+{
+    return $table
+        ->columns([
+            TextColumn::make('total_price')
+                ->summarize(Sum::make()),
+        ])
+        ->groups([
+            Group::make('created_at')
+                ->date()
+                ->collapsible()
+                ->summariesInHeader(),
+        ]);
+}
+```
+
+Columns before the first summarized column share the group title cell. When the group continues on the next page, the header still shows the summary of the whole group.
+
 ### Hiding the grouped rows and showing the summary only
 
 You may hide the rows inside groups and just show the summary of each group using the `groupsOnly()` method. This is very useful in many reporting scenarios.
