@@ -12,7 +12,6 @@ use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Api;
-use Filament\Resources\Attribute as ResourceAttribute;
 use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\RecordList;
@@ -25,6 +24,7 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Schema as DatabaseSchema;
 
 class AccessOrder extends Model
@@ -48,6 +48,8 @@ enum AccessOrderAttribute: string implements HasAttribute
     {
         return match ($this) {
             self::Total => Attribute::make($this)
+                ->sortable()
+                ->searchable(static fn (Request $request): bool => $request->user()->role !== 'support')
                 ->authorizeView(static fn (GenericUser $user, ?AccessOrder $record): Response => match (true) {
                     $user->role === 'guest' => Response::deny(),
                     ($user->role === 'auditor') && ($record === null) => Response::deny(),
@@ -81,14 +83,14 @@ function registerOrderPanel(): void
 {
     $orders = Resource::make(AccessOrder::class)
         ->slug('orders')
+        ->attributes(AccessOrderAttribute::class)
+        ->list(RecordList::make()->defaultSort('total')->filters([TextFilter::fromAttribute(AccessOrderAttribute::Total)->attribute('note')]))
         ->table(Table::make()
             ->columns([
                 TextColumn::fromAttribute(AccessOrderAttribute::Total)->sortable(),
                 TextColumn::make('note'),
-            ])
-            ->defaultSort('total')
-            ->filters([TextFilter::fromAttribute(AccessOrderAttribute::Total)->attribute('note')]))
-        ->api();
+            ]))
+        ->api(Api::make()->only(['total', 'note']));
     $editor = static fn (string $key, int $id): Form => Form::make($key)
         ->subject(static fn (): AccessOrder => AccessOrder::findOrFail($id))
         ->persistence(ModelPersistence::make()->authorizeUsing(static fn (): bool => true))
@@ -116,11 +118,7 @@ function registerOrderPanel(): void
 
 it('restricts rule choices and submissions by attribute, attached case and API selection', function (): void {
     $orders = Resource::make(AccessOrder::class)->slug('orders')
-        ->attributes([
-            ResourceAttribute::make('total')->attributeCase(AccessOrderAttribute::Total),
-            ResourceAttribute::make('status')->attributeCase(AccessOrderAttribute::Status),
-            ResourceAttribute::make('note'),
-        ])
+        ->attributes(AccessOrderAttribute::class)
         ->table(Table::make()->columns([
             TextColumn::fromAttribute(AccessOrderAttribute::Total),
             TextColumn::fromAttribute(AccessOrderAttribute::Status),
@@ -149,12 +147,12 @@ it('restricts rule choices and submissions by attribute, attached case and API s
             $group = ['boolean' => 'and', 'rules' => [[
                 'constraint' => $read['constraint'], 'operator' => 'equals', 'settings' => ['text' => $read['text']],
             ]]];
-            $response = $this->get('/api/admin/orders?filter[custom]=' . rawurlencode(json_encode($group, JSON_THROW_ON_ERROR)), [
+            $response = $this->get('/api/admin/orders?fields[orders]=&filter[custom]=' . rawurlencode(json_encode($group, JSON_THROW_ON_ERROR)), [
                 'Accept' => 'application/vnd.api+json',
             ])->assertStatus($read['status']);
 
             if (isset($read['id'])) {
-                $response->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $read['id']);
+                $response->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $read['id'])->assertJsonPath('data.0.attributes', []);
             } else {
                 $response->assertJsonPath('errors.0.source.parameter', 'filter[custom]');
             }
@@ -200,9 +198,12 @@ it('applies an attribute\'s view and update decisions to components and the reso
     }
 
     test()->getJson('/api/admin/orders?sort=total', $api)->assertStatus($caller['selectionStatus']);
+    $searchable = $caller['role'] === 'finance';
+    test()->getJson('/api/admin/orders?searchTerm=0', $api)->assertStatus($searchable ? 200 : 400);
     // The filter matches notes, so only the attribute's view decision can refuse it.
     test()->getJson('/api/admin/orders?filter[total]=Gift', $api)->assertStatus($caller['selectionStatus']);
     $paths = test()->getJson('/api/admin/openapi.json')->assertOk()->json('paths');
+    expect(in_array('searchTerm', array_column($paths['/api/admin/orders']['get']['parameters'], 'name'), true))->toBe($searchable);
 
     foreach (['/api/admin/orders/{key}', '/api/admin/orders'] as $path) {
         $data = $paths[$path]['get']['responses']['200']['content']['application/vnd.api+json']['schema']['properties']['data'];

@@ -217,10 +217,9 @@ func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 // Only settings declared on the resource or named list are ceilings. Table
 // defaults can be replaced without evaluating the settings they supplied.
 func (r *RecordList) narrowedBy(override *RecordList, declarations ...*RecordList) *RecordList {
-	var explicitOnly, explicitSizes, explicitFilters bool
+	var explicitSizes, explicitFilters bool
 	for _, list := range declarations {
 		if list != nil {
-			explicitOnly = explicitOnly || list.only != nil
 			explicitSizes = explicitSizes || list.sizes != nil
 			explicitFilters = explicitFilters || list.filters != nil || list.amend != nil
 		}
@@ -229,9 +228,6 @@ func (r *RecordList) narrowedBy(override *RecordList, declarations ...*RecordLis
 	list := override.withDefaults(r)
 	// Keep the original columns until the default sort has been validated.
 	list.only = r.only
-	if !explicitOnly && r.only != nil && override.only != nil {
-		list.only = slices.Concat(r.only, override.only)
-	}
 	list.sorts = intersectAllowed(override.sorts, r.sorts)
 	if explicitSizes && override.sizes != nil {
 		list.sizes = func(ctx context.Context) ([]int, error) {
@@ -376,6 +372,7 @@ func validatePageSizes(sizes []int) error {
 type listRead struct {
 	only          []string
 	override      listOverride
+	searchTerm    *string
 	table         *Table
 	controls      bool
 	describe      bool

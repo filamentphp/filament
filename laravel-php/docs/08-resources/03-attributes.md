@@ -42,11 +42,27 @@ enum OrderAttribute: string implements HasAttribute
 
 Use `OrderAttribute::cases()` to list the fields. Each `rules()` call adds rules. [`authorizeView()` and `authorizeUpdate()`](#restricting-access-to-an-attribute) decide who may see and change the field.
 
-Defining attributes doesn't replace `Filament\Resources\Attribute` in the [resource API](api).
-
 <DynamicSetting language="php" methods="label() options()" expressions="server" />
 
 <DynamicSetting language="php" methods="rules() sortable() searchable() description()" expressions="none" />
+
+## Using attributes on a resource
+
+Pass `OrderAttribute::class` to the resource's [`attributes()`](api#enabling-the-api) to use all cases. To restrict one case or combine it with a manual attribute, use `fromAttribute()`:
+
+```php
+use App\Enums\OrderAttribute;
+use App\Models\Order;
+use Filament\Resources\Attribute;
+use Filament\Resources\Resource;
+
+Resource::make(Order::class)
+    ->attributes([
+        Attribute::fromAttribute(OrderAttribute::Total)
+            ->sortable(false),
+        Attribute::make('reference'),
+    ]);
+```
 
 ## Inferring field types and options
 
@@ -143,7 +159,9 @@ The callback may request the current `$user`, the `$record` and the `$panel`. Fi
 
 A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
 
-A table column leaves out the value of each record the caller may not view. A table that loads its records with `records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute. The [resource API](api) applies the same decisions to attributes inferred from the resource table's columns, rejects sorting or filtering by an attribute no record allows, and leaves it out of the OpenAPI document. [Data sources](data-sources) apply them to every value they return.
+A table column leaves out the value of each record the caller may not view. A table that loads its records with `records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
+
+The [resource API](api) checks each declared attribute without a record before offering search, sorting and filtering or describing it in OpenAPI. It checks the decision again for each record before returning its value. [Data sources](data-sources) also check each value they return.
 
 ### Checking access yourself
 

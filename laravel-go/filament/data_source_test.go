@@ -14,6 +14,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -50,7 +51,7 @@ const (
 	dataProjectBudget dataProjectAttribute = "budget"
 )
 
-var dataProjectAttributes = []dataProjectAttribute{dataProjectName, dataProjectStatus, dataProjectBudget}
+var dataProjectAttributes = []filament.HasAttribute{dataProjectName, dataProjectStatus, dataProjectBudget}
 
 // isAuditor reports whether the caller is auditor 2, who may never view a
 // budget, nor the name of a closed project, nor the region of a country in
@@ -80,7 +81,7 @@ func (a dataProjectAttribute) Attribute() *filament.Attribute {
 
 type dataCountryAttribute string
 
-var dataCountryAttributes = []dataCountryAttribute{"name", "region", "population"}
+var dataCountryAttributes = []filament.HasAttribute{dataCountryAttribute("name"), dataCountryAttribute("region"), dataCountryAttribute("population")}
 
 func (a dataCountryAttribute) Attribute() *filament.Attribute {
 	switch a {
@@ -173,7 +174,7 @@ func dataSourceClient(t *testing.T, listener db.Listener) (*laraveltest.Client, 
 			return auth.Allow(auth.User[apiCaller](ctx).ID != 3)
 		}).
 		Relationships(filament.NewRelationship[dataOrganization]("organization")).
-		AttributeCases(dataProjectAttributes).
+		Attributes(dataProjectAttributes).
 		RecordTitleAttribute("name").
 		List(filament.NewRecordList().Filters([]filament.ListFilter{statuses, cost}).DefaultSort("name").Paginated(2, 5)).
 		Lists(map[string]*filament.RecordList{
@@ -193,10 +194,11 @@ func dataSourceClient(t *testing.T, listener db.Listener) (*laraveltest.Client, 
 			ModifyQueryUsing(organizationSeven).
 			Relationships(filament.NewRelationship[dataOrganization]("organization")).
 			Attributes([]filament.ResourceAttribute{
-				filament.NewAttribute("name"), filament.NewAttribute("status"), filament.NewAttribute("budget").Readable(false),
+				filament.NewAttributeFromAttribute(dataProjectName),
+				filament.NewAttributeFromAttribute(dataProjectStatus),
+				filament.NewAttributeFromAttribute(dataProjectBudget).Readable(false),
 				filament.NewAttribute("organization.name").Readable(false),
 			}).
-			AttributeCases(dataProjectAttributes).
 			RecordTitleAttribute("name").
 			List(filament.NewRecordList().Paginated(2, 5)).
 			Lists(map[string]*filament.RecordList{"statuses": filament.NewRecordList().Only("status")}).
@@ -208,7 +210,7 @@ func dataSourceClient(t *testing.T, listener db.Listener) (*laraveltest.Client, 
 
 	countries := filament.NewDataSource().
 		Name("countries").
-		AttributeCases(dataCountryAttributes).
+		Attributes(dataCountryAttributes).
 		RecordTitleAttribute("name").
 		List(filament.NewRecordList().
 			Filters([]filament.ListFilter{filters.NewSelectFilter("region").Options([][2]string{{"europe", "Europe"}, {"asia", "Asia"}, {"americas", "Americas"}})}).
@@ -331,16 +333,39 @@ func TestDataSourcesNeedAnAllowedRelationshipBeforeNamingItsValues(t *testing.T)
 }
 
 func TestDataSourcesStaySeparateFromTheResourceAPI(t *testing.T) {
-	panel := filament.NewPanel("admin").Pages().Resources(filament.NewResource[dataProject]().Slug("projects").API(true))
+	panel := filament.NewPanel("admin").Pages().Resources(filament.NewResource[dataProject]().Slug("projects").Attributes(dataProjectAttributes).API(true))
 
 	newClient(t, panel).ActingAs(&apiCaller{ID: 1}).PostJSON("/admin/_data/projects", map[string]any{}).AssertNotFound()
+}
+
+func TestDataSourcesUseOnlyDeclaredCasesButKeepTableListDefaultsSeparateFromTheAPI(t *testing.T) {
+	projects := filament.NewResource[dataProject]().Slug("projects").
+		Attributes([]filament.ResourceAttribute{
+			filament.NewAttributeFromAttribute(dataProjectName), filament.NewAttribute("budget"),
+		}).
+		Table(tables.NewTable().Columns(tables.NewTextColumnFromAttribute(dataProjectStatus)).Paginated(1)).
+		RecordTitleAttribute("budget").DataSource(true).API(true)
+	client := newClient(t, filament.NewPanel("admin").Pages().Resources(projects)).ActingAs(&apiCaller{ID: 1})
+	if err := model.Create(client.Context(), &dataProject{ID: 1, Name: "Oak", Budget: 50, Status: "open"}); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/admin/_data/projects"
+	client.PostJSON(path, map[string]any{}).AssertOK().AssertJSONPath("perPage", 1).
+		AssertJSONPath("records.0.attributes", map[string]any{"name": "Oak"})
+	client.PostJSON(path, map[string]any{"key": "1", "attributes": []string{"budget"}}).AssertStatus(http.StatusUnprocessableEntity)
+	client.PostJSON(path, map[string]any{"optionLabels": []string{"1"}}).AssertOK().
+		AssertExactJSON(map[string]any{"optionLabels": map[string]any{"1": "1"}})
+	client.Get("/api/admin/projects").AssertOK().AssertJSONPath("meta.perPage", 10).
+		AssertJSONPath("data.0.attributes", map[string]any{"name": "Oak", "budget": 50})
+	projects.WithoutAttributes()
+	client.PostJSON(path, map[string]any{}).AssertOK().AssertJSONPath("records.0.attributes", map[string]any{})
 }
 
 func TestStandaloneDataSourcesOfferOnlyTheValuesTheirListSelects(t *testing.T) {
 	fixture, _ := readDataFixture(t)
 	regions := filament.NewDataSource().
 		Name("regions").
-		AttributeCases(dataCountryAttributes).
+		Attributes(dataCountryAttributes).
 		RecordTitleAttribute("name").
 		List(filament.NewRecordList().Only("region").Paginated(2, 5)).
 		Records(countryRecords(fixture))
@@ -372,7 +397,7 @@ func TestStandaloneDataSourcesOfferOnlyTheTitleTheirDefaultListOverrideSelects(t
 	loads := 0
 	regions := filament.NewDataSource().
 		Name("regions").
-		AttributeCases(dataCountryAttributes).
+		Attributes(dataCountryAttributes).
 		RecordTitleAttribute("name").
 		List(filament.NewRecordList().Paginated(2, 5)).
 		DefaultList(func(_ context.Context, list *filament.RecordList) (*filament.RecordList, error) {
@@ -405,7 +430,7 @@ func TestStandaloneDataSourcesLabelOptionsByKeyWhenTheCallerMayNeverViewTheTitle
 	fixture, _ := readDataFixture(t)
 	populations := filament.NewDataSource().
 		Name("populations").
-		AttributeCases(dataCountryAttributes).
+		Attributes(dataCountryAttributes).
 		RecordTitleAttribute("population").
 		List(filament.NewRecordList()).
 		Records(func(_ *filament.Context, options filament.DataSourceOptions) ([]filament.Record, error) {
@@ -452,12 +477,20 @@ func TestStandaloneDataSourcesRejectSettingsForOtherLists(t *testing.T) {
 }
 
 func TestResourceDataSourcesRejectStandaloneSettings(t *testing.T) {
-	defer func() {
-		if recover() == nil {
-			t.Error("accepted a named resource data source")
-		}
-	}()
-	filament.NewResource[dataProject]().DataSource(filament.NewDataSource().Name("projects"))
+	for name, source := range map[string]*filament.DataSource{
+		"name":       filament.NewDataSource().Name("projects"),
+		"attributes": filament.NewDataSource().Attributes(dataProjectAttributes),
+		"empty":      filament.NewDataSource().Attributes([]filament.HasAttribute{}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if recover() == nil {
+					t.Error("accepted standalone settings on a resource data source")
+				}
+			}()
+			filament.NewResource[dataProject]().DataSource(source)
+		})
+	}
 }
 
 func TestResourceDataSourcesNeedARecordTitleOnTheirOwnModel(t *testing.T) {

@@ -443,6 +443,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         access: &A,
         visible: BTreeSet<&'static str>,
         paths: &[&'static str],
+        cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
         load: impl Fn(&str) -> bool,
     ) -> laravel::Result<Self> {
         let relationships = if paths.is_empty() {
@@ -457,7 +458,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             private: Vec::new(),
             relationships,
             paths: Vec::new(),
-            cases: BTreeMap::new(),
+            cases,
             aggregates: Vec::new(),
         };
         for &path in paths {
@@ -503,6 +504,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         &self,
         models: &[M],
         records: &mut [Record<M::Key>],
+        null_if_missing: bool,
     ) -> laravel::Result<()> {
         let mut loaded = BTreeMap::new();
         for &(path, relationship, column) in &self.paths {
@@ -522,6 +524,8 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 }
                 if let Some(value) = model.get(column) {
                     record.attributes.insert(path.to_owned(), value.clone());
+                } else if null_if_missing {
+                    record.attributes.insert(path.to_owned(), Value::Null);
                 }
             }
         }

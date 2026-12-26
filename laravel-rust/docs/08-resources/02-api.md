@@ -4,9 +4,23 @@ title: Resource API
 
 ## Enabling the API
 
-Call `api(true)` on a [resource](overview) to expose individual records and the default list, if it has one. The API requires an authenticated user. You don't need a table or a page.
+Pass the [record attribute enum's variants](attributes) to `attributes()` and call `api(true)` to expose individual records and the default list, if it has one. The API is off by default and requires an authenticated user.
 
-The API is off by default. When enabled, the API and its OpenAPI document use the [resource table's defaults](../tables/overview#inferring-resource-attributes-and-lists) unless you override them. Publish each named list explicitly.
+```rust
+use filament::resources::Resource;
+use laravel::Enum;
+
+use crate::attributes::{Order, OrderAttribute};
+use crate::models::User;
+
+Resource::<_, User>::new(Order::query)
+    .attributes(OrderAttribute::VARIANTS)
+    .api(true)
+```
+
+By default, the API returns every variant the caller may [view](attributes#restricting-access-to-an-attribute) both without a record and on the individual record. You may also [declare attributes manually or with a callback](overview#restricting-attributes).
+
+Without `attributes()`, `api(true)` registers no read routes, even for named lists. You may still expose actions. To publish keys alone, keep the declaration and use [`only([])`](#choosing-attributes-and-lists).
 
 For example, register `staff_panel::<ApiTokens>(projects())` as a service provider, using the resource from the overview and your application's `RequestGuard`. Register `ApiTokens` in Laravel's service container:
 
@@ -33,6 +47,12 @@ Filament requires an authenticated user before running the panel's shared `middl
 
 For a [resource scoped to a verified membership](overview#reading-records-with-a-verified-membership), use `api_from_extension(true)` instead. Middleware must verify the authenticated user's membership and insert it into the request extensions. A missing membership returns `403`, including for the whole OpenAPI document.
 
+## Updating existing resources
+
+The API and OpenAPI document no longer inherit table columns, aggregates, filters, sorting or page sizes. If you relied on the table, declare the attributes on the resource and move shared [list settings](overview#filtering-and-sorting-a-list) to `list()`.
+
+If you already declare attributes, check for fields your table omitted. Use `only()` to exclude private fields and [table aggregates](../tables/overview#displaying-data-from-relationships) such as `tasks_count` that don't exist on the model. Direct calls to `find()` and `paginate()` still use [table defaults](../tables/overview#inferring-resource-attributes-and-lists).
+
 ## Choosing attributes and lists
 
 Pass a closure to `api()` to enable the API and adjust its settings. After [defining the `active` list](overview#defining-named-lists), publish it alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
@@ -50,7 +70,7 @@ fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> 
 }
 ```
 
-By default, new readable attributes appear automatically, subject to each list's selection. An attribute inferred from a column built with `from_attribute()` also applies its [view decision](attributes#restricting-access-to-an-attribute) to each record. `only()` narrows the result, sorts and exact-match filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `without_only()` to remove the API restriction.
+`only()` limits the result, search, sorts and exact-match filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `without_only()` to remove the API restriction.
 
 `only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
 
@@ -83,7 +103,9 @@ fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> 
 
 `modify_list_using()` changes a named route without publishing it. Each route starts from the resource's own list, so changing the default API list leaves named lists, tables and direct calls to `paginate()` unchanged.
 
-You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `only()` still apply. If an API route redeclares a named condition from an explicit resource list, Filament keeps the original query and form. If you remove a configured default page size, choose another with `default_pagination_page_option()`.
+The resource's access rules, explicit list restrictions and API-wide `only()` still apply. If you remove a configured default page size, choose another with `default_pagination_page_option()`.
+
+If an API route redeclares a named condition from an explicit resource list, Filament keeps the original query and form. Omit the condition from the route's `filters()` to exclude it.
 
 For caller-specific settings, `default_list()` and `modify_list_using()` accept callbacks receiving the caller and a fresh `RecordList`. Filament runs the callback when it reads that list over HTTP or describes it in OpenAPI:
 
@@ -431,7 +453,7 @@ If you lose the response, call `GET /api/staff/orders/actions/refund/results/ref
 
 Repeating the same POST returns the receipt without running the handler again. Include the original `meta.readIdentifier` if you sent one. Changing the record, input or read identifier with the same request ID returns `409`.
 
-For synchronous actions, both responses use `result_data_using()` for `meta.result`, restricted to attributes still readable through the API. `result_using()` can set the outcome, but its message and return value aren't saved.
+For synchronous actions, both responses use `result_data_using()` for `meta.result`, restricted to declared attributes still readable through the API. Without an attribute declaration, the receipt omits `meta.result`. `result_using()` can set the outcome, but its message and return value aren't saved.
 
 A stale read or invalid input rejected before the handler starts leaves a `failure` receipt. An error once the handler starts leaves the outcome `unknown`, even if the database transaction rolls back.
 
@@ -484,7 +506,7 @@ npx openapi-typescript openapi.json -o api.d.ts
 
 ### Describing an attribute
 
-Filament infers simple types from typed model columns and leaves unknown types unrestricted. Use `attribute_schema()` to supply a JSON Schema for an attribute, including one inferred from a table:
+Filament uses each attribute's type, nullability, enum values, fixed option keys and `description()` in the OpenAPI document. It leaves unknown types unrestricted. Use `attribute_schema()` to override the inferred schema:
 
 ```rust
 use filament::resources::{Api, Resource};
@@ -555,7 +577,7 @@ JSON:API reserves `type` for the resource slug and `id` for the record key as a 
 
 Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament ignores unknown field names and returns only attributes you can read. Invalid names and fieldsets for other resource types return `400`. Use `fields[projects]=` for an empty `attributes` object.
 
-Selecting fields doesn't change the available filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
+Selecting fields doesn't change search, filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
 
 ## Filtering records
 
@@ -582,6 +604,18 @@ This example assumes the `active` route exposes `name` and `status`, allows sort
 ```
 
 Pass each parameter once. Use `sort=name` for ascending order or `sort=-name` for descending order. You may sort by one attribute. Pages start at 1.
+
+### Searching and sorting by attribute
+
+Lists use the attributes marked `searchable(true)` and `sortable(true)` on the enum or [resource](overview#restricting-attributes). For example, `GET /api/staff/orders?searchTerm=London&sort=-total` searches the city and sorts by highest total first.
+
+Search, sorting and attribute filters can reveal values hidden on individual records. To prevent this, [deny access to the attribute](attributes#restricting-access-to-an-attribute) when there's no record too.
+
+Use `searchable(false)` to override a variant's setting, or `searchable(|user: &User| user.editor)` to allow only editors to search that attribute. OpenAPI lists `searchTerm` only when the caller has a searchable attribute on that list.
+
+Each word must match at least one searchable attribute. Use double quotes for a phrase, as in `searchTerm=%22New%20York%22`. `%` and `_` match literally. If you supply more than 50 terms, Filament searches for the entire trimmed string instead.
+
+Sending `searchTerm` more than once, on a record lookup or on a list without searchable attributes returns `400`. The value can't contain a null character or exceed 1,000 characters.
 
 ## Handling errors
 

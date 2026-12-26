@@ -40,6 +40,12 @@ class ListSelection
         public array $filterDrafts,
     ) {}
 
+    /** @return list<string> */
+    public function getSearchableAttributes(): array
+    {
+        return array_keys(array_filter($this->attributes, static fn (Attribute $attribute): bool => $attribute->isSearchable()));
+    }
+
     public function recordFor(Record $record, ?string $column = null): Record
     {
         if (! $this->columnInputs) {

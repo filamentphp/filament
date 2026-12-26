@@ -51,11 +51,48 @@ impl Attributes for OrderAttribute {
 
 With `laravel::Enum` in scope, use `OrderAttribute::VARIANTS` to list the fields. Each `rules()` call adds rules. [`authorize_view()` and `authorize_update()`](#restricting-access-to-an-attribute) decide who may see and change the field.
 
-Defining attributes doesn't replace `filament::resources::Attribute` in the [resource API](api).
-
 <DynamicSetting language="rust" methods="label() options()" expressions="server" />
 
 <DynamicSetting language="rust" methods="rules() sortable() searchable() description()" expressions="none" />
+
+## Using attributes on a resource
+
+Pass `OrderAttribute::VARIANTS` to [`attributes()`](overview#registering-an-attribute-enum) to register all the variants on a resource:
+
+```rust
+use filament::resources::Resource;
+use laravel::Enum;
+
+use crate::attributes::{Order, OrderAttribute};
+use crate::models::User;
+
+Resource::<_, User>::new(Order::query)
+    .attributes(OrderAttribute::VARIANTS)
+    .api(true)
+```
+
+To select individual variants or mix them with manual declarations, use `filament::resources::Attribute::from_attribute()`. You can restrict a variant with `readable()` or override its search and sorting settings:
+
+```rust
+use filament::resources::{Attribute, Resource};
+
+use crate::attributes::{Order, OrderAttribute};
+use crate::models::User;
+
+Resource::<_, User>::new(Order::query)
+    .attributes([
+        Attribute::from_attribute(OrderAttribute::Total)
+            .readable(false),
+        Attribute::from_attribute(OrderAttribute::Status)
+            .sortable(true),
+        Attribute::from_attribute(OrderAttribute::City)
+            .searchable(false),
+        Attribute::new(Order::country)
+            .searchable(true),
+    ])
+```
+
+Each `attributes()` call replaces the whole declaration. A manual `Attribute::new()` doesn't use a variant's settings or access rules, even if the names match.
 
 ## Inferring field types and options
 
@@ -189,7 +226,11 @@ The callback reads the user from `context.request()`, the record with `context.s
 
 A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
 
-A table column leaves out the value of each record the caller may not view. A table that loads its records with `records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute. The [resource API](api) applies the same decisions to attributes inferred from the resource table's columns, rejects sorting or filtering by an attribute no record allows, and leaves it out of the OpenAPI document. [Data sources](data-sources) apply them to every value they return.
+A table column leaves out the value of each record the caller may not view. A table that loads its records with `records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
+
+The [resource API](api) checks the declared variant without a record before including it in reads, search, sorts, exact-match filters or OpenAPI. It also checks each record before returning the value. A denial for one record omits that value, not the record.
+
+[Data sources](data-sources) check the view decision for each variant they return.
 
 ### Checking access yourself
 

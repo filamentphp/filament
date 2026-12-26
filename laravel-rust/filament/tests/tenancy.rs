@@ -2315,17 +2315,14 @@ async fn serves_data_requests_under_the_tenant_route_without_a_page_continuation
 
 #[laravel::test]
 async fn serves_the_resource_api_and_its_open_api_document_under_the_tenant_route() {
-    fn table(table: Table<User>) -> Table<User> {
-        table.columns([TextColumn::new(Project::sponsor_id)])
-    }
     let app = app([panel().open_api(true).resources([
         Resource::<_, User>::new(Project::query)
-            .table(table)
+            .attributes([Attribute::new(Project::sponsor_id)])
             .api(true),
         Resource::<_, User>::new(Project::query)
             .slug("catalogue")
             .scope_to_tenant(false)
-            .table(table)
+            .attributes([Attribute::new(Project::sponsor_id)])
             .api(true),
     ])]);
     let cases = app.scope(seed_projects).await.unwrap();

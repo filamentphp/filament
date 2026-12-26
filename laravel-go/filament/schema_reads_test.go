@@ -207,7 +207,7 @@ func TestTableProjectsPlainQueriesAndPreservesApplicationEagerLoads(t *testing.T
 	}
 }
 
-func TestResourceExplicitDisplayAttributesStayOutOfRecordListAndAPIReads(t *testing.T) {
+func TestResourceAPIReadsDeclaredStoredColumnsEvenWhenTheTableShowsAnAggregateInstead(t *testing.T) {
 	projects := displayProjects().Attributes([]filament.ResourceAttribute{
 		filament.NewAttribute("name"), filament.NewAttribute("organization.name"), filament.NewAttribute("tasks_count"),
 	}).Table(tables.NewTable().Columns(
@@ -226,8 +226,9 @@ func TestResourceExplicitDisplayAttributesStayOutOfRecordListAndAPIReads(t *test
 		t.Fatalf("expected only the project name from Paginate, got %v, %v", page, err)
 	}
 	reader := client.ActingAs(&panelUser{ID: 1})
-	reader.Get("/api/admin/projects").AssertOK().AssertJSONPath("data.0.attributes", map[string]any{"name": "Oak"})
-	reader.Get("/api/admin/projects/1").AssertOK().AssertJSONPath("data.attributes", map[string]any{"name": "Oak"})
+	stored := map[string]any{"name": "Oak", "tasks_count": 98765}
+	reader.Get("/api/admin/projects").AssertOK().AssertJSONPath("data.0.attributes", stored)
+	reader.Get("/api/admin/projects/1").AssertOK().AssertJSONPath("data.attributes", stored)
 	if len(queries) != 6 || strings.Contains(strings.Join(queries, " "), "display_") {
 		t.Fatalf("unexpected relationship reads: %v", queries)
 	}

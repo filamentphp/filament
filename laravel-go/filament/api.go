@@ -16,7 +16,8 @@ type API struct {
 	attributeSchemas map[string]map[string]any
 }
 
-// NewAPI enables lookup by key and the default list, if present.
+// NewAPI enables lookup by key and the default list, if present, for
+// resources with declared attributes.
 func NewAPI() *API {
 	return &API{readNarrowing: newReadNarrowing()}
 }
@@ -158,9 +159,23 @@ func (r *Resource[T]) API[V bool | *API | func(*API) *API | func(*API)](api V) *
 
 func (r *Resource[T]) resourceAPI() API {
 	api := r.api
+	if r.attributes == nil {
+		// Opted-in actions still have routes, but no stored result fields.
+		api.Record(false).DefaultList(false).Lists().Only()
+	}
 	api.defaultList = api.defaultList && r.list != nil
 
 	return api
+}
+
+func (r *Resource[T]) apiReader() ResourceReader { return r.withoutTable() }
+
+// Drop table defaults on a request-local copy, including inferred columns
+// and aggregate aliases. Keep the same scope and authorization callbacks.
+func (r Resource[T]) withoutTable() *Resource[T] {
+	r.table = nil
+
+	return &r
 }
 
 func (r *Resource[T]) hasList(name string) bool { return r.lists[name] != nil }

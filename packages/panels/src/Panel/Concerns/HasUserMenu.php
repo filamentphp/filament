@@ -105,7 +105,7 @@ trait HasUserMenu
                         return [$item->getName() => $item];
                     }
 
-                    if (in_array($key, ['profile', 'account'])) {
+                    if (in_array($key, ['profile', 'account'], true)) {
                         return ['profile' => $this->getUserProfileMenuItem($item)];
                     }
 

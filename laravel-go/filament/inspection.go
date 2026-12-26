@@ -419,7 +419,7 @@ func (p *Panel) inspectionFacts(run *inspectionRun) map[string]any {
 		"middleware":     middlewareFact(p.uiMiddleware()),
 	}
 	interfaces := map[string]any{"ui": ui}
-	if len(p.apis) > 0 || p.hasOpenAPI {
+	if p.hasAPIRoutes() {
 		interfaces["api"] = map[string]any{
 			"path":           run.routes.base,
 			"authentication": fixedFact("user"),

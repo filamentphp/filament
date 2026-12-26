@@ -4,7 +4,9 @@ title: Record attributes
 
 ## Defining attributes
 
-You can describe the fields of a model, settings struct or data object with typed string constants. Define an `Attribute()` method on the string type and list the fields in a slice:
+You can describe the fields of a model, settings struct or data object with typed string constants. These examples assume `models.Order` has `ID`, `Total`, `Status`, `Country`, `City` and `Reference` fields.
+
+Define an `Attribute()` method on the string type and list the fields in a slice:
 
 ```go
 package models
@@ -25,7 +27,9 @@ const (
 	OrderCity    OrderAttribute = "city"
 )
 
-var OrderAttributes = []OrderAttribute{OrderTotal, OrderStatus, OrderCountry, OrderCity}
+var _ filament.HasAttribute = OrderTotal
+
+var OrderAttributes = []filament.HasAttribute{OrderTotal, OrderStatus, OrderCountry, OrderCity}
 
 func (a OrderAttribute) Attribute() *filament.Attribute {
 	switch a {
@@ -53,7 +57,23 @@ func (a OrderAttribute) Attribute() *filament.Attribute {
 
 Each `Rules()` call adds rules. [`AuthorizeView()` and `AuthorizeUpdate()`](#restricting-access-to-an-attribute) decide who may see and change the field.
 
-Defining attributes doesn't replace `filament.ResourceAttribute` in the [resource API](api).
+Pass `models.OrderAttributes` to the resource's [`Attributes()`](api#enabling-the-api) to use all the cases. To mix individual cases with manual attributes or restrict a case on one resource, use `NewAttributeFromAttribute()`:
+
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+filament.NewResource[models.Order]().
+	Attributes([]filament.ResourceAttribute{
+		filament.NewAttributeFromAttribute(models.OrderTotal).
+			Readable(false),
+		filament.NewAttribute("reference"),
+	})
+```
+
+Calling `AuthorizeView()` on `NewAttributeFromAttribute()` adds a restriction for that resource. It can't grant access the case denies.
 
 <DynamicSetting language="go" methods="Label() Options()" expressions="server" />
 
@@ -202,11 +222,13 @@ var total = filament.NewAttribute("total").
 
 The callback may read the current user with `auth.User()`, the record with `ctx.Subject[Order]()` and the panel with `ctx.PanelID()`. Filament also runs it without a record, such as for a new record, sorting a list or describing the API, so `Subject()` may return nil. Outside a panel request, `PanelID()` returns `""`, and a job that checks access itself must first attach the user with `auth.WithUser()`. Any error other than a denial fails the request.
 
-**Only components built with a `…FromAttribute()` constructor apply these decisions.** A component built with a name ignores them, so also put restrictions that every interface must enforce in the resource's [authorization](overview#authorizing-resource-access) or [`Readable()`](overview#restricting-attributes) checks. Calling `Hidden(false)` or `Disabled(false)` on a component doesn't lift them.
+Components built with a `…FromAttribute()` constructor apply these decisions. A component built with a name ignores them, so also put restrictions that every interface must enforce in the resource's [authorization](overview#authorizing-resource-access) or [`Readable()`](overview#restricting-attributes) checks. Calling `Hidden(false)` or `Disabled(false)` on a component doesn't lift them.
 
 A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
 
-A table column leaves out the value of each record the caller may not view. A table that loads its records with `Records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute. The [resource API](api) applies the same decisions to attributes inferred from the resource table's columns, rejects sorting or filtering by an attribute no record allows, and leaves it out of the OpenAPI document. [Data sources](data-sources) apply them to every value they return.
+A table column leaves out the value of each record the caller may not view. A table that loads its records with `Records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute.
+
+The [resource API](api) checks each declared case without a record before offering search, sorting and filtering or describing it in OpenAPI. It checks the decision again for each record before returning its value. [Data sources](data-sources) also check the cases they return for each record.
 
 ### Checking access yourself
 

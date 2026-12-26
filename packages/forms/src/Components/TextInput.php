@@ -360,7 +360,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
             && (! ($this->isRequired() && (! $this->isDisabled()) && (! $this->isReadOnly()) && (
                 $this->isPasswordRevealable()
                 || filled($this->getMask())
-                || (! in_array(strtolower($this->getType()), ['hidden', 'range', 'color', 'button', 'submit', 'reset', 'image']))
+                || (! in_array(strtolower($this->getType()), ['hidden', 'range', 'color', 'button', 'submit', 'reset', 'image'], true))
             )));
     }
 

@@ -16,6 +16,7 @@
         "resources.projects.reads.list.ui.pages": ["overview"],
         "resources.projects.reads.list.ui.embedded": { "route": "GET /staff/_schemas/resources/projects", "when": { "state": "none" } },
         "resources.projects.reads.list.api.route": "GET /api/staff/projects",
+        "resources.projects.reads.list.api.attributes.budget.readable.state": "dynamic",
         "resources.projects.reads.lists.active.ui": null,
         "resources.projects.reads.lists.active.api.route": "GET /api/staff/projects/lists/active",
         "resources.projects.reads.lists.active.api.attributes": {

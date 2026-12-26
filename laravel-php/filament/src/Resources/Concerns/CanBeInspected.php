@@ -5,6 +5,7 @@ namespace Filament\Resources\Concerns;
 use ArrayObject;
 use Closure;
 use Filament\History;
+use Filament\Http\JsonApi;
 use Filament\Inspection;
 use Filament\Panel;
 use Filament\Realtime;
@@ -114,7 +115,7 @@ trait CanBeInspected
                     'route' => $routes[$read],
                     'attributes' => $this->attributes instanceof Closure
                         ? Inspection::unknown('attributes() lists the attributes in a callback.')
-                        : new ArrayObject($this->inspectAttributes($inspection, $this->inspectedAttributeNames($model, $api, $read, $list))),
+                        : new ArrayObject($this->withoutTableDefaults(fn (): array => $this->inspectAttributes($inspection, $this->inspectedAttributeNames($model, $api, $read, $list)))),
                     ...((($read !== 'record') && $api->hasListModifier($list)) ? ['modifyList' => $inspection->dynamic('API list callback')] : []),
                 ];
             }
@@ -191,7 +192,7 @@ trait CanBeInspected
         $this->readingTable = $this->getTableDefinition();
 
         try {
-            $names = array_keys($this->readableDataAttributes($model, $this->dataSourceAttributes($only)));
+            $names = array_keys($this->dataSourceAttributes($model, $only));
 
             // A data source ignores the selection a list infers from the table.
             if (($read !== 'record') && ($definition = $this->resolveList($list))->hasExplicitOnly()) {
@@ -209,7 +210,7 @@ trait CanBeInspected
         $declared = $this->inspectAttributes($inspection, array_values($names));
         $facts = [];
 
-        // An attribute case the resource doesn't declare has no `readable()` setting.
+        // A relationship added by `only()` has no `readable()` setting.
         foreach ($names as $name) {
             $facts[$name] = $declared[$name] ?? ['readable' => Inspection::none()];
         }
@@ -285,22 +286,19 @@ trait CanBeInspected
     private function inspectedAttributeNames(Model $model, Api $api, string $read, ?string $list): array
     {
         $this->isInspecting = true;
-        $previous = $this->readingTable;
-        $this->readingTable = $this->getTableDefinition();
 
         try {
             // Attribute access decisions run the caller's callbacks, so inspection lists attributes before them.
-            if ($read === 'record') {
-                return array_keys($this->getReadableAttributes($model, $api->getRecordOnly()));
+            $only = $read === 'record' ? $api->getRecordOnly() : $this->resolveList($list)->getSourceOnly();
+            $names = array_keys($this->getReadableAttributes($model, $only));
+
+            if (($read !== 'record') && ($api->getOnly() !== null)) {
+                $names = array_intersect($names, $api->getOnly());
             }
 
-            $names = array_keys($this->getReadableAttributes($model, $this->resolveList($list)->getSourceOnly()));
-            $only = $api->getOnly();
-
-            return ($only === null) ? $names : array_values(array_intersect($names, $only));
+            return array_values(array_filter($names, JsonApi::isAttribute(...)));
         } finally {
             $this->isInspecting = false;
-            $this->readingTable = $previous;
         }
     }
 

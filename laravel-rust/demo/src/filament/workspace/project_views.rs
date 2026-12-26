@@ -7,6 +7,7 @@ use filament::resources::{DataSource, DataSourceOptions, Record, RecordList};
 use filament::schemas::CustomComponent;
 use filament::tables::Direction;
 use filament::{Attribute, Attributes, Context, Page};
+use laravel::Enum;
 use serde_json::json;
 
 use crate::models::{Organization, Project};
@@ -74,7 +75,7 @@ pub fn page() -> Page {
 /// The standalone `countries` source the launch country picker reads.
 pub fn countries() -> DataSource {
     DataSource::new("countries")
-        .attribute_cases::<CountryAttribute>()
+        .attributes(CountryAttribute::VARIANTS)
         .record_title_attribute("name")
         .list(
             RecordList::new()

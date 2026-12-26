@@ -131,6 +131,6 @@ The resource, list and tenant restrictions still apply. Never rely on an optiona
 
 When you [supply your own records](overview#supplying-your-own-records), apply the validated `options.filters` in `records()` yourself. For example, `{"featured": true, "cost": {"from": 0, "until": 60}}` enables the condition and sets both bounds.
 
-Pass the same values to `paginate()` with `.filter("featured", true).filter("cost", serde_json::json!({"from": 0, "until": 60}))`. On a resource's API, use `?filter[featured]=true&filter[cost][from]=0&filter[cost][until]=60`. Table defaults don't apply to either interface.
+Pass the same values to `paginate()` with `.filter("featured", true).filter("cost", serde_json::json!({"from": 0, "until": 60}))`. To expose these filters through the [resource API](../resources/api#filtering-records), register them on the list and use `?filter[featured]=true&filter[cost][from]=0&filter[cost][until]=60`. Table defaults don't apply to either interface.
 
 For a multiple select, repeat the field name with `[]`, as in `?filter[matching][status][]=open&filter[matching][status][]=closed`.

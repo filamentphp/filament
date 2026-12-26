@@ -124,11 +124,15 @@ trait HasResourceApi
             $names[$name] = true;
         }
 
-        if ($api->hasDefaultList() && ($resource->getList() === null)) {
+        if (! $resource->hasDeclaredAttributes()) {
+            $api->record(false)->defaultList(false)->lists([])->only([]);
+        } elseif ($api->hasDefaultList() && ($resource->withoutTableDefaults($resource->getList(...)) === null)) {
             $api->defaultList(false);
         }
 
-        $this->resourceApis[$slug] = $api;
+        if (($api->getRoutes() !== []) || isset($this->apiActions[$slug])) {
+            $this->resourceApis[$slug] = $api;
+        }
     }
 
     /** @param array<string, bool> $slugs */

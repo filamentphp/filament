@@ -906,12 +906,15 @@ impl<'a, A: Sync, M: Model + Serialize> Attempt<'a, A, M> {
             let key = M::META.key.get(&record).clone();
             data = serde_json::from_str(&saved)?;
             if !data.is_empty() {
-                let visible = self
+                let mut lookup = self
                     .resource
                     .find(self.user, key)
                     .use_write_connection()
-                    .only(data.keys().map(String::as_str))
-                    .await?;
+                    .only(data.keys().map(String::as_str));
+                if self.api {
+                    lookup = lookup.for_api();
+                }
+                let visible = lookup.await?;
                 data.retain(|name, _| {
                     visible
                         .as_ref()

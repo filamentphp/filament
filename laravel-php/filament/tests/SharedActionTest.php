@@ -21,6 +21,8 @@ use Filament\Resources\Attribute;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Modal;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Auth\GenericUser;
@@ -191,6 +193,7 @@ it('runs the same project action over HTTP and rejects stale modal submissions',
     $this->actingAs($this->editor);
     $rename = $this->projects->getActions()[0];
     $this->projects->authorizeRecordUsing(static fn (): bool => true)
+        ->attributes([])
         ->api()
         ->readIdentifierUsing(static fn (Project $record): string => $record->name)
         ->actions([
@@ -268,6 +271,27 @@ it('runs the same project action over HTTP and rejects stale modal submissions',
     expect(DB::table('projects')->value('name'))->toBe('Panel');
     expect(fn () => $button->run(42, ['name' => 'Import'], $original))->toThrow(StaleRecord::class);
     expect(fn () => $button->requiresReadIdentifier(false))->toThrow(LogicException::class, 'before registering');
+});
+
+it('exposes an action without publishing table columns in its HTTP receipt', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    $this->actingAs($this->editor);
+    $this->projects->authorizeRecordUsing(static fn (): bool => true)
+        ->table(Table::make()->columns([TextColumn::make('name')]))
+        ->api()
+        ->actions([
+            $this->projects->getActions()[0]->retryable()->api()
+                ->authorizeResultUsing(static fn (): bool => true)
+                ->resultDataUsing(static fn (Project $result): array => ['name' => $result->name]),
+        ]);
+    Panel::make('studio')->resources([$this->projects])->register();
+
+    $this->get('/api/studio/projects/42')->assertNotFound();
+    $this->postJson('/api/studio/projects/42/actions/rename', [
+        'meta' => ['input' => ['name' => 'Spring'], 'requestId' => 'rename-1'],
+    ], ['Content-Type' => JsonApi::MEDIA_TYPE, 'Accept' => JsonApi::MEDIA_TYPE])->assertOk()->assertExactJson(['meta' => ['outcome' => 'success']]);
+    $this->get('/api/studio/projects/actions/rename/results/rename-1')->assertOk()->assertJsonMissingPath('meta.result');
+    expect($this->projects->getAction('rename')->result('rename-1')->data)->toBe(['name' => 'Spring']);
 });
 
 it('checks an HTTP receipt against current access without repeating a stale write', function (): void {

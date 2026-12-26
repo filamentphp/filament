@@ -179,7 +179,7 @@ The resource, list and tenant restrictions still apply. Never rely on an optiona
 
 ## Filtering other data sources
 
-Pass the same filters to `Paginate()` using `ListOptions` or to the [resource API](../resources/api#reading-a-list). Neither applies table defaults:
+Declare filters on the [resource list](../resources/overview#filtering-and-sorting-a-list) to share them with the [resource API](../resources/api#reading-a-list). Pass filter values to `Paginate()` using `ListOptions`. Neither read applies a table filter's default value:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
