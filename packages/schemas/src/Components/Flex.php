@@ -14,7 +14,6 @@ use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\VerticalAlignment;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Illuminate\Contracts\Support\Htmlable;
-use Illuminate\Support\Js;
 
 class Flex extends Component implements HasEmbeddedView
 {
@@ -71,43 +70,15 @@ class Flex extends Component implements HasEmbeddedView
         ob_start(); ?>
 
         <div <?= $attributes->toHtml() ?>>
-            <?php foreach ($this->getChildSchema()->getComponents() as $schemaComponent) { ?>
+            <?php foreach ($this->getChildSchema()->getComponents(withHidden: true) as $schemaComponent) { ?>
                 <?php if (($schemaComponent instanceof Action) || ($schemaComponent instanceof ActionGroup)) { ?>
-                    <div>
-                        <?= $schemaComponent->toHtml() ?>
-                    </div>
+                    <?php if ($schemaComponent->isVisible()) { ?>
+                        <div>
+                            <?= $schemaComponent->toHtml() ?>
+                        </div>
+                    <?php } ?>
                 <?php } else { ?>
-                    <?php
-                        $hiddenJs = $schemaComponent->getHiddenJs();
-                    $visibleJs = $schemaComponent->getVisibleJs();
-                    $schemaComponentStatePath = $schemaComponent->getStatePath();
-
-                    $visibilityJs = match ([filled($hiddenJs), filled($visibleJs)]) {
-                        [true, true] => "(! ({$hiddenJs})) && ({$visibleJs})",
-                        [true, false] => "! ({$hiddenJs})",
-                        [false, true] => $visibleJs,
-                        default => null,
-                    };
-                    ?>
-                    <div
-                        wire:key="<?= e($schemaComponent->getLivewireKey()) ?>"
-                        x-data="filamentSchemaComponent(<?= Js::from($schemaComponent->getAlpineScopeConfiguration()) ?>)"
-                        <?php if ($afterStateUpdatedJs = $schemaComponent->getAfterStateUpdatedJs()) { ?>
-                            x-init="<?= implode(';', array_map(
-                                fn (string $js): string => '$wire; $wire.watch(' . Js::from($schemaComponentStatePath) . ', ($state, $old) => isStateChanged($state, $old) && eval(' . Js::from($js) . '))',
-                                $afterStateUpdatedJs,
-                            )) ?>"
-                        <?php } ?>
-                        <?php if (filled($visibilityJs)) { ?>
-                            x-bind:class="{ 'fi-hidden': ! (<?= $visibilityJs ?>) }"
-                            x-cloak
-                        <?php } ?>
-                        <?php if ($schemaComponent->canGrow()) { ?>
-                            class="fi-growable"
-                        <?php } ?>
-                    >
-                        <?= $schemaComponent->toHtml() ?>
-                    </div>
+                    <?= $schemaComponent->toSchemaHtml() ?>
                 <?php } ?>
             <?php } ?>
         </div>

@@ -6,6 +6,7 @@ use Filament\Tests\Rector\Rules\ScopePestTestHelpersRector;
 use Rector\Caching\ValueObject\Storage\MemoryCacheStorage;
 use Rector\CodingStyle\Rector\Assign\SplitDoubleAssignRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
+use Rector\CodingStyle\Rector\String_\UseClassKeywordForClassNameResolutionRector;
 use Rector\Config\RectorConfig;
 use Rector\DeadCode\Rector\Assign\RemoveUnusedVariableAssignRector;
 use Rector\DeadCode\Rector\Class_\RemoveParentDelegatingClassMethodRector;
@@ -53,10 +54,12 @@ return RectorConfig::configure()
         typeDeclarationDocblocks: true,
         privatization: true,
         rectorPreset: true,
+        phpunitCodeQuality: true,
     )
     ->withRules([
         ScopePestTestHelpersRector::class,
         MovePestTestClassesToEndRector::class,
+        UseClassKeywordForClassNameResolutionRector::class,
         SplitDoubleAssignRector::class,
         SimplifyQuoteEscapeRector::class,
     ])
@@ -71,10 +74,10 @@ return RectorConfig::configure()
         RemoveExtraParametersRector::class,
         // Applied only to a part of the code, see #21363.
         ClosureToArrowFunctionRector::class,
-        // Class names in upgrade rules are kept as strings, as old ones no longer exist;
+        // Class names in the upgrade config are kept as strings, as old ones no longer exist;
         // the generator test names a class to be generated.
         StringClassNameToClassConstantRector::class => [
-            __DIR__ . '/packages/upgrade',
+            __DIR__ . '/packages/upgrade/src/rector.php',
             __DIR__ . '/tests/src/Rector',
             __DIR__ . '/tests/src/Panels/Commands/PanelProviderClassGeneratorTest.php',
         ],
@@ -82,8 +85,10 @@ return RectorConfig::configure()
         ClassPropertyAssignToConstructorPromotionRector::class => [
             __DIR__ . '/packages/forms/src/Components/RichEditor/MentionProvider.php',
         ],
-        // Getters in render methods mirror the other affix components.
-        RemoveUnusedVariableAssignRector::class,
+        // Mirrors compiled Blade, which restores `$loop` after a loop ends.
+        RemoveUnusedVariableAssignRector::class => [
+            __DIR__ . '/packages/tables/src/Table/Concerns/HasRecords.php',
+        ],
         // Preserve compatibility checks for supported Laravel versions and projects being upgraded.
         UnwrapFutureCompatibleIfPhpVersionRector::class,
         // Reference-captured values can change after a closure is created.

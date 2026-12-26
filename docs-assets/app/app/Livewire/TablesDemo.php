@@ -2595,7 +2595,7 @@ class TablesDemo extends Component implements HasActions, HasSchemas, HasTable
                     }),
                 TextColumn::make('author.name'),
             ])
-            ->recordClasses(fn (Post $record) => match ($record->status) {
+            ->recordClasses(fn (Post $record): ?string => match ($record->status) {
                 'draft' => '!bg-danger-50 dark:!bg-danger-400/10',
                 'reviewing' => '!bg-warning-50 dark:!bg-warning-400/10',
                 'published' => '!bg-success-50 dark:!bg-success-400/10',

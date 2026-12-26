@@ -1088,6 +1088,31 @@ it('can render and collapse a `contained(false)` section in the browser', functi
         ->assertNoAccessibilityIssues();
 });
 
+it('can collapse a section by clicking between `afterHeader()` actions', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/section-browser-test?after-header=1');
+
+    $page->assertVisible('#form\.shipping_address')
+        ->assertNoAccessibilityIssues()
+        ->click('a[href="#edit"]')
+        ->assertFragmentIs('edit')
+        ->assertVisible('#form\.shipping_address');
+
+    // Bypass Playwright's actionability checks to click the disabled button and the gap between actions.
+    $shippingActions = $page->page()->getByTestId('shipping-actions');
+    $shippingActions->locator('[aria-disabled="true"]')->click(['force' => true]);
+
+    $page->assertVisible('#form\.shipping_address');
+
+    $shippingActions->click(['force' => true]);
+
+    $page->assertMissing('#form\.shipping_address')
+        ->assertNoSmoke();
+
+    $page->inDarkMode()->assertNoAccessibilityIssues();
+});
+
 class SectionWithHeaderActions extends Component implements HasActions, HasSchemas
 {
     use InteractsWithActions;

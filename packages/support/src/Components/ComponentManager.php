@@ -169,7 +169,7 @@ class ComponentManager implements ScopedComponentManager
         $values = [];
 
         foreach ($this->methodCache[$component::class] as $method) {
-            $values[$method] = $component->$method(...);
+            $values[$method] = $component->{$method}(...);
         }
 
         return $values;

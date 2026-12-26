@@ -3435,7 +3435,7 @@ describe('`getUploadedFile()` branches', function (): void {
     it('returns `null` when the file does not exist and `$shouldFetchFileInformation` is true', function () use ($makeField): void {
         Storage::fake('local');
 
-        $field = $makeField(static fn (FileUpload $field) => $field);
+        $field = $makeField(static fn (FileUpload $field): FileUpload => $field);
 
         expect($field->getUploadedFile('uploads/missing.jpg', null))->toBeNull();
     });
@@ -3443,7 +3443,7 @@ describe('`getUploadedFile()` branches', function (): void {
     it('returns `null` when the disk cannot resolve the path and `$shouldFetchFileInformation` is true', function () use ($makeField): void {
         Storage::fake('local');
 
-        $field = $makeField(static fn (FileUpload $field) => $field);
+        $field = $makeField(static fn (FileUpload $field): FileUpload => $field);
 
         expect($field->getUploadedFile('../../outside-the-disk.jpg', null))->toBeNull();
     });
@@ -3466,7 +3466,7 @@ describe('`getUploadedFile()` branches', function (): void {
         Storage::fake('local');
         Storage::disk('local')->put('uploads/abc.jpg', 'data');
 
-        $field = $makeField(static fn (FileUpload $field) => $field);
+        $field = $makeField(static fn (FileUpload $field): FileUpload => $field);
 
         $result = $field->getUploadedFile('uploads/abc.jpg', 'single-name.jpg');
 

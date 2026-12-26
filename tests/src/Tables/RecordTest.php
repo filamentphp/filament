@@ -1020,8 +1020,8 @@ describe('configured pivot identity', function (): void {
         $department = Department::factory()->create();
         $ticket->departments()->attach($department, ['quantity' => 7, 'price' => 70]);
         $events = new ArrayObject;
-        DepartmentTicket::updating(static fn () => $events[] = 'updating');
-        DepartmentTicket::deleting(static fn () => $events[] = 'deleting');
+        DepartmentTicket::updating(static fn (): string => $events[] = 'updating');
+        DepartmentTicket::deleting(static fn (): string => $events[] = 'deleting');
         $relationship = $ticket->belongsToMany(Department::class)->using(DepartmentTicket::class)->withPivot(['quantity', 'price'])->wherePivot('quantity', 7);
 
         Table::configureUsing(

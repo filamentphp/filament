@@ -76,16 +76,26 @@ trait CanSummarizeRecords
     #[Unexposed]
     public function getAllTableSummaryQuery(): ?Builder
     {
-        return $this->getFilteredTableQuery();
+        return $this->selectPivotDataInTableSummaryQuery($this->getFilteredTableQuery());
     }
 
     #[Unexposed]
     public function getPageTableSummaryQuery(): ?Builder
     {
-        return $this->getFilteredSortedTableQuery()?->forPage(
+        return $this->selectPivotDataInTableSummaryQuery($this->getFilteredSortedTableQuery())?->forPage(
             page: $this->getTableRecords()->currentPage(),
             perPage: $this->getTableRecords()->perPage(),
         );
+    }
+
+    protected function selectPivotDataInTableSummaryQuery(?Builder $query): ?Builder
+    {
+        // With `allowDuplicates()`, the table query does not select the pivot columns until its records are loaded.
+        if (($query instanceof Builder) && $this->getTable()->hasPivotRecordKeys()) {
+            $this->getTable()->selectPivotDataInQuery($query);
+        }
+
+        return $query;
     }
 
     /**
@@ -169,6 +179,21 @@ trait CanSummarizeRecords
         $groupingRelationshipName = $grouping?->getRelationshipName();
         $groupingKeyColumn = null;
 
+        // The pivot table's wildcard was removed above, so its columns are only available by their aliases. On a
+        // record, a column of the related table takes precedence over a pivot column with the same name.
+        if (
+            $hasPivotColumns &&
+            $grouping &&
+            blank($groupingRelationshipName) &&
+            (! $grouping->hasGroupQueryUsingCallback()) &&
+            collect($query->getQuery()->getColumns())->contains(
+                static fn (string $column): bool => str($column)->endsWith(" as pivot_{$grouping->getColumn()}"),
+            ) &&
+            (! $query->getModel()->getConnection()->getSchemaBuilder()->hasColumn($query->getModel()->getTable(), $grouping->getColumn()))
+        ) {
+            $groupingKeyColumn = "pivot_{$grouping->getColumn()}";
+        }
+
         // The group key is selected with the same relationship sub-query that the groups are ordered by,
         // since a join would not apply the relationship's constraints or the related model's global scopes.
         if (filled($groupingRelationshipName) && (! $grouping->hasGroupQueryUsingCallback())) {
@@ -243,6 +268,11 @@ trait CanSummarizeRecords
             ->mapWithKeys(function (stdClass $state, $key) use ($groupSelectAlias): array {
                 if ($groupSelectAlias !== null) {
                     $key = $state->{$groupSelectAlias};
+
+                    // PHP truncates a float array key to an integer, which can be the key of another group.
+                    if (is_float($key)) {
+                        $key = strval($key);
+                    }
 
                     unset($state->{$groupSelectAlias});
                 }

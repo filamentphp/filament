@@ -15,6 +15,7 @@ use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\FontFamily;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
+use Filament\Support\Facades\FilamentTimezone;
 use Filament\Tables;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -330,6 +331,32 @@ describe('rendering', function (): void {
             ->assertSuccessful()
             ->assertSeeHtml('2025-06-15');
     });
+
+    it('uses the default Filament timezone when displaying only the time of a timestamp', function (string $method, string $format): void {
+        config(['app.timezone' => 'UTC']);
+        FilamentTimezone::set('America/New_York');
+
+        $component = TextColumn::make('created_at');
+
+        expect($component->{$method}($format)->formatState('2025-01-15T01:30:45+00:00'))
+            ->toBe('20:30:45');
+    })->with([
+        'PHP time format' => ['time', 'H:i:s'],
+        'ISO time format' => ['isoTime', 'HH:mm:ss'],
+    ]);
+
+    it('keeps the app timezone when date formatting replaces time formatting', function (string $timeMethod, string $timeFormat, string $dateMethod, string $dateFormat): void {
+        config(['app.timezone' => 'UTC']);
+        FilamentTimezone::set('America/New_York');
+
+        $component = TextColumn::make('created_at');
+
+        expect($component->{$timeMethod}($timeFormat)->{$dateMethod}($dateFormat)->formatState('2025-01-15T01:30:45+00:00'))
+            ->toBe('2025-01-15');
+    })->with([
+        'PHP date format' => ['time', 'H:i:s', 'date', 'Y-m-d'],
+        'ISO date format' => ['isoTime', 'HH:mm:ss', 'isoDate', 'YYYY-MM-DD'],
+    ]);
 
     it('keeps wrapper `url()` links exclusive and respects click suppression', function (string $urlType, string $rendering): void {
         $post = Post::factory()->create(['title' => 'Quarterly report']);

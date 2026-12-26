@@ -65,6 +65,7 @@ trait CanFormatState
     public function date(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
         $this->isDate = true;
+        $this->isTime = false;
 
         $this->formatStateUsing(static function (TextColumn $column, $state, ?Model $relatedRecord) use ($format, $timezone): ?string {
             if (blank($state)) {
@@ -93,6 +94,7 @@ trait CanFormatState
     public function isoDate(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
         $this->isDate = true;
+        $this->isTime = false;
 
         $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateDisplayFormat();
 
@@ -304,22 +306,22 @@ trait CanFormatState
 
     public function time(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $this->isTime = true;
-
         $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultTimeDisplayFormat();
 
         $this->date($format, $timezone);
+
+        $this->isTime = true;
 
         return $this;
     }
 
     public function isoTime(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $this->isTime = true;
-
         $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoTimeDisplayFormat();
 
         $this->isoDate($format, $timezone);
+
+        $this->isTime = true;
 
         return $this;
     }
@@ -507,7 +509,7 @@ trait CanFormatState
 
     public function getTimezone(mixed $state = null, ?Model $relatedRecord = null): string
     {
-        return $this->evaluate($this->timezone, $this->getStateEvaluationParameters($state, $relatedRecord, hasState: func_num_args() > 0)) ?? ($this->isDateTime() ? FilamentTimezone::get() : config('app.timezone'));
+        return $this->evaluate($this->timezone, $this->getStateEvaluationParameters($state, $relatedRecord, hasState: func_num_args() > 0)) ?? (($this->isDateTime() || $this->isTime()) ? FilamentTimezone::get() : config('app.timezone'));
     }
 
     public function isHtml(mixed $state = null, ?Model $relatedRecord = null): bool

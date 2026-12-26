@@ -14,6 +14,41 @@
     }
 }
 
+.fi-sc-section > .fi-section {
+    &
+        > .fi-section-header
+        > .fi-section-header-content-has-heading:has(
+            > .fi-section-header-after-ctn
+                > .fi-sc-has-alignment:not(.fi-sc-section-default-after-header)
+        ) {
+        & > .fi-section-header-text-ctn {
+            @apply grow-0;
+        }
+
+        & > .fi-section-header-after-ctn {
+            @apply grow;
+        }
+    }
+
+    /* Let clicks in the gaps of a grown container reach the header. Action wrappers get a box so clicks on disabled or busy actions, which ignore pointer events, land on them instead of toggling the section. */
+    &.fi-collapsible
+        > .fi-section-header
+        > .fi-section-header-content-has-heading
+        > .fi-section-header-after-ctn:has(
+            > .fi-sc-has-alignment:not(.fi-sc-section-default-after-header)
+        ) {
+        @apply pointer-events-none;
+
+        & > .fi-sc > * {
+            @apply pointer-events-auto;
+        }
+
+        & > .fi-sc > .fi-sc-action:not(.fi-hidden) {
+            @apply flex;
+        }
+    }
+}
+
 .fi-section
     > .fi-section-header
     > .fi-section-header-content

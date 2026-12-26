@@ -142,7 +142,7 @@ describe('`Average` summarizer', function (): void {
             $query->{$method}($connection->query()->from('other_amounts'));
         }
 
-        expect(fn () => Average::make()->summarize($query, 'amount'))
+        expect(fn (): int | float | null => Average::make()->summarize($query, 'amount'))
             ->toThrow(LogicException::class, 'SQL Server average summaries do not support combining distinct()');
     })->with(['union', 'unionAll', 'having'])->with([[true], [['amount']]]);
 });
@@ -348,19 +348,22 @@ describe('`Range` summarizer', function (): void {
             ->toBe(['Jan 2, 2024 12:30:00', 'Jan 2, 2024 12:45:00']);
     })->with(['timezone', 'dateTime'])->with([false, true]);
 
-    it('formats `minimalDateTimeDifference()` in the Filament timezone', function (bool $usesClosure): void {
+    it('formats `minimalDateTimeDifference()` in the Filament timezone', function (string $method, bool $usesClosure): void {
         FilamentTimezone::set('Pacific/Auckland');
 
         $range = Range::make()->minimalDateTimeDifference(timezone: $usesClosure ? static fn (): ?string => null : null);
 
         TextColumn::make('published_at')
-            ->dateTime()
+            ->{$method}()
             ->table(livewire(PostsTable::class)->instance()->getTable())
             ->summarize($range);
 
         expect($range->formatState(['2024-01-01 10:00:00', '2024-01-01 12:00:00']))
             ->toBe(['Jan 1, 2024', 'Jan 2, 2024']);
-    })->with([false, true]);
+    })->with([
+        '`dateTime()`' => ['dateTime'],
+        '`time()`' => ['time'],
+    ])->with([false, true]);
 
     it('does not apply the Filament timezone to date-only ranges', function (): void {
         FilamentTimezone::set('America/New_York');

@@ -237,6 +237,7 @@ class Schema extends ViewComponent implements HasEmbeddedView
             ->class([
                 'fi-sc',
                 'fi-inline' => $isInline,
+                'fi-sc-has-alignment' => $isInline && filled($alignment),
                 ($alignment instanceof Alignment) ? "fi-align-{$alignment->value}" : $alignment,
                 'fi-sc-has-gap' => $this->hasGap(),
                 'fi-sc-dense' => $this->isDense(),

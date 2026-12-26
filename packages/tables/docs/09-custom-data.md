@@ -377,7 +377,9 @@ public function table(Table $table): Table
 
 ### Bulk actions
 
-For actions that interact with a single record, the record is always present on the current table page, so the `records()` method can be used to fetch the data. However for bulk actions, records can be selected across pagination pages. If you would like to use a bulk action that selects records across pages, you need to give Filament a way to fetch records across pages, otherwise it will only return the records from the current page. The `resolveSelectedRecordsUsing()` method should accept a function which has a `$keys` parameter, and returns a `Collection` of record data:
+When you use `records()`, "Select all" selects only the records on the current page. Users can still select individual records on multiple pages.
+
+By default, Filament can only load selected records from the current page. To include records selected on other pages in a bulk action, use `resolveSelectedRecordsUsing()`. The function receives the selected record keys in `$keys` and should return a `Collection` of the corresponding records.
 
 > [!WARNING]
 > Treat `$keys` as client-controlled. The resolver must only return records the current user may access, with the same tenant and ownership restrictions as `records()`. Authorize the intended operation on each returned record before processing it; selection is not authorization.
@@ -412,70 +414,6 @@ public function table(Table $table): Table
                     'is_featured' => true,
                 ],
             ], $keys));
-        })
-        ->columns([
-            // ...
-        ])
-        ->toolbarActions([
-            BulkAction::make('feature')
-                ->requiresConfirmation()
-                ->action(function (Collection $records): void {
-                    // Do something with the collection of `$records` data
-                }),
-        ]);
-}
-```
-
-However, if your user uses the "Select All" button to select all records across pagination pages, Filament will internally switch to tracking *deselected* records instead of selected records. This is an efficient mechanism in significantly large datasets. You can inject two additional parameters into the `resolveSelectedRecordsUsing()` method to handle this case: `$isTrackingDeselectedKeys` and `$deselectedKeys`.
-
-`$isTrackingDeselectedKeys` is a boolean that indicates whether the user is tracking deselected keys. If it's `true`, `$deselectedKeys` will contain the keys of the records that are currently deselected. You can use this information to filter out the deselected records from the collection returned by the `resolveSelectedRecordsUsing()` method:
-
-```php
-use Filament\Actions\BulkAction;
-use Filament\Tables\Table;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Collection;
-
-public function table(Table $table): Table
-{
-    return $table
-        ->records(function (): array {
-            // ...
-        })
-        ->resolveSelectedRecordsUsing(function (
-            array $keys,
-            bool $isTrackingDeselectedKeys,
-            array $deselectedKeys
-        ): Collection {
-            $records = [
-                1 => [
-                    'title' => 'First item',
-                    'slug' => 'first-item',
-                    'is_featured' => true,
-                ],
-                2 => [
-                    'title' => 'Second item',
-                    'slug' => 'second-item',
-                    'is_featured' => false,
-                ],
-                3 => [
-                    'title' => 'Third item',
-                    'slug' => 'third-item',
-                    'is_featured' => true,
-                ],
-            ];
-            
-            if ($isTrackingDeselectedKeys) {
-                return collect(Arr::except(
-                    $records,
-                    $deselectedKeys,
-                ));
-            }
-            
-            return collect(Arr::only(
-                $records,
-                $keys,
-            ));
         })
         ->columns([
             // ...

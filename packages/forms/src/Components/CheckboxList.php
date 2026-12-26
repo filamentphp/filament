@@ -200,7 +200,7 @@ class CheckboxList extends Field implements Contracts\CanDisableOptions, Contrac
         $this->modifyRelationshipQueryUsing = $modifyQueryUsing;
 
         $this->options(static function (CheckboxList $component) use ($modifyQueryUsing): array {
-            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn () => $component->getRelationship());
+            $relationship = app(RelationshipJoiner::class)->getRelationshipWithoutConstraints(fn (): ?BelongsToMany => $component->getRelationship());
 
             if ($component->hasOptionLabelFromRecordUsingCallback() || $component->hasOptionDescriptionFromRecordUsingCallback()) {
                 $relationshipQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
