@@ -204,7 +204,7 @@ describe('`Count` summarizer', function (): void {
 
         $column = IconColumn::make('rating')
             ->table(livewire(PostsTable::class)->instance()->getTable())
-            ->icon(static fn () => $icon);
+            ->icon(static fn (): string | bool | null => $icon);
         $count = Count::make()
             ->icons()
             ->column($column)
