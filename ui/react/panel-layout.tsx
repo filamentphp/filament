@@ -6,9 +6,9 @@ import type { Page, Panel } from '../core/contract'
 import { ButtonScopeContext } from './action'
 import { DatabaseNotifications } from './database-notifications'
 import { Icon } from './icon'
+import { ItemContent, TopbarItem } from './navigation-item'
 import { Schema } from './schema'
 import {
-    focusPageContent,
     MobileSidebar,
     NavigationMenuItems,
     SidebarNavigation,
@@ -39,17 +39,6 @@ export function PanelActions({
                 layout={{ alignment: 'center', gap: 'compact' }}
             />
         </ButtonScopeContext.Provider>
-    )
-}
-
-function ItemContent({ icon, label }: { icon?: string; label: string }) {
-    return (
-        <>
-            {icon && (
-                <Icon name={icon} size="sm" className="fi-topbar-item-icon" />
-            )}
-            <span className="fi-topbar-item-label">{label}</span>
-        </>
     )
 }
 
@@ -186,30 +175,10 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                 {panel.navigation.map((group) => {
                                     if (group.label === undefined) {
                                         return group.items.map((item) => (
-                                            <li
+                                            <TopbarItem
                                                 key={item.url}
-                                                className={
-                                                    item.active
-                                                        ? 'fi-topbar-item fi-active'
-                                                        : 'fi-topbar-item'
-                                                }
-                                            >
-                                                <Link
-                                                    href={item.url}
-                                                    onSuccess={focusPageContent}
-                                                    className="fi-topbar-item-btn"
-                                                    aria-current={
-                                                        item.active
-                                                            ? 'page'
-                                                            : undefined
-                                                    }
-                                                >
-                                                    <ItemContent
-                                                        icon={item.icon}
-                                                        label={item.label}
-                                                    />
-                                                </Link>
-                                            </li>
+                                                item={item}
+                                            />
                                         ))
                                     }
 

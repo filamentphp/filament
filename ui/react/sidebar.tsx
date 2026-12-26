@@ -17,13 +17,13 @@ import {
     MenuContent,
     MenuGroup,
     MenuGroupLabel,
-    MenuItem,
     MenuTrigger,
 } from '@ui-sdk/react/menu'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { NavigationGroup, NavigationItem, Panel } from '../core/contract'
 import { Icon } from './icon'
+import { focusPageContent, NavigationMenuItem } from './navigation-item'
 import { Avatar } from './panel-menu'
 import { withTooltip } from './tooltip'
 
@@ -56,44 +56,9 @@ export function useSidebarPreference(panel: string, group?: string) {
     return [choice, remember] as const
 }
 
-// Inertia replaces the drawer and its trigger on a visit. Leave any destination autofocus alone.
-export function focusPageContent() {
-    requestAnimationFrame(() => {
-        if (document.activeElement === document.body) {
-            document
-                .getElementById('fi-main-content')
-                ?.focus({ preventScroll: true })
-        }
-    })
-}
-
 export function NavigationMenuItems({ items }: { items: NavigationItem[] }) {
     return items.map((item) => (
-        <MenuItem
-            key={item.url}
-            className={
-                item.active
-                    ? 'fi-dropdown-list-item fi-active'
-                    : 'fi-dropdown-list-item'
-            }
-            label={item.label}
-            render={
-                <Link
-                    href={item.url}
-                    onSuccess={focusPageContent}
-                    aria-current={item.active ? 'page' : undefined}
-                />
-            }
-        >
-            {item.icon && (
-                <Icon
-                    name={item.icon}
-                    size="md"
-                    className="fi-dropdown-list-item-icon"
-                />
-            )}
-            <span className="fi-dropdown-list-item-label">{item.label}</span>
-        </MenuItem>
+        <NavigationMenuItem key={item.url} item={item} />
     ))
 }
 
