@@ -82,7 +82,7 @@ function style(text: string): CSSProperties {
 
 /**
  * Merges a field's `extraInputAttributes` under the props of its input
- * element: the element's own props win, except classes and description IDs, which join.
+ * element: the element's own props win, except classes, styles and description IDs, which join.
  */
 export function withInputAttributes<Props extends object>(
     attributes: FieldProps['extraInputAttributes'],
@@ -130,10 +130,18 @@ export function withAttributes<Props extends object>(
         .filter((name) => typeof name === 'string' && name !== '')
         .join(' ')
 
+    const ownStyle = (props as { style?: CSSProperties }).style
+    const extraStyle = extra.style as CSSProperties | undefined
+    const joinedStyle =
+        extraStyle && ownStyle
+            ? { ...extraStyle, ...ownStyle }
+            : (ownStyle ?? extraStyle)
+
     const attributesWithProps = {
         ...extra,
         ...props,
         ...(className ? { className } : {}),
+        ...(joinedStyle ? { style: joinedStyle } : {}),
     }
     if (typeof extra['aria-describedby'] === 'string') {
         const ids = [

@@ -25,6 +25,7 @@ function suppliedAtRuntime(file, name) {
     )
         return true
     if (name === '--line-clamp') return file === 'entry.css'
+    if (name === '--fi-textarea-rows') return file === 'textarea.css'
     return /^--(anchor-width|available-height|available-width|transform-origin)$/.test(
         name,
     )

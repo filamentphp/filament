@@ -4,7 +4,7 @@ title: Textarea
 
 ## Introduction
 
-A textarea lets you enter multiple lines of text. It submits `null` when empty:
+A textarea lets you enter multiple lines of text. It submits `null` when empty, so decode optional text into a pointer:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
