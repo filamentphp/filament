@@ -222,6 +222,43 @@ describe('integration', function (): void {
         expect($liveRecord->getRelationValue('tags'))->toBeEmpty();
     });
 
+    it('does not attach tags of other types with the same name as an attached tag', function (): void {
+        $record = Article::factory()->create();
+        $attachedTag = Tag::findOrCreate('Apple', 'fruit');
+        $record->attachTag($attachedTag);
+        Tag::findOrCreate('Apple', 'company');
+
+        $component = livewire(SpatieTagsInputForm::class, ['record' => $record])
+            ->call('save');
+
+        expect($record->tags()->pluck('tags.id')->all())->toBe([$attachedTag->id]);
+
+        $component
+            ->fillForm(['tags' => ['Apple', 'Banana']])
+            ->call('save');
+
+        expect($record->tags()->pluck('type', 'name->en as name')->all())
+            ->toEqualCanonicalizing(['Apple' => 'fruit', 'Banana' => null]);
+    });
+
+    it('keeps attached tags that are not translated to the current locale', function (?string $type): void {
+        $record = Article::factory()->create();
+        $attachedTag = Tag::findOrCreate('Red', 'color');
+        $record->attachTag($attachedTag);
+
+        app()->setLocale('nl');
+
+        livewire(SpatieTagsInputForm::class, ['record' => $record, 'tagType' => $type])
+            ->assertFormSet(['tags' => ['Red']])
+            ->call('save');
+
+        expect($record->tags()->pluck('tags.id')->all())->toBe([$attachedTag->id])
+            ->and(Tag::query()->count())->toBe(1);
+    })->with([
+        'all types' => null,
+        'one type' => 'color',
+    ]);
+
     it('can load typed tags into form state', function (): void {
         $record = Article::factory()->create();
         $record->attachTag('Laravel', 'framework');
