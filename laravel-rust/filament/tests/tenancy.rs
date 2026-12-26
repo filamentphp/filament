@@ -2289,6 +2289,31 @@ async fn query_builder_operators_receive_the_current_tenants_projects() -> larav
 }
 
 #[laravel::test]
+async fn serves_data_requests_under_the_tenant_route_without_a_page_continuation() {
+    let app =
+        app([panel().resources([Resource::<_, User>::new(Project::query).data_source(true)])]);
+    let cases = app.scope(seed_projects).await.unwrap();
+    for visit in cases["visits"].as_array().unwrap() {
+        let (parent, _) = visit["path"].as_str().unwrap().rsplit_once('/').unwrap();
+        let response = app
+            .post(format!("{parent}/_data/projects"))
+            .acting_as(&member())
+            .json(json!({}))
+            .await;
+        response.assert_status(u16::try_from(visit["status"].as_u64().unwrap()).unwrap());
+        if visit["status"] == 200 {
+            let keys: Vec<_> = response.json()["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| json!(record["key"].as_str().unwrap().parse::<u64>().unwrap()))
+                .collect();
+            assert_eq!(Value::Array(keys), visit["projects"]);
+        }
+    }
+}
+
+#[laravel::test]
 async fn serves_the_resource_api_and_its_open_api_document_under_the_tenant_route() {
     fn table(table: Table<User>) -> Table<User> {
         table.columns([TextColumn::new(Project::sponsor_id)])

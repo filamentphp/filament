@@ -5,11 +5,11 @@ use laravel::model::create;
 use laravel::numeric::Decimal;
 use laravel::str::Str;
 
-use crate::models::{Organization, Post, Product, ProjectTemplate, User};
+use crate::models::{Organization, Post, Product, Project, ProjectBrief, ProjectTemplate, User};
 
 #[seeder(default, without_events)]
 pub async fn database() -> laravel::Result<()> {
-    admin().await?;
+    projects().await?;
 
     let user = create!(User::factory() {
         name: "Test User",
@@ -126,6 +126,65 @@ pub async fn admin() -> laravel::Result<()> {
             }),
         )
         .await?;
+    }
+
+    Ok(())
+}
+
+/// The admin's sample projects, some with briefs, that the workspace's "Browser views" page reads.
+#[seeder(without_events)]
+pub async fn projects() -> laravel::Result<()> {
+    admin().await?;
+    let user = User::query()
+        .filter(User::email.eq("admin@example.com"))
+        .first_or_fail()
+        .await?;
+    let projects = [
+        (
+            "north",
+            &[
+                ("Website redesign", Some("Refresh the marketing site")),
+                ("Mobile app", None),
+                ("Customer portal", Some("Self-service billing and support")),
+                ("Data warehouse", None),
+                ("Brand guidelines", Some("One voice across every channel")),
+                ("Partner API", None),
+            ][..],
+        ),
+        (
+            "south",
+            &[
+                ("Office move", Some("Relocate the team in March")),
+                ("Hiring plan", None),
+            ][..],
+        ),
+    ];
+    for (slug, projects) in projects {
+        let organization = Organization::query()
+            .filter(Organization::slug.eq(slug) & Organization::user_id.eq(user.id))
+            .first_or_fail()
+            .await?;
+        for &(name, summary) in projects {
+            let project = Project::first_or_create(
+                Project::organization_id.eq(organization.id) & Project::name.eq(name),
+                create!(Project {
+                    organization_id: organization.id,
+                    owner: user.id.to_string(),
+                    name
+                }),
+            )
+            .await?;
+            if let Some(summary) = summary {
+                ProjectBrief::first_or_create(
+                    ProjectBrief::project_id.eq(project.id),
+                    create!(ProjectBrief {
+                        project_id: project.id,
+                        summary
+                    }),
+                )
+                .await?;
+            }
+        }
     }
 
     Ok(())

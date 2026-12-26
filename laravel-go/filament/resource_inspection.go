@@ -108,9 +108,9 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 	}
 	slug := r.resourceSlug()
 	reads := map[string]any{
-		"record": read(recordUI, nil, run.routes.route(slug+".show"), func(ctx context.Context) (map[string]resourceField, error) {
+		"record": withData(read(recordUI, nil, run.routes.route(slug+".show"), func(ctx context.Context) (map[string]resourceField, error) {
 			return r.inspectedFields(ctx, intersectAllowed(api.only, api.recordOnly))
-		}, nil, ""),
+		}, nil, ""), r.inspectData(run, true, "")),
 	}
 	// The attributes a list read may return, without resolving the list, whose
 	// sizes, sort and filters may run callbacks. Only a fixed DefaultList list
@@ -127,7 +127,7 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 				if err != nil {
 					return nil, err
 				}
-				definition = definition.forAPI(override, r.list, r.lists[name])
+				definition = definition.narrowedBy(override, r.list, r.lists[name])
 				read.only = intersectAllowed(read.only, override.only)
 			}
 
@@ -145,11 +145,11 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 		if api.defaultFixed {
 			modifier = nil
 		}
-		reads["list"] = read(placements.uiFact(placements.reads[slug][""]), r.inspectEmbedded(run), run.routes.route(slug+".index"), listAttributes(""), modifier, "DefaultList() callback")
+		reads["list"] = withData(read(placements.uiFact(placements.reads[slug][""]), r.inspectEmbedded(run), run.routes.route(slug+".index"), listAttributes(""), modifier, "DefaultList() callback"), r.inspectData(run, false, ""))
 	}
 	lists := map[string]any{}
 	for _, name := range slices.Sorted(maps.Keys(r.lists)) {
-		lists[name] = read(placements.uiFact(placements.reads[slug][name]), nil, run.routes.route(slug+".lists."+name), listAttributes(name), api.listModifiers[name], "ModifyListUsing() callback")
+		lists[name] = withData(read(placements.uiFact(placements.reads[slug][name]), nil, run.routes.route(slug+".lists."+name), listAttributes(name), api.listModifiers[name], "ModifyListUsing() callback"), r.inspectData(run, false, name))
 	}
 	if len(lists) > 0 {
 		reads["lists"] = lists
@@ -192,6 +192,16 @@ func (r *Resource[T]) inspectAttributes(run *inspectionRun, read func(context.Co
 		return unknownFact("Filament can't list the attributes: " + err.Error())
 	}
 
+	return r.declaredReadableFacts(run, func(name string) bool {
+		_, readable := fields[name]
+
+		return readable && isJSONAPIAttribute(name)
+	})
+}
+
+// declaredReadableFacts describes the readable restriction of each declared
+// attribute that keep accepts, leaving out those that are never readable.
+func (r *Resource[T]) declaredReadableFacts(run *inspectionRun, keep func(string) bool) map[string]any {
 	var definitions []ResourceAttribute
 	if r.attributes != nil {
 		definitions, _ = r.attributes(run.ctx)
@@ -210,7 +220,7 @@ func (r *Resource[T]) inspectAttributes(run *inspectionRun, read func(context.Co
 			group = readableFact(run, definition.readable, definition.readableUsing)
 		}
 		for _, attribute := range members {
-			if _, readable := fields[attribute.name]; !readable || !isJSONAPIAttribute(attribute.name) {
+			if !keep(attribute.name) {
 				continue
 			}
 			if fact := combineReadable(group, readableFact(run, attribute.readable, attribute.readableUsing)); fact != nil {

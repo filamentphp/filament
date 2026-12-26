@@ -16,9 +16,9 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use url::form_urlencoded;
 
+use super::reads::{Reads, read_builders};
 use super::{
-    AttributeName, IntoAttributeNames, InvalidSelection, Paginate, Record, RecordList, Resource,
-    request_extension, request_user,
+    AttributeName, InvalidSelection, Paginate, Record, Resource, request_extension, request_user,
 };
 use crate::actions::Exposed;
 use crate::forms::BoxFuture;
@@ -30,141 +30,32 @@ use crate::{Context, Schema};
 
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
 
-type ListModifier<A> = Arc<dyn Fn(&A, RecordList<A>) -> RecordList<A> + Send + Sync>;
-
 /// The record and list reads a resource exposes over HTTP.
 #[derive(Clone)]
 pub struct Api<A> {
-    enabled: bool,
-    record: bool,
-    record_only: Option<Vec<AttributeName>>,
-    default_list: DefaultList<A>,
-    lists: Vec<&'static str>,
-    list_modifiers: BTreeMap<&'static str, ListModifier<A>>,
-    pub(super) only: Option<Vec<AttributeName>>,
+    pub(super) reads: Reads<A>,
     attribute_schemas: BTreeMap<&'static str, (AttributeName, Value)>,
 }
+
+read_builders!(Api);
 
 impl<A> Api<A> {
     /// Enables record lookups and the default list, if present. Named lists are opt-in.
     #[must_use]
     pub fn new() -> Self {
         Self {
-            enabled: true,
-            record: true,
-            record_only: None,
-            default_list: DefaultList::Enabled(true),
-            lists: Vec::new(),
-            list_modifiers: BTreeMap::new(),
-            only: None,
+            reads: Reads::new(),
             attribute_schemas: BTreeMap::new(),
         }
     }
 
-    /// Enables or disables all routes without changing their settings.
-    #[must_use]
-    pub fn enabled(mut self, condition: bool) -> Self {
-        self.enabled = condition;
-        self
-    }
-
-    /// Enables or disables lookup by primary key.
-    #[must_use]
-    pub fn record(mut self, condition: bool) -> Self {
-        self.record = condition;
-        self
-    }
-
-    /// Further limits lookups by primary key without affecting lists.
-    #[must_use]
-    pub fn record_only<Kind>(mut self, names: impl IntoAttributeNames<'static, Kind>) -> Self {
-        self.record_only = Some(names.into_attribute_names());
-        self
-    }
-
-    /// Restores the attributes allowed by the resource and API for lookups.
-    #[must_use]
-    pub fn without_record_only(mut self) -> Self {
-        self.record_only = None;
-        self
-    }
-
     pub(super) fn record_fields<M: Model>(&self) -> laravel::Result<Option<Vec<AttributeName>>> {
-        let (Some(only), Some(record)) = (&self.only, &self.record_only) else {
-            return Ok(self.record_only.as_ref().or(self.only.as_ref()).cloned());
-        };
-        for field in only.iter().chain(record) {
-            field.resolve::<M>()?;
+        if let (Some(only), Some(record)) = (&self.reads.only, &self.reads.record_only) {
+            for field in only.iter().chain(record) {
+                field.resolve::<M>()?;
+            }
         }
-        Ok(Some(
-            only.iter()
-                .copied()
-                .filter(|field| record.iter().any(|requested| requested.name == field.name))
-                .collect(),
-        ))
-    }
-
-    /// Customizes the default list with fixed settings or a callback receiving the caller
-    /// and a fresh list. A boolean clears the override and enables or disables the route.
-    #[must_use]
-    pub fn default_list(mut self, list: impl Into<DefaultList<A>>) -> Self {
-        self.default_list = list.into();
-        self
-    }
-
-    /// Replaces the named lists available over HTTP.
-    #[must_use]
-    pub fn lists(mut self, lists: impl IntoIterator<Item = &'static str>) -> Self {
-        self.lists = lists.into_iter().collect();
-        self
-    }
-
-    /// Configures a named list each time its route is read or described, without publishing it.
-    #[must_use]
-    pub fn modify_list_using(
-        mut self,
-        name: &'static str,
-        modify: impl Fn(&A, RecordList<A>) -> RecordList<A> + Send + Sync + 'static,
-    ) -> Self {
-        self.list_modifiers.insert(name, Arc::new(modify));
-        self
-    }
-
-    /// Restores a named list's settings without changing its route.
-    #[must_use]
-    pub fn without_modify_list_using(mut self, name: &str) -> Self {
-        self.list_modifiers.remove(name);
-        self
-    }
-
-    pub(super) fn list_settings(
-        &self,
-        access: &A,
-        name: Option<&str>,
-    ) -> Option<Arc<RecordList<A>>> {
-        let modify = match name {
-            Some(name) => self.list_modifiers.get(name)?,
-            None => match &self.default_list {
-                DefaultList::Enabled(_) => return None,
-                DefaultList::Custom(list) => return Some(Arc::clone(list)),
-                DefaultList::Using(modify) => modify,
-            },
-        };
-        Some(Arc::new(modify(access, RecordList::new())))
-    }
-
-    /// Limits both lookups and lists to these readable fields or model columns.
-    #[must_use]
-    pub fn only<Kind>(mut self, names: impl IntoAttributeNames<'static, Kind>) -> Self {
-        self.only = Some(names.into_attribute_names());
-        self
-    }
-
-    /// Restores the attributes allowed by the resource and list.
-    #[must_use]
-    pub fn without_only(mut self) -> Self {
-        self.only = None;
-        self
+        Ok(self.reads.record_fields())
     }
 
     /// Describes a response attribute in `OpenAPI` without exposing or validating it.
@@ -189,31 +80,15 @@ impl<A> Api<A> {
         self
     }
 
-    /// Whether a callback adjusts the named list's route, or the default list's for `None`.
-    pub(super) fn has_list_modifier(&self, name: Option<&str>) -> bool {
-        match name {
-            Some(name) => self.list_modifiers.contains_key(name),
-            None => matches!(self.default_list, DefaultList::Using(_)),
-        }
-    }
-
-    /// The fields that a list route's fixed settings narrow its response to, if any.
-    pub(super) fn route_only(&self, name: Option<&str>) -> Option<&[AttributeName]> {
-        match (name, &self.default_list) {
-            (None, DefaultList::Custom(list)) => list.only.as_deref(),
-            _ => None,
-        }
-    }
-
     pub(super) fn routes(&self, base: &str, has_list: bool) -> Vec<(String, Endpoint)> {
         let mut routes = Vec::new();
-        if has_list && !matches!(self.default_list, DefaultList::Enabled(false)) {
+        if has_list && self.reads.has_default_list() {
             routes.push((base.to_owned(), Endpoint::List(None)));
         }
-        if self.record {
+        if self.reads.record {
             routes.push((format!("{base}/{{key}}"), Endpoint::Record));
         }
-        for &name in &self.lists {
+        for &name in &self.reads.lists {
             routes.push((format!("{base}/lists/{name}"), Endpoint::List(Some(name))));
         }
         routes
@@ -230,47 +105,10 @@ impl<A> fmt::Debug for Api<A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Api")
-            .field("enabled", &self.enabled)
-            .field("record", &self.record)
-            .field("lists", &self.lists)
+            .field("enabled", &self.reads.enabled)
+            .field("record", &self.reads.record)
+            .field("lists", &self.reads.lists)
             .finish_non_exhaustive()
-    }
-}
-
-#[derive(Clone)]
-pub enum DefaultList<A> {
-    Enabled(bool),
-    Custom(Arc<RecordList<A>>),
-    Using(ListModifier<A>),
-}
-
-impl<A: fmt::Debug> fmt::Debug for DefaultList<A> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Enabled(enabled) => formatter.debug_tuple("Enabled").field(enabled).finish(),
-            Self::Custom(list) => formatter.debug_tuple("Custom").field(list).finish(),
-            Self::Using(_) => formatter.write_str("Using(..)"),
-        }
-    }
-}
-
-impl<A> From<bool> for DefaultList<A> {
-    fn from(enabled: bool) -> Self {
-        Self::Enabled(enabled)
-    }
-}
-
-impl<A> From<RecordList<A>> for DefaultList<A> {
-    fn from(list: RecordList<A>) -> Self {
-        Self::Custom(Arc::new(list))
-    }
-}
-
-impl<A, F: Fn(&A, RecordList<A>) -> RecordList<A> + Send + Sync + 'static> From<F>
-    for DefaultList<A>
-{
-    fn from(modify: F) -> Self {
-        Self::Using(Arc::new(modify))
     }
 }
 
@@ -326,7 +164,7 @@ impl<M: Model, A> Resource<M, A> {
         self.api
             .as_ref()
             .map(|api| &api.settings)
-            .filter(|api| api.enabled)
+            .filter(|api| api.reads.enabled)
     }
 }
 
@@ -440,7 +278,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         if let Some(list) = list {
             let page = list
                 .with_context(context, false)
-                .for_api(api)
+                .narrowed_by(&api.reads)
                 .await
                 .map_err(selection_error)?
                 .map(object);
@@ -495,6 +333,7 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
     fn embedded_table<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Schema>;
     fn validate_api(&self, panel: &str);
     fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>);
+    fn data_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>);
     fn open_api_paths<'a>(
         &'a self,
         context: &'a Context,
@@ -528,7 +367,8 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
                 "invalid API action name [{name}]"
             );
         }
-        let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) else {
+        self.validate_data_source();
+        let Some(api) = self.api.as_ref().filter(|api| api.settings.reads.enabled) else {
             return;
         };
         assert!(valid_segment(panel), "invalid API panel ID [{panel}]");
@@ -543,15 +383,19 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
                 .unwrap_or_else(|error| panic!("{error}"));
         }
         let mut seen = BTreeSet::new();
-        for &name in &api.settings.lists {
+        for &name in &api.settings.reads.lists {
             assert!(valid_segment(name), "invalid API list name [{name}]");
             assert!(seen.insert(name), "duplicate API list [{name}]");
             assert!(self.lists.contains_key(name), "unknown API list [{name}]");
         }
     }
 
+    fn data_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>) {
+        Resource::data_routes(self, route, prefix, panel);
+    }
+
     fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>) {
-        let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) else {
+        let Some(api) = self.api.as_ref().filter(|api| api.settings.reads.enabled) else {
             return;
         };
         let read = api.read;
@@ -592,7 +436,7 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
         panel: &'a str,
         prefix: &str,
     ) -> BoxFuture<'a, Map<String, Value>> {
-        if let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) {
+        if let Some(api) = self.api.as_ref().filter(|api| api.settings.reads.enabled) {
             let base = format!("{prefix}/{}", self.slug);
             let routes = api.settings.routes(&base, self.list.is_some());
             if !routes.is_empty() || self.actions.iter().any(|(_, action)| action.api.is_some()) {

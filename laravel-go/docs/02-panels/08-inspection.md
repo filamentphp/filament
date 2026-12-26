@@ -51,6 +51,8 @@ Each resource lists its reads under `reads.record`, `reads.list` and `reads.list
 
 When the panel serves a resource's table for [embedding](../schemas/embedding), `reads.list.ui.embedded` shows its route.
 
+When a resource has a [data source](../resources/data-sources), each read it publishes shows its route under `data`, with the attributes it may return and a `modifyList` fact when a callback adjusts the list. Standalone data sources aren't part of a panel, so inspection doesn't list them.
+
 ## Finding where an action is exposed
 
 Each action lists its handler, then the pages that place its button under `ui` and its route under `api`. Each interface shows the authorization, hidden and disabled settings, confirmation, rate limit, read identifier and retries it applies.

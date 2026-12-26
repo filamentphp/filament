@@ -50,8 +50,8 @@ pub struct ListOptions {
 /// All records or a length-aware page returned by [`Table::records`].
 #[derive(Debug)]
 pub struct Records {
-    rows: Vec<Record<String>>,
-    total: Option<u64>,
+    pub(crate) rows: Vec<Record<String>>,
+    pub(crate) total: Option<u64>,
 }
 
 impl From<Vec<Record<String>>> for Records {
@@ -411,7 +411,7 @@ impl<A> Table<A> {
     pub(crate) fn layers(&self) -> ListLayers<'_, A> {
         let default = self.default_list.as_deref();
         ListLayers {
-            api: None,
+            narrowed: None,
             page: Some(&self.defaults),
             named: self.named.as_deref(),
             default,

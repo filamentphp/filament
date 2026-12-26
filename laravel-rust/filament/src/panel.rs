@@ -1536,7 +1536,7 @@ pub(crate) fn limit_multipart_text(input: &Map<String, Value>) -> laravel::Resul
     Ok(())
 }
 
-fn is_json(request: &Request) -> bool {
+pub(crate) fn is_json(request: &Request) -> bool {
     let media_type = request
         .header("content-type")
         .and_then(|value| value.split(';').next())

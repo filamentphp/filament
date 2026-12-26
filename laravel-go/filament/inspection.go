@@ -136,7 +136,8 @@ type inspectedPanels struct {
 
 // inspectedRoutes holds a panel's API routes by name, such as
 // `projects.show` or `projects.actions.rename`, and the path they start with,
-// and each embedded resource table's route, such as `embedded.projects`.
+// each embedded resource table's route, such as `embedded.projects`, and
+// each resource data source's route, such as `data.projects`.
 type inspectedRoutes struct {
 	base   string
 	byName map[string]*routing.Route

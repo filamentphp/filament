@@ -1,0 +1,927 @@
+{
+    "organizations": [
+        {
+            "id": 7,
+            "name": "North"
+        },
+        {
+            "id": 9,
+            "name": "South"
+        }
+    ],
+    "countries": {
+        "fr": {
+            "name": "France",
+            "region": "europe"
+        },
+        "it": {
+            "name": "Italy",
+            "region": "europe"
+        },
+        "jp": {
+            "name": "Japan",
+            "region": "asia"
+        },
+        "ca": {
+            "name": "Canada",
+            "region": "americas"
+        }
+    },
+    "cases": [
+        {
+            "path": "/admin/_data/projects",
+            "caller": "guest",
+            "json": {},
+            "status": 401
+        },
+        {
+            "path": "/admin/_data/projects",
+            "caller": "blocked",
+            "json": {},
+            "status": 403
+        },
+        {
+            "path": "/admin/_data/projects",
+            "caller": "blocked",
+            "json": {
+                "key": "3"
+            },
+            "status": 404
+        },
+        {
+            "path": "/admin/_data/projects",
+            "caller": "auditor",
+            "json": {
+                "attributes": ["name", "status"],
+                "perPage": 5
+            },
+            "status": 200,
+            "response": {
+                "records": [
+                    {
+                        "key": "6",
+                        "attributes": {
+                            "name": "Ash",
+                            "status": "open"
+                        }
+                    },
+                    {
+                        "key": "3",
+                        "attributes": {
+                            "name": "Elm",
+                            "status": "open"
+                        }
+                    },
+                    {
+                        "key": "4",
+                        "attributes": {
+                            "status": "closed"
+                        }
+                    },
+                    {
+                        "key": "1",
+                        "attributes": {
+                            "name": "Oak",
+                            "status": "open"
+                        }
+                    },
+                    {
+                        "key": "5",
+                        "attributes": {
+                            "name": "Oak",
+                            "status": "open"
+                        }
+                    }
+                ],
+                "page": 1,
+                "perPage": 5,
+                "total": 6
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "caller": "auditor",
+            "json": {
+                "attributes": ["budget"]
+            },
+            "status": 422,
+            "parameter": "attributes"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "caller": "auditor",
+            "json": {
+                "sort": "budget"
+            },
+            "status": 422,
+            "parameter": "sort"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "caller": "auditor",
+            "json": {
+                "key": "4"
+            },
+            "status": 200,
+            "response": {
+                "record": {
+                    "key": "4",
+                    "attributes": {
+                        "status": "closed",
+                        "organization.name": "North"
+                    }
+                }
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "caller": "auditor",
+            "json": {
+                "key": "4",
+                "attributes": ["budget"]
+            },
+            "status": 200,
+            "response": {
+                "record": {
+                    "key": "4",
+                    "attributes": {}
+                }
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "caller": "auditor",
+            "json": {
+                "optionLabels": ["4", "6"]
+            },
+            "status": 200,
+            "response": {
+                "optionLabels": {
+                    "6": "Ash",
+                    "4": "4"
+                }
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {},
+            "status": 200,
+            "response": {
+                "records": [
+                    {
+                        "key": "6",
+                        "attributes": {
+                            "name": "Ash",
+                            "status": "open",
+                            "budget": 0,
+                            "organization.name": "North"
+                        }
+                    },
+                    {
+                        "key": "3",
+                        "attributes": {
+                            "name": "Elm",
+                            "status": "open",
+                            "budget": 50,
+                            "organization.name": "North"
+                        }
+                    }
+                ],
+                "page": 1,
+                "perPage": 2,
+                "total": 6
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "attributes": ["name"],
+                "filters": {
+                    "status": "open"
+                },
+                "sort": "budget",
+                "direction": "desc",
+                "page": 2,
+                "perPage": 2
+            },
+            "status": 200,
+            "response": {
+                "records": [
+                    {
+                        "key": "3",
+                        "attributes": {
+                            "name": "Elm"
+                        }
+                    },
+                    {
+                        "key": "5",
+                        "attributes": {
+                            "name": "Oak"
+                        }
+                    }
+                ],
+                "page": 2,
+                "perPage": 2,
+                "total": 5
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "list": "active",
+                "attributes": ["name"],
+                "perPage": 5
+            },
+            "status": 200,
+            "response": {
+                "records": [
+                    {
+                        "key": "6",
+                        "attributes": {
+                            "name": "Ash"
+                        }
+                    },
+                    {
+                        "key": "4",
+                        "attributes": {
+                            "name": "Fir"
+                        }
+                    },
+                    {
+                        "key": "1",
+                        "attributes": {
+                            "name": "Oak"
+                        }
+                    },
+                    {
+                        "key": "5",
+                        "attributes": {
+                            "name": "Oak"
+                        }
+                    },
+                    {
+                        "key": "8",
+                        "attributes": {
+                            "name": "Oak"
+                        }
+                    }
+                ],
+                "page": 1,
+                "perPage": 5,
+                "total": 5
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "key": "3",
+                "attributes": ["name", "organization.name"]
+            },
+            "status": 200,
+            "response": {
+                "record": {
+                    "key": "3",
+                    "attributes": {
+                        "name": "Elm",
+                        "organization.name": "North"
+                    }
+                }
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "key": "2"
+            },
+            "status": 404
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "key": "99"
+            },
+            "status": 404
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "key": "03"
+            },
+            "status": 404
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "attributes": {}
+            },
+            "status": 422,
+            "parameter": "attributes"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "optionLabels": ["03", "3"]
+            },
+            "status": 200,
+            "response": {
+                "optionLabels": {
+                    "3": "Elm"
+                }
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "list": "closed"
+            },
+            "status": 404
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "attributes": ["active"]
+            },
+            "status": 422,
+            "parameter": "attributes"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "attributes": "name"
+            },
+            "status": 422,
+            "parameter": "attributes"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "sort": "status"
+            },
+            "status": 422,
+            "parameter": "sort"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "direction": "desc"
+            },
+            "status": 422,
+            "parameter": "direction"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "filters": {
+                    "budget": 1
+                }
+            },
+            "status": 422,
+            "parameter": "filters.budget"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "filters": {
+                    "status": "archived"
+                }
+            },
+            "status": 422,
+            "parameter": "filters.status"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "attributes": ["name", "budget"],
+                "filters": {
+                    "cost": {
+                        "from": 30,
+                        "until": 60
+                    }
+                }
+            },
+            "status": 200,
+            "response": {
+                "records": [
+                    {
+                        "key": "3",
+                        "attributes": {
+                            "name": "Elm",
+                            "budget": 50
+                        }
+                    },
+                    {
+                        "key": "1",
+                        "attributes": {
+                            "name": "Oak",
+                            "budget": 60
+                        }
+                    }
+                ],
+                "page": 1,
+                "perPage": 2,
+                "total": 3
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "filters": {
+                    "cost": {
+                        "from": "bad"
+                    }
+                }
+            },
+            "status": 422,
+            "parameter": "filters.cost"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "filters": {
+                    "cost": {
+                        "extra": "0"
+                    }
+                }
+            },
+            "status": 422,
+            "parameter": "filters.cost"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "filters": {
+                    "cost": ["30"]
+                }
+            },
+            "status": 422,
+            "parameter": "filters.cost"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "perPage": 10
+            },
+            "status": 422,
+            "parameter": "perPage"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "page": 0
+            },
+            "status": 422,
+            "parameter": "page"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "query": "select"
+            },
+            "status": 422,
+            "parameter": "query"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "key": "3",
+                "sort": "name"
+            },
+            "status": 422,
+            "parameter": "sort"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "key": "3",
+                "options": {
+                    "page": 1
+                }
+            },
+            "status": 422,
+            "parameter": "key"
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "list": "assignable",
+                "options": {
+                    "search": null,
+                    "page": 1
+                }
+            },
+            "status": 200,
+            "response": {
+                "options": [
+                    {
+                        "value": "6",
+                        "label": "Ash"
+                    },
+                    {
+                        "value": "1",
+                        "label": "Oak"
+                    }
+                ],
+                "hasMore": true
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "list": "assignable",
+                "options": {
+                    "search": "oA",
+                    "page": 2
+                }
+            },
+            "status": 200,
+            "response": {
+                "options": [
+                    {
+                        "value": "8",
+                        "label": "Oak"
+                    }
+                ],
+                "hasMore": false
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "list": "assignable",
+                "optionLabels": ["8", "3", "2", "x"]
+            },
+            "status": 200,
+            "response": {
+                "optionLabels": {
+                    "8": "Oak"
+                }
+            }
+        },
+        {
+            "path": "/admin/_data/projects",
+            "json": {
+                "optionLabels": ["1", "3", "4", "5", "6", "8"]
+            },
+            "status": 422,
+            "parameter": "optionLabels"
+        },
+        {
+            "path": "/admin/_data/archive",
+            "json": {
+                "perPage": 5
+            },
+            "status": 200,
+            "response": {
+                "records": [
+                    {
+                        "key": "1",
+                        "attributes": {}
+                    },
+                    {
+                        "key": "3",
+                        "attributes": {}
+                    },
+                    {
+                        "key": "4",
+                        "attributes": {}
+                    },
+                    {
+                        "key": "5",
+                        "attributes": {}
+                    },
+                    {
+                        "key": "6",
+                        "attributes": {}
+                    }
+                ],
+                "page": 1,
+                "perPage": 5,
+                "total": 6
+            }
+        },
+        {
+            "path": "/admin/_data/archive",
+            "json": {
+                "options": {
+                    "page": 1
+                }
+            },
+            "status": 200,
+            "response": {
+                "options": [
+                    {
+                        "value": "1",
+                        "label": "1"
+                    },
+                    {
+                        "value": "3",
+                        "label": "3"
+                    },
+                    {
+                        "value": "4",
+                        "label": "4"
+                    },
+                    {
+                        "value": "5",
+                        "label": "5"
+                    },
+                    {
+                        "value": "6",
+                        "label": "6"
+                    },
+                    {
+                        "value": "8",
+                        "label": "8"
+                    }
+                ],
+                "hasMore": false
+            }
+        },
+        {
+            "path": "/admin/_data/directory",
+            "json": {
+                "attributes": ["budget"]
+            },
+            "status": 422,
+            "parameter": "attributes"
+        },
+        {
+            "path": "/admin/_data/directory",
+            "json": {
+                "sort": "budget"
+            },
+            "status": 422,
+            "parameter": "sort"
+        },
+        {
+            "path": "/admin/_data/directory",
+            "json": {
+                "key": "1",
+                "attributes": ["organization.name"]
+            },
+            "status": 422,
+            "parameter": "attributes"
+        },
+        {
+            "path": "/admin/_data/directory",
+            "json": {
+                "key": "1"
+            },
+            "status": 200,
+            "response": {
+                "record": {
+                    "key": "1",
+                    "attributes": {
+                        "name": "Oak",
+                        "status": "open"
+                    }
+                }
+            }
+        },
+        {
+            "path": "/admin/_data/directory",
+            "json": {
+                "list": "statuses",
+                "options": {
+                    "search": "oa",
+                    "page": 1
+                }
+            },
+            "status": 200,
+            "response": {
+                "options": [],
+                "hasMore": false
+            }
+        },
+        {
+            "path": "/admin/_data/directory",
+            "json": {
+                "list": "statuses",
+                "optionLabels": ["1", "3"]
+            },
+            "status": 200,
+            "response": {
+                "optionLabels": {
+                    "1": "1",
+                    "3": "3"
+                }
+            }
+        },
+        {
+            "path": "/admin/_data/catalog",
+            "json": {},
+            "status": 404
+        },
+        {
+            "path": "/_data/countries",
+            "json": {
+                "perPage": 2
+            },
+            "status": 200,
+            "response": {
+                "records": [
+                    {
+                        "key": "ca",
+                        "attributes": {
+                            "name": "Canada",
+                            "region": "americas"
+                        }
+                    },
+                    {
+                        "key": "fr",
+                        "attributes": {
+                            "name": "France",
+                            "region": "europe"
+                        }
+                    }
+                ],
+                "page": 1,
+                "perPage": 2,
+                "total": 4
+            }
+        },
+        {
+            "path": "/_data/countries",
+            "json": {
+                "attributes": ["name"],
+                "filters": {
+                    "region": "europe"
+                },
+                "sort": "name",
+                "direction": "desc"
+            },
+            "status": 200,
+            "response": {
+                "records": [
+                    {
+                        "key": "it",
+                        "attributes": {
+                            "name": "Italy"
+                        }
+                    },
+                    {
+                        "key": "fr",
+                        "attributes": {
+                            "name": "France"
+                        }
+                    }
+                ],
+                "page": 1,
+                "perPage": 2,
+                "total": 2
+            }
+        },
+        {
+            "path": "/_data/countries",
+            "json": {
+                "key": "jp"
+            },
+            "status": 200,
+            "response": {
+                "record": {
+                    "key": "jp",
+                    "attributes": {
+                        "name": "Japan",
+                        "region": "asia"
+                    }
+                }
+            }
+        },
+        {
+            "path": "/_data/countries",
+            "json": [],
+            "status": 200
+        },
+        {
+            "path": "/_data/countries",
+            "json": {
+                "filters": []
+            },
+            "status": 200
+        },
+        {
+            "path": "/_data/countries",
+            "json": {
+                "key": "de"
+            },
+            "status": 404
+        },
+        {
+            "path": "/_data/countries",
+            "json": {
+                "list": "active"
+            },
+            "status": 404
+        },
+        {
+            "path": "/_data/countries",
+            "json": {
+                "sort": "region"
+            },
+            "status": 422,
+            "parameter": "sort"
+        },
+        {
+            "path": "/_data/countries",
+            "json": {
+                "options": {
+                    "search": "AN",
+                    "page": 1
+                }
+            },
+            "status": 200,
+            "response": {
+                "options": [
+                    {
+                        "value": "ca",
+                        "label": "Canada"
+                    },
+                    {
+                        "value": "fr",
+                        "label": "France"
+                    }
+                ],
+                "hasMore": true
+            }
+        },
+        {
+            "path": "/_data/countries",
+            "json": {
+                "optionLabels": ["it", "de"]
+            },
+            "status": 200,
+            "response": {
+                "optionLabels": {
+                    "it": "Italy"
+                }
+            }
+        },
+        {
+            "path": "/_data/countries",
+            "caller": "auditor",
+            "json": {
+                "perPage": 5
+            },
+            "status": 200,
+            "response": {
+                "records": [
+                    {
+                        "key": "ca",
+                        "attributes": {
+                            "name": "Canada",
+                            "region": "americas"
+                        }
+                    },
+                    {
+                        "key": "fr",
+                        "attributes": {
+                            "name": "France",
+                            "region": "europe"
+                        }
+                    },
+                    {
+                        "key": "it",
+                        "attributes": {
+                            "name": "Italy",
+                            "region": "europe"
+                        }
+                    },
+                    {
+                        "key": "jp",
+                        "attributes": {
+                            "name": "Japan"
+                        }
+                    }
+                ],
+                "page": 1,
+                "perPage": 5,
+                "total": 4
+            }
+        },
+        {
+            "path": "/_data/countries",
+            "caller": "auditor",
+            "json": {
+                "key": "jp"
+            },
+            "status": 200,
+            "response": {
+                "record": {
+                    "key": "jp",
+                    "attributes": {
+                        "name": "Japan"
+                    }
+                }
+            }
+        },
+        {
+            "path": "/_data/countries",
+            "caller": "auditor",
+            "json": {
+                "attributes": ["population"]
+            },
+            "status": 422,
+            "parameter": "attributes"
+        }
+    ]
+}

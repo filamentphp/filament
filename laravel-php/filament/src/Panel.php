@@ -15,6 +15,7 @@ use Filament\Navigation\NavigationGroup;
 use Filament\Notifications\Notification;
 use Filament\Panel\Concerns\CanBeInspected;
 use Filament\Panel\Concerns\HasAuth;
+use Filament\Panel\Concerns\HasDataSources;
 use Filament\Panel\Concerns\HasErrorNotifications;
 use Filament\Panel\Concerns\HasNotifications;
 use Filament\Panel\Concerns\HasPlugins;
@@ -39,6 +40,7 @@ class Panel
     use CanBeInspected;
     use HasActions;
     use HasAuth;
+    use HasDataSources;
     use HasErrorNotifications;
     use HasNotifications;
     use HasPlugins;
@@ -220,6 +222,7 @@ class Panel
             $resource->registerOnPanel($this, $slug);
             $this->resources[$slug] = $resource;
             $this->registerResourceApi($slug, $resource);
+            $this->registerResourceDataSource($slug, $resource);
         }
 
         return $this;
@@ -308,6 +311,10 @@ class Panel
                 if (str_starts_with((string) $slug, '_schemas/')) {
                     throw new LogicException('The `_schemas/` prefix is reserved for embedded schemas.');
                 }
+
+                if (str_starts_with((string) $slug, '_data/')) {
+                    throw new LogicException('The `_data/` prefix is reserved for data requests.');
+                }
             }
         }
 
@@ -362,6 +369,8 @@ class Panel
             foreach ($this->resources as $resource) {
                 SchemaController::routes($resource, $this);
             }
+
+            $this->registerDataSourceRoutes();
 
             if ($this->getHomeUrl() === null) {
                 return;

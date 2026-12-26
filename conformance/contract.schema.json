@@ -8340,6 +8340,236 @@
             "additionalProperties": false,
             "description": "A server-defined schema with its own read-only component methods."
         },
+        "DataRequest": {
+            "anyOf": [
+                {
+                    "$ref": "#/definitions/DataRecordRequest"
+                },
+                {
+                    "$ref": "#/definitions/DataListRequest"
+                },
+                {
+                    "$ref": "#/definitions/DataOptionsRequest"
+                },
+                {
+                    "$ref": "#/definitions/DataOptionLabelsRequest"
+                }
+            ],
+            "description": "A read that a view built in the browser POSTs as JSON to an approved data source, such as `/admin/_data/projects`: one record by `key`, a page of a list, a page of picker `options` or the labels of chosen `optionLabels`. Unsupported or unoffered inputs return `422` with the invalid `parameter`."
+        },
+        "DataRecordRequest": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "attributes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Omit for every value the source offers the caller."
+                }
+            },
+            "required": [
+                "key"
+            ],
+            "additionalProperties": false
+        },
+        "DataListRequest": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "string",
+                    "description": "A named list the source publishes, or its default list."
+                },
+                "attributes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "filters": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/FormValue"
+                    },
+                    "description": "A filter's value, or its form's fields, as a table sends them."
+                },
+                "sort": {
+                    "type": "string"
+                },
+                "direction": {
+                    "type": "string",
+                    "enum": [
+                        "asc",
+                        "desc"
+                    ],
+                    "description": "Only with `sort`."
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "perPage": {
+                    "type": "integer"
+                }
+            },
+            "additionalProperties": false
+        },
+        "DataOptionsRequest": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "object",
+                    "properties": {
+                        "search": {
+                            "type": [
+                                "string",
+                                "null"
+                            ]
+                        },
+                        "page": {
+                            "type": "integer"
+                        }
+                    },
+                    "required": [
+                        "search",
+                        "page"
+                    ],
+                    "additionalProperties": false
+                }
+            },
+            "required": [
+                "options"
+            ],
+            "additionalProperties": false,
+            "description": "A page of choices, labelled by the record title. `null` search browses."
+        },
+        "DataOptionLabelsRequest": {
+            "type": "object",
+            "properties": {
+                "list": {
+                    "type": "string"
+                },
+                "optionLabels": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Keys to label. Keys outside the list are left out."
+                }
+            },
+            "required": [
+                "optionLabels"
+            ],
+            "additionalProperties": false
+        },
+        "DataRecord": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "attributes": {
+                    "type": "object",
+                    "additionalProperties": {}
+                }
+            },
+            "required": [
+                "key",
+                "attributes"
+            ],
+            "additionalProperties": false
+        },
+        "DataRecordResponse": {
+            "type": "object",
+            "properties": {
+                "record": {
+                    "$ref": "#/definitions/DataRecord"
+                }
+            },
+            "required": [
+                "record"
+            ],
+            "additionalProperties": false
+        },
+        "DataListResponse": {
+            "type": "object",
+            "properties": {
+                "records": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/DataRecord"
+                    }
+                },
+                "page": {
+                    "type": "integer"
+                },
+                "perPage": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            },
+            "required": [
+                "records",
+                "page",
+                "perPage",
+                "total"
+            ],
+            "additionalProperties": false
+        },
+        "DataOptionsResponse": {
+            "type": "object",
+            "properties": {
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "value": {
+                                "type": "string"
+                            },
+                            "label": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "value",
+                            "label"
+                        ],
+                        "additionalProperties": false
+                    }
+                },
+                "hasMore": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "options",
+                "hasMore"
+            ],
+            "additionalProperties": false
+        },
+        "DataOptionLabelsResponse": {
+            "type": "object",
+            "properties": {
+                "optionLabels": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            },
+            "required": [
+                "optionLabels"
+            ],
+            "additionalProperties": false
+        },
         "SchemaComponentProps": {
             "type": "object",
             "properties": {

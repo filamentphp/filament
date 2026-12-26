@@ -205,6 +205,19 @@ impl<M: Model + Serialize> Relationships<M> {
     }
 }
 
+impl<M> Relationships<M> {
+    /// Whether a value such as `organization.name` names a field of an allowed relationship.
+    pub(super) fn allows_path(&self, path: &str) -> bool {
+        path.split_once('.').is_some_and(|(relationship, column)| {
+            !column.contains('.')
+                && self
+                    .0
+                    .get(relationship)
+                    .is_some_and(|relation| (relation.has_field)(column))
+        })
+    }
+}
+
 impl<M> fmt::Debug for Relationships<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_list().entries(self.0.keys()).finish()
@@ -223,16 +236,16 @@ where
 {
     fn into_relationships(self) -> Rule<A, Relationships<M>> {
         let relations: Vec<_> = self.into_iter().collect();
-        Rule(
-            Box::new(move |_| {
-                let mut result = Relationships(BTreeMap::new());
-                for relation in &relations {
-                    result.insert(*relation);
-                }
-                result
-            }),
-            None,
-        )
+        let build = move || {
+            let mut result = Relationships(BTreeMap::new());
+            for relation in &relations {
+                result.insert(*relation);
+            }
+            result
+        };
+        // The fixed set lets inspection check related values without a caller.
+        let fixed = build();
+        Rule(Box::new(move |_| build()), Some(fixed))
     }
 }
 
@@ -243,7 +256,10 @@ where
 {
     fn into_relationships(self) -> Rule<A, Relationships<M>> {
         Rule(
-            Box::new(move |access| (self(access).into_relationships().0)(access)),
+            Box::new(move |access| {
+                let rule = self(access).into_relationships();
+                rule.1.unwrap_or_else(|| (rule.0)(access))
+            }),
             None,
         )
     }
@@ -253,11 +269,12 @@ macro_rules! relationships {
     ($($item:ident $index:tt),+) => {
         impl<M: Model + Serialize, Access, $($item: Relation<M>),+> IntoRelationships<M, Access, Self> for ($($item,)+) {
             fn into_relationships(self) -> Rule<Access, Relationships<M>> {
-                Rule(Box::new(move |_| {
+                let build = move || {
                     let mut result = Relationships(BTreeMap::new());
                     $(result.insert(self.$index);)+
                     result
-                }), None)
+                };
+                Rule(Box::new(move |_| build()), Some(build()))
             }
         }
     };
@@ -415,6 +432,54 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             allowed.insert(field.name);
         }
         plan.visible.retain(|name| allowed.contains(name));
+        Ok(plan)
+    }
+
+    /// Keeps the `visible` fields and loads the related values that `load` accepts. Each path
+    /// must name one field of a relationship the resource allows.
+    pub(super) fn data<A>(
+        context: &'a Context,
+        resource: &Resource<M, A>,
+        access: &A,
+        visible: BTreeSet<&'static str>,
+        paths: &[&'static str],
+        load: impl Fn(&str) -> bool,
+    ) -> laravel::Result<Self> {
+        let relationships = if paths.is_empty() {
+            Relationships(BTreeMap::new())
+        } else {
+            resource.allowed_relationships(access)
+        };
+        let mut plan = Self {
+            context,
+            visible,
+            inputs: BTreeMap::new(),
+            private: Vec::new(),
+            relationships,
+            paths: Vec::new(),
+            cases: BTreeMap::new(),
+            aggregates: Vec::new(),
+        };
+        for &path in paths {
+            let (relationship, column) = path
+                .split_once('.')
+                .filter(|(relationship, column)| {
+                    !column.contains('.')
+                        && plan
+                            .relationships
+                            .0
+                            .get(relationship)
+                            .is_some_and(|relation| (relation.has_field)(column))
+                })
+                .ok_or_else(|| {
+                    laravel::Error::msg(format!(
+                        "data source value [{path}] needs a relationship listed in `relationships()`"
+                    ))
+                })?;
+            if load(path) {
+                plan.paths.push((path, relationship, column));
+            }
+        }
         Ok(plan)
     }
 

@@ -216,7 +216,7 @@ func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 
 // Only settings declared on the resource or named list are ceilings. Table
 // defaults can be replaced without evaluating the settings they supplied.
-func (r *RecordList) forAPI(override *RecordList, declarations ...*RecordList) *RecordList {
+func (r *RecordList) narrowedBy(override *RecordList, declarations ...*RecordList) *RecordList {
 	var explicitOnly, explicitSizes, explicitFilters bool
 	for _, list := range declarations {
 		if list != nil {
@@ -259,6 +259,22 @@ func (r *RecordList) forAPI(override *RecordList, declarations ...*RecordList) *
 	}
 
 	return list
+}
+
+// withOverride applies the settings an API or data source supplies for one read.
+func (r *RecordList) withOverride(ctx context.Context, read listRead, declarations ...*RecordList) (*RecordList, listRead, error) {
+	if read.override == nil {
+		return r, read, nil
+	}
+	list := NewRecordList()
+	override, err := read.override(ctx, list)
+	if err != nil {
+		return nil, read, err
+	}
+	override = cmp.Or(override, list)
+	read.only = intersectAllowed(read.only, override.only)
+
+	return r.narrowedBy(override, declarations...), read, nil
 }
 
 // A nil selection is unrestricted; an empty selection permits nothing.
@@ -359,7 +375,7 @@ func validatePageSizes(sizes []int) error {
 // controls for choices the caller didn't request.
 type listRead struct {
 	only          []string
-	override      apiListOverride
+	override      listOverride
 	table         *Table
 	controls      bool
 	describe      bool
@@ -369,6 +385,8 @@ type listRead struct {
 	denied map[string]bool
 	// checkModel rejects filters whose queries use another model.
 	checkModel func([]ListFilter) error
+	// A data source offers its attribute cases instead of the resource's attributes.
+	offered map[string]resourceField
 }
 
 // No resolved settings live on the shared declarations.

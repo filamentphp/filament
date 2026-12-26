@@ -165,7 +165,7 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
         let (operation, list, fields) = match endpoint {
             Endpoint::Record => ("show".to_owned(), None, record_fields().await?),
             Endpoint::List(name) => {
-                let mut query = resource.paginate(access).for_api(api);
+                let mut query = resource.paginate(access).narrowed_by(&api.reads);
                 let operation = if let Some(name) = name {
                     query = query.list(name);
                     format!("lists.{name}")

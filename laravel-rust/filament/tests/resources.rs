@@ -9,6 +9,8 @@ mod bulk;
 mod common;
 #[path = "resources/create.rs"]
 mod create;
+#[path = "resources/data_sources.rs"]
+mod data_sources;
 #[path = "resources/display.rs"]
 mod display;
 #[path = "resources/receipts.rs"]

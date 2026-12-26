@@ -37,6 +37,9 @@ type ResourceReader interface {
 	Find(ctx context.Context, key any, only ...string) (*Record, error)
 	Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error)
 	resourceAPI() API
+	resourceDataSource() DataSource
+	recordTitleAttribute() string
+	readData(ctx context.Context, source DataSource, request dataRequest) (any, error)
 	apiActions() actionRegistry
 	checkReadIdentifiers(location) []error
 	checkFilters(location) []error
@@ -82,10 +85,14 @@ type Resource[T any] struct {
 	attributes          func(context.Context) ([]ResourceAttribute, error)
 	attributesUsing     bool
 	relationships       func(context.Context) ([]Relationship, error)
+	relationshipsUsing  bool
 	table               *Table
 	list                *RecordList
 	lists               map[string]*RecordList
 	api                 API
+	attributeCases      func() ([]*Attribute, error)
+	titleAttribute      string
+	dataSource          DataSource
 }
 
 // NewResource starts with an unscoped query and a default list, returning keys only.
@@ -101,6 +108,7 @@ func NewResource[T any]() *Resource[T] {
 		keyType:             keyType,
 		list:                NewRecordList(),
 		api:                 *NewAPI().Enabled(false),
+		dataSource:          *NewDataSource().Enabled(false),
 	}
 }
 
@@ -487,18 +495,24 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 	if len(options) > 1 || definition == nil {
 		return nil, errors.New("filament: unknown resource list")
 	}
-	if read.override != nil {
-		list := NewRecordList()
-		override, err := read.override(ctx, list)
-		if err != nil {
-			return nil, err
-		}
-		override = cmp.Or(override, list)
-		definition = definition.forAPI(override, r.list, r.lists[request.List])
-		read.only = intersectAllowed(read.only, override.only)
+	declared, named := r.list, r.lists[request.List]
+	definition, read, err := definition.withOverride(ctx, read, declared, named)
+	if err != nil {
+		return nil, err
 	}
 
-	fields, denied, err := r.fields(ctx, definition.only)
+	var fields map[string]resourceField
+	var denied map[string]bool
+	if read.offered != nil {
+		fields = maps.Clone(read.offered)
+		// A data source ignores the selection a list infers from the table.
+		if declared != nil && declared.only != nil || named != nil && named.only != nil {
+			maps.DeleteFunc(fields, func(name string, _ resourceField) bool { return !slices.Contains(definition.only, name) })
+		}
+		denied, err = deniedWithoutRecord(ctx, fields)
+	} else {
+		fields, denied, err = r.fields(ctx, definition.only)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -792,6 +806,21 @@ func (r *Resource[T]) readableAttributes(ctx context.Context, only []string) ([]
 	}
 
 	return readableAttributes, nil
+}
+
+// deniedWithoutRecord removes the fields whose attributes the caller may not
+// view without a record, as [viewableWithoutRecord] does, and returns their names.
+func deniedWithoutRecord(ctx context.Context, fields map[string]resourceField) (map[string]bool, error) {
+	attributes := make([]*Attribute, 0, len(fields))
+	for _, field := range fields {
+		if field.attribute != nil {
+			attributes = append(attributes, field.attribute)
+		}
+	}
+	_, denied, err := viewableWithoutRecord(ctx, attributes)
+	maps.DeleteFunc(fields, func(name string, _ resourceField) bool { return denied[name] })
+
+	return denied, err
 }
 
 // viewableWithoutRecord leaves out the attributes the caller may not view

@@ -500,7 +500,10 @@ async fn full_page_and_direct_creation_share_validation_and_the_registered_write
         .await
         .assert_ok()
         .assert_inertia();
-    assert!(page.prop("page.schema.0.props.successNotification").is_none());
+    assert!(
+        page.prop("page.schema.0.props.successNotification")
+            .is_none()
+    );
     app.post(PAGE)
         .acting_as(&user)
         .json(common::submit_to(

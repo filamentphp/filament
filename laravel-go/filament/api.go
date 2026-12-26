@@ -10,26 +10,15 @@ import (
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
-type apiListOverride func(context.Context, *RecordList) (*RecordList, error)
-
 // API selects the reads a resource exposes over HTTP.
 type API struct {
-	enabled         bool
-	record          bool
-	recordOnly      []string
-	defaultList     bool
-	defaultOverride apiListOverride
-	// defaultFixed is whether defaultOverride returns a fixed list rather than run a callback.
-	defaultFixed     bool
-	listModifiers    map[string]apiListOverride
-	lists            []string
-	only             []string
+	readNarrowing
 	attributeSchemas map[string]map[string]any
 }
 
 // NewAPI enables lookup by key and the default list, if present.
 func NewAPI() *API {
-	return &API{enabled: true, record: true, defaultList: true}
+	return &API{readNarrowing: newReadNarrowing()}
 }
 
 // Enabled turns all routes on or off without changing the individual selections.
@@ -64,29 +53,7 @@ func (a *API) WithoutRecordOnly() *API {
 // its settings and turns the route on or off with a boolean. A callback gets
 // a fresh list for each read, including OpenAPI. Returning nil keeps that list.
 func (a *API) DefaultList[V bool | *RecordList | func(context.Context, *RecordList) (*RecordList, error)](list V) *API {
-	switch value := any(list).(type) {
-	case bool:
-		a.defaultList, a.defaultOverride, a.defaultFixed = value, nil, false
-	case *RecordList:
-		if value == nil {
-			panic("filament: use DefaultList(true) to reset the default API list")
-		}
-		snapshot := *value
-		if value.filters != nil {
-			filters, err := cloneListFilters(value.filters)
-			if err != nil {
-				panic(err)
-			}
-			snapshot.filters = filters
-		}
-		a.defaultList, a.defaultFixed = true, true
-		a.defaultOverride = func(context.Context, *RecordList) (*RecordList, error) { return &snapshot, nil }
-	case func(context.Context, *RecordList) (*RecordList, error):
-		if value == nil {
-			panic("filament: use DefaultList(true) to reset the default API list")
-		}
-		a.defaultList, a.defaultOverride, a.defaultFixed = true, value, false
-	}
+	a.setDefaultList(list)
 
 	return a
 }
@@ -104,32 +71,14 @@ func (a *API) ModifyListUsing[V func(*RecordList) *RecordList | func(*RecordList
 	if modify == nil {
 		panic("filament: use WithoutModifyListUsing to reset a named API list")
 	}
-	a.listModifiers = maps.Clone(a.listModifiers)
-	if a.listModifiers == nil {
-		a.listModifiers = map[string]apiListOverride{}
-	}
-	switch configure := any(modify).(type) {
-	case func(context.Context, *RecordList) (*RecordList, error):
-		a.listModifiers[name] = configure
-	case func(*RecordList) *RecordList:
-		a.listModifiers[name] = func(_ context.Context, list *RecordList) (*RecordList, error) {
-			return configure(list), nil
-		}
-	case func(*RecordList):
-		a.listModifiers[name] = func(_ context.Context, list *RecordList) (*RecordList, error) {
-			configure(list)
-
-			return list, nil
-		}
-	}
+	a.setListModifier(name, modify)
 
 	return a
 }
 
 // WithoutModifyListUsing restores the resource's settings for this named route.
 func (a *API) WithoutModifyListUsing(name string) *API {
-	a.listModifiers = maps.Clone(a.listModifiers)
-	delete(a.listModifiers, name)
+	a.removeListModifier(name)
 
 	return a
 }
@@ -176,13 +125,13 @@ func (a *API) WithoutAttributeSchema(name string) *API {
 	return a
 }
 
+// listRead marks the shared read settings as an API read, which decodes
+// query builder values sent as JSON text.
 func (a API) listRead(name string) listRead {
-	override := a.defaultOverride
-	if name != "" {
-		override = a.listModifiers[name]
-	}
+	read := a.readNarrowing.listRead(name)
+	read.fromAPI = true
 
-	return listRead{only: a.only, override: override, fromAPI: true}
+	return read
 }
 
 // API enables or disables HTTP reads, replaces their settings, or enables and

@@ -408,10 +408,30 @@ impl Routes {
         let path = format!("/_schemas/resources/{slug}");
         let (_, uri) = self.table.iter().find(|(methods, uri)| {
             methods.iter().any(|allowed| allowed == "GET")
-                && uri.starts_with(&self.path)
+                && self.serves(uri)
                 && uri.ends_with(&path)
         })?;
         Some(format!("GET {uri}"))
+    }
+
+    /// The route that answers a resource's data source, such as `POST /staff/_data/projects`.
+    pub(crate) fn data_source(&self, slug: &str) -> Option<String> {
+        let path = format!("/_data/{slug}");
+        let (_, uri) = self.table.iter().find(|(methods, uri)| {
+            methods.iter().any(|allowed| allowed == "POST")
+                && self.serves(uri)
+                && uri.ends_with(&path)
+        })?;
+        Some(format!("POST {uri}"))
+    }
+
+    /// Whether a route belongs under the panel's path, so `/staff` doesn't claim
+    /// `/staff-archive/_data/projects`.
+    fn serves(&self, uri: &str) -> bool {
+        self.path == "/"
+            || uri
+                .strip_prefix(self.path.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
     }
 
     /// The path that the panel's API starts at, such as `/api/staff`.

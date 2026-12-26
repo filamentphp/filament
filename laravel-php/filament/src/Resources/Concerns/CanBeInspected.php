@@ -11,6 +11,7 @@ use Filament\Realtime;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\AttributeGroup;
+use Filament\Resources\DataSource;
 use Filament\Resources\Resource;
 use Illuminate\Auth\Access\Gate as AccessGate;
 use Illuminate\Contracts\Auth\Access\Gate as GateContract;
@@ -74,7 +75,7 @@ trait CanBeInspected
      *
      * @internal
      */
-    public function getInspectionFacts(Inspection $inspection, Panel $panel, ?Api $api, array $routes, array $ui, ?array $unplaced, ?string $embedded): array
+    public function getInspectionFacts(Inspection $inspection, Panel $panel, ?Api $api, array $routes, array $ui, ?array $unplaced, ?string $embedded, ?string $data): array
     {
         $facts = [
             'model' => $this->getModel(),
@@ -94,6 +95,8 @@ trait CanBeInspected
         $table = $this->getTableDefinition();
         // A resource table with a default list is served to the panel without a page.
         $embeddable = (($embedded !== null) && ($table->getColumns() !== null)) ? $table->inspectEmbeddable($inspection) : null;
+        // The panel registers the data route only for an enabled data source.
+        $source = ($data === null) ? null : $this->resolveDataSource();
 
         foreach ($this->getInspectedReads() as $read => $list) {
             $reads = [];
@@ -115,6 +118,17 @@ trait CanBeInspected
                     ...((($read !== 'record') && $api->hasListModifier($list)) ? ['modifyList' => $inspection->dynamic('API list callback')] : []),
                 ];
             }
+
+            $reads['data'] = (($source !== null) && $this->publishesData($source, $read, $list)) ? [
+                'route' => $data,
+                'attributes' => match (true) {
+                    $this->attributes instanceof Closure => Inspection::unknown('attributes() lists the attributes in a callback.'),
+                    // Related values need the relationships, which inspection doesn't run.
+                    ($this->relationships instanceof Closure) && array_any(($read === 'record' ? $source->getRecordOnly() : $source->getOnly()) ?? [], static fn (string $path): bool => str_contains($path, '.')) => Inspection::unknown('relationships() lists the relationships in a callback.'),
+                    default => new ArrayObject($this->inspectDataAttributes($inspection, $model, $source, $read, $list)),
+                },
+                ...((($read !== 'record') && $source->hasListModifier($list)) ? ['modifyList' => $inspection->dynamic('data source list callback')] : []),
+            ] : null;
 
             // Named lists nest under `lists`.
             $reads = array_filter($reads, static fn (?array $value): bool => $value !== null);
@@ -153,6 +167,54 @@ trait CanBeInspected
         }
 
         return $reads;
+    }
+
+    private function publishesData(DataSource $source, string $read, ?string $list): bool
+    {
+        return match (true) {
+            $read === 'record' => $source->hasRecord(),
+            $list === null => $source->hasDefaultList(),
+            default => in_array($list, $source->getLists(), true),
+        };
+    }
+
+    /**
+     * Lists the values a data source read may return, with their `readable()` facts, without running list or attribute callbacks.
+     *
+     * @return array<string, array<string, mixed>>
+     */
+    private function inspectDataAttributes(Inspection $inspection, Model $model, DataSource $source, string $read, ?string $list): array
+    {
+        $only = ($read === 'record') ? $source->getRecordOnly() : $source->getOnly();
+        $this->isInspecting = true;
+        $previous = $this->readingTable;
+        $this->readingTable = $this->getTableDefinition();
+
+        try {
+            $names = array_keys($this->readableDataAttributes($model, $this->dataSourceAttributes($only)));
+
+            // A data source ignores the selection a list infers from the table.
+            if (($read !== 'record') && ($definition = $this->resolveList($list))->hasExplicitOnly()) {
+                $names = array_intersect($names, $definition->getOnly() ?? $names);
+            }
+        } finally {
+            $this->isInspecting = false;
+            $this->readingTable = $previous;
+        }
+
+        if ($only !== null) {
+            $names = array_intersect($names, $only);
+        }
+
+        $declared = $this->inspectAttributes($inspection, array_values($names));
+        $facts = [];
+
+        // An attribute case the resource doesn't declare has no `readable()` setting.
+        foreach ($names as $name) {
+            $facts[$name] = $declared[$name] ?? ['readable' => Inspection::none()];
+        }
+
+        return $facts;
     }
 
     /** @return array<string, mixed> */

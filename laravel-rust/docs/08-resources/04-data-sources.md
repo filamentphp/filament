@@ -1,0 +1,115 @@
+---
+title: Data sources
+---
+
+## Enabling a data source
+
+A data source lets views built in the browser read a resource's records. The browser asks for the values it needs, and the resource decides which records and values it may receive. Call `data_source(true)` on a [resource](overview) to register `POST /admin/_data/projects` for the `projects` resource on the `admin` panel:
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, ProjectAttribute, User};
+
+Resource::<_, User>::new(Project::query)
+    .attribute_cases::<ProjectAttribute>()
+    .record_title_attribute(Project::name)
+    .data_source(true)
+```
+
+A data source is off by default. It requires a signed-in user who can access the panel and resource, and it reads through the [restricted resource query](overview#restricting-records). On a [tenant panel](../panels/tenancy), the URL includes the tenant the same way page URLs do. Give the browser the source's path, `/{panel}/_data/{slug}`, such as `/admin/_data/projects`.
+
+`attribute_cases()` names the [attribute enum](attributes) whose variants the source may return. A caller receives only the attributes they [may view](attributes#restricting-access-to-an-attribute) and the resource [lets them read](overview#restricting-attributes). A value they may not view for one record is left out of that record, and asking a list for, or sorting by, an attribute they may not view without a record returns 422. Without attribute cases, a source returns record keys only. `record_title_attribute()` labels options by that field, falling back to the record key. It accepts a field name or a model column.
+
+## Choosing values and lists
+
+Pass a closure to `data_source()` to enable the source and adjust its settings. After [defining the `briefed` list](overview#defining-named-lists), publish it and limit every read to three values:
+
+```rust
+use filament::resources::{DataSource, Resource};
+
+use crate::models::{Project, User};
+
+fn browser_projects(projects: Resource<Project, User>) -> Resource<Project, User> {
+    projects.data_source(|source: DataSource<User>| {
+        source
+            .lists(["briefed"])
+            .only((Project::name, Project::created_at, "brief.summary"))
+    })
+}
+```
+
+A related value such as `brief.summary` names one field of a relationship you allow with `relationships()`. Only `only()` can add related values.
+
+`record()`, `record_only()`, `default_list()`, `lists()`, `modify_list_using()` and `only()` work as they do for the [resource API](api#choosing-attributes-and-lists). The two stay independent, so enabling one doesn't publish the other. Pass a callback to `data_source()` on the resource you add to one panel to adjust the settings for that panel, or `false` to disable it.
+
+## Registering a standalone data source
+
+Register a named source that isn't backed by a model by calling `register()` on `DataSource::new()` in your application's web routes. This registers `POST /_data/countries`, the path to give the browser. Add your own middleware to restrict access:
+
+```rust
+use filament::resources::filters::SelectFilter;
+use filament::resources::{DataSource, DataSourceOptions, Record, RecordList};
+use filament::tables::Direction;
+use laravel::Application;
+use laravel::auth::Authenticate;
+use serde_json::json;
+
+use crate::models::CountryAttribute;
+
+fn countries(options: &DataSourceOptions) -> Vec<Record<String>> {
+    let mut countries: Vec<_> = [("fr", "France", "europe"), ("jp", "Japan", "asia")]
+        .into_iter()
+        .filter(|(key, name, region)| {
+            options.list.filters.get("region").is_none_or(|filter| *filter == *region)
+                && options.search.as_ref().is_none_or(|search| {
+                    name.to_lowercase().contains(&search.to_lowercase())
+                })
+                && options.keys.as_ref().is_none_or(|keys| keys.iter().any(|item| item == key))
+        })
+        .map(|(key, name, region)| {
+            Record::new(key.to_owned(), [("name", json!(name)), ("region", json!(region))])
+        })
+        .collect();
+    if options.list.direction == Direction::Desc {
+        countries.reverse();
+    }
+    countries
+}
+
+Application::configure()
+    .with_routing(|routing, _| {
+        routing.web(|route| {
+            route.middleware(Authenticate).group(|route| {
+                DataSource::new("countries")
+                    .attribute_cases::<CountryAttribute>()
+                    .record_title_attribute("name")
+                    .list(RecordList::new()
+                        .filters([SelectFilter::new("region")
+                            .options([("europe", "Europe"), ("asia", "Asia")])])
+                        .default_sort("name"))
+                    .records(|_, options: DataSourceOptions| async move { Ok(countries(&options)) })
+                    .register(route);
+            });
+        });
+    })
+```
+
+`records()` receives the `Context` and `DataSourceOptions`, and returns records keyed by record key: every matching record as a `Vec`, or a `Paginator` for the requested page. Its `list` holds the filters, sort and page that a table's [`records()`](../tables/overview#supplying-your-own-records) receives, and `search` holds an option search. Filament has already validated each input against the list. `keys` lists the records a lookup needs.
+
+An attribute's `authorize_view()` callback receives each row as a `filament::resources::Record<String>` from `context.subject()`, or `None` before the read. When the same enum also describes a `Country` model, check `context.subject::<Country>()` as well.
+
+## Sending a data request
+
+Send a JSON object with `Content-Type: application/json`. Use the [React data helpers](../../../ui/docs/02-pages-and-schemas.md#building-a-schema-in-the-browser) rather than calling the route yourself. Each request reads one thing:
+
+| Request | Response |
+| --- | --- |
+| `{"key": "3", "attributes": ["name"]}` | `{"record": {"key": "3", "attributes": {"name": "Elm"}}}` |
+| `{"list": "briefed", "attributes": ["name"], "filters": {"status": "open"}, "sort": "name", "direction": "desc", "page": 2, "perPage": 10}` | `{"records": [...], "page": 2, "perPage": 10, "total": 14}` |
+| `{"list": "briefed", "options": {"search": "oak", "page": 1}}` | `{"options": [{"value": "3", "label": "Oak"}], "hasMore": false}` |
+| `{"optionLabels": ["3", "8"]}` | `{"optionLabels": {"3": "Oak"}}` |
+
+Send `{}` for the first page of the default list. Leave out `attributes` to receive every value the source offers. Options are labelled by the record title, and `search` matches it.
+
+An unknown input, or a value the list doesn't offer, returns 422 with `{"message": "Invalid data request.", "parameter": "sort"}`. A guest receives 401. A user who can't access the resource receives 403 for a list, and 404 for a record, as does an unknown list or record.

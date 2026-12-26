@@ -111,6 +111,24 @@ export {
 export { evaluate } from '../core/expression'
 export { builtInRenderers, Schema, useSchemaVisibility } from './schema'
 export {
+    type DataBinding,
+    dataMethods,
+    readData,
+    type SchemaMethods,
+} from './data'
+export type {
+    DataListRequest,
+    DataListResponse,
+    DataOptionLabelsRequest,
+    DataOptionLabelsResponse,
+    DataOptionsRequest,
+    DataOptionsResponse,
+    DataRecord,
+    DataRecordRequest,
+    DataRecordResponse,
+    DataRequest,
+} from '../core/contract'
+export {
     Disclosure,
     DisclosurePanel,
     DisclosureScope,
@@ -120,7 +138,10 @@ export { Icon, type IconProps, hasIcon, isIconAlias } from './icon'
 export type { IconAlias, IconAliases } from '../core/icon-aliases'
 export { Modal } from './modal'
 export { DatabaseNotifications } from './database-notifications'
-export type { DatabaseNotificationsProps, DatabaseNotificationList } from '../core/contract'
+export type {
+    DatabaseNotificationsProps,
+    DatabaseNotificationList,
+} from '../core/contract'
 export { Action } from './action'
 export { openAction } from './form-targets'
 export { ActionGroup } from './action-group'

@@ -198,6 +198,83 @@ export interface EmbeddedSchema {
 }
 
 /**
+ * A read that a view built in the browser POSTs as JSON to an approved data
+ * source, such as `/admin/_data/projects`: one record by `key`, a page of a
+ * list, a page of picker `options` or the labels of chosen `optionLabels`.
+ * Unsupported or unoffered inputs return `422` with the invalid `parameter`.
+ */
+export type DataRequest =
+    | DataRecordRequest
+    | DataListRequest
+    | DataOptionsRequest
+    | DataOptionLabelsRequest
+
+export interface DataRecordRequest {
+    key: string
+    /** Omit for every value the source offers the caller. */
+    attributes?: string[]
+}
+
+export interface DataListRequest {
+    /** A named list the source publishes, or its default list. */
+    list?: string
+    attributes?: string[]
+    /** A filter's value, or its form's fields, as a table sends them. */
+    filters?: Record<string, FormValue>
+    sort?: string
+    /** Only with `sort`. */
+    direction?: 'asc' | 'desc'
+    /** @asType integer */
+    page?: number
+    /** @asType integer */
+    perPage?: number
+}
+
+/** A page of choices, labelled by the record title. `null` search browses. */
+export interface DataOptionsRequest {
+    list?: string
+    options: {
+        search: string | null
+        /** @asType integer */
+        page: number
+    }
+}
+
+export interface DataOptionLabelsRequest {
+    list?: string
+    /** Keys to label. Keys outside the list are left out. */
+    optionLabels: string[]
+}
+
+export interface DataRecord {
+    key: string
+    attributes: Record<string, unknown>
+}
+
+export interface DataRecordResponse {
+    record: DataRecord
+}
+
+export interface DataListResponse {
+    records: DataRecord[]
+    /** @asType integer */
+    page: number
+    /** @asType integer */
+    perPage: number
+    /** @asType integer */
+    total: number
+}
+
+export interface DataOptionsResponse {
+    options: { value: string; label: string }[]
+    hasMore: boolean
+}
+
+export interface DataOptionLabelsResponse {
+    optionLabels: Record<string, string>
+}
+
+/**
  * Each built-in schema component `type` that Filament backends send,
  * and the `props` of the React component that renders it. Custom components
  * register their own with `registerComponents()`.

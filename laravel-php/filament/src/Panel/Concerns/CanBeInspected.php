@@ -105,7 +105,7 @@ trait CanBeInspected
                 $ui['record'] = ['pages' => $recordPages];
             }
 
-            $facts = $resource->getInspectionFacts($inspection, $this, $api, array_filter($routes), $ui, $this->uiPlacementFact($placements, null), $this->describeRoute("filament.{$this->id}.schemas.resources.{$slug}"));
+            $facts = $resource->getInspectionFacts($inspection, $this, $api, array_filter($routes), $ui, $this->uiPlacementFact($placements, null), $this->describeRoute("filament.{$this->id}.schemas.resources.{$slug}"), $this->describeRoute("filament.{$this->id}.data.{$slug}"));
             $actions = [];
 
             foreach ($resource->getRegisteredActionNames() as $name) {

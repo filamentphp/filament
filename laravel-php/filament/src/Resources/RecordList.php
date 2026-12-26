@@ -25,7 +25,7 @@ class RecordList
 
     private bool $inferredDefaults = false;
 
-    private bool $apiOverride = false;
+    private bool $isNarrowed = false;
 
     /** @var list<BaseFilter> | null */
     private ?array $inheritedFilters = null;
@@ -175,7 +175,7 @@ class RecordList
             return $this->defaults?->getPaginationPageOptions() ?? [5, 10, 25, 50];
         }
 
-        $allowed = $this->apiOverride ? $this->defaults?->explicitPageOptions() : null;
+        $allowed = $this->isNarrowed ? $this->defaults?->explicitPageOptions() : null;
 
         return $allowed === null ? $options : $this->validatePageOptions(array_intersect($options, $allowed));
     }
@@ -300,7 +300,7 @@ class RecordList
     }
 
     /** @internal */
-    public function forApi(Closure $modify): self
+    public function narrowedBy(Closure $modify): self
     {
         $list = self::make()->withDefaults($this);
         $result = $this->evaluate($modify, ['list' => $list]);
@@ -309,7 +309,7 @@ class RecordList
             throw new LogicException('Modify the supplied API list instead of replacing it.');
         }
 
-        $list->apiOverride = true;
+        $list->isNarrowed = true;
 
         if (($list->sorts !== null) && (($allowed = $this->getSorts()) !== null)) {
             $list->sorts = array_values(array_intersect($list->sorts, $allowed));
@@ -325,7 +325,7 @@ class RecordList
      */
     public function getSourceOnly(): ?array
     {
-        if ((! $this->apiOverride) || ($this->only === null) || ($this->defaults === null)) {
+        if ((! $this->isNarrowed) || ($this->only === null) || ($this->defaults === null)) {
             return $this->getOnly();
         }
 
@@ -376,7 +376,7 @@ class RecordList
      */
     private function selectionFilters(): array
     {
-        if ((! $this->apiOverride) || (($this->filters ?? $this->inheritedFilters) === null) || (! $this->defaults?->hasExplicitFilters())) {
+        if ((! $this->isNarrowed) || (($this->filters ?? $this->inheritedFilters) === null) || (! $this->defaults?->hasExplicitFilters())) {
             return [$this->getFilters(), []];
         }
 
@@ -466,7 +466,7 @@ class RecordList
             throw new InvalidSelection('direction');
         }
 
-        if (($sort === null) || ($only !== null) || $this->apiOverride) {
+        if (($sort === null) || ($only !== null) || $this->isNarrowed) {
             [$defaultSort, $defaultDirection] = $this->getDefaultSort();
 
             if (($defaultSort !== null) && ! isset($attributes[$defaultSort])) {
@@ -481,7 +481,7 @@ class RecordList
             $attributes = array_intersect_key($attributes, array_flip($only));
         }
 
-        if ($this->apiOverride && ($this->only !== null)) {
+        if ($this->isNarrowed && ($this->only !== null)) {
             $attributes = array_intersect_key($attributes, array_flip($this->only));
         }
 

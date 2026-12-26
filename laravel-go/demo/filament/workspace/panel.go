@@ -2,11 +2,14 @@
 package workspace
 
 import (
+	"context"
+
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
+	"go.laravel.com/model"
 	"go.laravel.com/str"
 	"go.laravel.com/urls"
 
@@ -25,6 +28,19 @@ func Panel() *filament.Panel {
 				return data, nil
 			}).
 			PreserveFormDataWhenCreatingAnother([]string{"brief.summary"})).
+		AttributeCases(ProjectAttributes).
+		RecordTitleAttribute("name").
+		Relationships(filament.NewRelationship[models.ProjectBrief]("brief")).
+		Lists(map[string]*filament.RecordList{
+			"briefed": filament.NewRecordList().ModifyQueryUsing(func(_ context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
+				return query.Has("brief")
+			}),
+		}).
+		DataSource(func(source *filament.DataSource) *filament.DataSource {
+			return source.
+				Lists("briefed").
+				Only("name", "created_at", "brief.summary")
+		}).
 		Table(tables.NewTable().
 			Columns(tables.NewTextColumn("name").Sortable(true)).
 			EmptyStateHeading("No projects"))
@@ -75,5 +91,5 @@ func Panel() *filament.Panel {
 		Resources(projectList, templates).
 		Pages(projects(projectList, templates), filament.NewPage("inbox").Content([]filament.Component{
 			schemas.NewInbox().Sources(followUpCalls),
-		}))
+		}), filament.NewPage("views").Title("Browser views").Content([]filament.Component{ProjectViews{}}))
 }

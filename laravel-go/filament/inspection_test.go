@@ -67,6 +67,18 @@ func renameInspectedProject(ctx context.Context, record *project, input renameIn
 	return record, model.Save(ctx, record)
 }
 
+// inspectedProjectAttribute's view decision reads the user, so it fails if
+// inspection runs it without a caller.
+type inspectedProjectAttribute string
+
+var inspectedProjectAttributes = []inspectedProjectAttribute{"name"}
+
+func (a inspectedProjectAttribute) Attribute() *filament.Attribute {
+	return filament.NewAttribute(string(a)).AuthorizeView(func(ctx *filament.Context) error {
+		return auth.Allow(auth.User[projectAccess](ctx).Manager)
+	})
+}
+
 // staffPanel is the panel conformance/inspection.json describes.
 func staffPanel(rateLimit int, renameAPI bool) *filament.Panel {
 	isManager := func(ctx context.Context) bool { return auth.User[projectAccess](ctx).Manager }
@@ -79,7 +91,9 @@ func staffPanel(rateLimit int, renameAPI bool) *filament.Panel {
 		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Only("name")}).
 		ReadIdentifierUsing(func(_ context.Context, record *project) (string, error) { return record.Name, nil }).
 		AuthorizeDeleteUsing(func(context.Context, *project) error { return nil }).
-		API(func(api *filament.API) { api.Lists("active") })
+		API(func(api *filament.API) { api.Lists("active") }).
+		AttributeCases(inspectedProjectAttributes).
+		DataSource(true)
 	projects.Actions(
 		actions.NewAction("rename").
 			AuthorizeUsing(func(ctx *filament.Context) error { return auth.Allow(isManager(ctx)) }).
@@ -487,15 +501,21 @@ func TestInspectionReportsAPIListCallbacksWithoutRunningThem(t *testing.T) {
 	guarded := filament.NewResource[project]().
 		Table(tables.NewTable().Columns(tables.NewTextColumnFromAttribute(guardedProjectName))).
 		API(true)
-	guardedPanel := filament.NewPanel("staff").Resources(guarded)
+	related := filament.NewResource[project]().
+		Slug("related-projects").
+		Relationships(func(context.Context) ([]filament.Relationship, error) { panic("Relationships ran") }).
+		AttributeCases([]guardedProjectAttribute{guardedProjectName}).
+		DataSource(func(source *filament.DataSource) { source.Only("name", "organization.name") })
+	guardedPanel := filament.NewPanel("staff").Resources(guarded, related)
 	facts, err = guardedPanel.Inspect().Facts(newStaffApp(t, guardedPanel, &queries).Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	assertFacts(t, map[string]any{
-		"resources.projects.reads.list.api.attributes":   map[string]any{"name": map[string]any{"readable": map[string]any{"state": "none"}}},
-		"resources.projects.reads.record.api.attributes": map[string]any{"name": map[string]any{"readable": map[string]any{"state": "none"}}},
+		"resources.projects.reads.list.api.attributes":          map[string]any{"name": map[string]any{"readable": map[string]any{"state": "none"}}},
+		"resources.projects.reads.record.api.attributes":        map[string]any{"name": map[string]any{"readable": map[string]any{"state": "none"}}},
+		"resources.related-projects.reads.list.data.attributes": map[string]any{"state": "unknown", "reason": "Relationships() lists the relationships in a callback."},
 	}, facts)
 }
 

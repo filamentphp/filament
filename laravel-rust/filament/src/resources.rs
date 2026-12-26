@@ -6,12 +6,16 @@ mod api;
 mod attribute;
 mod attribute_name;
 #[cfg(feature = "database")]
+mod data_source;
+#[cfg(feature = "database")]
 mod display;
 pub mod filters;
 #[cfg(feature = "database")]
 mod inspection;
 #[cfg(feature = "database")]
 pub mod pages;
+#[cfg(feature = "database")]
+mod reads;
 mod record_list;
 #[cfg(feature = "database")]
 mod record_selection;
@@ -74,9 +78,15 @@ use attribute::SelectedField;
 pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames, IntoRequirements};
 #[cfg(feature = "database")]
+pub(crate) use data_source::panel_routes as data_routes;
+#[cfg(feature = "database")]
+pub use data_source::{DataSource, DataSourceOptions};
+#[cfg(feature = "database")]
 pub use display::IntoRelationships;
 #[cfg(feature = "database")]
 pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource};
+#[cfg(feature = "database")]
+pub(crate) use reads::DefaultList;
 #[cfg(feature = "database")]
 pub(crate) use record_list::ListSource;
 #[cfg(feature = "database")]
@@ -241,6 +251,9 @@ pub struct Resource<M: Model, A> {
     pub(crate) actions: Actions,
     version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
+    attribute_cases: Option<data_source::AttributeCases>,
+    record_title_attribute: Option<AttributeName>,
+    data_source: Option<data_source::Exposure<M, A>>,
 }
 
 #[cfg(feature = "database")]
@@ -276,6 +289,9 @@ impl<M: Model, A> Resource<M, A> {
             actions: Actions::default(),
             version: None,
             api: None,
+            attribute_cases: None,
+            record_title_attribute: None,
+            data_source: None,
         }
     }
 

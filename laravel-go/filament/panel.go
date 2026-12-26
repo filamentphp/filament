@@ -81,6 +81,7 @@ type Panel struct {
 	orderedResources         []ResourceReader
 	resources                map[string]ResourceReader
 	apis                     []resourceAPI
+	dataSources              []resourceDataSource
 	groups                   []*NavigationGroup
 }
 
@@ -241,6 +242,9 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		if api := resource.resourceAPI(); api.enabled {
 			p.apis = append(p.apis, resourceAPI{resource: resource, API: api, panel: p, actions: resource.apiActions()})
 		}
+		if source := resource.resourceDataSource(); source.enabled {
+			p.dataSources = append(p.dataSources, resourceDataSource{resource, source})
+		}
 	}
 
 	return p
@@ -359,6 +363,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		if len(p.pages) == 0 && !p.HasTenantRegistration() && !p.HasTenantProfile() {
 			route, path := p.tenantGroup(route, p.path)
 			p.schemaRoutes(route, path, routes)
+			p.dataRoutes(route, path, routes)
 
 			return
 		}
@@ -369,6 +374,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
 		p.schemaRoutes(route, path, routes)
+		p.dataRoutes(route, path, routes)
 		if screen := p.tenancy.profile; screen != nil {
 			p.registerTenantScreen(route, path, name+".tenant.profile", screen, uploadLimits[screen.page])
 		}

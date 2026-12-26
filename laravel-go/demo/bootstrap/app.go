@@ -16,6 +16,7 @@ import (
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
 	"go.laravel.com/middleware"
+	"go.laravel.com/routing"
 
 	"app/database/migrations"
 	"app/database/schema"
@@ -60,9 +61,12 @@ func Options() laravel.Options {
 			workspaces,
 			account.Panel(),
 		},
-		// The panels register their own routes.
+		// The panels register their own routes, and the browser views read a standalone source.
 		Routes: laravel.Routes{
 			Health: "/up",
+			Web: func(route *routing.Router, _ *config.Config) {
+				workspace.Countries().Register(route.Middleware(auth.Authenticate{}))
+			},
 		},
 		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
 			// Only panels accept input here. Let each field decide how to clean it.

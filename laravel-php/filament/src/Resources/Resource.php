@@ -29,6 +29,7 @@ class Resource
     use Concerns\CanBeInspected;
     use Concerns\EvaluatesResourceCallbacks;
     use Concerns\HasApi;
+    use Concerns\HasDataSource;
     use Concerns\HasLabels;
     use Concerns\HasNavigation;
     use Concerns\HasPages;
@@ -527,6 +528,25 @@ class Resource
         return array_intersect_key($requested, $this->readableDisplayAttributes($model, array_keys($requested)));
     }
 
+    /**
+     * Keeps the data source values the resource lets callers read. When the
+     * resource declares its attributes, related values must be among them.
+     *
+     * @param  array<string, Attribute>  $offered
+     * @return array<string, Attribute>
+     */
+    private function readableDataAttributes(Model $model, array $offered): array
+    {
+        $columns = $this->getTableDefinition()->getColumns() ?? [];
+        $offered = array_filter($offered, static fn (string $name): bool => ! (isset($columns[$name]) && $columns[$name]->hasAggregate()), ARRAY_FILTER_USE_KEY);
+
+        if (($this->attributes === null) && (new ReflectionMethod($this, 'getAttributes')->getDeclaringClass()->getName() === self::class)) {
+            return $this->visibleAttributes($model, $offered);
+        }
+
+        return array_intersect_key($offered, $this->readableDisplayAttributes($model, array_keys($offered)));
+    }
+
     public function configureTable(Table $table): Table
     {
         return $table;
@@ -843,9 +863,10 @@ class Resource
 
     /**
      * @param  array<string, mixed>  $filters
+     * @param  array<string, Attribute> | null  $attributes
      * @return array{Builder<Model>, ListSelection}
      */
-    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, ?Api $api = null): array
+    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, Api | DataSource | null $reads = null, ?array $attributes = null): array
     {
         $this->authorizeViewAny();
 
@@ -853,14 +874,20 @@ class Resource
         $this->readingTable = $this->getTableDefinition();
 
         try {
-            $definition = $this->resolveList($list);
-            $definition = $api?->applyToList($definition, $list) ?? $definition;
+            $resolved = $this->resolveList($list);
+            $definition = $reads?->applyToList($resolved, $list) ?? $resolved;
             $query = $this->scopedQuery($definition);
-            $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly());
+
+            if ($attributes === null) {
+                $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly());
+            } elseif ($resolved->hasExplicitOnly()) {
+                // A data source ignores the selection a list infers from the table.
+                $attributes = array_intersect_key($attributes, array_flip($resolved->getOnly() ?? array_keys($attributes)));
+            }
         } finally {
             $this->readingTable = $previous;
         }
 
-        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly(), model: $query->getModel(), fromApi: $api !== null)];
+        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $reads?->getOnly(), model: $query->getModel(), fromApi: $reads instanceof Api)];
     }
 }

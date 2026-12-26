@@ -21,6 +21,12 @@
         "resources.projects.reads.lists.active.api.attributes": {
             "name": { "readable": { "state": "none" } }
         },
+        "resources.projects.reads.lists.active.data": null,
+        "resources.projects.reads.record.data.route": "POST /staff/_data/projects",
+        "resources.projects.reads.list.data": {
+            "route": "POST /staff/_data/projects",
+            "attributes": { "name": { "readable": { "state": "none" } } }
+        },
         "resources.projects.readIdentifier": { "state": "dynamic", "source": "$any" },
         "resources.projects.liveUpdates": { "state": "fixed", "value": true },
         "resources.projects.history.fields": ["name", "budget"],

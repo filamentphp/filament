@@ -11,20 +11,21 @@ use std::sync::{Arc, Mutex};
 use filament::actions::{Action, DeleteAction, ResultContext};
 use filament::forms::{Select, TextInput};
 use filament::history::Tracking;
-use filament::resources::{Api, Attribute, AttributeGroup, RecordList, Resource};
+use filament::resources::{Api, Attribute, AttributeGroup, DataSource, RecordList, Resource};
 use filament::schemas::Section;
 use filament::tables::TextColumn;
-use filament::{Context, History, Inspection, Page, Panel, Realtime, Schema};
-use laravel::auth::{self, RememberToken};
+use filament::{Attributes, Context, History, Inspection, Page, Panel, Realtime, Schema};
+use laravel::OrAbort;
+use laravel::auth::{self, Access, RememberToken};
 use laravel::db::{self, values};
 use laravel::hash::PasswordHash;
 use laravel::http::MiddlewareGroup;
 use laravel::http::middleware::PreventRequestForgery;
-use laravel::model::model;
+use laravel::model::{BelongsTo, model};
 use laravel::rate_limit::Limit;
 use laravel::session::StartSession;
 use laravel::testing::prelude::*;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 db::migrations!(fn migrations = "tests/fixtures/resources");
@@ -36,6 +37,21 @@ struct Project {
     budget: i64,
 }
 
+#[model(table = "projects")]
+struct OwnedProject {
+    id: u64,
+    organization_id: i64,
+    name: String,
+    #[belongs_to]
+    organization: BelongsTo<Organization>,
+}
+
+#[model]
+struct Organization {
+    id: i64,
+    name: String,
+}
+
 #[model]
 #[derive(Default, auth::Authenticatable)]
 struct User {
@@ -45,6 +61,26 @@ struct User {
     password: Option<PasswordHash>,
     #[serde(skip)]
     remember_token: Option<RememberToken>,
+}
+
+/// The project values the data source offers. Inspection must not run the view decision,
+/// which needs a signed-in user.
+#[derive(Clone, Copy, Serialize, Deserialize, laravel::Enum)]
+enum ProjectAttribute {
+    Name,
+}
+
+impl Attributes for ProjectAttribute {
+    fn attribute(self) -> filament::Attribute {
+        match self {
+            Self::Name => filament::Attribute::new(Project::name).authorize_view(
+                |context: Context| async move {
+                    let user = context.request().user::<User>().await?.or_abort(401)?;
+                    Ok(Access::from(user.manager))
+                },
+            ),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -102,6 +138,8 @@ fn staff(rate_limit: u32, rename_api: bool) -> Panel {
             .read_identifier_using(|project: &Project| project.name.clone())
             .authorize_delete_using(|_: &User, _: &Project| true)
             .api(|api: Api<User>| api.lists(["active"]))
+            .attribute_cases::<ProjectAttribute>()
+            .data_source(true)
             .actions([&rename, &archive, &delete]),
     );
     let overview = Page::new("overview").content((
@@ -294,6 +332,52 @@ async fn reports_a_custom_query_and_a_schema_built_in_a_callback_as_unknown() {
             assert_eq!(
                 fact(&inspection, "resources.projects.reads.record.ui.pages.reason"),
                 Some(&Value::from("Page [overview] builds part of its content in a callback."))
+            );
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn lists_the_values_a_data_source_read_may_return_without_resolving_relationships() {
+    let panel = Panel::new("staff").pages([]).resources([
+        Resource::<OwnedProject, User>::new(OwnedProject::query)
+            .slug("fixed")
+            .relationships([OwnedProject::organization])
+            .attribute_cases::<ProjectAttribute>()
+            .list(RecordList::new())
+            .data_source(|source: DataSource<User>| {
+                source
+                    .only((OwnedProject::name, "organization.name"))
+                    .default_list(RecordList::new().only([OwnedProject::name]))
+            }),
+        Resource::<OwnedProject, User>::new(OwnedProject::query)
+            .slug("using")
+            .relationships(|_: &User| [OwnedProject::organization])
+            .attribute_cases::<ProjectAttribute>()
+            .data_source(|source: DataSource<User>| source.only(["organization.name"])),
+    ]);
+    app(panel.clone())
+        .scope(async || {
+            let inspection = panel.inspect().await?;
+            let none = json!({"readable": {"state": "none"}});
+
+            assert_eq!(
+                fact(&inspection, "resources.fixed.reads.record.data.attributes"),
+                Some(&json!({"name": none, "organization.name": none}))
+            );
+            // The fixed default list narrows its values, as it does a request's.
+            assert_eq!(
+                fact(&inspection, "resources.fixed.reads.list.data.attributes"),
+                Some(&json!({"name": none}))
+            );
+            assert_eq!(
+                fact(&inspection, "resources.using.reads.record.data.attributes"),
+                Some(&json!({
+                    "state": "unknown",
+                    "reason": "relationships() lists the relationships in a callback.",
+                }))
             );
             Ok::<_, laravel::Error>(())
         })

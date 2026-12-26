@@ -35,13 +35,7 @@ func (a resourceAPI) check(panel string) []error {
 	if !apiSegment.MatchString(slug) || !isJSONAPIMember(slug) {
 		problems = append(problems, at.problem("invalid API resource slug"))
 	}
-	seen := map[string]bool{}
-	for _, name := range a.lists {
-		if !apiSegment.MatchString(name) || seen[name] || !a.resource.hasList(name) {
-			problems = append(problems, at.and("list", name).problem("API lists need unique, valid names of registered lists"))
-		}
-		seen[name] = true
-	}
+	problems = append(problems, a.checkLists(at, a.resource.hasList, "API lists need unique, valid names of registered lists")...)
 	for name, action := range a.actions {
 		where := at.and("action", name)
 		if !apiSegment.MatchString(name) || action.binding == nil {

@@ -16,6 +16,7 @@ use Filament\Panel;
 use Filament\Realtime;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
+use Filament\Resources\DataSource;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -47,7 +48,7 @@ enum ProjectAttribute: string implements HasAttribute
 
     public function getAttribute(): FilamentAttribute
     {
-        return FilamentAttribute::make($this)->authorizeView(static fn (): Response => Auth::user()->manager ? Response::allow() : Response::deny());
+        return FilamentAttribute::make($this)->sortable(static fn (): bool => Auth::user()->manager)->authorizeView(static fn (): Response => Auth::user()->manager ? Response::allow() : Response::deny());
     }
 }
 
@@ -81,6 +82,8 @@ function registerStaff(int $rateLimit = 5, bool $renameApi = true): Panel
         ->readIdentifierUsing(static fn (Project $record): string => (string) $record->getAttribute('name'))
         ->authorizeDeleteUsing(static fn (): bool => true)
         ->api(static fn (Api $api) => $api->lists(['active']))
+        ->attributeCases(ProjectAttribute::class)
+        ->dataSource()
         ->actions([
             Action::make('rename')
                 ->authorize($manager)
@@ -242,11 +245,16 @@ it('finds actions in embedded schemas and fields in layouts without running call
         ->slug('viewed-projects')
         ->table(Table::make()->columns([TextColumn::fromAttribute(ProjectAttribute::Name)]))
         ->api();
+    $related = Resource::make(Project::class)
+        ->slug('related-projects')
+        ->relationships(static fn (): array => Auth::user()->manager ? ['organization'] : [])
+        ->attributeCases(ProjectAttribute::class)
+        ->dataSource(static fn (DataSource $source) => $source->only(['name', 'organization.name']));
     Panel::make('staff')
         ->login()
         ->canAccessPanel(true)
         ->emailVerification(isRequired: static fn (): bool => true)
-        ->resources([$projects, $sorted, $viewed])
+        ->resources([$projects, $sorted, $viewed, $related])
         ->embeddableSchemas([Schema::make('widget')->components([$projects->getAction('rename')])])
         ->register();
     $panel = app('filament.panels.staff');
@@ -259,6 +267,7 @@ it('finds actions in embedded schemas and fields in layouts without running call
         ->and(array_keys(Arr::get($facts, 'resources.sorted-projects.reads.lists.mine.api.attributes')))->toBe(['name'])
         ->and(array_keys(Arr::get($facts, 'resources.viewed-projects.reads.record.api.attributes')))->toBe(['name'])
         ->and(array_keys(Arr::get($facts, 'resources.viewed-projects.reads.list.api.attributes')))->toBe(['name'])
+        ->and(Arr::get($facts, 'resources.related-projects.reads.list.data.attributes'))->toBe(Inspection::unknown('relationships() lists the relationships in a callback.'))
         ->and(Arr::get($facts, 'resources.projects.access.viewAny'))->toBe(['state' => 'dynamic', 'source' => 'Gate::before() callbacks'])
         ->and(Arr::get($facts, 'interfaces.ui.emailVerification'))->toBe(['state' => 'dynamic', 'source' => 'requiresEmailVerification() callback'])
         ->and(Arr::get($facts, 'resources.projects.actions.rename.ui.pages'))->toBe(['_schemas/widget'])

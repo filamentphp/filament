@@ -64,7 +64,7 @@ fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -
             .default_sort_direction(Direction::Desc)
     });
     let api = Api::new().only([Project::status]);
-    let query = projects.paginate(&()).for_api(&api);
+    let query = projects.paginate(&()).narrowed_by(&api.reads);
     let (list, fields) = query.selection(&query.layers()?, Some(&|_| true))?;
     assert_eq!(fields.len(), 1);
     assert_eq!(fields[0].column.field, "status");
@@ -74,14 +74,17 @@ fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -
     assert!(matches!(list.direction, Direction::Asc));
 
     let projects = projects.list(RecordList::new().only([Project::status]));
-    let query = projects.paginate(&()).for_api(&api);
+    let query = projects.paginate(&()).narrowed_by(&api.reads);
     let Err(error) = query.selection(&query.layers()?, None) else {
         panic!("an invalid list default must not fall back to the key")
     };
     assert!(error.downcast_ref::<InvalidSelection>().is_none());
 
     let api = Api::new().default_list(RecordList::new().only([Project::name]));
-    let query = projects.paginate(&()).for_api(&api).sort(Project::name);
+    let query = projects
+        .paginate(&())
+        .narrowed_by(&api.reads)
+        .sort(Project::name);
     let Err(error) = query.selection(&query.layers()?, None) else {
         panic!("the route cannot make an invalid inherited default valid")
     };
@@ -95,7 +98,7 @@ fn an_api_list_needs_compatible_page_sizes_and_a_permitted_default() -> laravel:
     let projects = Resource::new(Project::query)
         .table(|table| table.paginated([5, 10]).default_pagination_page_option(5));
     let api = Api::new().default_list(RecordList::new().paginated([25, 50]));
-    let query = projects.paginate(&()).for_api(&api).per_page(25);
+    let query = projects.paginate(&()).narrowed_by(&api.reads).per_page(25);
     assert!(query.selection(&query.layers()?, None).is_err());
 
     let api = api.default_list(
@@ -103,13 +106,13 @@ fn an_api_list_needs_compatible_page_sizes_and_a_permitted_default() -> laravel:
             .paginated([25, 50])
             .default_pagination_page_option(50),
     );
-    let query = projects.paginate(&()).for_api(&api);
+    let query = projects.paginate(&()).narrowed_by(&api.reads);
     assert_eq!(query.selection(&query.layers()?, None)?.0.size, 50);
     let query = projects.paginate(&());
     assert_eq!(query.selection(&query.layers()?, None)?.0.size, 5);
 
     let projects = projects.list(RecordList::new().paginated([5, 10]));
-    let query = projects.paginate(&()).for_api(&api);
+    let query = projects.paginate(&()).narrowed_by(&api.reads);
     assert!(query.selection(&query.layers()?, None).is_err());
     Ok(())
 }
@@ -144,7 +147,10 @@ fn inherited_filters_keep_their_native_keys_and_bindings_on_named_routes() -> la
             TextFilter::new("tier").attribute(Project::status),
         ))
     });
-    let query = projects.paginate(&()).list("active").for_api(&api);
+    let query = projects
+        .paginate(&())
+        .list("active")
+        .narrowed_by(&api.reads);
     let (list, fields) = query.selection(&query.layers()?, None)?;
     let mut filters: Vec<_> = list
         .filters

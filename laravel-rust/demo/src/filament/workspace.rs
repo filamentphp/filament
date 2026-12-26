@@ -1,16 +1,19 @@
 mod follow_up_calls;
+pub mod project_views;
 mod projects;
 
 use filament::actions::{Action, CreateAction};
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::resources::pages::ListRecords;
-use filament::resources::{Attribute, Resource};
+use filament::resources::{Attribute, DataSource, RecordList, Resource};
 use filament::schemas::Inbox;
 use filament::tables::TextColumn;
 use filament::{Color, Context, Heroicon, Page, Panel};
+use laravel::model::Relation;
 use laravel::{OrAbort, str};
 
 use crate::models::{Organization, Project, ProjectTemplate, User};
+use project_views::ProjectAttribute;
 
 pub fn panel() -> Panel<User, Organization> {
     let create = CreateAction::new()
@@ -46,6 +49,17 @@ pub fn panel() -> Panel<User, Organization> {
         .tenant::<Organization>()
         .tenant_slug_attribute(Organization::slug)
         .resources([projects
+            .attribute_cases::<ProjectAttribute>()
+            .record_title_attribute(Project::name)
+            .relationships([Project::brief])
+            .lists([("briefed", RecordList::new().filter(Project::brief.exists()))])
+            .data_source(|source: DataSource<User>| {
+                source.lists(["briefed"]).only((
+                    Project::name,
+                    Project::created_at,
+                    "brief.summary",
+                ))
+            })
             .table(|table| {
                 table
                     .columns([TextColumn::new(Project::name).sortable(true)])
@@ -101,6 +115,7 @@ pub fn panel() -> Panel<User, Organization> {
         .pages([
             page,
             Page::new("inbox").content([Inbox::new().sources([follow_up_calls::items])]),
+            project_views::page(),
         ])
         .tenant_registration(register)
         .tenant_profile(EditTenantProfile::new(Organization::name).label("Workspace profile"))

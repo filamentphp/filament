@@ -3,6 +3,7 @@ package seeders
 import (
 	"context"
 	"errors"
+	"strconv"
 
 	"github.com/acme/billing"
 	"go.laravel.com/db"
@@ -65,9 +66,30 @@ func admin(ctx context.Context) error {
 		}
 	}
 
+	type brief struct{ project, summary string }
+	projects := map[string][]brief{
+		"north": {
+			{"Website redesign", "Refresh the marketing site"}, {"Mobile app", ""}, {"Customer portal", "Self-service billing and support"},
+			{"Data warehouse", ""}, {"Brand guidelines", "One voice across every channel"}, {"Partner API", ""},
+		},
+		"south": {{"Office move", "Relocate the team in March"}, {"Hiring plan", ""}},
+	}
 	for _, slug := range slugs {
-		if _, _, err := model.FirstOrCreate[models.Organization](ctx, db.Values{"user_id": user.ID, "slug": slug}, db.Values{"name": str.Title(slug)}); err != nil {
+		organization, _, err := model.FirstOrCreate[models.Organization](ctx, db.Values{"user_id": user.ID, "slug": slug}, db.Values{"name": str.Title(slug)})
+		if err != nil {
 			return err
+		}
+		for _, seeded := range projects[slug] {
+			project, _, err := model.FirstOrCreate[models.Project](ctx, db.Values{"organization_id": organization.ID, "name": seeded.project}, db.Values{"owner": strconv.FormatInt(user.ID, 10)})
+			if err != nil {
+				return err
+			}
+			if seeded.summary == "" {
+				continue
+			}
+			if _, _, err := model.FirstOrCreate[models.ProjectBrief](ctx, db.Values{"project_id": project.ID}, db.Values{"summary": seeded.summary}); err != nil {
+				return err
+			}
 		}
 	}
 	if _, err := model.Query[models.User]().WhereEq("id", user.ID).Update(ctx, db.Values{"manages_prices": true}); err != nil {

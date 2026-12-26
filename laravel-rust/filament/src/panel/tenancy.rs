@@ -23,7 +23,7 @@ use super::{Panel, Settings, TenantRoute, continuation};
 use crate::Context;
 use crate::forms::{BoxFuture, CallbackFuture};
 use crate::models::{TenantOwnership, TenantScope};
-use crate::resources::AttributeName;
+use crate::resources::{AttributeName, data_routes};
 use crate::subject::Instance;
 pub(crate) use menu::MenuProps;
 pub use menu::TenantMenuItems;
@@ -388,6 +388,23 @@ impl TenantRoutes {
                 registration.routes(route, panel, &panel.path);
             });
         }
+        // A data request names its tenant like an API request, without a page continuation.
+        let identify = IdentifyTenant {
+            panel: Arc::clone(panel),
+            api: true,
+        };
+        let mut data = route.middleware(
+            middleware
+                .clone()
+                .with(identify)
+                .with(self.middleware.clone()),
+        );
+        if let Some(domain) = &self.domain
+            && domain != "{tenant}"
+        {
+            data = data.domain(domain);
+        }
+        data.group(|route| data_routes(route, &self.path(panel, "{tenant}"), panel));
         let middleware = middleware.with(IdentifyTenant {
             panel: Arc::clone(panel),
             api: false,

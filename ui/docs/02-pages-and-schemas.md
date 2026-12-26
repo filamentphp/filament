@@ -272,6 +272,57 @@ Each copy keeps its own table state and field values. Edits stay local, even for
 
 Use [`useComponentMethod().call()`](custom-components#calling-methods-on-the-server) in a custom renderer just as on a panel page. A searchable select sends its own form's current values with the search. Embedded schemas support reads only, so omit submit buttons, uploads and actions that change data.
 
+### Building a schema in the browser
+
+You may build a schema in the browser and read its records from a data source ([Laravel PHP](../../laravel-php/docs/08-resources/04-data-sources.md), [Laravel Rust](../../laravel-rust/docs/08-resources/04-data-sources.md) or [Laravel Go](../../laravel-go/docs/08-resources/04-data-sources.md)). Pass `dataMethods()` to `<Schema>`'s `methods`, binding each component by its `key` to a source's same-origin path. A lazy-loaded `table` requests only its columns as it loads, sorts, filters and pages. A `select` with `searchesPages` browses the source's options, valued by record key and labelled by record title.
+
+```tsx
+import {
+    dataMethods,
+    Schema,
+    type SchemaComponent,
+} from '@filament-hq/ui/react'
+import { useMemo } from 'react'
+
+export function ProjectBrowser({
+    schema,
+    projects,
+}: {
+    schema: SchemaComponent[]
+    projects: string
+}) {
+    const methods = useMemo(
+        () =>
+            dataMethods(schema, {
+                projects: { url: projects },
+                'assignment.project': { url: projects, list: 'briefed' },
+            }),
+        [schema, projects],
+    )
+
+    return <Schema schema={schema} methods={methods} />
+}
+```
+
+Place selects in a `form` and give them their absolute key, such as `assignment.project` inside the form keyed `assignment`. A `table` shows each value as text. Use `readData()` for any other read, such as one record for an infolist. It throws a `MethodError` with the status when the source rejects the request:
+
+```tsx
+import { readData } from '@filament-hq/ui/react'
+
+export async function projectName(projects: string, key: string) {
+    const { record } = await readData(projects, {
+        key,
+        attributes: ['name'],
+    })
+
+    return record.attributes.name
+}
+```
+
+To show a select's existing value, request its label with `readData(projects, { list: 'briefed', optionLabels: [key] })` and pass the result's `optionLabels` to the select's `optionLabels` prop.
+
+Use only paths your server provides. Never accept a URL from a user or model.
+
 ### Addressing components and field values
 
 The backend works out two names for each component, so the frontend never builds either:

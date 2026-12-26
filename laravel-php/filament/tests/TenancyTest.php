@@ -1211,17 +1211,26 @@ it('routes list signals to the current and previous tenant and the shared catalo
     expect($broadcaster->destinations)->toContain($south, $catalogue)->not->toContain($north);
 });
 
-it('scopes resource tables to the current tenant unless the resource opts out', function (): void {
+it('scopes resource tables and data sources to the current tenant unless the resource opts out', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
     $table = Table::make()->columns([TextColumn::make('id')])->recordUrl(static fn (Record $record): string => "/projects/{$record->key}");
-    $projects = Resource::make(Project::class)->table($table);
+    $projects = Resource::make(Project::class)->table($table)->dataSource();
     $sponsored = Resource::make(Project::class)->slug('sponsored')->tenantOwnershipRelationshipName('sponsor')->table($table);
     $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table);
     Panel::make('app')->resources([$projects, $sponsored, $shared])->tenant(Organization::class, 'slug')
         ->pages([Page::make('projects')->content([$projects->getTable(), $sponsored->getTable(), $shared->getTable()])])->register();
 
-    foreach (array_filter($this->tenancy['visits'], static fn (array $visit): bool => $visit['status'] === 200) as $visit) {
+    foreach ($this->tenancy['visits'] as $visit) {
+        $data = $this->postJson(dirname($visit['path']) . '/_data/projects', [])->assertStatus($visit['status']);
+
+        if ($visit['status'] !== 200) {
+            continue;
+        }
+
+        expect(array_map(intval(...), $data->json('records.*.key')))->toBe($visit['projects']);
+        $this->postJson(dirname($visit['path']) . '/_data/projects', ['key' => (string) $visit['sponsored'][0]])->assertNotFound();
+
         $url = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
         $read = fn (string $table, string $method, array $arguments = []) => $this->postJson($url, ['component' => $table, 'method' => $method, 'arguments' => ['page' => 1, ...$arguments]]);
 

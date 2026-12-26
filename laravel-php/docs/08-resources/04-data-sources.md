@@ -1,0 +1,94 @@
+---
+title: Data sources
+---
+
+## Enabling a data source
+
+A data source lets views built in the browser read a resource's records. The browser asks for the values it needs, and the resource decides which records and values it may receive. Call `dataSource()` on a [resource](overview) to register `POST /admin/_data/projects` for the `projects` resource on the `admin` panel:
+
+```php
+use App\Enums\ProjectAttribute;
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->attributeCases(ProjectAttribute::class)
+    ->recordTitleAttribute('name')
+    ->dataSource();
+```
+
+A data source is off by default. It requires a signed-in user who can access the panel and resource, and it reads through the [restricted resource query](overview#restricting-records). On a [tenant panel](../panels/tenancy), the URL includes the tenant the same way page URLs do. Give the browser the route's path, named `filament.{panel}.data.{slug}`, such as `route('filament.admin.data.projects', absolute: false)`.
+
+`attributeCases()` names the [attribute enum](attributes) whose cases the source may return. A caller receives only the attributes they [may view](attributes#restricting-access-to-an-attribute) and the resource [lets them read](overview#restricting-attributes). A value they may not view for one record is left out of that record, and asking a list for, or sorting by, an attribute they may not view without a record returns 422. Without attribute cases, a source returns record keys only. `recordTitleAttribute()` labels options by that attribute, falling back to the record key.
+
+## Choosing values and lists
+
+Override `configureDataSource()` and call `enabled()` to configure every registration. After [defining the `briefed` list](overview#defining-named-lists), publish it and limit every read to three values:
+
+```php
+use Filament\Resources\DataSource;
+
+public function configureDataSource(DataSource $source): DataSource
+{
+    return $source
+        ->enabled()
+        ->lists(['briefed'])
+        ->only(['name', 'created_at', 'brief.summary']);
+}
+```
+
+A related value such as `brief.summary` names one attribute of a relationship you allow with `relationships()`. Only `only()` can add related values.
+
+`record()`, `recordOnly()`, `defaultList()`, `lists()`, `modifyListUsing()` and `only()` work as they do for the [resource API](api#choosing-attributes-and-lists). The two stay independent, so enabling one doesn't publish the other. Pass a callback to `dataSource()` to adjust the settings for one panel, or `false` to disable it.
+
+## Registering a standalone data source
+
+Register a named source that isn't backed by a model with `DataSource::make()` in a service provider's `boot()` method. This registers `POST /_data/countries`, named `filament.data.countries`, with the `web` middleware. Add your own middleware to restrict access:
+
+```php
+use App\Enums\CountryAttribute;
+use Filament\Resources\DataSource;
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\RecordList;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware('auth')->group(static function (): void {
+    $countries = [
+        'fr' => ['name' => 'France', 'region' => 'europe'],
+        'jp' => ['name' => 'Japan', 'region' => 'asia'],
+    ];
+
+    DataSource::make('countries')
+        ->attributeCases(CountryAttribute::class)
+        ->recordTitleAttribute('name')
+        ->list(RecordList::make()
+            ->filters([SelectFilter::make('region')->options(['europe' => 'Europe', 'asia' => 'Asia'])])
+            ->defaultSort('name'))
+        ->records(static fn (array $filters, ?string $sortColumn, string $sortDirection, ?string $search, ?array $keys): array => collect($countries)
+            ->filter(static fn (array $country, string $key): bool => (($filters['region'] ?? $country['region']) === $country['region'])
+                && (($search === null) || str_contains(mb_strtolower($country['name']), mb_strtolower($search)))
+                && (($keys === null) || in_array($key, $keys, true)))
+            ->sortBy($sortColumn ?? 'name', descending: $sortDirection === 'desc')
+            ->all())
+        ->register();
+});
+```
+
+`records()` returns attribute arrays indexed by record key. It may request `$filters`, `$sortColumn`, `$sortDirection`, `$search`, `$keys`, `$page` and `$recordsPerPage`, and its result may be every matching record or a `LengthAwarePaginator` for the requested page. Filament has already validated each input against the list. `$keys` lists the records a lookup needs.
+
+An attribute's `authorizeView()` callback receives each row as an array `$record`, or `null` before the read. Type it `array | Country | null` when the same enum also describes a `Country` model.
+
+## Sending a data request
+
+Send a JSON object with `Content-Type: application/json`. Use the [React data helpers](../../../ui/docs/02-pages-and-schemas.md#building-a-schema-in-the-browser) rather than calling the route yourself. Each request reads one thing:
+
+| Request | Response |
+| --- | --- |
+| `{"key": "3", "attributes": ["name"]}` | `{"record": {"key": "3", "attributes": {"name": "Elm"}}}` |
+| `{"list": "briefed", "attributes": ["name"], "filters": {"status": "open"}, "sort": "name", "direction": "desc", "page": 2, "perPage": 10}` | `{"records": [...], "page": 2, "perPage": 10, "total": 14}` |
+| `{"list": "briefed", "options": {"search": "oak", "page": 1}}` | `{"options": [{"value": "3", "label": "Oak"}], "hasMore": false}` |
+| `{"optionLabels": ["3", "8"]}` | `{"optionLabels": {"3": "Oak"}}` |
+
+Send `{}` for the first page of the default list. Leave out `attributes` to receive every value the source offers. Options are labelled by the record title, and `search` matches it.
+
+An unknown input, or a value the list doesn't offer, returns 422 with `{"message": "Invalid data request.", "parameter": "sort"}`. A guest receives 401. A user who can't access the resource receives 403 for a list, and 404 for a record, as does an unknown list or record.
