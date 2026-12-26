@@ -54,9 +54,9 @@ class Slot extends Component
         return is_array($components) ? $components : ($components === null ? [] : [$components]);
     }
 
-    public function smallActionTriggers(Button | IconButton | Link | null $action = null): static
+    public function smallActionTriggers(Button | IconButton | Link | null $trigger = null): static
     {
-        $this->smallActionTrigger = $action ?? (in_array($this->name, ['prefixActions', 'suffixActions'], true)
+        $this->smallActionTrigger = $trigger ?? (in_array($this->name, ['prefixActions', 'suffixActions'], true)
             ? IconButton::make()
             : Link::make());
 

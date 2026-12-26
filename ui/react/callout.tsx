@@ -17,20 +17,21 @@ const statuses = {
 } as const
 
 const calloutColors: ColorMap = {
-    authored: '--callout-color',
+    authored: '--fi-callout-color',
     light: [
-        { '--callout-color': { shades: [500, 400, 600] } },
-        { '--callout-color': { shades: 'ascending' } },
+        { '--fi-callout-color': { shades: [500, 400, 600] } },
+        { '--fi-callout-color': { shades: 'ascending' } },
     ],
     dark: [
-        { '--callout-color': { shades: [400, 500, 300] } },
-        { '--callout-color': { shades: 'descending' } },
+        { '--fi-callout-color': { shades: [400, 500, 300] } },
+        { '--fi-callout-color': { shades: 'descending' } },
     ],
 }
 
 export function Callout({
     heading,
     description,
+    headingLevel = 'h2',
     status,
     color = status,
     icon,
@@ -43,6 +44,9 @@ export function Callout({
     const message = useInlineContent(description)
     const hasHeading = !!title.plain.trim()
     const hasDescription = !!message.plain.trim()
+    const Heading = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(headingLevel)
+        ? headingLevel
+        : 'h2'
     const variant = status ? ownValue(statuses, status) : undefined
     const label = variant && (
         <span className="fi-sr-only">{variant.label} </span>
@@ -91,10 +95,10 @@ export function Callout({
                     {ready && (hasHeading || hasDescription) && (
                         <div className="fi-callout-text">
                             {hasHeading && (
-                                <h2 className="fi-callout-heading">
+                                <Heading className="fi-callout-heading">
                                     {label}
                                     {title.label}
-                                </h2>
+                                </Heading>
                             )}
                             {hasDescription && (
                                 <p className="fi-callout-description">

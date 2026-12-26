@@ -1,5 +1,5 @@
 {
-    "description": "Callouts show instructions or live feedback, use ordinary aligned slots for actions, and let custom content replace either slot.",
+    "description": "Callouts show instructions or live feedback, set their heading level, use ordinary aligned slots for actions, and let custom content replace or remove either slot.",
     "steps": [
         {
             "request": {
@@ -31,6 +31,95 @@
                                         "status": "warning",
                                         "color": null
                                     }
+                                },
+                                {
+                                    "type": "callout",
+                                    "props": {
+                                        "heading": "Removed",
+                                        "description": null,
+                                        "headingLevel": "h3",
+                                        "status": null
+                                    }
+                                },
+                                {
+                                    "type": "callout",
+                                    "key": "storage",
+                                    "props": {
+                                        "heading": "Storage almost full",
+                                        "description": null
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "storage.controls",
+                                            "props": { "slot": "controls" },
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "2 GB left"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "slot",
+                                            "key": "storage.footer",
+                                            "props": { "slot": "footer" },
+                                            "schemaLayout": {
+                                                "alignment": "start"
+                                            },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "action-group",
+                                                    "key": "storage.footer.plans",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "trigger": "iconButton",
+                                                        "size": "sm"
+                                                    },
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "storage.footer.plans.upgrade",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "trigger": "dropdownItem",
+                                                                "url": "/plans"
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "type": "callout",
+                                    "key": "support",
+                                    "props": {
+                                        "heading": "Need help?",
+                                        "description": null,
+                                        "headingLevel": "h2"
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "slot",
+                                            "key": "support.footer",
+                                            "props": { "slot": "footer" },
+                                            "schema": [
+                                                {
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Contact support"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
                                 },
                                 {
                                     "type": "callout",

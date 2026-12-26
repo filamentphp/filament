@@ -1968,6 +1968,12 @@ class ConformanceFixture
         return Page::make('callouts')->content([
             Callout::make('Read this first'),
             Callout::make()->description('Save your work.')->warning()->color(null),
+            Callout::make('Removed')->headingLevel(HeadingLevel::H3)->danger()->status('')
+                ->footer('Old')->footer(null)->controls('Old')->controls(null),
+            Callout::make('Storage almost full')->key('storage')->controls('2 GB left')
+                ->actions([ActionGroup::make('plans')->actions([Action::make('upgrade')->url('/plans')])]),
+            Callout::make('Need help?')->key('support')->headingLevel(static fn (): HeadingLevel => HeadingLevel::H2)
+                ->footer('Contact support')->actions([Action::make('ignored')]),
             Callout::make('Trial ending')->key('trial')->info()
                 ->actions([Action::make('upgrade')->action(static fn (): string => 'Upgraded')])
                 ->footerActions([static fn (): Action => Action::make('compare')->button()->url('/plans')])

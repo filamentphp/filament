@@ -3698,6 +3698,10 @@
                         }
                     ]
                 },
+                "headingLevel": {
+                    "$ref": "#/definitions/HeadingLevel",
+                    "description": "Defaults to `h2`."
+                },
                 "status": {
                     "type": [
                         "string",

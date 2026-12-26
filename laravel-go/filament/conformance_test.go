@@ -2403,6 +2403,16 @@ func conformanceCallouts() *filament.Page {
 	return filament.NewPage("callouts").Content([]filament.Component{
 		schemas.NewCallout("Read this first"),
 		schemas.NewCallout("").Description("Save your work.").Warning().WithoutColor(),
+		schemas.NewCallout("Removed").HeadingLevel(schemas.HeadingLevelH3).Danger().Status("").
+			Footer("Old").WithoutFooter().Controls("Old").WithoutControls(),
+		schemas.NewCallout("Storage almost full").Key("storage").Controls("2 GB left").
+			Actions([]filament.ActionGroupItem{
+				actions.NewActionGroup("plans").Actions([]filament.Component{actions.NewAction("upgrade").URL("/plans")}),
+			}),
+		schemas.NewCallout("Need help?").Key("support").
+			HeadingLevel(func(*filament.Context) (schemas.HeadingLevel, error) { return schemas.HeadingLevelH2, nil }).
+			Footer("Contact support").
+			Actions([]filament.ActionGroupItem{actions.NewAction("ignored")}),
 		schemas.NewCallout("Trial ending").Key("trial").Info().
 			Actions([]filament.ActionGroupItem{
 				actions.NewAction("upgrade").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "Upgraded", nil })),
@@ -2410,7 +2420,7 @@ func conformanceCallouts() *filament.Page {
 			FooterActions(func(*filament.Context) ([]filament.ActionGroupItem, error) {
 				return []filament.ActionGroupItem{actions.NewAction("compare").Button().URL("/plans")}, nil
 			}).
-			FooterActionsAlignment(func(*filament.Context) (filament.Alignment, error) { return filament.AlignmentEnd, nil }).
+			FooterActionsAlignment(filament.When(filament.All(), filament.AlignmentRight, filament.AlignmentCenter)).
 			ControlActions([]filament.ActionGroupItem{
 				actions.NewAction("dismiss").Action(filament.NewWriteMethod(func(*filament.Context, struct{}) (string, error) { return "Dismissed", nil })),
 			}).

@@ -261,7 +261,7 @@
     --fi-color-surface: color-mix(
         in oklab,
         var(--fi-surface-bg) 90%,
-        var(--callout-color)
+        var(--fi-callout-color, var(--fi-surface-bg))
     );
 }
 

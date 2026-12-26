@@ -532,6 +532,8 @@ export interface CalloutProps {
     extraAttributes?: ExtraAttributes
     heading: TextContent | null
     description: TextContent | null
+    /** Defaults to `h2`. */
+    headingLevel?: HeadingLevel
     /** Sets the default colors and, for danger, info, success and warning, the icon. */
     status?: string | null
     /** Omit to use the status color. Set to null for a neutral background. */

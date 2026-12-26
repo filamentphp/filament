@@ -7,12 +7,10 @@
     overflow-wrap: anywhere;
 
     &.fi-color {
-        --callout-color: var(--fi-surface-bg);
-
         outline-color: color-mix(
             in oklab,
             var(--fi-surface-ring-color) 82%,
-            var(--callout-color)
+            var(--fi-callout-color, var(--fi-surface-bg))
         );
     }
 }

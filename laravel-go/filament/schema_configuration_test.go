@@ -104,19 +104,24 @@ func TestSectionSlotRemoversDropOnlyTheirOwnSlot(t *testing.T) {
 	}
 }
 
-func TestEmptyStateOnlyAcceptsComponentsInItsFooter(t *testing.T) {
+func TestEmptyStatesAndCalloutsOnlyAcceptComponentsInTheirSlots(t *testing.T) {
 	fields := []filament.Component{forms.NewTextInput("note").Required(true)}
-	for name, state := range map[string]*schemas.EmptyState{
-		"schema": schemas.NewEmptyState("No results").Schema(fields),
-		"slot":   schemas.NewEmptyState("No results").Footer("Try again").Slot("header", fields),
+	for name, test := range map[string]struct {
+		component filament.Component
+		panic     string
+	}{
+		"empty state schema": {schemas.NewEmptyState("No results").Schema(fields), "filament: empty-state cannot contain a schema"},
+		"empty state slot":   {schemas.NewEmptyState("No results").Footer("Try again").Slot("header", fields), "filament: empty-state cannot contain a schema"},
+		"callout schema":     {schemas.NewCallout("Note").Schema(fields), "filament: callout cannot contain a schema"},
+		"callout slot":       {schemas.NewCallout("Note").Footer("Try again").Controls("2 GB").Slot("header", fields), "filament: callout cannot contain a schema"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
-				if recovered := recover(); recovered != "filament: empty-state cannot contain a schema" {
-					t.Fatalf("got panic %v, want empty state schema rejection", recovered)
+				if recovered := recover(); recovered != test.panic {
+					t.Fatalf("got panic %v, want %q", recovered, test.panic)
 				}
 			}()
-			newPage(t, state)
+			newPage(t, test.component)
 		})
 	}
 }

@@ -3,7 +3,7 @@ import { expect } from 'playwright/test'
 
 import { checkAccessibility, schemaPage } from './schema-page.mjs'
 
-test('`Callout` gives a status a text equivalent without making fixed instructions live', async (context) => {
+test('`Callout` gives a status a text equivalent at its heading level without making fixed instructions live', async (context) => {
     const page = await schemaPage(context, [
         {
             type: 'callout',
@@ -26,10 +26,18 @@ test('`Callout` gives a status a text equivalent without making fixed instructio
                 iconSize: 'sm',
             },
         },
+        {
+            type: 'callout',
+            props: {
+                heading: 'Restore points',
+                description: null,
+                headingLevel: 'h3',
+            },
+        },
     ])
 
     const notice = page.locator('.fi-callout').first()
-    await expect(notice.getByRole('heading')).toHaveAccessibleName(
+    await expect(notice.getByRole('heading', { level: 2 })).toHaveAccessibleName(
         'Warning: Save <em>first</em>',
     )
     await expect(notice.locator('strong')).toHaveText('guide')
@@ -41,13 +49,16 @@ test('`Callout` gives a status a text equivalent without making fixed instructio
     )
     await expect(notice).not.toHaveClass(/fi-color/)
 
-    const error = page.locator('.fi-callout').last()
+    const error = page.locator('.fi-callout').nth(1)
     await expect(error.getByRole('heading')).toHaveCount(0)
     await expect(error.locator('p')).toHaveText('Error: Offline')
     await expect(error.locator('svg.fi-size-sm')).toBeVisible()
     await expect(
         page.locator('.fi-callout:is([role], [aria-live])'),
     ).toHaveCount(0)
+    await expect(
+        page.locator('.fi-callout').last().getByRole('heading', { level: 3 }),
+    ).toHaveAccessibleName('Restore points')
     await checkAccessibility(page)
 })
 

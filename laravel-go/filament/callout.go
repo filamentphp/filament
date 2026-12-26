@@ -12,7 +12,9 @@ type Callout struct {
 
 	heading                any // Prop[string] or Prop[HTMLString]
 	description            any
+	headingLevel           Prop[HeadingLevel]
 	status                 Prop[string]
+	hasStatus              bool
 	color                  Prop[Color]
 	withoutColor           bool
 	icon                   Prop[string]
@@ -25,7 +27,7 @@ type Callout struct {
 
 // NewCallout returns a callout with the given [Callout.Heading]. Empty text omits it.
 func NewCallout[V TextContent](heading V) *Callout {
-	callout := &Callout{heading: calloutText(heading)}
+	callout := &Callout{heading: calloutText(heading), headingLevel: NewProp[HeadingLevel](HeadingLevelH2)}
 	callout.ComponentBase = NewLeafComponentBase(callout, "callout", "footer", "controls")
 
 	return callout
@@ -35,6 +37,14 @@ func NewCallout[V TextContent](heading V) *Callout {
 // from ctx, or a string expression the browser follows.
 func (c *Callout) Heading[V TextContent](heading V) *Callout {
 	c.heading = calloutText(heading)
+
+	return c
+}
+
+// HeadingLevel sets the semantic heading level without changing its appearance.
+// Defaults to HeadingLevelH2.
+func (c *Callout) HeadingLevel[V HeadingLevel | func(ctx *Context) (HeadingLevel, error) | Expression[HeadingLevel]](level V) *Callout {
+	c.headingLevel = NewProp[HeadingLevel](level)
 
 	return c
 }
@@ -49,6 +59,7 @@ func (c *Callout) Description[V TextContent](description V) *Callout {
 // Status sets the status that supplies the default color and icon. Empty text clears it.
 func (c *Callout) Status[V string | func(ctx *Context) (string, error) | Expression[string]](status V) *Callout {
 	c.status = NewProp[string](status)
+	c.hasStatus = true
 
 	return c
 }
@@ -176,7 +187,14 @@ func (c *Callout) Node() Node { return Node{Type: "callout"} }
 // Render returns the callout for the request and the form's state in ctx.
 func (c *Callout) Render(ctx *Context) (Node, error) {
 	props := map[string]any{"heading": c.heading, "description": c.description}
-	if status, isFixed := c.status.Value(); !isFixed || status != "" {
+	if level, isFixed := c.headingLevel.Value(); !isFixed || level != HeadingLevelH2 {
+		prop, err := HeadingLevelProp(ctx, c.headingLevel, "callout")
+		if err != nil {
+			return Node{}, err
+		}
+		props["headingLevel"] = prop
+	}
+	if c.hasStatus {
 		props["status"] = MapProp(c.status, wire.TextOrNull)
 	}
 	if c.withoutColor {

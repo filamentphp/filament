@@ -14,6 +14,7 @@ use Filament\Html;
 use Filament\IconSize;
 use Filament\Schema;
 use Filament\Schemas\Concerns\HasIcon;
+use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Slot;
 use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
@@ -26,6 +27,9 @@ class Callout extends Component
 
     /** @var string | Htmlable | Expression<string | null> | Closure(mixed ...): (string | Htmlable | null) | null */
     protected string | Htmlable | Expression | Closure | null $description = null;
+
+    /** @var HeadingLevel | Expression<HeadingLevel | string> | Closure(mixed ...): HeadingLevel */
+    protected HeadingLevel | Expression | Closure $headingLevel = HeadingLevel::H2;
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $status = null;
@@ -65,6 +69,14 @@ class Callout extends Component
     public function heading(string | Htmlable | Expression | Closure | null $heading = null): static
     {
         $this->heading = $heading;
+
+        return $this;
+    }
+
+    /** @param HeadingLevel | Expression<HeadingLevel | string> | Closure $level */
+    public function headingLevel(HeadingLevel | Expression | Closure $level): static
+    {
+        $this->headingLevel = $level;
 
         return $this;
     }
@@ -250,6 +262,17 @@ class Callout extends Component
             'description' => $this->getTextProp($context, 'description', $this->description),
             ...$this->getIconProps($context, $this),
         ];
+
+        if ($this->headingLevel !== HeadingLevel::H2) {
+            $level = $context->prop('headingLevel', $this->headingLevel, $this);
+            $level = $level instanceof HeadingLevel ? $level->value : $level;
+
+            if (HeadingLevel::tryFrom($level) === null) {
+                throw new LogicException("Unsupported callout heading level [{$level}].");
+            }
+
+            $props['headingLevel'] = $level;
+        }
 
         if ($this->status !== null) {
             $status = $context->prop('status', $this->status, $this);

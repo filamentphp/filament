@@ -39,6 +39,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page) *filament.Pa
 				ActiveNavigationIcon(filament.HeroiconHome).
 				Subheading("Your workspace at a glance."),
 			pages.Sections(),
+			pages.Callouts(),
 			pages.EmptyStates(),
 			pages.Icons(),
 			pages.Contact(),

@@ -18,6 +18,7 @@ const meta = {
         heading: 'Scheduled maintenance',
         description:
             'Save your work before the maintenance window starts at 10 PM.',
+        headingLevel: 'h2',
         status: 'info',
         icon: null,
         iconColor: null,
@@ -32,6 +33,7 @@ const meta = {
         color: { control: 'select', options: [null, ...colors] },
         iconColor: { control: 'select', options: [null, ...colors] },
         iconSize: { control: 'inline-radio', options: ['sm', 'md', 'lg'] },
+        headingLevel: { control: 'inline-radio', options: ['h2', 'h3', 'h4'] },
     },
     render: (props) => (
         <SchemaStory wide schema={[component('callout', props)]} />

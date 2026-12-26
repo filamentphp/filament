@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 
 use super::text::Content;
 use super::{
-    Button, Component, ComponentSchema, CustomComponent, IconButton, Inner, TextContent, hint,
+    Button, Component, ComponentSchema, CustomComponent, HeadingLevel, IconButton, Inner,
+    TextContent, hint,
 };
 use crate::forms::ContentSlot;
 use crate::icon_size;
@@ -33,6 +34,7 @@ impl Callout {
             settings: Settings {
                 heading: heading.into().0,
                 description: Content::Plain(String::new().into()),
+                heading_level: HeadingLevel::H2.into(),
                 status: None,
                 color: None,
                 icon: String::new().into(),
@@ -50,6 +52,13 @@ impl Callout {
     #[must_use]
     pub fn heading<Kind>(mut self, heading: impl Into<TextContent<Kind>>) -> Self {
         self.settings.heading = heading.into().0;
+        self
+    }
+
+    /// Sets the semantic heading level without changing its appearance. Defaults to [`HeadingLevel::H2`].
+    #[must_use]
+    pub fn heading_level(mut self, level: impl Into<Prop<HeadingLevel>>) -> Self {
+        self.settings.heading_level = level.into();
         self
     }
 
@@ -201,30 +210,42 @@ impl From<Callout> for Component {
         } = callout;
         component.assert_leaf(&["footer", "controls"]);
 
-        let slots = mem::take(&mut component.slots);
-        for (name, actions, alignment) in [
-            ("footer", footer_actions, footer_actions_alignment),
-            ("controls", control_actions, Alignment::Start.into()),
-        ] {
-            let content = slots.iter().find_map(|slot| match &*slot.0 {
-                Inner::Node(node) if node.get_key() == Some(name) => Some(node.schema.clone()),
-                _ => None,
-            });
-            let schema = match content {
-                Some(schema) => schema,
-                None if actions.is_empty() => continue,
-                None => aligned_actions(hint::action_schema(&actions), alignment),
-            };
+        let with_triggers = |name: &str, schema: Prop<Schema>| -> Component {
             let slot = CustomComponent::content_slot(name, schema);
-            let slot = if name == "controls" {
+            if name == "controls" {
                 slot.default_triggers(
                     Button::new().size(Size::Small).into(),
                     IconButton::new().size(Size::Small).into(),
                 )
             } else {
                 slot.small_action_triggers(name)
-            };
-            component.slots.push(slot.into());
+            }
+            .into()
+        };
+
+        // Content slots keep the order they were set in, and action slots follow them.
+        let mut names = Vec::new();
+        for slot in mem::take(&mut component.slots) {
+            if let Inner::Node(node) = &*slot.0
+                && let Some(name) = node.get_key()
+            {
+                names.push(name.to_owned());
+                component
+                    .slots
+                    .push(with_triggers(name, node.schema.clone()));
+            }
+        }
+        for (name, actions, alignment) in [
+            ("footer", footer_actions, footer_actions_alignment),
+            ("controls", control_actions, Alignment::Start.into()),
+        ] {
+            if actions.is_empty() || names.iter().any(|existing| existing == name) {
+                continue;
+            }
+            component.slots.push(with_triggers(
+                name,
+                aligned_actions(hint::action_schema(&actions), alignment),
+            ));
         }
 
         if let Some(props) = settings.fixed() {
@@ -266,6 +287,7 @@ fn aligned_actions(actions: Prop<Schema>, alignment: Prop<Alignment>) -> Prop<Sc
 struct Settings {
     heading: Content,
     description: Content,
+    heading_level: Prop<HeadingLevel>,
     status: Option<Prop<String>>,
     color: Option<Prop<Option<Color>>>,
     icon: Prop<String>,
@@ -279,6 +301,9 @@ impl Settings {
             "heading": Some(self.heading.fixed()?).filter(|text| text != ""),
             "description": Some(self.description.fixed()?).filter(|text| text != ""),
         });
+        if *self.heading_level.value()? != HeadingLevel::H2 {
+            props["headingLevel"] = json!(self.heading_level.value()?);
+        }
         if let Some(status) = &self.status {
             props["status"] = json!(non_empty(status.value()?.clone()));
         }
@@ -308,6 +333,11 @@ impl Settings {
                 Content::Plain(text) => props.prop_map(name, text, context, non_empty).await?,
                 Content::Html(html) => props.prop(name, html, context).await?,
             };
+        }
+        if self.heading_level.value() != Some(&HeadingLevel::H2) {
+            props = props
+                .prop("headingLevel", &self.heading_level, context)
+                .await?;
         }
         if let Some(status) = &self.status {
             props = props.prop_map("status", status, context, non_empty).await?;
