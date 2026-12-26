@@ -149,6 +149,8 @@ KeyValue::new("meta")
     .submit_as_list(true)
 ```
 
+Callbacks still read `context.get("meta")` as an object of keys to values. `context.state().get("meta")` returns the rows in their order.
+
 The submit handler and the model may then hold the rows as a list of structs:
 
 ```rust

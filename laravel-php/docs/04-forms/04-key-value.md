@@ -153,6 +153,8 @@ KeyValue::make('meta')
     ->submitAsList();
 ```
 
+Callbacks still read `$get('meta')` as an array of keys and values. `$rawState` in the field's own callbacks holds the rows in their order.
+
 ## Editing keys
 
 ### Customizing the key inputs' label

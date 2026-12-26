@@ -149,6 +149,8 @@ forms.NewKeyValue("meta").
 	SubmitAsList(true)
 ```
 
+Callbacks still read `ctx.Get("meta")` as a `map[string]any`, which has no order. `ctx.State.Get("meta")` returns the rows in their order.
+
 The submit handler and the model may then hold the rows as a slice of structs:
 
 ```go
