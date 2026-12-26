@@ -570,6 +570,8 @@ export default function fileUploadFormComponent({
                 }
 
                 if (!shouldUpdateFiles()) {
+                    this.lastState = null
+
                     return
                 }
 
@@ -617,9 +619,14 @@ export default function fileUploadFormComponent({
                 if (
                     isDestroyed ||
                     !this.pond ||
-                    !shouldUpdateFiles() ||
                     newState !== JSON.stringify(this.state)
                 ) {
+                    return
+                }
+
+                if (!shouldUpdateFiles()) {
+                    this.lastState = null
+
                     return
                 }
 
