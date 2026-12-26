@@ -521,22 +521,6 @@ export default function fileUploadFormComponent({
                     return
                 }
 
-                // Replacing a stored file updates the state before its replacement
-                // starts uploading. Keep files that do not have a server ID yet.
-                const shouldUpdateFiles = () =>
-                    this.shouldUpdateState &&
-                    !this.pond
-                        .getFiles()
-                        .some(
-                            (file) =>
-                                file.origin === FilePond.FileOrigin.INPUT &&
-                                !file.serverId,
-                        )
-
-                if (!shouldUpdateFiles()) {
-                    return
-                }
-
                 if (this.state === undefined) {
                     return
                 }
@@ -548,6 +532,44 @@ export default function fileUploadFormComponent({
                         file.startsWith('livewire-file:'),
                     ).length
                 ) {
+                    this.lastState = null
+
+                    return
+                }
+
+                // A file that FilePond refused or could not upload never gets a server ID.
+                const hasFailed = (file) =>
+                    file.origin === FilePond.FileOrigin.INPUT &&
+                    [
+                        FilePond.FileStatus.LOAD_ERROR,
+                        FilePond.FileStatus.PROCESSING_ERROR,
+                    ].includes(file.status)
+
+                // Replacing a stored file updates the state before its replacement
+                // starts uploading. Keep files that do not have a server ID yet.
+                const shouldUpdateFiles = () =>
+                    this.shouldUpdateState &&
+                    !this.pond
+                        .getFiles()
+                        .some(
+                            (file) =>
+                                file.origin === FilePond.FileOrigin.INPUT &&
+                                !file.serverId &&
+                                !hasFailed(file),
+                        )
+
+                // Keep failed files in the field, so their error messages stay visible.
+                const updateFiles = (files) => {
+                    this.pond.files = [
+                        ...files,
+                        ...this.pond
+                            .getFiles()
+                            .filter(hasFailed)
+                            .map(({ source }) => ({ source })),
+                    ]
+                }
+
+                if (!shouldUpdateFiles()) {
                     this.lastState = null
 
                     return
@@ -587,7 +609,7 @@ export default function fileUploadFormComponent({
                         ]),
                     )
 
-                    this.pond.files = this.buildPondFiles()
+                    updateFiles(this.buildPondFiles())
 
                     return
                 }
@@ -597,13 +619,18 @@ export default function fileUploadFormComponent({
                 if (
                     isDestroyed ||
                     !this.pond ||
-                    !shouldUpdateFiles() ||
                     newState !== JSON.stringify(this.state)
                 ) {
                     return
                 }
 
-                this.pond.files = files
+                if (!shouldUpdateFiles()) {
+                    this.lastState = null
+
+                    return
+                }
+
+                updateFiles(files)
             })
 
             this.pond.on('reorderfiles', async (files) => {
