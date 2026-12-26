@@ -1456,7 +1456,9 @@ async fn dispatch(
         !input.contains_key("component") || !input.contains_key("method") || !is_json(request)
     });
     if let Some(key) = form.as_deref().or(fallback) {
-        return match page.submit_once(context, key, &input).await {
+        // Boxed, like `call()` below, so every route that awaits `dispatch()` stays within the
+        // future size limit.
+        return match Box::pin(page.submit_once(context, key, &input)).await {
             Ok(()) => Ok(None),
             Err(error) => {
                 validation_redirect(request, error).map(|redirect| Some(redirect.into_response()))
@@ -1488,7 +1490,9 @@ async fn dispatch(
         }
         return Mailbox::respond(context, input).await.map(Some);
     }
-    let mut response = page.call(context, input, dispatch).await?.or_abort(404)?;
+    let mut response = Box::pin(page.call(context, input, dispatch))
+        .await?
+        .or_abort(404)?;
     if let Some(messages) = crate::notifications::pull(request) {
         response["notifications"] = Value::Array(messages);
     }
