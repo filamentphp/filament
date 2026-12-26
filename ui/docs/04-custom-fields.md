@@ -286,7 +286,7 @@ An action with `refreshForm` or a form with `realtime` uses the same queue as th
 
 ### Returning feedback after a form submission
 
-To use the saved record in a redirect, return `actionSuccess` alongside `submitted` and, for a dialog, `completion`. Return a notification about the saved record in `notifications`. Keep the application's `result` separate:
+To use the saved record in a redirect, return `actionSuccess` alongside `submitted` and, for a dialog, `completion`. Return a notification about the saved record in `notifications`; the action then skips its own `successNotification` and `successNotificationTitle`. Keep the application's `result` separate:
 
 ```json
 {
