@@ -36,6 +36,26 @@
         border-block-end: var(--fi-border-width) solid var(--fi-divider-color);
     }
 
+    & .fi-ta-sorting-settings {
+        @apply contents;
+
+        & > .fi-fo-select {
+            @apply w-36 max-w-full;
+        }
+
+        & > .fi-fo-select:first-child {
+            @apply w-64;
+
+            @container fi-table (width < 28rem) {
+                @apply w-full;
+            }
+        }
+
+        & > .fi-fo-select:last-child {
+            @apply me-auto;
+        }
+    }
+
     & .fi-ta-filter-indicators {
         @apply gap-fi-control-gap me-auto flex min-w-0 flex-wrap;
 

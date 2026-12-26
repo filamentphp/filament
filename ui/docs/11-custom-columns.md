@@ -29,3 +29,9 @@ export const components = {
 `TextColumnProps.state` is a string, number, boolean or `null`. To reuse the built-in labels, colors, icons and badges, pass the props to `<TextColumn {...props} />` from `@filament-hq/ui/react`. For a list, `state` is `null` and each element of `items` has its own `state` and optional `color` and `icon`. The column's `badge` setting applies to every item.
 
 Return the cell's content, not a `<td>`. Give it a readable text equivalent and keep it non-interactive, since the table may use it as the button to open the record.
+
+## Sorting without a matching column
+
+For an order that doesn't correspond to a column, include its `name` and `label` in `TableProps.sorts`. The table shows these choices alongside sortable columns in the **Sort by** dropdown. Omit `sorts` when all orders have matching columns.
+
+The table sends the chosen name as `sort` and `asc` or `desc` as `direction` to `getRecords()`. Choosing **Default** sends `null` for `sort`.

@@ -2,6 +2,7 @@
 
 namespace Filament\Resources\Concerns;
 
+use Closure;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
@@ -153,17 +154,32 @@ trait ReadsModels
         $this->applyListFilters($query, $selection, $validateInput);
         $direction = $position?->pointsToPreviousItems() ? ($selection->direction === 'asc' ? 'desc' : 'asc') : $selection->direction;
         $key = $model->getQualifiedKeyName();
-        $sort = $selection->sort === null ? $key : $query->qualifyColumn($selection->sort);
 
-        if ($sort !== $key) {
-            $query->orderBy($sort, $direction);
+        if ($selection->sortQuery instanceof Closure) {
+            // Only take the ordering, never changes to the authorized selection.
+            $ordered = clone $query;
+            ($selection->sortQuery)($ordered);
+            $query->getQuery()->orders = $ordered->getQuery()->orders;
+            $query->getQuery()->setBindings($ordered->getQuery()->getRawBindings()['order'], 'order');
+        } else {
+            foreach ($selection->sortQuery ?? (array) $selection->sort as $column) {
+                $query->orderBy($query->qualifyColumn($column), $direction);
+            }
         }
 
-        $query->orderBy($key, $direction);
+        $orderedColumns = array_column($query->getQuery()->orders ?? [], 'column');
+
+        if (! in_array($key, $orderedColumns, true) && ! in_array($model->getKeyName(), $orderedColumns, true)) {
+            $query->orderBy($key, $direction);
+        }
+
         $aliases = $this->selectDisplayAttributes($query, $selection);
 
         if ($selection->paginationMode === PaginationMode::Cursor) {
-            if (($sort !== $key) && ! isset($selection->attributes[$selection->sort])) {
+            $column = is_array($selection->sortQuery) ? $selection->sortQuery[0] : ($selection->sort ?? $model->getKeyName());
+            $sort = $query->qualifyColumn($column);
+
+            if (($sort !== $key) && ! isset($selection->attributes[$column])) {
                 $query->addSelect($sort);
             }
 
@@ -198,7 +214,7 @@ trait ReadsModels
                     [$keyIsBlob, $sortIsBlob] = $blobs[count($items)] ?? [false, false];
                     $positions[$item->key] = [
                         'key' => $record->getRawOriginal($model->getKeyName()),
-                        'value' => $record->getRawOriginal($selection->sort ?? $model->getKeyName()),
+                        'value' => $record->getRawOriginal($column),
                         'keyIsBlob' => $keyIsBlob,
                         'sortIsBlob' => $sortIsBlob,
                     ];

@@ -10,8 +10,9 @@ use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
-use Filament\Tables\Columns\Column;
 use Filament\Tables\Enums\PaginationMode;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -42,6 +43,9 @@ class RecordList
 
     /** @var list<string> | null */
     protected ?array $sorts = null;
+
+    /** @var array<string, Closure | null> */
+    protected array $sortQueries = [];
 
     /** @var array{string | Closure | null, string | Closure | null} | null */
     protected ?array $defaultSort = null;
@@ -112,6 +116,23 @@ class RecordList
         $this->filters = $filters;
 
         return $this;
+    }
+
+    public function sort(string $name, ?Closure $query = null): static
+    {
+        if (blank($name) || is_numeric($name) || str_contains($name, '.')) {
+            throw new LogicException('Expected a sort name.');
+        }
+
+        $this->sortQueries[$name] = $query;
+
+        return $this;
+    }
+
+    /** @return array<string, Closure | null> */
+    public function getSortQueries(): array
+    {
+        return $this->sortQueries + ($this->defaults?->getSortQueries() ?? []);
     }
 
     /** @param list<string> | null $sorts */
@@ -332,6 +353,10 @@ class RecordList
 
         $list->isNarrowed = true;
 
+        if ($list->sortQueries !== []) {
+            throw new LogicException('Define named sorts on the source list. Use `sorts()` to limit them.');
+        }
+
         if (($list->sorts !== null) && (($allowed = $this->getSorts()) !== null)) {
             $list->sorts = array_values(array_intersect($list->sorts, $allowed));
         }
@@ -451,7 +476,7 @@ class RecordList
      * @param  array<string, Attribute>  $attributes
      * @param  array<string, mixed>  $filters
      * @param  list<string> | null  $only
-     * @param  array<string, Column> | null  $columns
+     * @param  array<string, true>  $declared
      *
      * @internal
      */
@@ -463,12 +488,13 @@ class RecordList
         int $page,
         ?int $perPage,
         ?array $only = null,
-        ?array $columns = null,
+        ?Table $table = null,
         bool $describe = false,
         ?Context $tableContext = null,
         bool $useDefaults = false,
         ?Model $model = null,
         bool $fromApi = false,
+        array $declared = [],
     ): ListSelection {
         $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
@@ -481,10 +507,19 @@ class RecordList
             throw new InvalidSelection('direction');
         }
 
+        $queries = $this->getSortQueries();
+        $columns = $table?->getColumns() ?? [];
+
+        foreach ($columns as $name => $column) {
+            if (($query = $column->getSortQuery()) !== null) {
+                $queries[$name] = $query;
+            }
+        }
+
         if (($sort === null) || ($only !== null) || $this->isNarrowed) {
             [$defaultSort, $defaultDirection] = $this->getDefaultSort();
 
-            if (($defaultSort !== null) && ! isset($attributes[$defaultSort])) {
+            if (($defaultSort !== null) && ! isset($attributes[$defaultSort]) && ! array_key_exists($defaultSort, $queries)) {
                 throw new InvalidArgumentException('Invalid default sort.');
             }
         }
@@ -501,25 +536,56 @@ class RecordList
         }
 
         $sorts = [];
+        $mode = $this->getPaginationMode();
+        $allowed = $this->getSorts();
+        $attributeSorts = $queries ? array_diff_key($attributes, $queries) : $attributes;
 
-        if ($describe || ($columns !== null) || ($sort !== null)) {
-            $allowed = $this->getSorts();
+        foreach ($queries as $name => $query) {
+            $column = $columns[$name] ?? null;
+            $bound = isset($declared[$name]) || ($column?->getAttribute() !== null);
 
-            foreach ($attributes as $attribute) {
+            if (($bound && ! isset($attributes[$name])) || ($table && $column && ! $column->allowsCustomSort($table))) {
+                unset($queries[$name]);
+
+                continue;
+            }
+
+            if (($mode === PaginationMode::Cursor) && (($model === null) || ! is_array($query) || (count($query) !== 1))) {
+                if (($sort === null) && ($defaultSort === $name)) {
+                    throw new InvalidArgumentException('Cursor pagination requires a single sort column.');
+                }
+
+                unset($queries[$name]);
+
+                continue;
+            }
+
+            if (($model !== null) && ($query === null)) {
+                throw new LogicException("Model sort [{$name}] needs a query.");
+            }
+
+            if (($allowed === null) || in_array($name, $allowed, true)) {
+                $sorts[] = $name;
+            }
+        }
+
+        if ($describe || ($tableContext !== null) || ($sort !== null)) {
+            foreach ($attributeSorts as $attribute) {
                 $name = $attribute->getName();
+                $column = $columns[$name] ?? null;
 
-                if ((! $describe) && (($columns === null) ? ($sort !== $name) : ! isset($columns[$name]))) {
+                if ((! $describe) && (($tableContext === null) ? ($sort !== $name) : ($column === null))) {
                     continue;
                 }
 
-                if ((($allowed === null) || in_array($name, $allowed, true)) && $attribute->isSortable() && (($columns === null) || $columns[$name]->allowsSort($attribute))) {
+                if ((($allowed === null) || in_array($name, $allowed, true)) && $attribute->isSortable($column, $table) && (($tableContext === null) || ($table && $column?->allowsSort($attribute, $table)))) {
                     $sorts[] = $name;
                 }
             }
         }
 
         if ($sort === null) {
-            [$sort, $direction] = (($defaultSort !== null) && ! isset($attributes[$defaultSort])) ? [null, 'asc'] : [$defaultSort, $defaultDirection];
+            [$sort, $direction] = (($defaultSort !== null) && ! isset($attributes[$defaultSort]) && ! array_key_exists($defaultSort, $queries)) ? [null, 'asc'] : [$defaultSort, $defaultDirection];
         } elseif (! in_array($sort, $sorts, true)) {
             throw new InvalidSelection('sort');
         }
@@ -546,7 +612,7 @@ class RecordList
                 $name = $filter->getName();
 
                 if ($filter instanceof SelectFilter) {
-                    $filter = $filter->forSelection($model, resolveOptions: ($columns !== null) && isset($filters[$name]));
+                    $filter = $filter->forSelection($model, resolveOptions: ($tableContext !== null) && isset($filters[$name]));
                 }
 
                 if (($comparisons[$name] ?? null) instanceof SelectFilter) {
@@ -638,6 +704,13 @@ class RecordList
             $values[$name] = $value;
         }
 
-        return new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $schemas, $drafts, $this->getPaginationMode());
+        $selection = new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $schemas, $drafts, $mode);
+
+        if (($query = $queries[$sort] ?? null) !== null) {
+            $column = $columns[$sort] ?? null;
+            $selection->sortQuery = is_array($query) ? $query : fn (Builder $builder) => $this->evaluate($query, ['query' => $builder, 'direction' => $direction, 'column' => $column, 'table' => $table]);
+        }
+
+        return $selection;
     }
 }

@@ -40,6 +40,7 @@ type RecordList struct {
 	restrictFilters  bool
 	amend            func(context.Context, []ListFilter) ([]ListFilter, error)
 	sorts            []string
+	sortQueries      []listSort
 	sort             func(context.Context) (string, error)
 	direction        func(context.Context) (db.Direction, error)
 	sizes            func(context.Context) ([]int, error)
@@ -50,6 +51,11 @@ type RecordList struct {
 type listCondition struct {
 	column string
 	value  any
+}
+
+type listSort struct {
+	name  string
+	query any
 }
 
 // NewRecordList starts a list that inherits the resource's defaults.
@@ -113,7 +119,21 @@ func (r *RecordList) Filters[V []ListFilter | func(ctx context.Context, filters 
 	return r
 }
 
-// Sorts limits caller-selected sorts to these sortable attributes.
+// Sort adds an order handled by a custom records provider.
+func (r *RecordList) Sort(name string) *RecordList {
+	return r.setSort(name, nil)
+}
+
+// SortQuery adds a named order for the filtered models.
+func (r *RecordList) SortQuery[T any](name string, query func(ctx context.Context, query *model.Builder[T], direction db.Direction) *model.Builder[T]) *RecordList {
+	if query == nil {
+		panic("filament: SortQuery takes a callback, not nil")
+	}
+
+	return r.setSort(name, query)
+}
+
+// Sorts limits caller-selected sorts to these attributes and named orders.
 func (r *RecordList) Sorts(columns ...string) *RecordList {
 	r.sorts = append([]string{}, columns...)
 
@@ -127,7 +147,7 @@ func (r *RecordList) WithoutSorts() *RecordList {
 	return r
 }
 
-// DefaultSort orders the list by a readable column, ascending, when no sort is requested.
+// DefaultSort uses a readable column or named order when no sort is requested.
 func (r *RecordList) DefaultSort[V string | func(context.Context) (string, error)](column V) *RecordList {
 	r.sort, r.direction = resourceSetting[string](column), nil
 
@@ -204,9 +224,28 @@ func (r *RecordList) WithoutPaginationMode() *RecordList {
 	return r
 }
 
+func (r *RecordList) setSort(name string, query any) *RecordList {
+	trimmed := strings.TrimSpace(name)
+	if _, err := strconv.ParseFloat(trimmed, 64); trimmed == "" || err == nil || strings.Contains(name, ".") {
+		panic("filament: expected a sort name")
+	}
+	r.sortQueries = slices.Clone(r.sortQueries)
+	for index, sort := range r.sortQueries {
+		if sort.name == name {
+			r.sortQueries[index].query = query
+
+			return r
+		}
+	}
+	r.sortQueries = append(r.sortQueries, listSort{name, query})
+
+	return r
+}
+
 func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 	r.conditions = slices.Concat(defaults.conditions, r.conditions)
 	r.modifiers = slices.Concat(defaults.modifiers, r.modifiers)
+	r.sortQueries = slices.Concat(r.sortQueries, defaults.sortQueries)
 	if r.only == nil {
 		r.only = defaults.only
 	}
@@ -290,6 +329,9 @@ func (r *RecordList) withOverride(ctx context.Context, read listRead, declaratio
 		return nil, read, err
 	}
 	override = cmp.Or(override, list)
+	if len(override.sortQueries) > 0 {
+		return nil, read, errors.New("filament: define named sorts on the source list and use Sorts to limit them")
+	}
 	read.only = intersectAllowed(read.only, override.only)
 
 	return r.narrowedBy(override, declarations...), read, nil
@@ -397,15 +439,19 @@ type listRead struct {
 	searchTerm    *string
 	table         *Table
 	tab           *ListTab
+	sortColumns   []Column
 	controls      bool
 	describe      bool
 	fromAPI       bool
 	optionRead    bool
 	activeFilters map[string]listCondition
+	// An excluded attribute must not become a standalone sort of the same name.
+	declared map[string]bool
 	// denied names the attributes the caller may not view without a record.
 	denied map[string]bool
 	// checkModel rejects filters whose queries use another model.
-	checkModel func([]ListFilter) error
+	checkModel  func([]ListFilter) error
+	modelColumn func(string) (db.Field, error)
 	// A data source offers its attribute cases instead of the resource's attributes.
 	offered map[string]resourceField
 }
@@ -426,10 +472,13 @@ type resolvedList struct {
 	filterForms    map[string][]wireNode
 	indicators     []map[string]any
 	sortable       map[string]bool
+	namedSorts     []string
+	sortQuery      any
 	mode           PaginationMode
 	source         any
 	searchTerm     *string
 	position       cursorPosition
+	cursorColumn   string
 	cursorScope    string
 	previousCursor *string
 	nextCursor     *string
@@ -689,13 +738,37 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 		return InvalidSelection("direction")
 	}
 	requestedSort := options.Sort
+	queries := map[string]any{}
+	var names []string
+	for _, sort := range r.sortQueries {
+		// A more specific list's declarations precede its defaults.
+		if _, exists := queries[sort.name]; !exists {
+			queries[sort.name] = sort.query
+			names = append(names, sort.name)
+		}
+	}
+	columns := map[string]*columnSettings{}
+	for _, column := range read.sortColumns {
+		settings := column.columnBase()
+		_, named := queries[settings.name]
+		if settings.sortQuery != nil {
+			if !named {
+				names = append(names, settings.name)
+			}
+			queries[settings.name] = settings.sortQuery
+		}
+		if named || settings.sortQuery != nil {
+			columns[settings.name] = settings
+		}
+	}
 	// A cap can remove a valid default, but must not hide an invalid one.
 	if requestedSort == "" || read.only != nil || read.override != nil {
 		column, order, err := r.defaultOrder(ctx)
 		if err != nil {
 			return err
 		}
-		if field, readable := fields[column]; column != "" && (!readable || field.related != nil) {
+		_, custom := queries[column]
+		if field, readable := fields[column]; column != "" && !custom && (!readable || field.related != nil) {
 			if !read.denied[column] {
 				return errors.New("filament: the default sort must be readable on the list")
 			}
@@ -708,14 +781,56 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 	}
 	if read.only != nil {
 		maps.DeleteFunc(fields, func(name string, _ resourceField) bool { return !slices.Contains(read.only, name) })
-		if _, readable := fields[options.Sort]; requestedSort == "" && options.Sort != "" && !readable {
-			options.Sort, direction = "", db.Asc
+	}
+	for _, name := range names {
+		column := columns[name]
+		field, readable := fields[name]
+		bound := read.declared[name] || column != nil && column.bound()
+		allowed := (!bound || readable) && field.related == nil
+		if column != nil {
+			allowed = allowed && column.aggregate == nil && !strings.Contains(name, ".")
+			if allowed && column.sortable != nil {
+				allowed, err = column.sortable(ctx)
+				if err != nil {
+					return err
+				}
+			}
 		}
+		if allowed && selection.mode == PaginationModeCursor {
+			// Cursor boundaries can represent just one stored value and the key.
+			mapped, _ := queries[name].([]string)
+			allowed = read.modelColumn != nil && len(mapped) == 1
+			if allowed {
+				_, err := read.modelColumn(mapped[0])
+				allowed = err == nil
+			}
+			if !allowed && requestedSort == "" && options.Sort == name {
+				return errors.New("filament: cursor pagination needs a default sort on a single model column")
+			}
+		}
+		if !allowed {
+			selection.sortable[name] = false
+			delete(queries, name)
+
+			continue
+		}
+		if queries[name] == nil && read.modelColumn != nil {
+			return errors.New("filament: a model sort needs a query")
+		}
+		selection.sortable[name] = r.sorts == nil || slices.Contains(r.sorts, name)
+		if selection.sortable[name] && column == nil {
+			selection.namedSorts = append(selection.namedSorts, name)
+		}
+	}
+	if query, custom := queries[options.Sort]; custom {
+		selection.sortQuery = query
+	} else if requestedSort == "" && options.Sort != "" && fields[options.Sort].attribute == nil {
+		options.Sort, direction = "", db.Asc
 	}
 	options.Direction = direction.String()
 	if read.table != nil {
 		for binding := range read.table.bindings {
-			if !read.controls && binding.name != requestedSort {
+			if _, custom := selection.sortable[binding.name]; custom || !read.controls && binding.name != requestedSort {
 				continue
 			}
 			field, readable := fields[binding.name]
@@ -734,7 +849,7 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 			}
 			selection.sortable[binding.name] = allowed
 		}
-	} else if requestedSort != "" {
+	} else if _, custom := selection.sortable[requestedSort]; !custom && requestedSort != "" {
 		selection.sortable[requestedSort], err = r.canSort(ctx, fields[requestedSort].attribute)
 		if err != nil {
 			return err
@@ -742,6 +857,12 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 	}
 	if requestedSort != "" && !selection.sortable[requestedSort] {
 		return InvalidSelection("sort")
+	}
+	if selection.mode == PaginationModeCursor {
+		selection.cursorColumn = options.Sort
+		if mapped, ok := selection.sortQuery.([]string); ok {
+			selection.cursorColumn = mapped[0]
+		}
 	}
 
 	return nil
@@ -846,10 +967,30 @@ func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builde
 	if (options.Direction == "desc") != s.position.Before {
 		direction = db.Desc
 	}
-	if options.Sort != "" {
-		query = query.OrderByDirection(options.Sort, direction)
+	keyOrdered := false
+	switch sort := s.sortQuery.(type) {
+	case nil:
+		if options.Sort != "" {
+			query = query.OrderByDirection(options.Sort, direction)
+			keyOrdered = options.Sort == key
+		}
+	case []string:
+		for _, column := range sort {
+			query = query.OrderByDirection(column, direction)
+		}
+		keyOrdered = slices.Contains(sort, key)
+	case func(context.Context, *model.Builder[T], db.Direction) *model.Builder[T]:
+		// Laravel's immutable builders don't expose their orders separately.
+		// Removing them must leave the original scope, filters and connection.
+		ordered := sort(ctx, new(*query), direction)
+		if ordered == nil || !reflect.DeepEqual(ordered.Reorder(), query.Reorder()) {
+			return nil, errors.New("filament: a sort query may only change the ordering")
+		}
+		query = ordered
+	default:
+		return nil, errors.New("filament: the sort query must use the list model")
 	}
-	if options.Sort != key {
+	if !keyOrdered {
 		query = query.OrderByDirection(key, direction)
 	}
 

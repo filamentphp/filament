@@ -1120,7 +1120,9 @@ export type TableProps = Pagination & {
         removeField: string | null
         color: string | null
     }[]
-    /** The requested column, or `null` to use the server's default order. */
+    /** Additional sort choices that have no matching column. */
+    sorts?: { name: string; label: string }[]
+    /** The requested column or named sort, or `null` to use the server's default order. */
     sort: string | null
     direction: 'asc' | 'desc'
     /** The position used to reload the current cursor page. */

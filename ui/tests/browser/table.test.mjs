@@ -285,10 +285,13 @@ test('list tabs drop only settings the destination list rejects', async (context
         activeTab: 'all',
         tabs: [
             { key: 'all', label: 'All' },
+            { key: 'active', label: 'Active' },
             { key: 'recent', label: 'Recent' },
         ],
         appliedFilters: { name: 'Oak', cost: { until: 200 } },
-        sort: 'name',
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        sort: 'lastActivity',
+        direction: 'desc',
     }
     const page = await schemaPage(context, [{ ...table, props }], () => {
         throw new Error('No tab requests expected on mount')
@@ -297,6 +300,10 @@ test('list tabs drop only settings the destination list rejects', async (context
     await page.route('http://filament.test/', (route) => {
         const selection = route.request().postDataJSON().arguments
         requests.push(selection)
+        if (selection.tab === 'active')
+            return route.fulfill({
+                json: { result: { ...props, activeTab: 'active' } },
+            })
         const field = selection.sort
             ? 'sort'
             : selection.filters.cost
@@ -314,15 +321,29 @@ test('list tabs drop only settings the destination list rejects', async (context
                 result: {
                     ...props,
                     sort: null,
+                    direction: 'asc',
+                    sorts: undefined,
                     appliedFilters: selection.filters,
                     activeTab: 'recent',
                 },
             },
         })
     })
+    const sort = page.getByRole('combobox', { name: 'Sort by' })
+    await page.getByRole('button', { name: 'Active' }).click()
+    await expect(page).toHaveURL('http://filament.test/?tab=active')
+    await expect(sort).toHaveText('Last activity')
+    await expect(
+        page.getByRole('combobox', { name: 'Sort direction' }),
+    ).toHaveText('Descending')
     await page.getByRole('button', { name: 'Recent' }).click()
     await expect(page).toHaveURL('http://filament.test/?tab=recent')
-    expect(requests).toHaveLength(3)
+    await expect(sort).toHaveCount(0)
+    expect(requests).toHaveLength(4)
+    for (const request of requests.slice(0, 2)) {
+        expect(request.sort).toBe('lastActivity')
+        expect(request.direction).toBe('desc')
+    }
     expect(requests.at(-1)).toEqual({
         tab: 'recent',
         page: 1,
@@ -1100,6 +1121,7 @@ test('sorting, pagination and opening a record use the displayed selection, not 
     })
     const sort = page.getByRole('button', { name: 'Name', exact: true })
     const heading = page.getByRole('columnheader', { name: 'Name' })
+    await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveCount(0)
     await expect(
         page
             .getByRole('cell', { name: 'Open', exact: true })
@@ -1160,6 +1182,98 @@ test('sorting, pagination and opening a record use the displayed selection, not 
         method: 'openRecord',
         state: {},
     })
+})
+
+test('named sorts share the displayed order with column headers and reset the page without clearing filters', async (context) => {
+    const calls = []
+    const props = {
+        ...table.props,
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        appliedFilters: { status: 'open' },
+        page: 2,
+    }
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        calls.push(request.arguments)
+        const { page, sort, direction } = request.arguments
+        return { result: { ...props, page, sort, direction } }
+    })
+    const sort = page.getByRole('combobox', { name: 'Sort by' })
+    const direction = page.getByRole('combobox', { name: 'Sort direction' })
+    const heading = page.getByRole('columnheader', { name: 'Name' })
+    await expect(sort).toHaveText('Default')
+    await expect(direction).toHaveCount(0)
+    await sort.press('Enter')
+    const options = page.getByRole('listbox').getByRole('option')
+    await expect(options).toHaveCount(3)
+    await expect(options.first()).toHaveAccessibleName('Default')
+    await expect(options.nth(1)).toHaveAccessibleName('Last activity')
+    await expect(options.last()).toHaveAccessibleName('Name')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(sort).toHaveText('Last activity')
+    await expect(direction).toHaveText('Ascending')
+    await expect(heading).not.toHaveAttribute('aria-sort')
+    await direction.click()
+    await page.getByRole('option', { name: 'Descending' }).click()
+    await expect(direction).toHaveText('Descending')
+    await checkAccessibility(page)
+
+    await sort.click()
+    await page.getByRole('option', { name: 'Name' }).click()
+    await expect(heading).toHaveAttribute('aria-sort', 'descending')
+    await heading.getByRole('button').click()
+    await expect(sort).toHaveText('Default')
+    await heading.getByRole('button').click()
+    await expect(sort).toHaveText('Name')
+    await expect(direction).toHaveText('Ascending')
+    await sort.click()
+    await page.getByRole('option', { name: 'Default' }).click()
+    await expect(direction).toHaveCount(0)
+    await expect(heading).not.toHaveAttribute('aria-sort')
+
+    const selection = {
+        filters: { status: 'open' },
+        page: 1,
+        perPage: 1,
+        sort: null,
+        direction: 'asc',
+    }
+    expect(calls).toEqual([
+        { ...selection, sort: 'lastActivity' },
+        { ...selection, sort: 'lastActivity', direction: 'desc' },
+        { ...selection, sort: 'name', direction: 'desc' },
+        selection,
+        { ...selection, sort: 'name' },
+        selection,
+    ])
+})
+
+test('a table without filters shows its initial named sort without submitting it with the form', async (context) => {
+    const props = {
+        ...table.props,
+        filters: [],
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        sort: 'lastActivity',
+        direction: 'desc',
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { state: {} },
+            schema: [{ ...table, key: 'settings.projects', props }],
+        },
+    ])
+    await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveText(
+        'Last activity',
+    )
+    await expect(
+        page.getByRole('combobox', { name: 'Sort direction' }),
+    ).toHaveText('Descending')
+    await expect(page.getByRole('button', { name: 'Filters' })).toHaveCount(0)
+    expect(
+        await page.locator('form').evaluate((form) => [...new FormData(form)]),
+    ).toEqual([])
 })
 
 test('a closed filter drops a draft choice that the next page no longer offers', async (context) => {

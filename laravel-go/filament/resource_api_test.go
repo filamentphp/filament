@@ -134,6 +134,9 @@ func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
 		Attributes(apiProjectAttributes).
 		Table(tables.NewTable().Columns(tables.NewTextColumn("name"), tables.NewTextColumn("budget")).
 			DefaultSort("budget").DefaultSortDirection(db.Desc).Paginated(10)).
+		List(filament.NewRecordList().SortQuery("status_then_name", func(_ context.Context, query *model.Builder[project], direction db.Direction) *model.Builder[project] {
+			return query.OrderByDirection("status", direction).OrderByDirection("name", direction)
+		})).
 		Lists(map[string]*filament.RecordList{
 			"active": filament.NewRecordList().ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
 				return query.WhereEq("active", true)
@@ -576,6 +579,92 @@ func TestResourceAPIRejectsNilListSettings(t *testing.T) {
 			configure()
 		})
 	}
+}
+
+func TestResourceAPIAndCalculatedColumnsShareListSortsButNotTableSorts(t *testing.T) {
+	calls := 0
+	priority := func(ctx context.Context, query *model.Builder[project], direction db.Direction) *model.Builder[project] {
+		calls++
+		if auth.ID(ctx) != "1" {
+			t.Error("sort did not receive the caller")
+		}
+
+		return query.OrderByRaw("case when budget > ? then 1 else 0 end "+direction.String(), 50)
+	}
+	list := filament.NewRecordList().SortQuery("priority", priority).DefaultSort("priority").DefaultSortDirection(db.Desc)
+	allowed := false
+	column := tables.NewTextColumn("priority").State("Normal").Sortable(func(context.Context) (bool, error) { return allowed, nil })
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("name").Sortable(true).Searchable(true),
+	}).Table(tables.NewTable().Columns(tables.NewTextColumn("name"), column).
+		SortQuery("internal", func(_ context.Context, query *model.Builder[project], direction db.Direction) *model.Builder[project] {
+			return query.OrderByDirection("status", direction)
+		})).List(list).Lists(map[string]*filament.RecordList{"names": filament.NewRecordList().Sorts("name")}).
+		API(filament.NewAPI().Lists("names"))
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(projects).
+		Pages(filament.NewPage("overview").Content([]filament.Component{projects.GetTable()}))).ActingAs(&panelUser{ID: 1})
+	for _, row := range []project{{ID: 1, Name: "Oak", Budget: 60}, {ID: 2, Name: "Fir", Budget: 80}, {ID: 3, Name: "Oak", Budget: 40}, {ID: 4, Name: "Oak", Budget: 70}} {
+		if err := model.Create(client.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const path = "/api/staff/projects"
+	document := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()
+	parameters := parameterSchemas(t, openAPIObject(document, "paths", path, "get"))
+	assertJSONEqual(t, parameters["sort"], map[string]any{"type": "string", "enum": []string{"priority", "-priority", "name", "-name"}, "default": "-priority"})
+	names := parameterSchemas(t, openAPIObject(document, "paths", path+"/lists/names", "get"))
+	assertJSONEqual(t, names["sort"], map[string]any{"type": "string", "enum": []string{"name", "-name"}})
+	client.Get(path + "?sort=internal").AssertStatus(400)
+	client.Get(path + "/lists/names?sort=priority").AssertStatus(400)
+	if _, err := projects.Paginate(client.Context(), filament.ListOptions{Sort: "priority"}); !errors.Is(err, filament.InvalidSelection("sort")) {
+		t.Fatalf("got %v, want the matching column to disable the named sort for direct reads", err)
+	}
+	if calls != 0 {
+		t.Fatal("describing or rejecting a sort ran the query")
+	}
+	client.Get(path+"?searchTerm=Oak").AssertOK().AssertJSONPath("meta.total", 3).
+		AssertJSONPath("data.0.id", "4").AssertJSONPath("data.1.id", "1").AssertJSONPath("data.2.id", "3")
+	client.Get(path+"?sort=priority").AssertOK().AssertJSONPath("data.0.id", "3").AssertJSONPath("data.1.id", "1").
+		AssertJSONPath("data.0.attributes", map[string]any{"name": "Oak"})
+	allowed = true
+	client.PostJSON("/staff/overview", call("projects", "getRecords", map[string]any{"sort": "priority"}, nil)).AssertOK().
+		AssertJSONPath("result.columns.1.sortable", true).AssertJSONPath("result.records.0.key", "3").
+		AssertJSONPath("result.sorts", []map[string]string{{"name": "internal", "label": "Internal"}})
+	if calls != 3 {
+		t.Fatalf("got %d sort queries, want one per read", calls)
+	}
+}
+
+func TestNamedSortsCannotRestoreAnExcludedAttributeOrExtendAnAPIOverride(t *testing.T) {
+	byBudget := func(_ context.Context, query *model.Builder[project], direction db.Direction) *model.Builder[project] {
+		return query.OrderByDirection("budget", direction)
+	}
+	override := filament.NewRecordList()
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("name"), filament.NewAttribute("budget").Readable(false),
+	}).List(filament.NewRecordList().SortQuery("budget", byBudget).DefaultSort("budget").DefaultSortDirection(db.Desc)).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).
+		API(filament.NewAPI().DefaultList(func(context.Context, *filament.RecordList) (*filament.RecordList, error) {
+			return override, nil
+		}))
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(projects).
+		Pages(filament.NewPage("overview").Content([]filament.Component{projects.GetTable()}))).ActingAs(&panelUser{ID: 1})
+	for _, row := range []project{{ID: 1, Name: "Oak", Budget: 10}, {ID: 2, Name: "Fir", Budget: 80}} {
+		if err := model.Create(client.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	client.PostJSON("/staff/overview", call("projects", "getRecords", nil, nil)).AssertOK().
+		AssertJSONMissingPath("result.sorts").AssertJSONPath("result.records.0.key", "1")
+	client.PostJSON("/staff/overview", call("projects", "getRecords", map[string]any{"sort": "budget"}, nil)).AssertStatus(422)
+	const path = "/api/staff/projects"
+	client.Get(path).AssertOK().AssertJSONPath("data.0.id", "1")
+	client.Get(path + "?sort=budget").AssertStatus(400)
+	document := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()
+	parameters := parameterSchemas(t, openAPIObject(document, "paths", path, "get"))
+	assertKeys(t, parameters, "fields[projects]", "page[number]", "page[size]")
+	override.SortQuery("extra", byBudget)
+	client.Get(path + "?sort=extra").AssertInternalServerError()
 }
 
 func TestResourceAPIOverridesCannotWidenExplicitListSelections(t *testing.T) {

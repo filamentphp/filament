@@ -5850,12 +5850,32 @@
                                 "additionalProperties": false
                             }
                         },
+                        "sorts": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "name",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Additional sort choices that have no matching column."
+                        },
                         "sort": {
                             "type": [
                                 "string",
                                 "null"
                             ],
-                            "description": "The requested column, or `null` to use the server's default order."
+                            "description": "The requested column or named sort, or `null` to use the server's default order."
                         },
                         "direction": {
                             "type": "string",
@@ -6067,12 +6087,32 @@
                                 "additionalProperties": false
                             }
                         },
+                        "sorts": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "name",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Additional sort choices that have no matching column."
+                        },
                         "sort": {
                             "type": [
                                 "string",
                                 "null"
                             ],
-                            "description": "The requested column, or `null` to use the server's default order."
+                            "description": "The requested column or named sort, or `null` to use the server's default order."
                         },
                         "direction": {
                             "type": "string",
@@ -6284,12 +6324,32 @@
                                 "additionalProperties": false
                             }
                         },
+                        "sorts": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "name",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Additional sort choices that have no matching column."
+                        },
                         "sort": {
                             "type": [
                                 "string",
                                 "null"
                             ],
-                            "description": "The requested column, or `null` to use the server's default order."
+                            "description": "The requested column or named sort, or `null` to use the server's default order."
                         },
                         "direction": {
                             "type": "string",

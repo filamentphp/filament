@@ -96,6 +96,7 @@ var countrySource = filament.NewDataSource().
 		Filters([]filament.ListFilter{
 			filters.NewSelectFilter("region").Options([][2]string{{"europe", "Europe"}, {"asia", "Asia"}}),
 		}).
+		Sort("region_then_name").
 		DefaultSort("name")).
 	Records(func(_ *filament.Context, options filament.DataSourceOptions) ([]filament.Record, error) {
 		var matches []filament.Record
@@ -111,6 +112,9 @@ var countrySource = filament.NewDataSource().
 		}
 		slices.SortFunc(matches, func(left, right filament.Record) int {
 			order := cmp.Compare(left.Attributes["name"].(string), right.Attributes["name"].(string))
+			if options.Sort == "region_then_name" {
+				order = cmp.Or(cmp.Compare(left.Attributes["region"].(string), right.Attributes["region"].(string)), order)
+			}
 			if options.Direction == "desc" {
 				return -order
 			}
@@ -135,6 +139,8 @@ By default, return every matching record as a `[]filament.Record` or a `*paginat
 Use `options.PaginationMode` to distinguish a cursor list from a select's first page. Options and key lookups use `filament.PaginationModeSimple` and accept a numbered paginator or all matching records. To return different paginator types, use `filament.RecordPaginator` as the callback's return type.
 
 Cursor callbacks receive the validated native cursor in `options.Cursor`; parse it with `pagination.ParseCursor()` when nonempty.
+
+For a named sort, pass the name to `Sort()`. Your callback receives the name in `options.Sort` and applies the ordering before pagination.
 
 An attribute's `AuthorizeView()` callback receives each row's attributes as its record, so read them with `ctx.Subject[map[string]any]()`, which returns nil before the read. When the same attribute also describes a `Country` model, check `ctx.SubjectType()` before calling `Subject()`, since asking for another type returns an error.
 

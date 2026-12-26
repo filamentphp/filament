@@ -61,6 +61,66 @@ func pageKeys(page *filament.RecordPage) []any {
 	return keys
 }
 
+func TestCursorSortsSeekByOneMappedModelFieldWithoutExposingIt(t *testing.T) {
+	column := tables.NewTextColumn("name").Sortable([]string{"budget"})
+	table := tables.NewTable().Columns(column).Paginated(2).PaginationMode(filament.PaginationModeCursor).DefaultSort("name")
+	projects := filament.NewResource[project]().Table(table).List(filament.NewRecordList())
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable()))))
+	for index, budget := range []int64{30, 10, 20, 20} {
+		if err := model.Create(client.Context(), &project{ID: int64(index + 1), Name: "Oak", Budget: budget}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := projects.Paginate(client.Context())
+	if err != nil || first.NextCursor() == nil {
+		t.Fatalf("got %v, %v, want a cursor", first, err)
+	}
+	assertJSONEqual(t, pageKeys(first), []int{2, 3})
+	second, err := projects.Paginate(client.Context(), filament.ListOptions{Sort: "name", Cursor: *first.NextCursor()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertJSONEqual(t, pageKeys(second), []int{4, 1})
+	assertJSONEqual(t, second.Items()[0].Attributes, map[string]any{"name": "Oak"})
+	arguments := map[string]any{"sort": "name", "direction": "desc"}
+	response := client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertOK().
+		AssertJSONPath("result.sort", "name").AssertJSONCount("result.columns", 1).AssertJSONPath("result.records.0.key", "1").AssertJSONPath("result.records.1.key", "4")
+	arguments["cursor"] = response.JSON[map[string]any]()["result"].(map[string]any)["nextCursor"]
+	client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertOK().
+		AssertJSONPath("result.records.0.key", "3").AssertJSONPath("result.records.1.key", "2").AssertJSONPath("result.nextCursor", nil)
+	column.Sortable([]string{"id"})
+	client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertStatus(422).AssertInvalid("arguments.cursor")
+}
+
+func TestCursorSortsRejectIncompatibleDefaultsAndNeverOfferTheMatchingAttributeInstead(t *testing.T) {
+	byBudget := func(_ context.Context, query *model.Builder[project], direction db.Direction) *model.Builder[project] {
+		return query.OrderByDirection("budget", direction)
+	}
+	list := filament.NewRecordList().SortQuery("name", byBudget).PaginationMode(filament.PaginationModeCursor)
+	resource := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name").Sortable(true)}).
+		List(list).API(filament.NewAPI())
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(resource)).ActingAs(&apiCaller{ID: 1})
+	client.Get("/api/staff/projects?sort=name").AssertBadRequest().AssertJSONPath("errors.0.source.parameter", "sort")
+	document := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()
+	parameters := parameterSchemas(t, openAPIObject(document, "paths", "/api/staff/projects", "get"))
+	assertKeys(t, parameters, "fields[projects]", "page[cursor]", "page[size]")
+	list.DefaultSort("name")
+	client.Get("/api/staff/projects").AssertInternalServerError()
+	list.PaginationMode(filament.PaginationModeSimple)
+	client.Get("/api/staff/projects").AssertOK().AssertJSONPath("meta.hasMore", false)
+
+	table := tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true)).Sort("name").Paginated(2).
+		PaginationMode(filament.PaginationModeCursor).Records(func(*filament.Context, filament.ListOptions) (*pagination.CursorPaginator[filament.Record], error) {
+		t.Fatal("the provider received an incompatible sort")
+
+		return nil, nil
+	})
+	provider := newPage(t, table)
+	provider.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"sort": "name"}, nil)).AssertStatus(422)
+	table.DefaultSort("name")
+	provider.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertInternalServerError()
+}
+
 func TestPaginationModesWalkNullableTiesForwardAndBackWithoutCounting(t *testing.T) {
 	var queries []string
 	client := newAppWithQueryListener(t, false, func(_ context.Context, query db.ExecutedQuery) { queries = append(queries, query.SQL) })

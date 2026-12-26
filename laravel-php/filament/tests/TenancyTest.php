@@ -581,6 +581,37 @@ class MarkProject
     }
 }
 
+it('gives a column sort the scoped query and keeps only its ordering', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $seen = [];
+    $table = Table::make()->columns([
+        TextColumn::make('sponsor_id')->sortable(
+            static fn (TextColumn $column): bool => $column->getName() === 'sponsor_id',
+            query: static function (Builder $query, string $direction, TextColumn $column, Table $table) use (&$seen): void {
+                expect($table->getColumns()['sponsor_id'])->toBe($column);
+                $seen = $query->clone()->orderBy('id')->pluck('id')->all();
+                $query->orWhere('id', '>', 0)->orderBy($column->getName(), $direction);
+            },
+        ),
+    ])->defaultSort('sponsor_id', 'desc');
+    $projects = Resource::make(Project::class)->table($table);
+    $catalogue = Resource::make(Project::class)->slug('catalogue')->table($table)->scopeToTenant(false);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects, $catalogue])
+        ->pages([Page::make('work')->content([$projects->getTable(), $catalogue->getTable()])])->register();
+
+    foreach (['north' => [11, 13], 'south' => [12]] as $tenant => $keys) {
+        $url = $this->get("/app/{$tenant}/work", ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+
+        foreach (['projects' => $keys, 'catalogue' => [11, 12, 13]] as $component => $expected) {
+            $response = $this->postJson($url, ['component' => $component, 'method' => 'getRecords'])->assertOk();
+            expect($seen)->toBe($expected);
+            $response->assertJsonPath('result.total', count($expected))
+                ->assertJsonPath('result.records.*.key', $component === 'catalogue' ? ['13', '11', '12'] : array_map('strval', array_reverse($keys)));
+        }
+    }
+});
+
 it('runs bulk actions within the tenant or the explicitly shared catalogue', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, marked integer default 0)');
     DB::table('projects')->insert($this->tenancy['projects']);

@@ -477,7 +477,7 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 		return nil, err
 	}
 
-	fields, _, err := r.fields(ctx, only)
+	fields, _, err := r.fields(ctx, only, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -626,13 +626,18 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 			definition = &resolved
 			only = append(slices.Clone(only), column)
 		}
-		fields, denied, err = r.fields(ctx, intersectAllowed(definition.only, only))
+		read.declared = map[string]bool{}
+		fields, denied, err = r.fields(ctx, intersectAllowed(definition.only, only), read.declared)
 	}
 	if err != nil {
 		return nil, err
 	}
+	if r.table != nil && declared != nil {
+		read.sortColumns = r.table.columns
+	}
 	read.denied = denied
 	read.checkModel = checkFilterModels[T]
+	read.modelColumn = persistenceColumn[T]
 
 	selection, err := definition.resolve(ctx, request, fields, read)
 	if err == nil && selection.mode == PaginationModeCursor {
@@ -891,8 +896,8 @@ func nilResourceDefinition(definition any) bool {
 	return !value.IsValid() || value.Kind() == reflect.Pointer && value.IsNil()
 }
 
-func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]resourceField, map[string]bool, error) {
-	attributes, err := r.readableAttributes(ctx, only)
+func (r *Resource[T]) fields(ctx context.Context, only []string, declared map[string]bool) (map[string]resourceField, map[string]bool, error) {
+	attributes, err := r.selectAttributes(ctx, only, declared)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -910,6 +915,10 @@ func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]res
 }
 
 func (r *Resource[T]) readableAttributes(ctx context.Context, only []string) ([]*Attribute, error) {
+	return r.selectAttributes(ctx, only, nil)
+}
+
+func (r *Resource[T]) selectAttributes(ctx context.Context, only []string, declared map[string]bool) ([]*Attribute, error) {
 	var attributes []ResourceAttribute
 	if r.attributes != nil {
 		var err error
@@ -921,12 +930,14 @@ func (r *Resource[T]) readableAttributes(ctx context.Context, only []string) ([]
 		attributes = r.table.boundAttributes()
 	}
 
-	return readableDefinitions(ctx, attributes, only)
+	return readableDefinitions(ctx, attributes, only, declared)
 }
 
-func readableDefinitions(ctx context.Context, attributes []ResourceAttribute, only []string) ([]*Attribute, error) {
+func readableDefinitions(ctx context.Context, attributes []ResourceAttribute, only []string, declared map[string]bool) ([]*Attribute, error) {
 	var readableAttributes []*Attribute
-	seen := map[string]bool{}
+	if declared == nil {
+		declared = map[string]bool{}
+	}
 	for _, definition := range attributes {
 		if nilResourceDefinition(definition) {
 			return nil, errors.New("filament: expected a resource attribute or group")
@@ -936,11 +947,11 @@ func readableDefinitions(ctx context.Context, attributes []ResourceAttribute, on
 			return nil, err
 		}
 		for _, attribute := range members {
-			if attribute == nil || attribute.name == "" || seen[attribute.name] {
+			if attribute == nil || attribute.name == "" || declared[attribute.name] {
 				return nil, errors.New("filament: resource attributes need unique, non-empty names")
 			}
 			column := attribute.name
-			seen[column] = true
+			declared[column] = true
 			if !allowed || only != nil && !slices.Contains(only, column) {
 				continue
 			}

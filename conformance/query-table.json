@@ -1,8 +1,15 @@
 [
     { "arguments": {}, "keys": ["6", "3"], "total": 6 },
     { "mode": "simple", "arguments": {}, "keys": ["6", "3"], "hasMore": true },
+    { "mode": "simple", "arguments": { "sort": "status_then_name" }, "keys": ["4", "6"], "hasMore": true },
     { "mode": "cursor", "arguments": { "filters": { "status": "closed" } }, "keys": ["4"], "previousCursor": null, "nextCursor": null },
     { "mode": "cursor", "arguments": { "cursor": "bad" }, "status": 422, "errorField": "arguments.cursor" },
+    { "mode": "cursor", "arguments": { "sort": "status" }, "status": 422, "errorField": "arguments.sort" },
+    { "mode": "cursor", "arguments": { "sort": "status_then_name" }, "status": 422, "errorField": "arguments.sort" },
+    { "arguments": { "sort": "status_then_name" }, "keys": ["4", "6"], "total": 6 },
+    { "arguments": { "sort": "status_then_name", "direction": "desc" }, "keys": ["8", "5"], "total": 6 },
+    { "arguments": { "sort": "status_then_name", "direction": "desc", "page": 2 }, "keys": ["1", "3"], "total": 6 },
+    { "arguments": { "sort": "status", "filters": { "status": "open" } }, "keys": ["6", "5"], "total": 5 },
     {
         "arguments": {
             "filters": { "status": "open" },

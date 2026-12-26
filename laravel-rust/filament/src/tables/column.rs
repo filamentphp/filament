@@ -8,6 +8,8 @@ use std::sync::Arc;
 use laravel::str::Str;
 #[cfg(feature = "database")]
 use laravel::time::Timestamp;
+#[cfg(feature = "database")]
+use laravel::{db::Builder, model::Model};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -18,7 +20,7 @@ use crate::has_label::{TextStyle, option_for};
 use crate::props::{Prop, browser_number, default_label};
 #[cfg(feature = "database")]
 use crate::resources::Aggregate;
-use crate::resources::{AttributeName, IntoRequirements, Record, Rule};
+use crate::resources::{AttributeName, IntoAttributeNames, IntoRequirements, Record, Rule, Sort};
 use crate::schemas::Node;
 use crate::{Attribute, Attributes, Context};
 
@@ -62,10 +64,37 @@ where
     }
 }
 
+/// A condition or an ordered list of model fields. `Kind` is inferred.
+pub trait IntoSortable<A, Kind> {
+    #[doc(hidden)]
+    fn into_sortable(self) -> (Rule<A, bool>, Option<Vec<AttributeName>>);
+}
+
+impl<A, T: Into<Rule<A, bool>>> IntoSortable<A, ()> for T {
+    fn into_sortable(self) -> (Rule<A, bool>, Option<Vec<AttributeName>>) {
+        (self.into(), None)
+    }
+}
+
+impl<A, T: IntoAttributeNames<'static, Kind>, Kind> IntoSortable<A, (Kind,)> for T {
+    fn into_sortable(self) -> (Rule<A, bool>, Option<Vec<AttributeName>>) {
+        let fields = self.into_attribute_names();
+        assert!(
+            !fields.is_empty()
+                && fields
+                    .iter()
+                    .all(|field| !field.name.trim().is_empty() && !field.name.contains('.')),
+            "expected one or more sort fields on the model"
+        );
+        (true.into(), Some(fields))
+    }
+}
+
 /// A data binding and a cell renderer. Use [`super::TextColumn`] for plain text.
 pub struct Column<A = Context> {
-    pub(super) cell: Cell,
-    pub(super) sortable: Option<Arc<Rule<A, bool>>>,
+    pub(crate) cell: Cell,
+    pub(crate) sortable: Option<Arc<Rule<A, bool>>>,
+    pub(crate) sort: Option<Arc<Sort<A>>>,
 }
 
 impl<A> Column<A> {
@@ -97,6 +126,7 @@ impl<A> Column<A> {
                 attribute_case: None,
             },
             sortable: None,
+            sort: None,
         }
     }
 
@@ -135,10 +165,23 @@ impl<A> Column<A> {
         self
     }
 
-    /// Allows sorting by the bound attribute, subject to the list's restrictions.
+    /// Allows sorting by the bound attribute or an ordered list of fields. Replaces any query.
     #[must_use]
-    pub fn sortable(mut self, condition: impl Into<Rule<A, bool>>) -> Self {
-        self.sortable = Some(Arc::new(condition.into()));
+    pub fn sortable<Kind>(mut self, condition: impl IntoSortable<A, Kind>) -> Self {
+        let (condition, fields) = condition.into_sortable();
+        self.sortable = Some(Arc::new(condition));
+        self.sort = fields.map(|fields| Arc::new(Sort::Fields(fields)));
+        self
+    }
+
+    /// Orders the filtered model query when the column is selected, keeping its condition.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn sortable_query<M: Model>(
+        mut self,
+        order: impl Fn(&A, Builder<M>, super::Direction) -> Builder<M> + Send + Sync + 'static,
+    ) -> Self {
+        self.sort = Some(Arc::new(Sort::query(order)));
         self
     }
 
@@ -382,7 +425,7 @@ fn column_context(context: &Context, state: &Value) -> Context {
 #[macro_export]
 macro_rules! column_builders {
     ($type:ident) => {
-        $crate::column_aggregate_builders!($type);
+        $crate::column_database_builders!($type);
         impl<A> $type<A> {
             /// Selects extra readable fields for this calculation only.
             #[must_use]
@@ -415,11 +458,11 @@ macro_rules! column_builders {
                 self
             }
 
-            /// Allows sorting by the bound attribute.
+            /// Allows sorting by the bound attribute or an ordered list of fields.
             #[must_use]
-            pub fn sortable(
+            pub fn sortable<Kind>(
                 mut self,
-                condition: impl Into<$crate::resources::Rule<A, bool>>,
+                condition: impl $crate::tables::IntoSortable<A, Kind>,
             ) -> Self {
                 self.column = self.column.sortable(condition);
                 self

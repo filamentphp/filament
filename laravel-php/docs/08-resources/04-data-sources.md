@@ -69,12 +69,15 @@ Route::middleware('auth')->group(static function (): void {
         ->recordTitleAttribute('name')
         ->list(RecordList::make()
             ->filters([SelectFilter::make('region')->options(['europe' => 'Europe', 'asia' => 'Asia'])])
+            ->sort('region_then_name')
             ->defaultSort('name'))
         ->records(static fn (array $filters, ?string $sortColumn, string $sortDirection, ?string $search, ?array $keys): array => collect($countries)
             ->filter(static fn (array $country, string $key): bool => (($filters['region'] ?? $country['region']) === $country['region'])
                 && (($search === null) || str_contains(mb_strtolower($country['name']), mb_strtolower($search)))
                 && (($keys === null) || in_array($key, $keys, true)))
-            ->sortBy($sortColumn ?? 'name', descending: $sortDirection === 'desc')
+            ->sortBy($sortColumn === 'region_then_name'
+                ? [['region', $sortDirection], ['name', $sortDirection]]
+                : ($sortColumn ?? 'name'), descending: $sortDirection === 'desc')
             ->all())
         ->register();
 });
@@ -85,6 +88,8 @@ Route::middleware('auth')->group(static function (): void {
 By default, return every matching record or a `LengthAwarePaginator` for the requested page. If you set a [pagination mode](overview#choosing-a-pagination-mode) on the source's list, return the [matching paginator](../tables/overview#supplying-your-own-records) for list requests.
 
 Request `PaginationMode $paginationMode` to distinguish a cursor list from a select's first page. Options and key lookups use `PaginationMode::Simple` and accept a numbered paginator or all matching records.
+
+For a named sort, pass the name to `sort()` without a query. Your callback receives the name in `$sortColumn` and applies the ordering before pagination.
 
 An attribute's `authorizeView()` callback receives each row as an array `$record`, or `null` before the read. Type it `array | Country | null` when the same enum also describes a `Country` model.
 

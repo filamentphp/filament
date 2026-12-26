@@ -209,15 +209,41 @@ Use `attribute()` to target another attribute. Here, callers can filter by `cost
 
 After `paginate()`, request a declared filter by name, such as `.filter(Project::status, "open")` or `.filter("status", "open")`. For a filter with a different name, use that name, such as `.filter("cost", 100)`. Records must match every supplied filter. To filter by primary key, declare it as a readable attribute too.
 
-Callers can sort by any `sortable(true)` attribute. Use `sorts()` to limit those choices, `sorts([])` to offer none or `without_sorts()` to restore the inherited choices.
+Callers can sort by any `sortable(true)` attribute or named sort. Use `sorts()` to limit those choices, `sorts([])` to offer none or `without_sorts()` to restore the inherited choices.
 
-`default_sort()` may use any readable field. It replaces the previous or inherited sort and starts in ascending order. Ties use the primary key in the same direction.
+`default_sort()` may use any readable field or named sort. It replaces the previous or inherited sort and starts in ascending order. Ties use the primary key in the same direction.
 
 Call `default_sort_direction(Direction::Desc)` after `default_sort()` for descending order. On its own, `default_sort_direction()` orders by primary key instead of inheriting a sort field. Use `without_default_sort()` to restore ascending primary key order.
 
 `options()`, `default_sort()` and `default_sort_direction()` also accept callbacks receiving the caller. Returning `None` from a `default_sort()` callback orders by primary key alone, without requiring a key attribute.
 
 For example, with the [verified membership](#reading-records-with-a-verified-membership) below, use `.default_sort(|membership: &Membership| membership.manager.then_some(Project::budget))` on a list where managers can read the budget.
+
+### Defining a named sort
+
+Use `sort_query()` to give an ordering a name. For example, you may sort projects by status and then by name without adding an attribute to the resource:
+
+```rust
+use filament::resources::RecordList;
+use laravel::db::{Builder, Direction};
+
+use crate::models::Project;
+
+fn project_list<A>() -> RecordList<A> {
+    RecordList::new()
+        .sort_query("status_then_name", |_, query: Builder<Project>, direction| {
+            query
+                .order_by(Project::status.expr().order(direction))
+                .order_by(Project::name.expr().order(direction))
+        })
+        .default_sort("status_then_name")
+        .default_sort_direction(Direction::Desc)
+}
+```
+
+The callback receives the caller, the filtered query and the direction. Only change the ordering and offer the sort only to callers who may infer the values it uses.
+
+Cursor pagination supports a single database column plus the primary key. It excludes named sorts, custom queries and multi-column sorts and rejects them as defaults.
 
 ## Setting the page size
 

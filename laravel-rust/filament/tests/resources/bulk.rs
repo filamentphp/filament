@@ -108,19 +108,26 @@ async fn pagination_and_bulk_selection_share_validated_conditions_and_mandatory_
         let action = Action::new("archive").record_handler(archive_project);
         let projects = scoped_projects()
             .actions([&action])
-            .attributes([Attribute::new(Project::name)])
+            .attributes([Attribute::new(Project::name).sortable(true)])
             .list(
-                RecordList::new().filter(Project::active.eq(true)).filters([
-                    Filter::new("cost")
-                        .form([TextInput::new("from").integer().required(true)])
-                        .query(|_, query: Builder<Project>, data| {
-                            query.filter(Project::budget.ge(data["from"].as_i64().unwrap()))
-                        }),
-                    Filter::new("replacement").base_query(|_, _, _| Project::query()),
-                ]),
+                RecordList::new()
+                    .sort_query("priority", |_, _: Builder<Project>, _| {
+                        panic!("a bulk selection has no order")
+                    })
+                    .default_sort("priority")
+                    .filter(Project::active.eq(true))
+                    .filters([
+                        Filter::new("cost")
+                            .form([TextInput::new("from").integer().required(true)])
+                            .query(|_, query: Builder<Project>, data| {
+                                query.filter(Project::budget.ge(data["from"].as_i64().unwrap()))
+                            }),
+                        Filter::new("replacement").base_query(|_, _, _| Project::query()),
+                    ]),
             );
         let page = projects
             .paginate(&user)
+            .sort(Project::name)
             .filter("cost", json!({"from":"50"}))
             .filter("replacement", true)
             .await?;

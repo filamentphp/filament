@@ -99,7 +99,8 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	names := intersectAllowed(slices.Sorted(maps.Keys(requested)), only)
 	if resource != nil && resource.attributes != nil {
-		allowed, err := resource.readableAttributes(ctx, append([]string{}, names...))
+		read.declared = map[string]bool{}
+		allowed, err := resource.selectAttributes(ctx, append([]string{}, names...), read.declared)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -134,6 +135,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	public := maps.Clone(fields)
 	maps.DeleteFunc(public, func(name string, _ resourceField) bool { return !bound[name] })
 	read.checkModel = checkFilterModels[T]
+	read.modelColumn = persistenceColumn[T]
 	selection, err := table.defaults.resolve(ctx, request, public, read)
 	if err != nil {
 		return nil, nil, err
@@ -154,7 +156,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		// Deduplicate joined models without comparing JSON. Match the cursor's
 		// index order so SQLite can stop grouping as soon as the page is full.
 		group := []string{key.Column}
-		if sort := selection.options.Sort; selection.mode == PaginationModeCursor && sort != "" && sort != key.Column {
+		if sort := selection.cursorColumn; sort != "" && sort != key.Column {
 			group = []string{sort, key.Column}
 		}
 		query = query.Reorder().GroupBy(group...)
@@ -216,8 +218,8 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 	}
 	page := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
-	if selection.mode == PaginationModeCursor && selection.options.Sort != "" && !slices.Contains(columns, selection.options.Sort) {
-		columns = append(columns, selection.options.Sort)
+	if sort := selection.cursorColumn; sort != "" && !slices.Contains(columns, sort) {
+		columns = append(columns, sort)
 	}
 	var positions []cursorPosition
 	load := func(_ context.Context, bounded *db.Query) ([]Record, error) {

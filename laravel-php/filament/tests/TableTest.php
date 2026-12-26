@@ -204,6 +204,19 @@ it('passes only validated provider cursors to custom `records()`', function (): 
         ->assertUnprocessable()->assertJsonValidationErrors('arguments.cursor');
 });
 
+it('passes the effective named order to `records()` without executing the query', function (): void {
+    $table = Table::make()
+        ->columns([TextColumn::make('name')->sortable(query: static fn () => throw new LogicException)])
+        ->sort('urgent')->defaultSort('urgent', 'desc')
+        ->records(static fn (string $sortColumn, string $sortDirection): array => [1 => ['name' => "{$sortColumn}:{$sortDirection}"]]);
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+
+    foreach (['urgent:desc' => [], 'name:asc' => ['sort' => 'name']] as $order => $arguments) {
+        $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => (object) $arguments])
+            ->assertOk()->assertJsonPath('result.records.0.cells.0.props.state', $order);
+    }
+});
+
 it('keeps table reads separate from the surrounding form and preserves large integer keys and cells', function (): void {
     $table = Table::make()
         ->columns([

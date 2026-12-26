@@ -146,6 +146,7 @@ class DataSource
 
         abort_unless($this->hasDefaultList(), 404);
         $list = $this->applyToList($this->getList(), null);
+        $declared = array_fill_keys(array_keys($offered), true);
 
         if ($list->hasExplicitOnly()) {
             $offered = array_intersect_key($offered, array_flip($list->getOnly() ?? array_keys($offered)));
@@ -182,7 +183,7 @@ class DataSource
         }
 
         $sort = $request->hasOptions ? null : $request->sort;
-        $selection = $list->select($offered, $request->hasOptions ? [] : $request->filters, $sort, $request->direction, $request->page, $request->hasOptions ? null : $request->perPage, $this->getOnly());
+        $selection = $list->select($offered, $request->hasOptions ? [] : $request->filters, $sort, $request->direction, $request->page, $request->hasOptions ? null : $request->perPage, $this->getOnly(), declared: $declared);
         $attributes = $request->selectAttributes($selection->attributes);
 
         [$rows, $pagination] = $this->fetch($offered, $request->page, $selection->perPage, $selection->values, $selection->sort, $selection->direction, $request->search, selection: $request->hasOptions ? null : $selection, cursor: $request->cursor);

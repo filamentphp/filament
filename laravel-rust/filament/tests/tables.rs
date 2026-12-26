@@ -490,6 +490,53 @@ async fn replacing_the_table_empty_state_skips_the_default_heading_and_the_previ
 }
 
 #[laravel::test]
+async fn records_receive_the_effective_named_sort_and_only_unmatched_sorts_get_a_control() {
+    let table = Table::new()
+        .columns([
+            TextColumn::new("name").sortable(["last_name", "first_name"]),
+            TextColumn::new("priority").state("Normal"),
+            TextColumn::new("disabled").state("Hidden").sortable(false),
+            TextColumn::new("conditional").sortable(|_: &Context| false),
+        ])
+        .sort("priority")
+        .sort("disabled")
+        .sort("conditional")
+        .sort("urgentFirst")
+        .default_sort("urgentFirst")
+        .default_sort_direction(Direction::Desc)
+        .records(|_, options| async move {
+            let order = format!("{}:{:?}", options.sort.unwrap(), options.direction);
+            Ok(vec![Record::new("7".to_owned(), [("name", order.into())])])
+        });
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content([table])])]);
+    let read = |arguments| {
+        app.post(common::PAGE)
+            .json(common::call("table", "getRecords", arguments, json!({})))
+    };
+    for (arguments, order) in [
+        (json!({}), "urgentFirst:Desc"),
+        (json!({"sort":"priority"}), "priority:Asc"),
+        (json!({"sort":"name"}), "name:Asc"),
+        (json!({"sort":"urgentFirst"}), "urgentFirst:Asc"),
+    ] {
+        read(arguments)
+            .await
+            .assert_ok()
+            .assert_json_path("result.records.0.cells.0.props.state", order)
+            .assert_json_path("result.columns.1.sortable", true)
+            .assert_json_path("result.columns.2.sortable", false)
+            .assert_json_path("result.columns.3.sortable", false)
+            .assert_json_path(
+                "result.sorts",
+                json!([{"name":"urgentFirst", "label":"Urgent first"}]),
+            );
+    }
+    for sort in ["disabled", "conditional", "last_name"] {
+        read(json!({"sort":sort})).await.assert_status(422);
+    }
+}
+
+#[laravel::test]
 async fn a_standalone_table_supplies_the_validated_selection_and_keeps_its_local_filter_state() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&calls);

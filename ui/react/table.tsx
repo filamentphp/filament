@@ -40,7 +40,7 @@ import {
     useSchemaVisibility,
 } from './schema'
 import { fieldNames, shownValues } from './schema-values'
-import { flattenOptions, plainLabel } from './select'
+import { flattenOptions, plainLabel, Select, toSingle } from './select'
 import { ListTabs } from './tabs'
 import { textColors } from './text'
 
@@ -254,7 +254,7 @@ function TableFilters({
     badges.sort((a, b) => order.indexOf(a.filter) - order.indexOf(b.filter))
 
     return (
-        <div className="fi-ta-header-toolbar">
+        <>
             {badges.length > 0 && (
                 <div className="fi-ta-filter-indicators">
                     {badges.map(
@@ -337,6 +337,67 @@ function TableFilters({
                     </div>
                 </PopoverContent>
             </Popover>
+        </>
+    )
+}
+
+function TableSorting({
+    table,
+    loading,
+    load,
+}: {
+    table: TableProps
+    loading: boolean
+    load: (change: Partial<Selection>) => void
+}) {
+    const { sorts = [], columns, sort, direction } = table
+    const choices = [...sorts, ...columns.filter((column) => column.sortable)]
+    const selectProps = {
+        wrapper: { hiddenLabel: true },
+        extraInputAttributes: { form: '' },
+        native: false,
+        selectablePlaceholder: false,
+        disabled: loading,
+    }
+
+    return (
+        <div className="fi-ta-sorting-settings">
+            <Select
+                {...selectProps}
+                label="Sort by"
+                name="sort"
+                prefix="Sort by"
+                options={[
+                    { value: '', label: 'Default' },
+                    ...choices.map(({ name, label }) => ({
+                        value: name,
+                        label,
+                    })),
+                ]}
+                value={sort ?? ''}
+                onValueChange={(value) => {
+                    const next = toSingle(value) || null
+                    load({
+                        sort: next,
+                        direction: sort && next ? direction : 'asc',
+                    })
+                }}
+            />
+            {sort !== null && (
+                <Select
+                    {...selectProps}
+                    label="Sort direction"
+                    name="direction"
+                    options={[
+                        { value: 'asc', label: 'Ascending' },
+                        { value: 'desc', label: 'Descending' },
+                    ]}
+                    value={direction}
+                    onValueChange={(value) =>
+                        load({ direction: value === 'desc' ? 'desc' : 'asc' })
+                    }
+                />
+            )}
         </div>
     )
 }
@@ -722,6 +783,8 @@ export function Table({
 
     const retryRead =
         retry ?? (stale && (() => requestRecords(stale, undefined, true)))
+    const hasFilters = table.filters.length > 0 || !!table.filterForms
+    const hasSorts = !!table.sorts?.length
 
     return (
         <div
@@ -738,21 +801,32 @@ export function Table({
             )}
             <div className="fi-ta-ctn">
                 {retryRead && <RefreshNotice retry={retryRead} />}
-                {(table.filters.length > 0 || table.filterForms) && (
-                    <TableFilters
-                        key={componentKey}
-                        componentKey={componentKey}
-                        schema={table.filters}
-                        forms={table.filterForms}
-                        drafts={table.filterDrafts}
-                        indicators={table.filterIndicators}
-                        errors={filterErrors}
-                        applied={filters}
-                        resetVersion={filterResets}
-                        loading={loading}
-                        apply={(filters) => load({ filters })}
-                        reset={() => load({ filters: undefined })}
-                    />
+                {(hasSorts || hasFilters) && (
+                    <div className="fi-ta-header-toolbar">
+                        {hasSorts && (
+                            <TableSorting
+                                table={table}
+                                loading={loading}
+                                load={load}
+                            />
+                        )}
+                        {hasFilters && (
+                            <TableFilters
+                                key={componentKey}
+                                componentKey={componentKey}
+                                schema={table.filters}
+                                forms={table.filterForms}
+                                drafts={table.filterDrafts}
+                                indicators={table.filterIndicators}
+                                errors={filterErrors}
+                                applied={filters}
+                                resetVersion={filterResets}
+                                loading={loading}
+                                apply={(filters) => load({ filters })}
+                                reset={() => load({ filters: undefined })}
+                            />
+                        )}
+                    </div>
                 )}
                 <div className="fi-ta-table-loading-ctn" role="status">
                     {status && <span className="fi-sr-only">{status}</span>}

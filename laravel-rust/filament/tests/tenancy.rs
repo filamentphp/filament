@@ -25,7 +25,7 @@ use filament::tables::{PaginationMode, Table, TextColumn};
 use filament::{Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload};
 use laravel::auth::Access;
 use laravel::config::broadcasting::Reverb;
-use laravel::db::{self, Builder, values};
+use laravel::db::{self, Builder, Direction, values};
 use laravel::hash::PasswordHash;
 use laravel::http::client::Attachment;
 use laravel::http::{Next, Request, Response, middleware};
@@ -2676,6 +2676,76 @@ async fn scopes_resource_tables_to_the_current_tenant_unless_the_resource_opts_o
                 .assert_not_found();
         }
     }
+}
+
+#[laravel::test]
+async fn column_sorts_receive_the_filtered_tenant_query_and_cannot_widen_it() -> laravel::Result<()>
+{
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let projects = || {
+        let captured = observed.clone();
+        Resource::<_, User>::new(Project::query).table(move |table| {
+            let captured = captured.clone();
+            table
+                .columns([TextColumn::new(Project::sponsor_id).sortable_query(
+                    move |_, query: Builder<Project>, direction| {
+                        captured.lock().unwrap().push(query);
+                        Project::query().order_by(Project::sponsor_id.expr().order(direction))
+                    },
+                )])
+                .filters([Filter::new("firstTwo")
+                    .query(|_, query: Builder<Project>, _| query.filter(Project::id.le(12)))])
+                .default_sort(Project::sponsor_id)
+                .default_sort_direction(Direction::Desc)
+        })
+    };
+    let scoped = projects();
+    let shared = projects().slug("catalogue").scope_to_tenant(false);
+    let page = Page::new("projects").content([scoped.get_table(), shared.get_table()]);
+    let app = app([panel().resources([scoped, shared]).pages([page])]);
+    let cases = app.scope(seed_projects).await?;
+    for visit in cases["visits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|visit| visit["status"] == 200)
+    {
+        let url = methods_url(&app, visit["path"].as_str().unwrap()).await;
+        for (slug, expected) in [
+            ("projects", visit["modifierMatches"].clone()),
+            ("catalogue", json!([11, 12])),
+        ] {
+            let result = app
+                .post(&url)
+                .acting_as(&member())
+                .json(common::call(
+                    slug,
+                    "getRecords",
+                    json!({"filters":{"firstTwo":true}}),
+                    json!({}),
+                ))
+                .await
+                .assert_ok()
+                .json();
+            let query = observed.lock().unwrap().pop().unwrap();
+            let seen = app
+                .scope(async || query.order_by(Project::id).pluck(Project::id).await)
+                .await?;
+            assert_eq!(json!(seen), expected);
+            assert_eq!(result["result"]["total"], seen.len());
+            assert_eq!(result["result"]["columns"][0]["sortable"], true);
+            assert!(result["result"].get("sorts").is_none());
+            assert!(
+                result["result"]["records"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|record| record["key"].as_str().unwrap().parse::<u64>().unwrap())
+                    .eq(seen)
+            );
+        }
+    }
+    Ok(())
 }
 
 #[laravel::test]

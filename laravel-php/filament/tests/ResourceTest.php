@@ -312,6 +312,24 @@ it('seeks by the raw binary key when an accessor changes the displayed key', fun
         ->and($documents->paginate(sort: 'rank', cursor: $sorted->nextCursor()->encode())->pluck('key')->all())->toBe(['ff41']);
 })->with(['text', 'blob']);
 
+it('seeks by a single mapped column and rejects a custom cursor default', function (): void {
+    $projects = Resource::make(Project::class)
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->table(Table::make()->columns([TextColumn::make('name')->sortable(['budget'])]))
+        ->list(RecordList::make()->paginated([2])->paginationMode(PaginationMode::Cursor)
+            ->sort('priority', query: static fn (Builder $query) => $query->orderByDesc('budget'))
+            ->defaultSort('name'))
+        ->lists(['invalid' => RecordList::make()->defaultSort('priority')]);
+
+    $first = $projects->paginate();
+    $second = $projects->paginate(cursor: $first->nextCursor()->encode());
+    expect($first->pluck('key')->all())->toBe([6, 4])
+        ->and($first->first()->attributes)->toBe(['name' => 'Ash'])
+        ->and($second->pluck('key')->all())->toBe([5, 3])
+        ->and($projects->paginate(cursor: $second->previousCursor()->encode())->pluck('key')->all())->toBe([6, 4])
+        ->and(static fn () => $projects->paginate(list: 'invalid'))->toThrow(InvalidArgumentException::class, 'Cursor pagination requires a single sort column.');
+});
+
 it('keeps nulls in database order when a cursor splits a group of ties', function (): void {
     DB::table('projects')->whereIn('id', [1, 3, 4])->update(['name' => null]);
     $projects = Resource::make(Project::class)->attributes([Attribute::make('name')->sortable()])
@@ -399,6 +417,31 @@ it('narrows API reads by target before loading options and falls back only for a
     expect(static fn () => $projects->paginateForApi($api))->toThrow(InvalidArgumentException::class, 'Invalid default sort.');
 });
 
+it('keeps named sorts subject to attribute access and list restrictions', function (): void {
+    $list = RecordList::make()
+        ->sort('budget', query: static fn (Builder $query) => $query->orderByDesc('budget'))
+        ->defaultSort('budget');
+    $budget = Attribute::make('budget');
+    $projects = Resource::make(Project::class)->attributes([$budget])->list($list);
+
+    expect($projects->paginate(sort: 'budget')->first()->key)->toBe(8);
+
+    $list->sorts([]);
+    expect(static fn () => $projects->paginate(sort: 'budget'))->toThrow(InvalidSelection::class)
+        ->and($projects->paginate()->first()->key)->toBe(8);
+
+    $list->sorts(null);
+    $budget->readable(false);
+    expect(static fn () => $projects->paginateForApi(Api::make(), sort: 'budget'))->toThrow(InvalidSelection::class)
+        ->and($projects->paginate()->first()->key)->toBe(1);
+
+    $projects->attributes([Attribute::make('name'), $budget])->table(Table::make()->columns([TextColumn::make('name')]));
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+    $read = ['component' => 'projects', 'method' => 'getRecords'];
+    $this->postJson('/admin/overview', $read)->assertOk()->assertJsonMissingPath('result.sorts')->assertJsonPath('result.records.0.key', '1');
+    $this->postJson('/admin/overview', [...$read, 'arguments' => ['sort' => 'budget']])->assertUnprocessable();
+});
+
 it('inherits the resource empty state and lets each mounted table replace it', function (): void {
     $projects = new class(Project::class) extends Resource
     {
@@ -483,7 +526,8 @@ it('filters, sorts and pages a standalone `query()` without mutating the builder
     $table = Table::make()
         ->records(static fn (): array => [])->records(null)
         ->query($dynamic ? static fn (Table $table): Builder => $query : $query)
-        ->columns([TextColumn::make('name')->sortable(), TextColumn::make('status'), TextColumn::make('organization_id')])
+        ->columns([TextColumn::make('name')->sortable(), TextColumn::make('status')->sortable(['status', 'budget']), TextColumn::make('organization_id')])
+        ->sort('status_then_name', query: static fn (Builder $query, string $direction) => $query->orderBy('status', $direction)->orderBy('name', $direction))
         ->filters([
             TextFilter::make('status'),
             Filter::make('activeOnly')->label('Active only')->toggle()
@@ -521,6 +565,7 @@ it('filters, sorts and pages a standalone `query()` without mutating the builder
 
         if (isset($case['keys'])) {
             $response->assertJsonCount(2, 'result.columns');
+
             foreach (['total', 'hasMore', 'previousCursor', 'nextCursor'] as $field) {
                 if (array_key_exists($field, $case)) {
                     $response->assertJsonPath("result.{$field}", $case[$field]);
@@ -528,8 +573,11 @@ it('filters, sorts and pages a standalone `query()` without mutating the builder
                     $response->assertJsonMissingPath("result.{$field}");
                 }
             }
+
             if (($fixture->mode ?? null) === 'cursor') {
-                $response->assertJsonMissingPath('result.page');
+                $response->assertJsonMissingPath('result.page')->assertJsonMissingPath('result.sorts')->assertJsonPath('result.columns.1.sortable', false);
+            } else {
+                $response->assertJsonPath('result.sorts', [['name' => 'status_then_name', 'label' => 'Status then name']]);
             }
             expect($response->json('result.records.*.key'))->toBe($case['keys']);
 

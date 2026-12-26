@@ -160,7 +160,46 @@ If you embed `filters.TextFilter` or `filters.SelectFilter`, override `ResolveVa
 
 Pass `ctx` through to `SelectFilter.ResolveValue()` to reuse the choices displayed by the select. Opening a record loads choices only for selected filters.
 
-`Sortable(true)` makes the column sortable in the table. When you declare resource attributes, their `Sortable()` settings decide sorting for `Paginate()` and the API. `Sortable(false)` on the column hides sorting in the table.
+`Sortable(true)` makes the column sortable in the table. Use `Sortable(false)` on the column to hide sorting in the table.
+
+### Customizing how a column sorts
+
+Pass a slice to `Sortable()` to sort by several database columns in order:
+
+```go
+import "github.com/filamentphp/filament-laravel-go/tables"
+
+tables.NewTextColumn("status").
+	Sortable([]string{"status", "name"})
+```
+
+You may also use `SortableQuery()` to change the ordering of the filtered query:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+tables.NewTextColumn("status").
+	SortableQuery(func(ctx context.Context, query *model.Builder[models.Project], direction db.Direction) *model.Builder[models.Project] {
+		return query.OrderByDirection("status", direction).
+			OrderBy("name")
+	})
+```
+
+To make the query conditional, call `Sortable()` with a `func(ctx context.Context) (bool, error)` before `SortableQuery()`.
+
+To reuse an ordering, define a [named sort](../resources/overview#defining-a-named-sort) with `SortQuery()` on the resource list or the table. A matching column uses it unless you give the column its own sort fields or query. If no column matches, users can choose it from **Sort by**.
+
+Use `DefaultSort("status_then_name").DefaultSortDirection(db.Desc)` on the table to apply that ordering until the user selects another sort. Use `WithoutDefaultSort()` to restore ascending key order.
+
+With cursor pagination, you may map a column to one stored model field, such as `Sortable([]string{"name"})`. For multiple fields, custom queries or named sorts, use counted or simple pagination instead.
 
 ### Using simple pagination
 
@@ -498,7 +537,9 @@ tables.NewTable().
 	})
 ```
 
-Apply the filters and ordering in `options` before returning records. If you set `Paginated()` or `PaginationPageOptions()`, apply `options.Page` and `options.PerPage` too and return `(*pagination.Paginator[filament.Record], error)` from `go.laravel.com/pagination` with the total before pagination.
+Apply `options.Filters`, `options.Sort` and `options.Direction` before returning records. For example, `Sort("status_then_name")` passes `status_then_name` as `options.Sort` when selected. Filament doesn't run sort queries for `Records()`.
+
+If you set `Paginated()` or `PaginationPageOptions()`, apply `options.Page` and `options.PerPage` too and return `(*pagination.Paginator[filament.Record], error)` from `go.laravel.com/pagination` with the total before pagination.
 
 For simple pagination, return `*pagination.SimplePaginator[filament.Record]`. For cursor pagination, parse `options.Cursor` with `pagination.ParseCursor()` when nonempty and return `*pagination.CursorPaginator[filament.Record]`. The paginator must match the configured mode; Filament validates and protects the browser's cursor before calling `Records()`.
 

@@ -62,6 +62,7 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 			Filters([]filament.ListFilter{
 				filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
 			}).
+			Sort("team_then_name").
 			DefaultSort("name").
 			Paginated(5, 10, 25).
 			DefaultPaginationPageOption(5).
@@ -97,6 +98,9 @@ func loadProjects(_ *filament.Context, options filament.ListOptions) (*paginatio
 	})
 	slices.SortFunc(matches, func(left, right tableProject) int {
 		order := cmp.Or(strings.Compare(left.name, right.name), strings.Compare(left.key, right.key))
+		if options.Sort == "team_then_name" {
+			order = cmp.Or(strings.Compare(left.team, right.team), order)
+		}
 		if options.Direction == "desc" {
 			return -order
 		}

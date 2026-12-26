@@ -5,8 +5,11 @@ import (
 	"errors"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
+	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"go.laravel.com/str"
 )
 
@@ -33,6 +36,7 @@ type columnSettings struct {
 	format    func(*Context, any) (any, error)
 	requires  Prop[[]string]
 	aggregate *columnAggregate
+	sortQuery any
 
 	attributeCase HasAttribute
 }
@@ -73,9 +77,31 @@ func (c *ColumnBase[Self]) Label[V string | func(*Context) (string, error) | Exp
 // tables.NewTextColumnFromAttribute, or nil for a column made with a name.
 func (c *ColumnBase[Self]) AttributeCase() HasAttribute { return c.settings.attributeCase }
 
-// Sortable allows sorting by this binding, subject to the list's restrictions.
-func (c *ColumnBase[Self]) Sortable[V bool | func(context.Context) (bool, error)](condition V) Self {
-	c.settings.Sortable(condition)
+// Sortable allows sorting by this binding or by the given model columns in order.
+func (c *ColumnBase[Self]) Sortable[V bool | []string | func(context.Context) (bool, error)](condition V) Self {
+	c.settings.sortQuery = nil
+	if columns, ok := any(condition).([]string); ok {
+		if len(columns) == 0 || slices.ContainsFunc(columns, func(name string) bool {
+			return strings.TrimSpace(name) == "" || strings.Contains(name, ".")
+		}) {
+			panic("filament: expected one or more sort columns on the model")
+		}
+		c.settings.sortQuery = slices.Clone(columns)
+		c.settings.Sortable(true)
+	} else {
+		c.settings.sortable = resourceSetting[bool](condition)
+	}
+
+	return c.self
+}
+
+// SortableQuery orders the filtered models when this column is selected.
+// Call Sortable first to make the sort conditional.
+func (c *ColumnBase[Self]) SortableQuery[T any](query func(ctx context.Context, query *model.Builder[T], direction db.Direction) *model.Builder[T]) Self {
+	if query == nil {
+		panic("filament: SortableQuery takes a callback, not nil")
+	}
+	c.settings.sortQuery = query
 
 	return c.self
 }

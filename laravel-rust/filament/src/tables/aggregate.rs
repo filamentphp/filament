@@ -53,12 +53,23 @@ aggregates!(sum with_sum Numeric, avg with_avg Numeric, min with_min Ordered, ma
 #[doc(hidden)]
 #[cfg(feature = "database")]
 #[macro_export]
-macro_rules! column_aggregate_builders {
+macro_rules! column_database_builders {
     ($type:ident) => {
-        $crate::column_aggregate_builders!(@impl $type, sum Numeric, avg Numeric, min Ordered, max Ordered);
+        $crate::column_database_builders!(@impl $type, sum Numeric, avg Numeric, min Ordered, max Ordered);
     };
     (@impl $type:ident, $($method:ident $bound:ident),+) => {
         impl<A> $type<A> {
+            /// Orders the filtered model query when the column is selected, keeping its condition.
+            #[must_use]
+            pub fn sortable_query<M: $crate::__private::laravel::model::Model>(
+                mut self,
+                order: impl Fn(&A, $crate::__private::laravel::db::Builder<M>, $crate::tables::Direction)
+                    -> $crate::__private::laravel::db::Builder<M> + Send + Sync + 'static,
+            ) -> Self {
+                self.column = self.column.sortable_query(order);
+                self
+            }
+
             /// Removes the aggregate and restores the column's ordinary binding.
             #[must_use]
             pub fn without_aggregate(mut self) -> Self {
@@ -96,6 +107,6 @@ macro_rules! column_aggregate_builders {
 #[doc(hidden)]
 #[cfg(not(feature = "database"))]
 #[macro_export]
-macro_rules! column_aggregate_builders {
+macro_rules! column_database_builders {
     ($type:ident) => {};
 }

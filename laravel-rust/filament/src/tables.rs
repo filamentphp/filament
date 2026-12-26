@@ -7,7 +7,7 @@ mod text_column;
 
 #[cfg(feature = "database")]
 pub(crate) use column::Cell;
-pub use column::{Column, ColumnState, IntoColumns};
+pub use column::{Column, ColumnState, IntoColumns, IntoSortable};
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;
 #[cfg(feature = "database")]

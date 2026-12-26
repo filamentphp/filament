@@ -191,6 +191,14 @@ fn catalog() -> Resource<Project, Caller> {
                 .default_sort_direction(Direction::Desc)
                 .paginated([10])
         })
+        .list(RecordList::new().sort_query(
+            "status_then_name",
+            |_, query: Builder<Project>, direction| {
+                query
+                    .order_by(Project::status.expr().order(direction))
+                    .order_by(Project::name.expr().order(direction))
+            },
+        ))
         .lists([
             (
                 "active",
@@ -499,19 +507,26 @@ fn response_schema(operation: &Value) -> &Value {
     &operation["responses"]["200"]["content"][MEDIA_TYPE]["schema"]
 }
 
-#[laravel::test]
-async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes() {
-    let resource = projects()
-        .attributes([Attribute::new(Project::name)
-            .sortable(true)
-            .searchable(true)])
+fn paginated_projects() -> Resource<Project, Caller> {
+    projects()
+        .attributes([
+            Attribute::new(Project::name)
+                .sortable(true)
+                .searchable(true),
+            Attribute::new(Project::status).sortable(true),
+        ])
         .table(|table| {
             table
                 .columns([TextColumn::new(Project::name).sortable(true)])
                 .paginated([10])
                 .pagination_mode(|_: &Caller| panic!("not an API default"))
         })
-        .list(RecordList::new().paginated([2, 5]))
+        .list(RecordList::new().paginated([2, 5]).sort_query(
+            "status",
+            |_, query: Builder<Project>, direction| {
+                query.order_by(Project::status.expr().order(direction))
+            },
+        ))
         .lists([
             (
                 "simple",
@@ -528,8 +543,12 @@ async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes()
                 .modify_list_using("recent", |_, list| {
                     list.pagination_mode(|_: &Caller| PaginationMode::Cursor)
                 }),
-        );
-    let app = staff_api(resource);
+        )
+}
+
+#[laravel::test]
+async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes() {
+    let app = staff_api(paginated_projects());
     app.scope(seed).await.unwrap();
     let get = async |path: &str| app.get(path).token("manager").await;
     let default = "/api/staff/projects";
@@ -564,6 +583,7 @@ async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes()
     .assert_status(400)
     .assert_json_path("errors.0.source.parameter", "page[cursor]");
     for (query, parameter) in [
+        ("sort=status", "sort"),
         ("page[number]=2", "page[number]"),
         ("page[cursor]=bad", "page[cursor]"),
     ] {
@@ -582,6 +602,12 @@ async fn pagination_modes_on_http_and_open_api_come_only_from_lists_and_routes()
         let query = parameters(operation);
         assert_eq!(query.contains_key("page[cursor]"), path == recent);
         assert_eq!(query.contains_key("page[number]"), path != recent);
+        let sorts = if path == recent {
+            json!(["name", "-name"])
+        } else {
+            json!(["status", "-status", "name", "-name"])
+        };
+        assert_eq!(query["sort"]["schema"]["enum"], sorts);
         let meta = &response_schema(operation)["properties"]["meta"];
         assert_eq!(meta["required"], json!(names));
         if path == recent {
@@ -830,6 +856,85 @@ async fn named_api_overrides_respect_explicit_limits_and_resolve_settings_once_w
         get(&format!("{path}?{query}")).await.assert_status(400);
     }
     assert_eq!(calls()[3], 2);
+}
+
+#[laravel::test]
+async fn named_sorts_in_the_api_and_its_document_come_only_from_the_resource_list() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let projects = projects()
+        .attributes([Attribute::new(Project::name)
+            .sortable(true)
+            .searchable(true)])
+        .table(|table| {
+            table
+                .columns([
+                    TextColumn::new(Project::name),
+                    TextColumn::new("priority").state("Normal").sortable(false),
+                ])
+                .sort_query("internal", |_, _: Builder<Project>, _| panic!("table only"))
+        })
+        .list(
+            RecordList::new()
+                .sort_query(
+                    "priority",
+                    move |caller: &Caller, query: Builder<Project>, direction| {
+                        assert_eq!(caller.id, 1);
+                        counter.fetch_add(1, Ordering::Relaxed);
+                        query
+                            .order_by(Project::status.expr().order(direction))
+                            .order_by(Project::name.expr().order(direction))
+                    },
+                )
+                .sort_query("blocked", |_, _: Builder<Project>, _| panic!("not allowed"))
+                .sorts(["name", "priority"])
+                .default_sort("priority")
+                .default_sort_direction(Direction::Desc),
+        )
+        .api(true);
+    let app = staff_api(projects);
+    app.scope(seed).await.expect("seed projects");
+    let path = "/api/staff/projects";
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    let parameters = parameters(&document["paths"][path]["get"]);
+    assert_eq!(
+        parameters["sort"]["schema"]["enum"],
+        json!(["priority", "-priority", "name", "-name"])
+    );
+    assert_eq!(parameters["sort"]["schema"]["default"], "-priority");
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+    for sort in ["internal", "blocked", "status"] {
+        app.get(format!("{path}?sort={sort}"))
+            .token("manager")
+            .await
+            .assert_status(400);
+    }
+    for (query, keys) in [
+        ("searchTerm=Oak", vec!["8", "5", "1"]),
+        ("sort=priority", vec!["4", "6", "3", "1", "5", "8"]),
+        ("sort=-priority", vec!["8", "5", "1", "3", "6", "4"]),
+    ] {
+        let body = app
+            .get(format!("{path}?{query}"))
+            .token("manager")
+            .await
+            .assert_ok()
+            .json();
+        assert!(
+            body["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| record["id"].as_str().unwrap())
+                .eq(keys)
+        );
+    }
+    assert_eq!(calls.load(Ordering::Relaxed), 3);
 }
 
 #[laravel::test]

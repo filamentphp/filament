@@ -27,7 +27,7 @@ use super::{Column, Direction, IntoColumns, PaginationMode};
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 #[cfg(feature = "database")]
 use crate::inspection;
-use crate::props::Prop;
+use crate::props::{Prop, default_label};
 use crate::resources::filters::{BaseFilter, Filters, SelectFilter};
 #[cfg(feature = "database")]
 use crate::resources::pages::{ListTab, ListTabs};
@@ -45,7 +45,7 @@ use crate::{Color, Context};
 pub struct ListOptions {
     /// Only validated, nonempty filters.
     pub filters: Map<String, Value>,
-    /// The requested field or the table's default.
+    /// The requested field or named order, or the table's default.
     pub sort: Option<String>,
     /// The direction for the sort and primary-key tie-breaker.
     pub direction: Direction,
@@ -277,7 +277,7 @@ where
 pub struct Table<A = Context> {
     pub(crate) component: CustomComponent,
     is_embeddable: Prop<bool>,
-    columns: Vec<Column<A>>,
+    pub(crate) columns: Vec<Column<A>>,
     pub(crate) defaults: RecordList<A>,
     #[cfg(feature = "database")]
     pub(crate) attributes: Attributes<A>,
@@ -410,6 +410,25 @@ impl<A> Table<A> {
         self
     }
 
+    /// Adds a named order implemented by the records provider.
+    #[must_use]
+    pub fn sort(mut self, name: &'static str) -> Self {
+        self.defaults = self.defaults.sort(name);
+        self
+    }
+
+    /// Adds a named order to the filtered model query.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn sort_query<M: Model>(
+        mut self,
+        name: &'static str,
+        order: impl Fn(&A, Builder<M>, Direction) -> Builder<M> + Send + Sync + 'static,
+    ) -> Self {
+        self.defaults = self.defaults.sort_query(name, order);
+        self
+    }
+
     /// Sets the initial order, ascending by default.
     #[must_use]
     pub fn default_sort<Kind>(mut self, name: impl IntoDefaultSort<A, Kind>) -> Self {
@@ -421,6 +440,13 @@ impl<A> Table<A> {
     #[must_use]
     pub fn default_sort_direction(mut self, direction: impl Into<Rule<A, Direction>>) -> Self {
         self.defaults = self.defaults.default_sort_direction(direction);
+        self
+    }
+
+    /// Restores ascending primary-key ordering when the caller doesn't request a sort.
+    #[must_use]
+    pub fn without_default_sort(mut self) -> Self {
+        self.defaults = self.defaults.without_default_sort();
         self
     }
 
@@ -754,28 +780,75 @@ impl<A> Table<A> {
         access: &A,
         arguments: &Arguments,
     ) -> laravel::Result<ResolvedList<A>> {
-        let mut list = self.layers(self.named.as_deref()).resolve(
+        let layers = self.layers(self.named.as_deref());
+        let mut list = layers.resolve(
             access,
             arguments.page,
             arguments.per_page,
             &[],
             arguments.sort.is_none(),
         )?;
+        let custom = list.column_sorts(&self.columns, access);
+        list.sortable
+            .extend(list.custom_sorts.iter().map(|(name, _)| *name));
         let mut fields = BTreeSet::new();
         for column in &self.columns {
+            let name = column.cell.name.name;
             if column.cell.bound() {
-                fields.insert(column.cell.name.name);
-                if column
-                    .sortable
-                    .as_ref()
-                    .is_some_and(|rule| (rule.0)(access))
+                fields.insert(name);
+                if !custom.contains(name)
+                    && column
+                        .sortable
+                        .as_ref()
+                        .is_some_and(|rule| (rule.0)(access))
                 {
-                    list.sortable.insert(column.cell.name.name);
+                    list.sortable.insert(name);
                 }
             }
         }
-        if list.sort.is_some_and(|sort| !fields.contains(sort.name)) {
-            return Err(laravel::Error::msg("unavailable default table sort"));
+        if let Some(allowed) = layers.sorts() {
+            list.sortable
+                .retain(|name| allowed.iter().any(|field| field.name == *name));
+        }
+        if let Some(sort) = list.sort
+            && !fields.contains(sort.name)
+        {
+            if !custom.contains(sort.name) {
+                return Err(laravel::Error::msg("unavailable default table sort"));
+            }
+            if list.custom_sort(sort.name).is_none() {
+                list.sort = None;
+                list.direction = Direction::Asc;
+            }
+        }
+
+        list.filters.retain(|filter| {
+            filter
+                .comparison()
+                .is_none_or(|filter| fields.contains(filter.attribute_name()))
+        });
+        // Rules and orders can target a column by name alone. Check its case too.
+        let has_builder = list
+            .filters
+            .iter()
+            .any(|filter| matches!(filter, BaseFilter::QueryBuilder(_)));
+        for column in &self.columns {
+            let name = column.cell.name.name;
+            let default = list.sort.is_some_and(|sort| sort.name == name);
+            if (has_builder || default || list.sortable.contains(name))
+                && let Some(case) = column.attribute_case()
+                && !case
+                    .view_authorization_response(None::<&()>)
+                    .await?
+                    .allowed()
+            {
+                fields.remove(name);
+                list.sortable.remove(name);
+                if default {
+                    list.sort = None;
+                    list.direction = Direction::Asc;
+                }
+            }
         }
         if arguments
             .sort
@@ -783,29 +856,6 @@ impl<A> Table<A> {
             .is_some_and(|name| !list.sortable.contains(name.as_str()))
         {
             return Err(invalid_selection("sort"));
-        }
-        list.filters.retain(|filter| {
-            filter
-                .comparison()
-                .is_none_or(|filter| fields.contains(filter.attribute_name()))
-        });
-        // Comparisons authorize their own attribute case. Rules can target a column by
-        // name alone, so also check the column's case before offering it as a target.
-        if list
-            .filters
-            .iter()
-            .any(|filter| matches!(filter, BaseFilter::QueryBuilder(_)))
-        {
-            for column in &self.columns {
-                if let Some(case) = column.attribute_case()
-                    && !case
-                        .view_authorization_response(None::<&()>)
-                        .await?
-                        .allowed()
-                {
-                    fields.remove(column.cell.name.name);
-                }
-            }
         }
         list.retain_viewable_filters(access, |target| Ok(fields.contains(target.name)))
             .await?;
@@ -834,6 +884,14 @@ impl<A> Table<A> {
             .ok_or_else(|| laravel::Error::msg("a standalone table needs records"))?;
         let display = Display::new(self);
         let mut list = self.standalone_list(access, &arguments).await?;
+        let mode = if list.sizes.is_empty() {
+            PaginationMode::Default
+        } else {
+            self.layers(self.named.as_deref()).pagination_mode(access)
+        };
+        if mode == PaginationMode::Cursor {
+            list.restrict_cursor_sorts(arguments.sort.as_deref(), |_| false)?;
+        }
         let defaults = arguments.filters.is_none();
         list.resolve_filters(
             access,
@@ -852,11 +910,6 @@ impl<A> Table<A> {
             arguments.direction()?
         } else {
             list.direction
-        };
-        let mode = if list.sizes.is_empty() {
-            PaginationMode::Default
-        } else {
-            self.layers(self.named.as_deref()).pagination_mode(access)
         };
         let mut options = ListOptions {
             filters,
@@ -1312,6 +1365,7 @@ impl<'a> Display<'a> {
         if let Some(cursor) = arguments.cursor {
             result["cursor"] = Value::String(cursor);
         }
+        self.append_sorts(&mut result, &list);
         if !list.forms.is_empty() {
             result["filterForms"] = Value::Object(list.forms);
         }
@@ -1322,5 +1376,20 @@ impl<'a> Display<'a> {
             result["filterIndicators"] = Value::Array(indicators);
         }
         Ok(result)
+    }
+
+    fn append_sorts<A>(&self, result: &mut Value, list: &ResolvedList<A>) {
+        let sorts: Vec<_> = list
+            .custom_sorts
+            .iter()
+            .filter(|(name, _)| {
+                list.sortable.contains(name)
+                    && !self.cells.iter().any(|cell| cell.name.name == *name)
+            })
+            .map(|(name, _)| json!({"name": name, "label": default_label(name)}))
+            .collect();
+        if !sorts.is_empty() {
+            result["sorts"] = Value::Array(sorts);
+        }
     }
 }

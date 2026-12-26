@@ -63,7 +63,7 @@ public function configureApi(Api $api): Api
 }
 ```
 
-`only()` limits the result, search, sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
+`only()` limits the result, search, attribute sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
 
 `only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
 
@@ -483,7 +483,11 @@ This example assumes the `active` route exposes `name` and `status`, allows sort
 }
 ```
 
-Pass each parameter once. Use `sort=name` for ascending order or `sort=-name` for descending order. You may sort by one attribute. Pages start at 1.
+Pass each parameter once. Use `sort=name` for ascending order or `sort=-name` for descending order. You may request one sort at a time. Pages start at 1.
+
+The API also offers [named sorts](overview#defining-a-named-sort) defined on the resource list, such as `sort=-status_then_name`. Sorts defined only on the table stay out of the API.
+
+`only()` can't tell which fields a sort query uses. If an ordering could reveal restricted values, limit the API list's choices with `sorts()` and choose a safe `defaultSort()` too.
 
 Set the [pagination mode](overview#choosing-a-pagination-mode) on the resource list or the API route. With simple pagination, `meta.hasMore` replaces `meta.total`.
 

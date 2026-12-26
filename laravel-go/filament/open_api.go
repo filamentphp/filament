@@ -112,7 +112,7 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 	var selection *resolvedList
 	var err error
 	if endpoint.operation == "show" {
-		attributes, _, err = r.fields(ctx, intersectAllowed(api.only, api.recordOnly))
+		attributes, _, err = r.fields(ctx, intersectAllowed(api.only, api.recordOnly), nil)
 		if err != nil {
 			return nil, err
 		}
@@ -128,18 +128,27 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 
 	properties := map[string]any{}
 	var names, sorts []string
+	if selection != nil {
+		for _, name := range selection.namedSorts {
+			if isJSONAPIMember(name) {
+				sorts = append(sorts, name, "-"+name)
+			}
+		}
+	}
 	ordered := slices.SortedFunc(maps.Keys(attributes), func(left, right string) int {
 		return cmp.Compare(attributes[left].order, attributes[right].order)
 	})
 	for _, name := range ordered {
 		field := attributes[name]
 		if selection != nil && isJSONAPIMember(name) {
-			allowed, err := selection.definition.canSort(ctx, field.attribute)
-			if err != nil {
-				return nil, err
-			}
-			if allowed {
-				sorts = append(sorts, name, "-"+name)
+			if _, custom := selection.sortable[name]; !custom {
+				allowed, err := selection.definition.canSort(ctx, field.attribute)
+				if err != nil {
+					return nil, err
+				}
+				if allowed {
+					sorts = append(sorts, name, "-"+name)
+				}
 			}
 		}
 		if !isJSONAPIAttribute(name) {
@@ -164,7 +173,7 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 
 // openAPIRecordProperties describes the attributes the record route returns.
 func (r *Resource[T]) openAPIRecordProperties(ctx context.Context, api API) (map[string]any, error) {
-	attributes, _, err := r.fields(ctx, intersectAllowed(api.only, api.recordOnly))
+	attributes, _, err := r.fields(ctx, intersectAllowed(api.only, api.recordOnly), nil)
 	if err != nil {
 		return nil, err
 	}

@@ -155,7 +155,21 @@ func (t *Table) Filters[V []ListFilter | func(context.Context, []ListFilter) ([]
 	return t
 }
 
-// DefaultSort orders records by a readable attribute when no sort is requested.
+// Sort adds a named order handled by Records.
+func (t *Table) Sort(name string) *Table {
+	t.defaults.Sort(name)
+
+	return t
+}
+
+// SortQuery adds a named order for the filtered models.
+func (t *Table) SortQuery[T any](name string, query func(ctx context.Context, query *model.Builder[T], direction db.Direction) *model.Builder[T]) *Table {
+	t.defaults.SortQuery(name, query)
+
+	return t
+}
+
+// DefaultSort uses a readable attribute or named order when no sort is requested.
 func (t *Table) DefaultSort[V string | func(context.Context) (string, error)](column V) *Table {
 	t.defaults.DefaultSort(column)
 
@@ -165,6 +179,13 @@ func (t *Table) DefaultSort[V string | func(context.Context) (string, error)](co
 // DefaultSortDirection sets the direction for the default order.
 func (t *Table) DefaultSortDirection[V db.Direction | func(context.Context) (db.Direction, error)](direction V) *Table {
 	t.defaults.DefaultSortDirection(direction)
+
+	return t
+}
+
+// WithoutDefaultSort restores ascending key order when no sort is requested.
+func (t *Table) WithoutDefaultSort() *Table {
+	t.defaults.WithoutDefaultSort()
 
 	return t
 }
@@ -469,7 +490,7 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 	if err != nil {
 		return nil, wire.InvalidArguments("arguments", "The table selection is invalid.")
 	}
-	read := listRead{table: t, tab: tab, controls: operation != openRecord}
+	read := listRead{table: t, tab: tab, controls: operation != openRecord, sortColumns: t.columns}
 	page, selection, err := t.load(ctx, request, read)
 	if err == nil && operation == getRecords && page != nil && (request.Page > 1 || request.Cursor != "") && len(page.Items()) == 0 {
 		if selection.mode != PaginationModeDefault {
@@ -605,8 +626,7 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 	options := make(map[*columnSettings][]SelectOption)
 	for _, column := range t.columns {
 		settings := column.columnBase()
-		sortable, readable := selection.sortable[settings.name]
-		if settings.bound() && !readable {
+		if _, readable := selection.fields[settings.name]; settings.bound() && !readable {
 			continue
 		}
 		label, err := settings.label.Resolve(ctx)
@@ -616,7 +636,7 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 		if _, ok := column.(itemColumn); ok && settings.attributeCase != nil && len(rows) > 0 {
 			options[settings] = settings.attributeCase.Attribute().displayOptions(selection.fields[settings.name].columnType)
 		}
-		headers = append(headers, map[string]any{"name": settings.name, "label": label, "sortable": sortable})
+		headers = append(headers, map[string]any{"name": settings.name, "label": label, "sortable": selection.sortable[settings.name]})
 		visible = append(visible, column)
 	}
 	records := make([]map[string]any, len(rows))
@@ -642,6 +662,13 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 	maps.Copy(props, metadata)
 	if request.Cursor != "" {
 		props["cursor"] = request.Cursor
+	}
+	if len(selection.namedSorts) > 0 {
+		sorts := make([]map[string]string, 0, len(selection.namedSorts))
+		for _, name := range selection.namedSorts {
+			sorts = append(sorts, map[string]string{"name": name, "label": defaultLabel(name)})
+		}
+		props["sorts"] = sorts
 	}
 	if len(selection.filterForms) > 0 {
 		props["filterForms"] = selection.filterForms

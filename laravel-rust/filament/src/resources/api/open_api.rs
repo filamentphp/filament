@@ -168,10 +168,10 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
                 };
                 let layers = query.layers()?;
                 let (mut list, mut fields) = query.selection(&layers, Some(&is_json_api_member))?;
-                query
-                    .authorize_fields(&mut list, &mut fields, context)
-                    .await?;
                 let mode = layers.pagination_mode(access);
+                query
+                    .authorize_fields(&mut list, &mut fields, context, mode)
+                    .await?;
                 (operation, Some((list, mode)), fields)
             }
         };
@@ -547,7 +547,16 @@ async fn parameters<M: Model, A>(
             .push(json!({"name": format!("filter[{name}]"), "in": "query", "schema": schema}));
     }
     let mut sorts = Vec::new();
-    for name in fields.iter().map(|field| field.column.field) {
+    let attributes = fields
+        .iter()
+        .map(|field| field.column.field)
+        .filter(|name| !list.custom_sorts.iter().any(|(key, _)| key == name));
+    for name in list
+        .custom_sorts
+        .iter()
+        .map(|(name, _)| *name)
+        .chain(attributes)
+    {
         if list.sortable.contains(name) {
             sorts.push(name.to_owned());
             sorts.push(format!("-{name}"));

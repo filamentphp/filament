@@ -191,7 +191,8 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	if request.list != "" {
 		return nil, errNotFound
 	}
-	attributes, err := readableDefinitions(ctx, s.attributes, nil)
+	declared := map[string]bool{}
+	attributes, err := readableDefinitions(ctx, s.attributes, nil, declared)
 	if err != nil {
 		return nil, err
 	}
@@ -228,6 +229,7 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	}
 	read := s.listRead("")
 	read.optionRead = request.options || request.optionLabels != nil
+	read.declared = declared
 	list, read, err = list.withOverride(ctx, read, list)
 	if err != nil {
 		return nil, err

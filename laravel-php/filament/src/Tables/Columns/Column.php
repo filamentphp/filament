@@ -13,6 +13,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\Record;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Subject\HasRequiredAttributes;
+use Filament\Tables\Table;
 use Illuminate\Support\Str;
 use LogicException;
 use UnitEnum;
@@ -26,6 +27,9 @@ abstract class Column
     protected Attribute $attribute;
 
     protected bool $hasSortable = false;
+
+    /** @var non-empty-list<string> | Closure | null */
+    protected array | Closure | null $sortQuery = null;
 
     /** @var string | Expression<string | null> | Closure(mixed ...): (string | null) | null */
     protected string | Expression | Closure | null $label = null;
@@ -155,12 +159,35 @@ abstract class Column
         return $context->evaluate($this->label, parameters: ['column' => $this]) ?? static::generateDefaultLabel(Str::beforeLast($this->getName(), '.'));
     }
 
-    public function sortable(bool | Closure $condition = true): static
+    /** @param bool | list<string> | Closure $condition */
+    public function sortable(bool | array | Closure $condition = true, ?Closure $query = null): static
     {
+        if (is_array($condition)) {
+            if (! $condition || array_any($condition, static fn (string $name): bool => blank($name) || str_contains($name, '.'))) {
+                throw new LogicException('Expected one or more sort columns on the model.');
+            }
+
+            $query ??= $condition;
+            $condition = true;
+        }
+
         $this->hasSortable = true;
         $this->attribute->sortable($condition);
+        $this->sortQuery = $query;
 
         return $this;
+    }
+
+    /** @return non-empty-list<string> | Closure | null */
+    public function getSortQuery(): array | Closure | null
+    {
+        return $this->sortQuery;
+    }
+
+    /** @internal */
+    public function allowsCustomSort(Table $table): bool
+    {
+        return ! $this->hasAggregate() && ! $this->readsRelationship() && ((! $this->hasSortable) || $this->attribute->isSortable($this, $table));
     }
 
     public function getAttribute(): ?Attribute
@@ -175,9 +202,9 @@ abstract class Column
     }
 
     /** @internal */
-    public function allowsSort(Attribute $attribute): bool
+    public function allowsSort(Attribute $attribute, Table $table): bool
     {
-        return ! $this->hasState && ((! $this->hasSortable) || ($attribute === $this->attribute) || $this->attribute->isSortable());
+        return ! $this->hasState && ((! $this->hasSortable) || ($attribute === $this->attribute) || $this->attribute->isSortable($this, $table));
     }
 
     /** @param scalar|DateTimeInterface|UnitEnum|iterable<array-key, mixed>|Closure|null $state */

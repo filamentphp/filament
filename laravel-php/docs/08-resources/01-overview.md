@@ -215,11 +215,33 @@ For free-form filters on numeric columns, tables and the API check the value aga
 
 You may also pass a collection of labels keyed by value or an enum class to `options()`. To load options when a caller uses the filter, a table displays it or Filament generates an OpenAPI document, pass a callback such as `static fn () => Status::pluck('name', 'id')` for a `Status` model.
 
-Callers can sort by any `sortable()` attribute. Use `sorts(['name'])` to limit those choices, `sorts([])` to offer none or `sorts(null)` to restore the inherited choices.
+Callers can sort by any `sortable()` attribute or named sort. Use `sorts(['name'])` to limit those choices, `sorts([])` to offer none or `sorts(null)` to restore the inherited choices.
 
-`defaultSort()` may use any readable column. Ties use the primary key in the same direction. Use `defaultSort(null, 'desc')` for descending key order or `defaultSort(null)` for ascending key order.
+`defaultSort()` may use any readable column or named sort. Ties use the primary key in the same direction. Use `defaultSort(null, 'desc')` for descending key order or `defaultSort(null)` for ascending key order.
 
 `options()` and both arguments to `defaultSort()` accept callbacks that can request the current `$user` and container services. The column callback may also request `$direction`.
+
+### Defining a named sort
+
+Use `sort()` to give an ordering a name. For example, you may sort projects by status and then by name without adding an attribute to the resource:
+
+```php
+use Filament\Resources\RecordList;
+use Illuminate\Database\Eloquent\Builder;
+
+public function configureList(RecordList $list): RecordList
+{
+    return $list
+        ->sort('status_then_name', query: static fn (Builder $query, string $direction) => $query
+            ->orderBy('status', $direction)
+            ->orderBy('name', $direction))
+        ->defaultSort('status_then_name', 'desc');
+}
+```
+
+Only change the ordering of the filtered query. Offer the sort only to callers who may infer the values it uses.
+
+Cursor pagination supports a single database column plus the primary key. It excludes named sorts, custom queries and multi-column sorts and rejects them as defaults.
 
 ## Setting the page size
 

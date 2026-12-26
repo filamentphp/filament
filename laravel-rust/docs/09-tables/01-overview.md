@@ -148,7 +148,47 @@ The resource's table settings also define its [filters, sorting](../resources/ov
 
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
-`sortable(true)` makes the column sortable in the table. For `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+`sortable(true)` makes the column sortable in the table. Use `sortable(false)` on the column to hide sorting in the table.
+
+### Customizing how a column sorts
+
+Pass an array to `sortable()` to sort by several model fields in order:
+
+```rust
+use filament::tables::TextColumn;
+
+use crate::models::{Project, User};
+
+TextColumn::<User>::new(Project::status)
+    .sortable([Project::status, Project::name])
+```
+
+You may also pass field names such as `["status", "name"]`. To mix names and typed columns or use columns of different types, pass a tuple such as `(Project::status, "budget")`.
+
+Use `sortable_query()` to customize the order. To make it conditional, call `sortable()` with a condition first:
+
+```rust
+use filament::tables::TextColumn;
+use laravel::db::Builder;
+
+use crate::models::{Project, User};
+
+TextColumn::<User>::new(Project::status)
+    .sortable(|user: &User| user.editor)
+    .sortable_query(|_, query: Builder<Project>, direction| {
+        query
+            .order_by(Project::status.expr().order(direction))
+            .order_by(Project::name)
+    })
+```
+
+Calling `sortable()` again replaces the previous fields or query.
+
+To reuse an ordering, define a [named sort](../resources/overview#defining-a-named-sort) with `sort_query()` on the resource list or the table. A matching column uses it unless you give the column its own sort fields or query. If no column matches, users can choose it from **Sort by**.
+
+Use `.default_sort("status_then_name").default_sort_direction(Direction::Desc)` on the table to apply that ordering until the user selects another sort.
+
+With cursor pagination, you may map a column to one stored model field, such as `sortable([Project::name])`. For multiple fields, custom queries or named sorts, use counted or simple pagination instead.
 
 ### Using simple pagination
 
@@ -482,6 +522,8 @@ Table::new()
 ```
 
 The callback receives `Context` and `filament::tables::ListOptions`. Restrict the records to the current caller on every request and apply `filters`, `sort` and `direction` before paginating.
+
+For example, `.sort("status_then_name")` passes `status_then_name` in `options.sort` when selected. Filament doesn't run sort queries for `records()`.
 
 With `paginated([10, 25])`, use `page` and `per_page` to load the requested page. Return `laravel::pagination::Paginator::new(rows, total, options.per_page, options.page)` with the count of all matching records.
 

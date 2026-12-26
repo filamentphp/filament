@@ -130,22 +130,23 @@ interface Selection {
 
 /** One page of projects, filtered, sorted and paginated as a backend would. */
 function page(selection: Selection, source = projects) {
-    const { status, name } = selection.filters
+    const { status, name } = selection.filters ?? {}
     const matching = source.filter(
         (project) =>
             (!status || project.status === status) &&
             (typeof name !== 'string' ||
                 project.name.toLowerCase().includes(name.toLowerCase())),
     )
-    const sort = selection.sort as keyof Project | null
+    const sort = selection.sort as keyof Project | 'statusThenName' | null
     if (sort) {
+        const value = (project: Project) =>
+            sort === 'statusThenName'
+                ? `${project.status} ${project.name}`
+                : project[sort]
         matching.sort((first, second) => {
-            const order =
-                first[sort] < second[sort]
-                    ? -1
-                    : first[sort] > second[sort]
-                      ? 1
-                      : 0
+            const left = value(first)
+            const right = value(second)
+            const order = left < right ? -1 : left > right ? 1 : 0
             return selection.direction === 'desc' ? -order : order
         })
     }
@@ -383,6 +384,27 @@ export const ListTabs: Story = {
     },
     render: () => (
         <SchemaStory wide schema={[table(tabPage(firstPage, 'all'))]} />
+    ),
+}
+
+function namedSortsPage(selection: Selection): TableProps {
+    return {
+        ...page(selection),
+        sorts: [{ name: 'statusThenName', label: 'Status then name' }],
+    }
+}
+
+export const NamedSorts: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: namedSortsPage(selection as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[table(namedSortsPage({ ...firstPage, perPage: 5 }))]}
+        />
     ),
 }
 

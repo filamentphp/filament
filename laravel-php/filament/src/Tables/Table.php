@@ -31,6 +31,7 @@ use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -219,6 +220,13 @@ class Table extends Component
     public function filters(array | Closure $filters): static
     {
         ($this->defaults ??= RecordList::make())->filters($filters);
+
+        return $this;
+    }
+
+    public function sort(string $name, ?Closure $query = null): static
+    {
+        ($this->defaults ??= RecordList::make())->sort($name, $query);
 
         return $this;
     }
@@ -487,6 +495,7 @@ class Table extends Component
             throw new LogicException('A table needs columns.');
         }
 
+        $sorts = array_values(array_diff($selection->sorts, array_keys($columns)));
         $columns = array_values(array_filter($columns, static fn (Column $column): bool => ($column->getAttribute() === null) || isset($selection->attributes[$column->getName()])));
 
         $tabs = [];
@@ -505,6 +514,9 @@ class Table extends Component
                 'cells' => array_map(static fn (Column $column): array => $column->render($context, $selection->recordFor($record, $column->getName())), $columns),
             ], array_values($records)),
             ...$this->renderFilters($context, $selection),
+            ...($sorts ? ['sorts' => array_map(static fn (string $name): array => [
+                'name' => $name, 'label' => Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab($name))),
+            ], $sorts)] : []),
             'sort' => $sort, 'direction' => $direction,
             ...$pagination,
             ...($cursor !== null ? ['cursor' => $cursor] : []),
@@ -574,8 +586,9 @@ class Table extends Component
                 }
             }
 
+            $declared = [];
             $readable = $registeredTable !== null
-                ? $resource->readableTableAttributes($query->getModel(), $registeredTable, $requested, $aggregates)
+                ? $resource->readableTableAttributes($query->getModel(), $registeredTable, $requested, $aggregates, $declared)
                 : $this->visibleAttributes($query->getModel(), $requested);
 
             if ($registeredList?->hasExplicitOnly() && ($only = $registeredList->getOnly()) !== null) {
@@ -588,7 +601,7 @@ class Table extends Component
                 $attributes = array_intersect_key($attributes, array_flip($only));
             }
 
-            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults, model: $query->getModel());
+            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: $useDefaults, model: $query->getModel(), declared: $declared);
             $selection->columnInputs = $requirements;
             $inputs = clone $selection;
             $inputs->attributes += array_diff_key($this->viewableAttributes($readable), $bound);
@@ -621,7 +634,7 @@ class Table extends Component
             $list->paginated([10])->paginationMode(PaginationMode::Default);
         }
 
-        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults);
+        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: $useDefaults);
         $position = $selection->resolveCursor($scope, $page, $cursor);
         $results = $context->evaluate($this->records, $this, [
             'filters' => $selection->values,

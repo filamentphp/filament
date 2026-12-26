@@ -96,7 +96,7 @@ pub(crate) use record_list::ListSource;
 #[cfg(feature = "database")]
 pub use record_list::Paginate;
 pub use record_list::{IntoDefaultSort, RecordList};
-pub(crate) use record_list::{ListLayers, ResolvedList};
+pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
 #[cfg(feature = "database")]
 pub use record_selection::{RecordSelection, SelectRecords};
 
