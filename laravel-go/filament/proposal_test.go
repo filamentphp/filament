@@ -483,7 +483,10 @@ func TestProposalsKeepEditsSavedWhileTheSuggestionFormIsOpen(t *testing.T) {
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("got proposals %v (%v), want one", rows, err)
 	}
-	if rows[0].Changes != `{"price":"79"}` || rows[0].Original != `{"price":89,"stock":30}` {
+	// MySQL reformats JSON columns, so compare the decoded values.
+	var changes, original map[string]any
+	if json.Unmarshal([]byte(rows[0].Changes), &changes) != nil || json.Unmarshal([]byte(rows[0].Original), &original) != nil ||
+		fmt.Sprint(changes) != "map[price:79]" || fmt.Sprint(original) != "map[price:89 stock:30]" {
 		t.Fatalf("got changes %s from %s, want only the price from the saved stock", rows[0].Changes, rows[0].Original)
 	}
 }

@@ -28,6 +28,7 @@ func TestPopupsCrossARedirectWithoutReplayingOnReload(t *testing.T) {
 				return web.Fail(err)
 			}
 		}
+
 		return next(request)
 	})
 	client := newClient(t, filament.NewPanel("admin").Middleware(publish).NotificationDuration(8500))
