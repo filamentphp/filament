@@ -753,6 +753,76 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "callout"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/CalloutProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "empty-state"
                         },
                         "key": {
@@ -3677,6 +3747,87 @@
             ],
             "additionalProperties": false,
             "description": "A centered heading with optional logo text and a child schema for the subheading."
+        },
+        "CalloutProps": {
+            "type": "object",
+            "properties": {
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "heading": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "description": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "status": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "Sets the default colors and, for danger, info, success and warning, the icon."
+                },
+                "color": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Omit to use the status color. Set to null for a neutral background."
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "iconColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "iconSize": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "sm",
+                        "md",
+                        "lg",
+                        null
+                    ],
+                    "description": "Defaults to `lg`."
+                }
+            },
+            "required": [
+                "heading",
+                "description"
+            ],
+            "additionalProperties": false,
+            "description": "A `callout` can put actions and other components in its `footer` and `controls` slots."
         },
         "EmptyStateProps": {
             "type": "object",
@@ -7354,6 +7505,7 @@
                             "inbox",
                             "inbox-item",
                             "simple-header",
+                            "callout",
                             "empty-state",
                             "slot",
                             "text",
@@ -7940,6 +8092,9 @@
                 "simple-header": {
                     "$ref": "#/definitions/SimpleHeaderProps"
                 },
+                "callout": {
+                    "$ref": "#/definitions/CalloutProps"
+                },
                 "empty-state": {
                     "$ref": "#/definitions/EmptyStateProps"
                 },
@@ -8067,6 +8222,7 @@
                 "inbox",
                 "inbox-item",
                 "simple-header",
+                "callout",
                 "empty-state",
                 "slot",
                 "text",

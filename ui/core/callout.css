@@ -1,0 +1,81 @@
+.fi-callout {
+    @apply rounded-fi-surface gap-fi-action flex min-w-0 items-start;
+
+    background: var(--fi-color-surface);
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    padding: calc(var(--fi-section-padding) * 2 / 3);
+    overflow-wrap: anywhere;
+
+    &.fi-color {
+        --callout-color: var(--fi-surface-bg);
+
+        outline-color: color-mix(
+            in oklab,
+            var(--fi-surface-ring-color) 82%,
+            var(--callout-color)
+        );
+    }
+}
+
+.fi-callout-icon {
+    @apply text-fi-body inline-flex shrink-0 items-center;
+
+    min-height: var(--fi-line-height-body);
+}
+
+.fi-callout-main {
+    @apply gap-fi-action grid min-w-0 flex-1;
+
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.fi-callout-text {
+    @apply grid min-w-0 gap-1;
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+
+    & a {
+        @apply rounded-fi-small underline underline-offset-2;
+
+        color: inherit;
+
+        &:hover {
+            @apply decoration-2;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+}
+
+.fi-callout-heading {
+    @apply text-fi-body text-fi-text m-0;
+
+    font-weight: var(--font-weight-semibold, 600);
+    text-wrap: balance;
+}
+
+.fi-callout-description {
+    @apply text-fi-body text-fi-label m-0;
+
+    text-wrap: pretty;
+}
+
+.fi-callout-controls {
+    @apply ms-auto max-w-1/2 min-w-0;
+}
+
+.fi-callout-footer,
+.fi-callout-controls {
+    & > .fi-sc > .fi-sc-item > .fi-sc:not([data-columns]) {
+        @apply flex flex-wrap items-center;
+
+        &:not([data-gap]) {
+            @apply gap-fi-action;
+        }
+    }
+}

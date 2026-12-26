@@ -210,6 +210,7 @@ export interface SchemaComponentProps {
     inbox: InboxProps
     'inbox-item': InboxItemProps
     'simple-header': SimpleHeaderProps
+    callout: CalloutProps
     'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
     slot: {
@@ -550,6 +551,21 @@ export interface SectionProps extends DisclosureProps {
     divided?: boolean
     /** Draws the section as a card. Defaults to true. */
     contained?: boolean
+}
+
+/** A `callout` can put actions and other components in its `footer` and `controls` slots. */
+export interface CalloutProps {
+    extraAttributes?: ExtraAttributes
+    heading: TextContent | null
+    description: TextContent | null
+    /** Sets the default colors and, for danger, info, success and warning, the icon. */
+    status?: string | null
+    /** Omit to use the status color. Set to null for a neutral background. */
+    color?: Color | null
+    icon?: string | null
+    iconColor?: Color | null
+    /** Defaults to `lg`. */
+    iconSize?: 'sm' | 'md' | 'lg' | null
 }
 
 /** An `empty-state` can put actions and other components in its `footer` slot. */
