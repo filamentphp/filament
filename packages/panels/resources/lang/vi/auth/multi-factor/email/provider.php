@@ -43,6 +43,10 @@ return [
                             'title' => 'Chúng tôi đã gửi mã mới tới email của bạn',
                         ],
 
+                        'throttled' => [
+                            'title' => 'Bạn đã yêu cầu gửi lại quá nhiều lần. Vui lòng chờ trước khi yêu cầu mã khác.',
+                        ],
+
                     ],
 
                 ],

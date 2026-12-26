@@ -16,6 +16,18 @@ return [
 
                 'label' => 'Các cột',
 
+                'actions' => [
+
+                    'select_all' => [
+                        'label' => 'Chọn tất cả',
+                    ],
+
+                    'deselect_all' => [
+                        'label' => 'Bỏ chọn tất cả',
+                    ],
+
+                ],
+
                 'form' => [
 
                     'is_enabled' => [
@@ -65,6 +77,11 @@ return [
         'max_rows' => [
             'title' => 'Nội dung xuất quá lớn',
             'body' => 'Bạn không thể xuất nhiều hơn :count hàng cùng lúc.',
+        ],
+
+        'no_columns' => [
+            'title' => 'Chưa chọn cột nào',
+            'body' => 'Vui lòng chọn ít nhất một cột để xuất.',
         ],
 
         'started' => [
