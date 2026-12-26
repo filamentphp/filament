@@ -7,6 +7,7 @@ use Filament\Actions\Imports\ImportColumn;
 use Filament\Actions\Imports\ImportDispatcher;
 use Filament\Actions\Imports\Importer;
 use Filament\Actions\Imports\Models\Import;
+use Filament\Actions\Testing\ImportFake;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\NotificationMailbox;
@@ -207,7 +208,7 @@ it('asserts matching requests and exact per-importer counts with useful failures
     foreach (['first', 'second'] as $source) {
         $fake->dispatch(app(Import::class, ['attributes' => ['importer' => DispatchPostImporter::class]]), [], ['title' => 'Headline'], ['source' => $source], UnconstructableImportJob::class, null);
     }
-    expect(fn () => $fake->assertDispatched(Importer::class))->toThrow(AssertionFailedError::class, Importer::class);
+    expect(fn (): ImportFake => $fake->assertDispatched(Importer::class))->toThrow(AssertionFailedError::class, Importer::class);
     $fake->dispatch(app(Import::class, ['attributes' => ['importer' => Importer::class]]), [], [], [], UnconstructableImportJob::class, null);
 
     expect($fake->assertDispatched(DispatchPostImporter::class))->toBe($fake);
@@ -215,9 +216,9 @@ it('asserts matching requests and exact per-importer counts with useful failures
         ->assertDispatchedTimes(DispatchPostImporter::class, 2)
         ->assertDispatchedTimes(Importer::class);
 
-    expect(fn () => $fake->assertDispatched(DispatchPostImporter::class, static fn (): bool => false))->toThrow(AssertionFailedError::class, 'matching data')
-        ->and(fn () => $fake->assertDispatchedTimes(DispatchPostImporter::class))->toThrow(AssertionFailedError::class, '1 time(s)')
-        ->and(fn () => $fake->assertNothingDispatched())->toThrow(AssertionFailedError::class, 'Imports were dispatched.');
+    expect(fn (): ImportFake => $fake->assertDispatched(DispatchPostImporter::class, static fn (): bool => false))->toThrow(AssertionFailedError::class, 'matching data')
+        ->and(fn (): ImportFake => $fake->assertDispatchedTimes(DispatchPostImporter::class))->toThrow(AssertionFailedError::class, '1 time(s)')
+        ->and(fn (): ImportFake => $fake->assertNothingDispatched())->toThrow(AssertionFailedError::class, 'Imports were dispatched.');
 });
 
 it('asserts no matching import was dispatched without rejecting other imports', function (): void {
@@ -248,8 +249,8 @@ it('asserts no matching import was dispatched without rejecting other imports', 
     }))->toBe($fake);
     expect($seenModes)->toBe(['append', 'replace']);
 
-    expect(fn () => $fake->assertNotDispatched(DispatchPostImporter::class))->toThrow(AssertionFailedError::class)
-        ->and(fn () => $fake->assertNotDispatched(DispatchPostImporter::class, static fn (Import $import, array $columnMap, array $options): bool => $options['mode'] === 'replace'))
+    expect(fn (): ImportFake => $fake->assertNotDispatched(DispatchPostImporter::class))->toThrow(AssertionFailedError::class)
+        ->and(fn (): ImportFake => $fake->assertNotDispatched(DispatchPostImporter::class, static fn (Import $import, array $columnMap, array $options): bool => $options['mode'] === 'replace'))
         ->toThrow(AssertionFailedError::class, 'with matching data.');
 
     $exception = new LogicException('Callback failed.');

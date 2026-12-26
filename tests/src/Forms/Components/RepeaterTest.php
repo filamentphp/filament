@@ -4110,9 +4110,7 @@ class TestComponentWithRepeater extends Livewire
         return $form
             ->components([
                 Repeater::make('normal')
-                    ->itemLabel(function (array $state): string {
-                        return $state['title'] . $state['category'];
-                    })
+                    ->itemLabel(static fn (array $state): string => $state['title'] . $state['category'])
                     ->schema([
                         TextInput::make('title'),
                         TextInput::make('category'),
@@ -4139,7 +4137,7 @@ class TestComponentWithRepeater extends Livewire
                         'simple 3',
                     ]),
                 Repeater::make('parent')
-                    ->itemLabel(fn (array $state): string => $state['title'] . $state['category'])
+                    ->itemLabel(static fn (array $state): string => $state['title'] . $state['category'])
                     ->schema([
                         TextInput::make('title'),
                         TextInput::make('category'),

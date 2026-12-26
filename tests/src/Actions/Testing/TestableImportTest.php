@@ -159,7 +159,7 @@ it('rejects non-exact row failure messages', function (string $message): void {
         'resolutionException' => new RowImportFailedException('No matching user.'),
     ]);
 
-    expect(fn () => $importer->assertHasRowFailure($message))
+    expect(fn (): TestableImport => $importer->assertHasRowFailure($message))
         ->toThrow(AssertionFailedError::class, 'Importer row failure message does not match.');
 })->with(['Wrong message.', 'matching user', '']);
 
@@ -171,7 +171,7 @@ it('keeps row failures separate from validation and replaces both states on reus
 
     $importer->import(['name' => '', 'email' => 'x'])->assertHasErrors(['name', 'email']);
     expect($importer->assertHasNoRowFailure())->toBe($importer);
-    expect(fn () => $importer->assertHasRowFailure())->toThrow(AssertionFailedError::class, 'Importer has no row failure.');
+    expect(fn (): TestableImport => $importer->assertHasRowFailure())->toThrow(AssertionFailedError::class, 'Importer has no row failure.');
 
     $importer->import(['resolutionException' => new RowImportFailedException('Another row failure.')])
         ->assertHasRowFailure('Another row failure.')->assertHasNoErrors();
@@ -183,7 +183,7 @@ it('clears row failures for successful and skipped rows', function (array $data)
     $importer->import(['resolutionException' => new RowImportFailedException('No matching user.')])->assertHasRowFailure();
 
     $importer->import($data)->assertHasNoRowFailure()->assertHasNoErrors();
-    expect(fn () => $importer->assertHasRowFailure(''))->toThrow(AssertionFailedError::class, 'Importer has no row failure.');
+    expect(fn (): TestableImport => $importer->assertHasRowFailure(''))->toThrow(AssertionFailedError::class, 'Importer has no row failure.');
 })->with([
     'success' => [['name' => 'Ada Lovelace', 'email' => 'ada@example.com']],
     'skipped' => [['skip' => true]],
@@ -223,18 +223,18 @@ it('propagates unexpected exceptions unchanged and clears prior captured failure
 it('returns `null` from `getRecord()` for a skipped row without retaining the previous record', function (): void {
     $importer = UserRowTestImporter::test();
 
-    expect(fn () => $importer->assertImported())->toThrow(AssertionFailedError::class, 'has not completed without an exception')
-        ->and(fn () => $importer->assertSkipped())->toThrow(AssertionFailedError::class, 'has not completed without an exception');
+    expect(fn (): TestableImport => $importer->assertImported())->toThrow(AssertionFailedError::class, 'has not completed without an exception')
+        ->and(fn (): TestableImport => $importer->assertSkipped())->toThrow(AssertionFailedError::class, 'has not completed without an exception');
 
     $importer->import(['name' => 'Ada Lovelace', 'email' => 'ada@example.com']);
     expect($importer->assertImported())->toBe($importer)
         ->and($importer->getRecord())->toBeInstanceOf(User::class)
-        ->and(fn () => $importer->assertSkipped())->toThrow(AssertionFailedError::class, 'but it was imported');
+        ->and(fn (): TestableImport => $importer->assertSkipped())->toThrow(AssertionFailedError::class, 'but it was imported');
 
     $importer->import(['skip' => true]);
     expect($importer->assertSkipped())->toBe($importer)
         ->and($importer->getRecord())->toBeNull()
-        ->and(fn () => $importer->assertImported())->toThrow(AssertionFailedError::class, 'but it was skipped');
+        ->and(fn (): TestableImport => $importer->assertImported())->toThrow(AssertionFailedError::class, 'but it was skipped');
 
     $exception = new RuntimeException('Failure before resolution.');
 
@@ -245,8 +245,8 @@ it('returns `null` from `getRecord()` for a skipped row without retaining the pr
         expect($caughtException)->toBe($exception);
     }
 
-    expect(fn () => $importer->assertImported())->toThrow(AssertionFailedError::class)
-        ->and(fn () => $importer->assertSkipped())->toThrow(AssertionFailedError::class);
+    expect(fn (): TestableImport => $importer->assertImported())->toThrow(AssertionFailedError::class)
+        ->and(fn (): TestableImport => $importer->assertSkipped())->toThrow(AssertionFailedError::class);
 
     $this->assertDatabaseCount('users', 1);
 });
@@ -269,8 +269,8 @@ it('rejects both completed outcome assertions after exceptions and recovers on r
             ->not->toBeInstanceOf(RowImportFailedException::class);
     }
 
-    expect(fn () => $importer->assertImported())->toThrow(AssertionFailedError::class, $message)
-        ->and(fn () => $importer->assertSkipped())->toThrow(AssertionFailedError::class, $message);
+    expect(fn (): TestableImport => $importer->assertImported())->toThrow(AssertionFailedError::class, $message)
+        ->and(fn (): TestableImport => $importer->assertSkipped())->toThrow(AssertionFailedError::class, $message);
 
     if ($stage === 'afterSaveException') {
         expect($importer->getRecord()->exists)->toBeTrue();

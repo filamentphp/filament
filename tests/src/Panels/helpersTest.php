@@ -122,14 +122,14 @@ describe('`get_authorization_response()`', function (): void {
     it('rejects missing policies and methods in strict mode', function (string $model): void {
         Filament::getCurrentOrDefaultPanel()->strictAuthorization();
 
-        expect(fn () => get_authorization_response('missing', $model))
+        expect(fn (): Response => get_authorization_response('missing', $model))
             ->toThrow(LogicException::class, 'Strict authorization mode is enabled');
     })->with(['missing method' => [Ticket::class], 'missing policy' => [User::class]]);
 
     it('rejects undefined abilities without a policy in strict mode when policy checking is disabled', function (): void {
         Filament::getCurrentOrDefaultPanel()->strictAuthorization();
 
-        expect(fn () => get_authorization_response('missing', User::class, false))
+        expect(fn (): Response => get_authorization_response('missing', User::class, false))
             ->toThrow(LogicException::class, 'Strict authorization mode is enabled');
     });
 
@@ -157,13 +157,13 @@ describe('`authorize()`', function (): void {
     it('throws an authorization exception for denied policies', function (): void {
         app()->bind(TicketPolicy::class . '::viewAny', static fn (): Response => Response::deny('Not permitted'));
 
-        expect(fn () => authorize('viewAny', Ticket::class))->toThrow(AuthorizationException::class, 'Not permitted');
+        expect(fn (): Response => authorize('viewAny', Ticket::class))->toThrow(AuthorizationException::class, 'Not permitted');
     });
 
     it('can authorize gate abilities without a policy', function (): void {
         Gate::define('custom', static fn (): bool => false);
 
-        expect(fn () => authorize('custom', Ticket::class, false))->toThrow(AuthorizationException::class);
+        expect(fn (): Response => authorize('custom', Ticket::class, false))->toThrow(AuthorizationException::class);
     });
 });
 
