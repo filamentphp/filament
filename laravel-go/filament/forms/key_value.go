@@ -68,6 +68,12 @@ func NewKeyValue(name string) *KeyValue {
 	return field.buildRows()
 }
 
+// NewKeyValueFromAttribute returns a key-value field named after the case,
+// with its attribute's label and rules.
+func NewKeyValueFromAttribute(attributeCase filament.HasAttribute) *KeyValue {
+	return filament.FromAttribute(attributeCase, NewKeyValue)
+}
+
 // buildRows runs in each setter the rows use, since requests share the field.
 func (k *KeyValue) buildRows() *KeyValue {
 	k.rows = fields.KeyValueSchema(fields.KeyValueSettings{

@@ -10,7 +10,7 @@ use super::item_actions::{
 use super::{BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, TextInput};
 use crate::props::{Prop, Props, browser_number, non_empty};
 use crate::schemas::{Component, Method};
-use crate::{Context, Schema};
+use crate::{Attributes, Context, Schema};
 
 const KEY_LABEL: &str = "Key";
 const VALUE_LABEL: &str = "Value";
@@ -78,6 +78,14 @@ impl KeyValue {
             editable_keys: Prop::fixed(true),
             editable_values: Prop::fixed(true),
         }
+    }
+
+    /// Creates a key-value field for the form value that `case` describes, with the attribute's
+    /// label and rules. Settings you call afterwards replace the attribute's, and `rules()` adds to
+    /// its rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     action_builder!(add_action, Add, "add");
