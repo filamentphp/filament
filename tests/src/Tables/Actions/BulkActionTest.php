@@ -5,6 +5,7 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\DetachBulkAction;
 use Filament\Actions\Testing\TestAction;
+use Filament\Support\Authorization\DenyResponse;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -20,6 +21,7 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Database\Schema\Blueprint;
@@ -1118,6 +1120,46 @@ describe('selectability and individual authorization', function (): void {
             ->assertDispatched('individually-authorized-processed', keys: $posts->pluck('id')->toArray());
 
         PostsTable::$authorizedRecordKeys = [];
+    });
+
+    it('keeps distinct numeric authorization messages while grouping identical messages', function (): void {
+        $posts = Post::factory()->count(3)->sequence(['title' => '01'], ['title' => '1'], ['title' => '01'])->create();
+        $messages = collect();
+
+        DeleteBulkAction::configureUsing(
+            static fn (DeleteBulkAction $action): DeleteBulkAction => $action
+                ->authorizeIndividualRecords(static fn (Post $record): Response => Response::deny($record->title))
+                ->failureNotificationTitle(static function (array $authorizationFailureMessages) use ($messages): string {
+                    $messages->push(...$authorizationFailureMessages);
+
+                    return 'Deletion denied';
+                }),
+            during: static fn () => livewire(PostsTable::class)->callTableBulkAction(DeleteBulkAction::class, $posts),
+        );
+
+        expect($messages->all())->toBe(['01', '1'])
+            ->and(Post::count())->toBe(3);
+    });
+
+    it('keeps plain authorization messages separate from keyed response counts', function (): void {
+        $posts = Post::factory()->count(3)->sequence(['title' => 'Keyed'], ['title' => 'Keyed'], ['title' => 'Plain'])->create();
+        $messages = collect();
+
+        DeleteBulkAction::configureUsing(
+            static fn (DeleteBulkAction $action): DeleteBulkAction => $action
+                ->authorizeIndividualRecords(static fn (Post $record): Response => $record->title === 'Plain'
+                    ? Response::deny('Denied 1')
+                    : DenyResponse::make('policy', static fn (int $count): string => "Denied {$count}"))
+                ->failureNotificationTitle(static function (array $authorizationFailureMessages) use ($messages): string {
+                    $messages->push(...$authorizationFailureMessages);
+
+                    return 'Deletion denied';
+                }),
+            during: static fn () => livewire(PostsTable::class)->callTableBulkAction(DeleteBulkAction::class, $posts),
+        );
+
+        expect($messages->all())->toBe(['Denied 2', 'Denied 1'])
+            ->and(Post::count())->toBe(3);
     });
 
     it('returns `true` from `checksIfRecordIsSelectable()` when a selectability closure is set', function (): void {
