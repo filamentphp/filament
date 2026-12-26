@@ -2388,7 +2388,7 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_the_page_when_o
             .acting_as(&user)
             .await
             .assert_inertia()
-            .equals("page.schema.0.key", "projects")
+            .equals("page.schema.0.key", "projects:active")
             .equals("page.schema.0.props.total", 5)
             .equals("page.schema.0.props.perPage", 2)
             .equals("page.schema.0.props.records.0.key", "6")
@@ -2397,7 +2397,8 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_the_page_when_o
                 "closed",
             );
         assert_eq!(calls.load(Ordering::Relaxed), 1);
-        let call = |method, arguments| common::call("projects", method, arguments, json!({}));
+        let call =
+            |method, arguments| common::call("projects:active", method, arguments, json!({}));
         app.post(common::PAGE)
             .acting_as(&user)
             .json(call(
@@ -2492,6 +2493,68 @@ async fn a_page_table_overrides_or_clears_the_resource_empty_state_and_heading_i
             "page.schema.1.schema.0.schema.0.props.description",
             "Try changing the filters.",
         );
+}
+
+#[laravel::test]
+async fn named_list_tables_key_by_slug_and_list_and_name_the_plural_model_label_when_empty() {
+    let projects = Resource::<Project, User>::new(Project::query)
+        .plural_model_label("initiatives")
+        .lists([
+            ("open", RecordList::new().filter(Project::status.eq("open"))),
+            (
+                "closed",
+                RecordList::new().filter(Project::status.eq("closed")),
+            ),
+        ])
+        .table(|table| table.columns([TextColumn::new(Project::name)]));
+    let content = [
+        projects.get_table(),
+        projects.get_table_for_list("open"),
+        projects.get_table_for_list("closed"),
+        projects.get_table_for_list("open").key("mine"),
+    ];
+    let panel = Panel::new("admin")
+        .resources([projects])
+        .pages([Page::new("settings").content(content)]);
+    let app = table_app(panel);
+    app.scope(async || {
+        let user = member(1, 7);
+        app.get(common::PAGE)
+            .acting_as(&user)
+            .await
+            .assert_inertia()
+            .equals("page.schema.0.key", "projects")
+            .equals("page.schema.1.key", "projects:open")
+            .equals("page.schema.2.key", "projects:closed")
+            .equals("page.schema.3.key", "mine")
+            .equals(
+                "page.schema.1.schema.0.schema.0.props.heading",
+                "No initiatives",
+            );
+        let cases = seed().await?;
+        let projects = cases["projects"].as_array().expect("projects");
+        let count = |status: &str| {
+            projects
+                .iter()
+                .filter(|project| project["status"] == status)
+                .count()
+        };
+        for (component, total) in [
+            ("projects", projects.len()),
+            ("projects:open", count("open")),
+            ("projects:closed", count("closed")),
+        ] {
+            app.post(common::PAGE)
+                .acting_as(&user)
+                .json(common::call(component, "getRecords", json!({}), json!({})))
+                .await
+                .assert_ok()
+                .assert_json_path("result.total", total);
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("named list tables");
 }
 
 #[laravel::test]

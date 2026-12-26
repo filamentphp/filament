@@ -8,6 +8,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\InvalidItemArguments;
 use Filament\Forms\Items;
+use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Method;
 use Filament\Schemas\Slot;
@@ -140,8 +141,12 @@ trait HasItemActions
                 $scope = $context->forComponent($this);
                 $action = Action::make('button')->label($this->getActionSlotLabel($operation, $scope));
 
+                // Customizations start from the look of the item's built-in buttons, which show the
+                // item's default icon. A trigger they set wins.
                 if ($item !== null && $operation !== 'addBetween') {
-                    $action->link();
+                    $action
+                        ->color($operation === 'delete' ? 'danger' : 'gray')
+                        ->defaultTrigger(Button::make()->outlined($operation !== 'reorder')->hiddenLabel());
                 }
 
                 // Collapsing happens in the browser, which never calls this handler.

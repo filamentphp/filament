@@ -462,3 +462,38 @@
     font: inherit;
     color: inherit;
 }
+
+/* A deferred entry's state while it loads or after it fails, in place of its value. */
+.fi-lazy-loaded-state-loading,
+.fi-lazy-loaded-state-error {
+    @apply gap-fi-control-gap text-fi-body inline-flex flex-wrap items-center align-top;
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+}
+
+.fi-lazy-loaded-state-loading {
+    @apply text-fi-muted;
+
+    & > span[aria-hidden],
+    & > .fi-loading-placeholder-content {
+        animation: fi-sc-loading-in var(--fi-motion-duration) 250ms both;
+    }
+
+    & > span[aria-hidden] {
+        @apply inline-flex items-center gap-2;
+
+        &::before {
+            @apply size-4 rounded-full motion-safe:animate-spin;
+
+            content: '';
+            border: 1.5px solid currentColor;
+            border-inline-end-color: transparent;
+        }
+    }
+}
+
+.fi-lazy-loaded-state-error {
+    @apply text-fi-danger;
+}

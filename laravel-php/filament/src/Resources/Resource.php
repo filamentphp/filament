@@ -378,14 +378,9 @@ class Resource
     public function getTableForList(?string $list): Table
     {
         [$table, $definition] = $this->resolveTableList($list);
-        $slug = $this->getSlug();
-
-        if ($table->getKey() === 'table') {
-            $table->key($slug);
-        }
 
         return $table
-            ->listDefaults($definition, $slug, $list)
+            ->listDefaults($definition, $this->getSlug(), $list, $this->getPluralModelLabel())
             ->query($this->registeredResource());
     }
 

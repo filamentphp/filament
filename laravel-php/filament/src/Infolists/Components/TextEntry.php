@@ -109,7 +109,7 @@ class TextEntry extends Entry
 
     public function supportsLocalItems(bool $fromState): bool
     {
-        return static::class === self::class && ($fromState || $this->hasState) && $this->hasFixedItemSettings() && $this->canDisplayStateInBrowser();
+        return static::class === self::class && ($fromState || $this->hasState) && ! $this->hasLazyLoadedStateConfiguration() && $this->hasFixedItemSettings() && $this->canDisplayStateInBrowser();
     }
 
     public function getType(): string

@@ -329,28 +329,31 @@ fn text_rejects_schema_callbacks_without_running_them() {
 }
 
 #[laravel::test]
-async fn a_section_needs_a_key_to_persist_whether_it_is_collapsed() {
+async fn a_section_needs_a_key_or_a_fixed_heading_to_persist_whether_it_is_collapsed() {
     let persisting = [
-        Section::new("Billing")
+        Section::new(|_: Context| async { Ok("Billing".to_owned()) })
             .collapsible(true)
             .persist_collapsed(true),
         Section::new("Billing")
             .key("")
             .persist_collapsed(state("mode").is("closed")),
-        Section::new("Billing").persist_collapsed(|_: Context| async { Ok(false) }),
+        Section::new("").persist_collapsed(|_: Context| async { Ok(false) }),
     ];
     for section in persisting {
         let error =
             boot_error(Panel::new("admin").pages([Page::new("settings").content([section])])).await;
         assert!(
-            error.contains("it persists its collapsed state, so it needs key()"),
+            error.contains("it persists its collapsed state, so it needs key() or a fixed heading"),
             "{error}"
         );
     }
 
     common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Section::new("Billing")
-            .key("billing")
+            .collapsible(true)
+            .persist_collapsed(true),
+        Section::new(|_: Context| async { Ok("Shipping".to_owned()) })
+            .key("shipping")
             .persist_collapsed(true),
         Section::new("Notes")
             .persist_collapsed(true)

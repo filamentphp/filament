@@ -5,6 +5,7 @@ use Filament\Context;
 use Filament\Contracts\HasAttribute;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\SelectOption;
@@ -91,6 +92,28 @@ it('infers enum options from casts unless explicitly overridden', function (): v
         ->and(OrderAttribute::Total->getAttribute()->getType($record))->toBe('string')
         ->and(OrderAttribute::Country->getAttribute()->getType($record))->toBeNull();
 });
+
+it('infers choices from the bound subject only for fields built with `fromAttribute()`', function (string $field): void {
+    $order = new class
+    {
+        public AttributeStatus $status;
+    };
+    $submitted = null;
+    Panel::make('admin')->pages([Page::make('orders')->content([
+        Form::make('create')->subject($order::class)->schema([$field::fromAttribute(OrderAttribute::Status)])
+            ->submitUsing(static function (array $data) use (&$submitted): void {
+                $submitted = $data['status'];
+            }),
+        Form::make('empty')->subject($order)->schema([$field::fromAttribute(OrderAttribute::Status)->options([])]),
+        Form::make('plain')->subject($order)->schema([$field::make('status')]),
+    ])])->register();
+
+    $page = $this->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk();
+    expect(array_column($page->json('props.page.schema.0.schema.0.props.options'), 'value'))->toBe(['pending', 'paid']);
+    $page->assertJsonPath('props.page.schema.1.schema.0.props.options', [])->assertJsonPath('props.page.schema.2.schema.0.props.options', []);
+    $this->postJson('/admin/orders', ['component' => 'create', 'method' => 'submit', 'state' => ['status' => 'paid']])->assertOk()->assertJsonMissingPath('errors');
+    expect($submitted)->toBe(AttributeStatus::Paid);
+})->with([Select::class, Radio::class]);
 
 it('preserves conditional rules and labels until the field has a context', function (): void {
     $attribute = OrderAttribute::Total->getAttribute()

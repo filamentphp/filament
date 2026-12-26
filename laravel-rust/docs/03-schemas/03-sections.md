@@ -122,14 +122,13 @@ Aside sections don't collapse. A collapsed section's fields still fill, validate
 
 ### Persisting collapsed sections in the user's browser
 
-You may remember whether the user collapsed a section in local storage using `persist_collapsed()`, so it stays that way when they reload the page. The section needs a `key()`:
+You may remember whether the user collapsed a section in local storage using `persist_collapsed()`, so it stays that way when they reload the page. The choice is stored under the section's [key](#setting-a-sections-key):
 
 ```rust
 use filament::forms::TextInput;
 use filament::schemas::Section;
 
 Section::new("Cart")
-    .key("cart")
     .schema([TextInput::new("coupon_code")])
     .collapsible(true)
     .persist_collapsed(true)
@@ -259,7 +258,24 @@ When the label is missing or blank, Filament hides both label slots. Fields in t
 
 Each of these six positions accepts plain text, an [`HtmlString`](primes#rendering-html), a component, a list of these, a `Schema` or a closure returning any of these. Each position has a remover, such as `without_after_label()`.
 
-The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `after_header()` has the state path `afterHeader.note`. Give sections distinct keys when they share a parent.
+The position's name adds a level to the keys and state paths of its fields, so a field named `note` in `after_header()` has the state path `afterHeader.note`. A section with content in any of these positions uses its [key](#setting-a-sections-key) for them.
+
+## Setting a section's key
+
+When a section needs a key, Filament derives it from the fixed heading and state path. For example, `Section::new("Rate limiting").persist_collapsed(true)` uses `rate-limiting::section`, or `rate-limiting::settings::section` with `state_path("settings")`.
+
+You may set the key yourself with `key()`. Do this when the heading is a closure or an expression, when sections with the same heading share a parent, or to keep the same key if the heading changes:
+
+```rust
+use filament::forms::TextInput;
+use filament::schemas::Section;
+
+Section::new("Cart")
+    .key("cart")
+    .schema([TextInput::new("coupon_code")])
+    .collapsible(true)
+    .persist_collapsed(true)
+```
 
 ## Using grid columns within a section
 

@@ -6,6 +6,7 @@ use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
@@ -18,6 +19,7 @@ use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
+use Filament\Support\State\LazyLoadedStateGroup;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
@@ -77,6 +79,35 @@ beforeEach(function (): void {
     foreach ($this->cases['orders'] as $order) {
         AccessOrder::create($order);
     }
+});
+
+it('rechecks each deferred attribute before invoking a shared or individual loader', function (): void {
+    $unused = static fn (): never => throw new LogicException('Denied read');
+    $group = LazyLoadedStateGroup::make('order')->state($unused);
+    Panel::make('admin')->pages([Page::make('invoice')->content(Schema::make()->subject(static fn (): AccessOrder => AccessOrder::findOrFail(2))->components([
+        TextEntry::make('note')->lazyLoadedState(group: $group),
+        TextEntry::fromAttribute(AccessOrderAttribute::Total)->lazyLoadedState(group: $group),
+        TextEntry::fromAttribute(AccessOrderAttribute::Total)->key('amount')->state($unused)->lazyLoadedState(),
+        RepeatableEntry::fromAttribute(AccessOrderAttribute::Total)->key('breakdown')->visible(Expression::value(true)->isTrue())->state([['id' => 7]])->schema([
+            TextEntry::make('tax')->state($unused)->lazyLoadedState(),
+            TextEntry::make('net')->lazyLoadedState(group: $group),
+        ]),
+    ]))])->register();
+    $this->actingAs(new GenericUser(['id' => 1, 'role' => 'finance']));
+    $page = $this->get('/admin/invoice', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.1.lazyLoaded.entry.label', 'Total');
+    $this->actingAs(new GenericUser(['id' => 2, 'role' => 'guest']));
+    $this->postJson('/admin/invoice', ['component' => 'amount', 'method' => 'filament:load'])->assertNotFound();
+    $this->postJson('/admin/invoice', [
+        'component' => 'note', 'method' => 'filament:load',
+        'arguments' => ['group' => $page->json('props.page.schema.0.lazyLoaded.group'), 'components' => ['note', 'total']],
+    ])->assertNotFound();
+    [$tax, $net] = $page->json('props.page.schema.3.schema.0.schema');
+    $this->postJson('/admin/invoice', ['component' => $tax['key'], 'method' => 'filament:load'])->assertNotFound();
+    $this->postJson('/admin/invoice', [
+        'component' => $net['key'], 'method' => 'filament:load',
+        'arguments' => ['group' => $net['lazyLoaded']['group'], 'components' => [$net['key']]],
+    ])->assertNotFound();
+    $this->get('/admin/invoice', ['X-Inertia' => 'true'])->assertOk()->assertJsonPath('props.page.schema.3.hidden', true);
 });
 
 function registerOrderPanel(): void

@@ -63,6 +63,7 @@ export const iconAliases = {
     'forms::components.text-input.actions.increment': 'heroicon-c-plus',
     'forms::components.text-input.actions.show-password': 'heroicon-c-eye',
     'forms::review': 'heroicon-o-arrows-right-left',
+    'lazy-loaded-state.error': 'heroicon-m-exclamation-circle',
     'modal.close-button': 'heroicon-m-x-mark',
     'notifications::database.modal.empty-state': 'heroicon-o-bell',
     'notifications::notification.close-button': 'heroicon-m-x-mark',

@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, TextInput};
 use filament::infolists::{Entry, KeyValueEntry, RepeatableEntry, TextEntry};
 use filament::schemas::{Breakpoint, Component, CustomComponent, Section, TableColumn};
+use filament::support::state::LazyLoadedStateGroup;
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HtmlString, IconPosition, Page, Schema,
     TextSize,
@@ -265,6 +267,41 @@ pub(super) fn key_value() -> Page {
     }));
 
     Page::new("key-value-entries").content(schema)
+}
+
+pub(super) fn lazy() -> Page {
+    let metrics = LazyLoadedStateGroup::new("metrics").state(
+        |_: Context, _: BTreeMap<String, Context>| async {
+            Ok(json!({ "rank": null, "flag": false, "score": 0 }))
+        },
+    );
+
+    Page::new("lazy-entries")
+        .register_navigation(false)
+        .content((
+            TextEntry::new("health")
+                .lazy_loaded_state_group(metrics.clone())
+                .lazy_loaded_state_key("score")
+                .badge(true),
+            TextEntry::new("flag").lazy_loaded_state_group(metrics.clone()),
+            TextEntry::new("rank")
+                .lazy_loaded_state_group(metrics)
+                .placeholder("Unranked"),
+            TextEntry::new("summary")
+                .state("Ready")
+                .lazy_loaded_state(true)
+                .lazy_loaded_state(false),
+            Form::new("editor").schema((
+                TextInput::new("period").default("month"),
+                TextEntry::new("report")
+                    .state(|context: Context| async move {
+                        Ok(json!(context.get_string("period").unwrap_or_default()))
+                    })
+                    .lazy_loaded_state(|context: Context| async move {
+                        Ok(context.get_string("period").as_deref() != Some("none"))
+                    }),
+            )),
+        ))
 }
 
 pub(super) fn repeatable() -> Page {

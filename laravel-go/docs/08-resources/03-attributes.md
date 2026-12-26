@@ -128,7 +128,7 @@ var entry = infolists.NewTextEntryFromAttribute(models.OrderTotal)
 var filter = filters.NewSelectFilterFromAttribute(models.OrderStatus)
 ```
 
-Fields get the attribute's label and rules, and selects and radios get the options you set with `Options()`. Callbacks run for each request, as they do when you pass them to the component yourself.
+Fields get the attribute's label and rules, and selects and radios get the options you set with `Options()`. Without them, selects and radios use the options of the field's type on the form's subject, such as a type with an `Options()` method. Callbacks run for each request, as they do when you pass them to the component yourself.
 
 Columns and entries get the attribute's label, and columns get its `Sortable()` setting, including a callback.
 

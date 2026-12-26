@@ -190,10 +190,8 @@ export function fieldNames(schema: SchemaComponent[]): Set<string> {
                 continue
             }
 
-            if (component.lazyLoaded?.target === 'schema') {
-                for (const name of component.lazyLoaded.fields ?? [])
-                    names.add(name)
-            }
+            for (const name of component.lazyLoaded?.fields ?? [])
+                names.add(name)
 
             if (
                 'name' in component.props &&

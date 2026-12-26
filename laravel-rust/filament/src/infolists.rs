@@ -13,7 +13,7 @@ use std::any::TypeId;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::{CustomComponent, Hint};
@@ -22,6 +22,7 @@ use crate::{Attribute, Context};
 pub use entry::Entry;
 #[cfg(feature = "database")]
 pub(crate) use entry::{DisplaySubject, ReadDisplay};
+pub(crate) use entry::{LazyLoadedState, LoadedState};
 pub use key_value_entry::KeyValueEntry;
 pub use repeatable_entry::{RepeatableEntry, RepeatableState};
 pub use text_entry::{FormattedState, TextEntry};
@@ -181,6 +182,14 @@ fn authorize_view(component: &mut CustomComponent, attribute: &Arc<Attribute>) {
     })));
 }
 
+/// Keys an entry by its name when it needs a key, so a plain preview can share its field's
+/// name without claiming the field's key. A `key()` takes precedence.
+fn infer_key(component: &mut CustomComponent, path: &str) {
+    if component.key.is_none() && component.needs_key() {
+        component.key = Some(path.to_owned());
+    }
+}
+
 impl Presentation {
     fn new(path: String) -> Self {
         assert!(
@@ -237,6 +246,20 @@ impl Presentation {
             Some(key) if !key.is_empty() => format!("@{slot}"),
             _ => format!("{}.@{slot}", self.path),
         }
+    }
+
+    /// The label settings, worked out on the server, that a lazy-loaded entry keeps while its
+    /// state loads.
+    async fn label_props(&self, context: &Context) -> laravel::Result<Value> {
+        let inline = match &self.inline_label {
+            Some(inline) => inline.resolve(context).await?,
+            None => context.entry_scope.inline_label,
+        };
+        Ok(json!({
+            "label": self.label.resolve(context).await?,
+            "hiddenLabel": self.hidden_label.resolve(context).await?,
+            "inlineLabel": inline,
+        }))
     }
 
     async fn props(&self, props: Props, context: &Context) -> laravel::Result<Props> {

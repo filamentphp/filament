@@ -5,7 +5,7 @@ mod button;
 mod center;
 #[cfg(feature = "database")]
 mod collaboration_center;
-mod display_items;
+pub(crate) mod display_items;
 mod dropdown;
 mod dropdown_item;
 mod empty_state;
@@ -849,6 +849,8 @@ pub struct CustomComponent {
     pub(crate) realtime: Option<Arc<Prop<bool>>>,
     pub(crate) lazy_loaded: Option<Arc<Prop<bool>>>,
     pub(crate) lazy_loading_placeholder: Option<Arc<Prop<Option<HtmlString>>>>,
+    /// An entry's lazy-loaded state settings.
+    pub(crate) lazy_loaded_state: Option<Arc<crate::infolists::LazyLoadedState>>,
     pub(crate) polling_interval: Option<Arc<Prop<Option<Duration>>>>,
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
     #[cfg(feature = "database")]
@@ -1001,6 +1003,7 @@ impl CustomComponent {
             realtime: None,
             lazy_loaded: None,
             lazy_loading_placeholder: None,
+            lazy_loaded_state: None,
             polling_interval: None,
             subject_key: None,
             #[cfg(feature = "database")]
@@ -1098,6 +1101,22 @@ impl CustomComponent {
         );
     }
 
+    /// Whether the component uses a key to address itself or its content: for slots, methods,
+    /// surfaces, lazy loading, a fixed lazy child schema, polling or real-time updates.
+    pub(crate) fn needs_key(&self) -> bool {
+        !self.slots.is_empty()
+            || !self.methods.is_empty()
+            || !self.surfaces.is_empty()
+            || self.lazy_loaded.is_some()
+            || self.lazy_loaded_state.is_some()
+            || self.polling_interval.is_some()
+            || self.realtime.is_some()
+            || self
+                .schema
+                .value()
+                .is_some_and(|schema| schema.lazy_loaded.is_some())
+    }
+
     /// Runs every check that `validate_using()` added.
     pub(crate) fn validate(&self) -> Result<(), Vec<String>> {
         let mut problems: Vec<String> = self
@@ -1114,6 +1133,9 @@ impl CustomComponent {
         }
         if self.lazy_loaded.as_deref().is_some_and(Prop::is_expression) {
             problems.push("lazy_loaded() does not accept an expression".to_owned());
+        }
+        if let Some(lazy) = &self.lazy_loaded_state {
+            problems.extend(lazy.problems());
         }
         if let Some(interval) = self.polling_interval.as_deref() {
             if interval.is_expression() {

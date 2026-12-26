@@ -51,6 +51,8 @@ class Table extends Component
 
     private ?string $resourceSlug = null;
 
+    private string $pluralModelLabel = 'records';
+
     protected bool $isPaginated = false;
 
     protected bool | Closure $isEmbeddable = true;
@@ -122,11 +124,13 @@ class Table extends Component
     }
 
     /** @internal */
-    public function listDefaults(RecordList $list, string $resourceSlug, ?string $name = null): static
+    public function listDefaults(RecordList $list, string $resourceSlug, ?string $name = null, string $pluralModelLabel = 'records'): static
     {
+        $this->key ??= ($name === null) ? $resourceSlug : "{$resourceSlug}:{$name}";
         $this->defaults = $list;
         $this->resourceSlug = $resourceSlug;
         $this->listName = $name;
+        $this->pluralModelLabel = $pluralModelLabel;
 
         return $this;
     }
@@ -261,10 +265,11 @@ class Table extends Component
     private function getDefaultEmptyState(): EmptyState
     {
         $heading = $this->emptyStateHeading;
+        $default = "No {$this->pluralModelLabel}";
 
         return EmptyState::make($heading instanceof Closure
-            ? fn (Context $context) => $this->evaluate($heading, $context->forComponent($this)) ?? 'No records'
-            : ($heading ?? 'No records'))
+            ? fn (Context $context) => $this->evaluate($heading, $context->forComponent($this)) ?? $default
+            : ($heading ?? $default))
             ->icon('tables::empty-state')
             ->iconColor(Color::Gray)
             ->contained(false);

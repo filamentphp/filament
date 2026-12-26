@@ -8360,6 +8360,21 @@
                         },
                         "placeholder": {
                             "type": "string"
+                        },
+                        "entry": {
+                            "$ref": "#/definitions/LazyLoadedEntry",
+                            "description": "For an entry, the label it keeps while its state loads."
+                        },
+                        "fields": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            },
+                            "description": "The state paths of the fields in the component's deferred child components, which the form submits and validates before they load."
+                        },
+                        "group": {
+                            "type": "string",
+                            "description": "The server's identifier of the explicit group the component loads with. The mounted members of a group in the same schema load in one `filament:load` on the first member, whose arguments are `components`, the members' keys, and this `group`. It returns one component for each key."
                         }
                     },
                     "required": [
@@ -8417,7 +8432,28 @@
                 "type"
             ],
             "additionalProperties": false,
-            "description": "A deferred component has no display props until its first read."
+            "description": "A deferred component has no display props until its first read. Its `filament:load` returns it as an ordinary component with the same key."
+        },
+        "LazyLoadedEntry": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "inlineLabel": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "label",
+                "hiddenLabel",
+                "inlineLabel"
+            ],
+            "additionalProperties": false,
+            "description": "The label a deferred entry shows around its loading state."
         },
         "TenantMenuProps": {
             "type": "object",

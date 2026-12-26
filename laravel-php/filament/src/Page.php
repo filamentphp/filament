@@ -315,7 +315,7 @@ class Page
         }
 
         if (is_array($request) && $request['method'] === 'filament:load') {
-            return ['result' => $tree->load($component, $context, $state)];
+            return ['result' => $tree->load($component, $context, $state, $request['arguments'])];
         }
 
         if (is_array($request) && $request['method'] === 'filament:refresh') {

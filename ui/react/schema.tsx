@@ -58,7 +58,11 @@ import { KeyValueEntry } from './infolists/key-value-entry'
 import { RepeatableEntry } from './infolists/repeatable-entry'
 import { TextEntry } from './infolists/text-entry'
 import { OperationScopeContext } from './operation-scope'
-import { LazyContent } from './lazy-content'
+import {
+    createLazyGroups,
+    LazyContent,
+    LazyGroupsContext,
+} from './lazy-content'
 import { nextRefreshSequence, poll } from './poll'
 import { RadioField } from './radio'
 import { denied, subscribeToSubject } from './realtime'
@@ -68,7 +72,7 @@ import { RepeaterField, RepeaterItem } from './repeater'
 import { RuleBuilder } from './rule-builder'
 import { SchemaIcon } from './schema-icon'
 import { Presence, PresenceScope } from './presence'
-import { componentProps, renderKeys } from './schema-values'
+import { componentProps, fieldNames, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
 import { SimpleHeader } from './simple-header'
@@ -349,10 +353,20 @@ export const RefuseRefreshContext = createContext<
     ((key: string) => void) | null
 >(null)
 const loading = Symbol('loading')
+const deferred = Symbol('deferred')
+// An installed entry keeps the definition it loaded from so its layout stays mounted.
+const loadedFrom = Symbol('loadedFrom')
 type Node = Exclude<SchemaComponent, { hidden: true }> & {
     [unavailableSubject]?: true
     [retryRefresh]?: () => Promise<void>
-    [loading]?: ReactNode
+    [loading]?: (context?: ComponentRendererContext) => ReactNode
+    [loadedFrom]?: Node
+    /** Renders a loaded deferred entry in the layout it loaded in, so its slots and children stay mounted. */
+    [deferred]?: (
+        context: ComponentRendererContext,
+        props: unknown,
+        output: ReactNode,
+    ) => ReactNode
 }
 
 interface SubjectView {
@@ -380,6 +394,30 @@ function markStale(
             node: { ...node, [retryRefresh]: retry },
         })
     })
+}
+
+// A grouped read returns a nested member beside the parent that resends it deferred.
+function withNestedResults(
+    node: Node,
+    results: Map<string, SchemaComponent>,
+): Node {
+    if (!node.schema) return node
+    let changed = false
+    const schema = node.schema.map((child) => {
+        if (child.hidden) return child
+        const result =
+            child.key && child.lazyLoaded ? results.get(child.key) : undefined
+        const next =
+            result && !result.hidden && result.type === child.type
+                ? withNestedResults(
+                      { ...result, [loadedFrom]: child as Node },
+                      results,
+                  )
+                : withNestedResults(child, results)
+        if (next !== child) changed = true
+        return next
+    })
+    return changed ? { ...node, schema } : node
 }
 
 export function RefreshNotice({ retry }: { retry: () => Promise<void> }) {
@@ -669,7 +707,9 @@ function BrowserSchema({
                         <FormTargets schema={props.schema}>
                             <ItemIds schema={props.schema}>
                                 <BrowserMethodsContext.Provider value>
-                                    <PageSchema {...props} />
+                                    <LazyGroupsContext.Provider value={null}>
+                                        <PageSchema {...props} />
+                                    </LazyGroupsContext.Provider>
                                 </BrowserMethodsContext.Provider>
                             </ItemIds>
                         </FormTargets>
@@ -698,11 +738,13 @@ function EmbeddedSchema({ methodsUrl, ...props }: SchemaProps) {
             <MethodsUrlContext.Provider value={methodsUrl}>
                 <MethodTransportContext.Provider value={null}>
                     <FormContext.Provider value={null}>
-                        <FormTargets schema={props.schema}>
-                            <ItemIds schema={props.schema}>
-                                <PageSchema {...props} />
-                            </ItemIds>
-                        </FormTargets>
+                        <LazyGroupsContext.Provider value={null}>
+                            <FormTargets schema={props.schema}>
+                                <ItemIds schema={props.schema}>
+                                    <PageSchema {...props} />
+                                </ItemIds>
+                            </FormTargets>
+                        </LazyGroupsContext.Provider>
                     </FormContext.Provider>
                 </MethodTransportContext.Provider>
             </MethodsUrlContext.Provider>
@@ -718,6 +760,10 @@ function PageSchema(props: SchemaProps) {
     const values = form?.shownValues ?? noValues
     const [anchors] = useState(() => new Map<string, Set<HTMLElement>>())
     const [views, setViews] = useState(() => new Map<string, SubjectView>())
+    // A form, page or dialog shares its groups between its schemas. Embeds keep their own.
+    const sharedLazyGroups = useContext(LazyGroupsContext)
+    const [schemaLazyGroups] = useState(createLazyGroups)
+    const lazyGroups = form?.lazyGroups ?? sharedLazyGroups ?? schemaLazyGroups
     const [page, setPage] = useState(props.schema)
     if (page !== props.schema) {
         setPage(props.schema)
@@ -770,14 +816,38 @@ function PageSchema(props: SchemaProps) {
                     current = view.node
                     sequence = Math.max(parentSequence, view.sequence)
                 }
-                if (current.lazyLoaded) {
+                const origin = (node as Node)[loadedFrom] ?? node
+                const entry =
+                    origin.lazyLoaded && 'entry' in origin.lazyLoaded
+                        ? origin.lazyLoaded.entry
+                        : undefined
+                // A loaded entry keeps its wrapper, so its slots and children stay mounted.
+                if (
+                    current.lazyLoaded ||
+                    (entry && !(unavailableSubject in current))
+                ) {
                     const component = node.key
+                    const lazyLoaded = current.lazyLoaded ?? origin.lazyLoaded!
+                    const loaded = !current.lazyLoaded
                     const placeholder = (
+                        context?: ComponentRendererContext,
+                        props?: unknown,
+                        output?: ReactNode,
+                    ) => (
                         <LazyContent
+                            slots={context?.slots}
+                            body={context?.children}
+                            loadedProps={props}
                             component={component}
-                            definition={node}
-                            loading={current.lazyLoaded}
-                            replace={(result, sequence) => {
+                            definition={origin}
+                            loading={lazyLoaded}
+                            loaded={loaded}
+                            groups={lazyGroups}
+                            replace={(loadedNode, sequence, results) => {
+                                const result =
+                                    loadedNode && results
+                                        ? withNestedResults(loadedNode, results)
+                                        : loadedNode
                                 // Read-only snapshots retain the lazy definition for isolated polls.
                                 if (
                                     form &&
@@ -788,6 +858,21 @@ function PageSchema(props: SchemaProps) {
                                     form.installSchemaNode(result, node)
                                     return
                                 }
+                                // The form owns an entry's editable children, so their own loads and validation find them.
+                                if (
+                                    form &&
+                                    result &&
+                                    entry &&
+                                    fieldNames([result]).size &&
+                                    form.installSchemaNode(
+                                        {
+                                            ...result,
+                                            [loadedFrom]: node as Node,
+                                        } as Node,
+                                        node,
+                                    )
+                                )
+                                    return
                                 setViews((views) => {
                                     if (
                                         (views.get(component)?.sequence ?? 0) >
@@ -801,9 +886,11 @@ function PageSchema(props: SchemaProps) {
                                     })
                                 })
                             }}
-                        />
+                        >
+                            {output}
+                        </LazyContent>
                     )
-                    if (current.lazyLoaded.target === 'schema') {
+                    if (current.lazyLoaded?.target === 'schema') {
                         // Custom layouts can render the raw schema instead of `children`.
                         const child: Node = {
                             type: 'lazy-loading',
@@ -814,7 +901,9 @@ function PageSchema(props: SchemaProps) {
                             ...current,
                             schema: [...(current.schema ?? []), child],
                         }
-                    } else current = { ...current, [loading]: placeholder }
+                    } else if (loaded)
+                        current = { ...current, [deferred]: placeholder }
+                    else current = { ...current, [loading]: placeholder }
                 }
                 const interval = current.pollingInterval
                 const visible = () => {
@@ -971,7 +1060,8 @@ function SchemaContent({
         ({ component, key, body, slots: namedSlots, anchor }) => {
             const render: ComponentRenderer<unknown> | undefined =
                 loading in component
-                    ? () => (component as Node)[loading]
+                    ? (_props, context) =>
+                          (component as Node)[loading]!(context)
                     : (components.get(component.type) as
                           ComponentRenderer<unknown> | undefined)
 
@@ -1065,7 +1155,7 @@ function SchemaContent({
             }
 
             const retry = (component as Node)[retryRefresh]
-            const content = render(scopeIds(props, ids), {
+            const context: ComponentRendererContext = {
                 [retryRefresh]: retry,
                 children: (render.hideWhenEmpty || body.some(isVisible)) && (
                     <Schema schema={body} layout={component.schemaLayout} />
@@ -1075,7 +1165,11 @@ function SchemaContent({
                 layout: component.schemaLayout,
                 slots,
                 surfaces: component.surfaces,
-            })
+            }
+            const scopedProps = scopeIds(props, ids)
+            const output = render(scopedProps, context)
+            const keep = (component as Node)[deferred]
+            const content = keep ? keep(context, scopedProps, output) : output
 
             if (list && (content == null || typeof content === 'boolean')) {
                 return null

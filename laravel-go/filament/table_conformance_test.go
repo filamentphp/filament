@@ -37,7 +37,12 @@ func liveTasksConformancePage() *filament.Page {
 func tablesConformancePage() *filament.Page {
 	return filament.NewPage("tables").Content(filament.NewSchema(
 		tables.NewTable().Key("recent").
-			Columns(tables.NewTextColumn("name"), newStatusColumn("status")).
+			Columns(
+				tables.NewTextColumn("name").Label("Project"),
+				newStatusColumn("status").Label(""),
+				tables.NewTextColumn("owner.name").State("Ada"),
+				tables.NewTextColumn("tasks_count").State(2),
+			).
 			Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
 				return []filament.Record{{Key: "p7", Attributes: map[string]any{"name": "Oak", "status": "open"}}}, nil
 			}).

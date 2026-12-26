@@ -94,6 +94,12 @@ trait HasRelationshipOptions
             : parent::getLabel($context);
     }
 
+    /** @internal Without a label, the default label comes from the relationship name, which must be fixed too. */
+    public function hasFixedTableColumn(): bool
+    {
+        return parent::hasFixedTableColumn() && ($this->label !== null || ! $this->relationshipName instanceof Closure);
+    }
+
     public function getRelationshipTitleAttribute(Context $context): ?string
     {
         return $this->evaluate($this->relationshipTitleAttribute, $context);
@@ -150,9 +156,12 @@ trait HasRelationshipOptions
         return $this->evaluateBoolean($this->isPreloaded, $context);
     }
 
+    /** As in Classic, a multiple select is searchable until `searchable(false)`. Other remote options search only with `searchable()`. */
     public function isSearchable(Context $context): bool
     {
-        return $this->evaluateBoolean($this->isSearchable ?? ($this->hasRelationship() && $this->isMultiple($context)), $context, $this->hasRelationship() ? null : 'searchable');
+        $default = ($this->hasRelationship() || ! $this->searchesServer()) ? $this->getMultipleSetting($context) : false;
+
+        return $this->evaluateBoolean($this->isSearchable ?? $default, $context, $this->hasRelationship() ? null : 'searchable');
     }
 
     /** @return list<string> | null */
@@ -196,6 +205,21 @@ trait HasRelationshipOptions
         }
 
         return $context->getSubject($type) ?? app($type);
+    }
+
+    /** Whether the subject's relationship method declares a `BelongsToMany` return type. */
+    protected function isRelationshipMultiple(Context $context): bool
+    {
+        $type = $context->getSubjectType();
+        $name = $this->getRelationshipName($context) ?? $this->getName();
+
+        if ($type === null || ! is_a($type, Model::class, true) || ! method_exists($type, $name)) {
+            return false;
+        }
+
+        $returnType = new ReflectionMethod($type, $name)->getReturnType();
+
+        return $returnType instanceof ReflectionNamedType && is_a($returnType->getName(), BelongsToMany::class, true);
     }
 
     /** @return BelongsTo<Model, Model> | BelongsToMany<Model, Model> */

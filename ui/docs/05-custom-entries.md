@@ -42,6 +42,12 @@ For panel pages, pass the same renderer in the `components` option of [`createPa
 
 `Entry` shows the placeholder when `state` is `null`, so `renderState` never receives `null`. Keep its output inline and non-interactive, since the entry may wrap it in a link or button, and give it a readable text equivalent.
 
+## Loading entry state lazily
+
+Filament shows the entry's label, slots and a loading state while it waits for the entry's props. Users can retry a temporary failure. Your renderer only receives the loaded props, so it needs no changes.
+
+Once the props load, Filament keeps the entry's label, slots and child components mounted, and the `Entry` or `EntryLayout` your renderer returns shows only its value in their place. A renderer that doesn't return the shared layout shows its whole output there.
+
 ## Reusing text formatting
 
 If your backend builds a custom text entry, pass its `TextEntryProps` to `TextEntry`. It displays formatted items even when `state` is `null`, sanitizes HTML and Markdown, and uses the displayed plain text for copying unless you override it:

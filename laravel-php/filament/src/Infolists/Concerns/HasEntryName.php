@@ -67,6 +67,17 @@ trait HasEntryName
         return $entry;
     }
 
+    public function getKey(): ?string
+    {
+        // A plain preview can share a name with its field without claiming the field's key.
+        return parent::getKey() ?? ($this->needsKey() ? $this->getName() : null);
+    }
+
+    public function isHidden(Context $context): bool
+    {
+        return parent::isHidden($context) || $this->getAttributeViewResponse($context)->denied();
+    }
+
     protected function getEntryPath(Context $context): string
     {
         $prefix = $context->getEntryScope()['path'] ?? '';
@@ -153,20 +164,36 @@ trait HasEntryName
 
     /**
      * @param  array<string, mixed>  $parameters
+     * @return array{label: string, hiddenLabel: bool, inlineLabel: bool}
+     *
+     * @internal
+     */
+    public function getEntryLabelProps(Context $context, array $parameters = ['state' => null]): array
+    {
+        $label = $this->label instanceof Expression ? $this->label->orIfBlank($this->defaultLabel) : $this->label;
+        $label = $context->prop('label', $label, $this, $parameters);
+
+        return [
+            'label' => is_string($label) && ! static::isBlank($label) ? $label : $this->defaultLabel,
+            'hiddenLabel' => $this->evaluateBoolean($this->isLabelHidden, $context, 'hiddenLabel', $parameters),
+            'inlineLabel' => $this->evaluateBoolean($this->isLabelInline ?? $context->getEntryScope()['inlineLabel'] ?? false, $context, 'inlineLabel', $parameters),
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $parameters
      * @param  array<string, mixed>  $valueProps
      * @return array<string, mixed>
      */
     protected function getEntryProps(Context $context, array $parameters, array $valueProps = []): array
     {
-        $label = $this->label instanceof Expression ? $this->label->orIfBlank($this->defaultLabel) : $this->label;
-        $label = $context->prop('label', $label, $this, $parameters);
-
+        $label = $this->getEntryLabelProps($context, $parameters);
         $props = [
-            'label' => is_string($label) && ! static::isBlank($label) ? $label : $this->defaultLabel,
+            'label' => $label['label'],
             ...$valueProps,
             'placeholder' => $this->evaluateText($this->placeholder, $context, 'placeholder', $parameters),
-            'hiddenLabel' => $this->evaluateBoolean($this->isLabelHidden, $context, 'hiddenLabel', $parameters),
-            'inlineLabel' => $this->evaluateBoolean($this->isLabelInline ?? $context->getEntryScope()['inlineLabel'] ?? false, $context, 'inlineLabel', $parameters),
+            'hiddenLabel' => $label['hiddenLabel'],
+            'inlineLabel' => $label['inlineLabel'],
         ];
 
         if ($this->helperText !== null) {

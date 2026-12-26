@@ -23,7 +23,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - [Inbox](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/09-inbox.md) for outstanding work by person or group
 - [Timelines](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/09-timeline.md) for activity from independently authorized sources
 - [Record history](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/11-record-history.md) for committed changes to selected model attributes
-- [Lazy loading](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/01-overview.md#lazy-loading-a-child-schema) for child schemas and read-only components
+- [Lazy loading](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/01-overview.md#lazy-loading-a-child-schema) for child schemas, read-only components and [entry values](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/05-infolists/01-overview.md#loading-entry-state-lazily), individually or in groups
 - [Presence](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/09-presence.md) for showing who's on a page or working on a record and which fields they have in focus
 - [Discussions](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/10-discussions.md) for conversations on pages and records
 - [Collaboration center](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/03-schemas/11-collaboration-center.md) for joined and followed discussions, unread messages and mentions

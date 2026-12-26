@@ -607,6 +607,56 @@ async fn a_selects_multiple_searchable_and_default_can_come_from_callbacks() {
 }
 
 #[laravel::test]
+async fn a_multiple_select_with_local_options_is_searchable_until_searchable_is_false() {
+    let options = [("a", "A"), ("b", "B")];
+    let app = common::form_app(
+        Form::new("settings").schema((
+            TextInput::new("mode"),
+            Select::new("tags").multiple(true).options(options),
+            Select::new("browsed")
+                .multiple(true)
+                .searchable(false)
+                .options(options),
+            Select::new("following")
+                .multiple(state("mode").is("many"))
+                .options(options),
+            Select::new("paged")
+                .multiple(true)
+                .options(SelectOptions::paginated(|_, _, _, _| async {
+                    Ok(SelectOptionPage::new([("a", "A")], false))
+                }))
+                .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
+            Select::new("remote")
+                .multiple(true)
+                .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
+                .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
+        )),
+    );
+
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let fields = page.prop("page.schema.0.schema").unwrap();
+    let searchable: Vec<_> = fields.as_array().unwrap()[1..]
+        .iter()
+        .map(|field| field["props"]["searchable"].clone())
+        .collect();
+    assert_eq!(json!(searchable), json!([true, false, false, false, false]));
+    assert_eq!(
+        fields[3]["expressions"]["searchable"],
+        fields[3]["expressions"]["multiple"]
+    );
+    app.post(METHODS)
+        .json(common::call(
+            "settings.paged",
+            "optionsPage",
+            json!({"search":"a", "page":1}),
+            json!({}),
+        ))
+        .await
+        .assert_status(422);
+}
+
+#[laravel::test]
 async fn a_select_rejects_a_positive_search_debounce_below_one_millisecond() {
     let field =
         Select::new("owner").search_debounce(|_: Context| async { Ok(Duration::from_nanos(1)) });

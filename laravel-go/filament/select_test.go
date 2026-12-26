@@ -710,6 +710,29 @@ func TestASelectCanBrowsePagesWithoutAllowingTextSearch(t *testing.T) {
 	}
 }
 
+func TestAMultipleSelectWithLocalOptionsIsSearchableUntilSearchableIsFalse(t *testing.T) {
+	page := func(_ *filament.Context, _ *string, _, _ int) (forms.SelectOptionPage, error) {
+		return forms.SelectOptionPage{Options: people}, nil
+	}
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		forms.NewTextInput("mode"),
+		forms.NewSelect("tags").Multiple(true).Options(people),
+		forms.NewSelect("browsed").Multiple(true).Searchable(false).Options(people),
+		forms.NewSelect("following").Multiple(filament.State("mode").Is("many")).Options(people),
+		forms.NewSelect("paged").Multiple(true).Options(page).GetOptionLabelsUsing(resolvePeople),
+		forms.NewSelect("remote").Multiple(true).Options(searchPeople).GetOptionLabelsUsing(resolvePeople),
+	}))
+	fields := client.Get(editPage).AssertOK().Prop[[]map[string]any]("page.schema.0.schema")
+	searchable := []any{}
+	for _, field := range fields[1:] {
+		searchable = append(searchable, field["props"].(map[string]any)["searchable"])
+	}
+	assertJSONEqual(t, searchable, []bool{true, false, false, false, false})
+	expressions := fields[3]["expressions"].(map[string]any)
+	assertJSONEqual(t, expressions["searchable"], expressions["multiple"])
+	client.PostJSON(methodsURL, map[string]any{"component": "form.paged", "method": "optionsPage", "arguments": map[string]any{"search": "Ada", "page": 1}}).AssertUnprocessable()
+}
+
 func TestASelectChecksDynamicSearchabilityBeforeLoadingResults(t *testing.T) {
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("mode"),

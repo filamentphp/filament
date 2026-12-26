@@ -506,6 +506,33 @@ func TestRelationshipSelectRefreshesTheSearchModeAndOptionsTogether(t *testing.T
 	}
 }
 
+func TestRelationshipSelectIsMultipleForABelongsToManyRelationshipUntilMultipleIsSet(t *testing.T) {
+	tags := func() *forms.Select {
+		return forms.NewSelect("tags").Relationship[choicePost, choiceTag]("Tags", "name").
+			AuthorizeOptionUsing(func(_ *filament.Context, record *choiceTag) error { return auth.Allow(record.Allowed) })
+	}
+	for _, mismatch := range []*forms.Select{
+		tags().Multiple(false),
+		forms.NewSelect("author_id").Multiple(true).Relationship[choicePost, choiceUser]("Author", "name").
+			AuthorizeOptionUsing(func(*filament.Context, *choiceUser) error { return nil }),
+	} {
+		if err := mismatch.Validate(); err == nil || !strings.Contains(err.Error(), "Multiple must match") {
+			t.Errorf("got %v, want a Multiple mismatch", err)
+		}
+	}
+	cases, _, _ := relationshipSelects(t)
+	client := newPage(t, choiceEdit(tags()))
+	cases.seed(t, client)
+	if err := model.Create(client.Context(), &choicePost{Title: "Post"}); err != nil {
+		t.Fatal(err)
+	}
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.0.props.multiple", true).
+		AssertProp("page.schema.0.schema.0.props.searchable", true)
+	assertErrors(t, submitEdit(client, map[string]any{"tags": []string{"1", "4"}}), "tags")
+	assertSubmitted(t, submitEdit(client, map[string]any{"tags": []string{"1", "2"}}))
+	client.AssertDatabaseCount("choice_links", 2)
+}
+
 func TestRelationshipSelectPreservesAnInaccessibleAuthorAndExcludedLinks(t *testing.T) {
 	cases, author, tags := relationshipSelects(t)
 	client := newPage(t, choiceEdit(forms.NewTextInput("title"), author, tags.Submitted(false)))

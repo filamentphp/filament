@@ -75,7 +75,11 @@ func NewEntryLabelBase[Self any](self Self, name string) EntryLabelBase[Self] {
 		panic("filament: entry names must generate a nonblank label")
 	}
 
-	return EntryLabelBase[Self]{ComponentBase: NewComponentBase(self), hintBase: newHintBase(self), name: name, label: fixed(label)}
+	base := EntryLabelBase[Self]{ComponentBase: NewComponentBase(self), hintBase: newHintBase(self), name: name, label: fixed(label)}
+	base.nameKey = name
+	_, base.methods = any(self).(MethodComponent)
+
+	return base
 }
 
 // EntryName returns the entry's declared path relative to its container.
@@ -256,7 +260,7 @@ func (e *EntryBase[Self]) ownedSlots() []*slot {
 }
 
 func (e *EntryLabelBase[Self]) actionSlotPrefix() string {
-	if e.key == "" {
+	if e.ownKey() == "" {
 		return e.name + "."
 	}
 
@@ -467,7 +471,7 @@ func (e *EntryLabelBase[Self]) HasEntryCallbacks() bool {
 // HasEntryCallbacks includes the state and fallback, even if the current
 // state doesn't need the fallback.
 func (e *EntryBase[Self]) HasEntryCallbacks() bool {
-	return e.EntryLabelBase.HasEntryCallbacks() || e.state != nil && e.state.using != nil ||
+	return e.EntryLabelBase.HasEntryCallbacks() || e.lazyState.configured() || e.state != nil && e.state.using != nil ||
 		e.fallback.using != nil || HasCallbacks(e.alignment, e.tooltip, e.emptyTooltip, e.url, e.openURLInNewTab)
 }
 
@@ -475,6 +479,9 @@ func (e *EntryBase[Self]) HasEntryCallbacks() bool {
 // binding this entry's subject or checking its visibility. Each call evaluates
 // the projection again. In presentation callbacks, use [Context.EntryState].
 func (e *EntryBase[Self]) ResolveState(ctx *Context) (any, error) {
+	if deferred, err := e.lazyState.deferred(ctx); err != nil || deferred && !e.loaded(ctx) {
+		return nil, err
+	}
 	scope := *ctx
 	scope.where.entryState = nil
 	resolved, err := e.resolveState(&scope)
@@ -540,16 +547,11 @@ func (e *EntryBase[Self]) EntryLink(ctx *Context) (url, tooltip string, err erro
 // EntryLabelProps returns the entry's label, placeholder, helper text, hint
 // and wrapper settings for Render.
 func (e *EntryLabelBase[Self]) EntryLabelProps(ctx *Context) (map[string]any, error) {
-	inlineLabel := fixed(ctx.where.entryScope.inlineLabel)
-	if e.inlineLabel != nil {
-		inlineLabel = *e.inlineLabel
-	}
-
 	props := map[string]any{
 		"label":       e.label,
 		"placeholder": MapProp(e.placeholder, wire.TextOrNull),
 		"hiddenLabel": e.hiddenLabel,
-		"inlineLabel": inlineLabel,
+		"inlineLabel": e.inlineLabelSetting(ctx),
 	}
 	if e.helperText.dynamic() || e.helperText.value != "" {
 		props["helperText"] = MapProp(e.helperText, wire.TextOrNull)
@@ -563,6 +565,20 @@ func (e *EntryLabelBase[Self]) EntryLabelProps(ctx *Context) (map[string]any, er
 	}
 
 	return props, e.hintProps(ctx, props)
+}
+
+func (e *EntryLabelBase[Self]) inlineLabelSetting(ctx *Context) Prop[bool] {
+	if e.inlineLabel != nil {
+		return *e.inlineLabel
+	}
+
+	return fixed(ctx.where.entryScope.inlineLabel)
+}
+
+func (e *EntryBase[Self]) loaded(ctx *Context) bool {
+	loaded := ctx.where.loadedState
+
+	return loaded != nil && loaded.component == any(e.self)
 }
 
 func (e *EntryBase[Self]) entryStatePath(ctx *Context) string {
@@ -601,7 +617,10 @@ func (e *EntryBase[Self]) resolveState(ctx *Context) (resolvedEntryState, error)
 	scope := ctx.where.entryScope
 	var source entrySetting
 	var resolved resolvedEntryState
-	if e.state != nil {
+	if e.loaded(ctx) {
+		// A group's raw value replaces the entry's own state, including nil.
+		source = entrySetting{Prop: fixed(ctx.where.loadedState.value)}
+	} else if e.state != nil {
 		source = *e.state
 		resolved.source = source.expr
 	} else if path := e.entryStatePath(ctx); path != "" {

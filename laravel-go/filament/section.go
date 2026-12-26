@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 
+	"go.laravel.com/str"
+
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
@@ -159,7 +161,8 @@ func (s *Section) Collapsed[V bool | func(ctx *Context) (bool, error) | Expressi
 }
 
 // PersistCollapsed remembers the user's choice in the browser, under the
-// section's absolute key, so the section needs a Key. Defaults to false.
+// section's absolute key, so the section needs a Key or a fixed heading to
+// infer one from, as GetKey describes. Defaults to false.
 func (s *Section) PersistCollapsed[V bool | func(ctx *Context) (bool, error) | Expression[bool]](persist V) *Section {
 	s.persistCollapsed = NewProp[bool](persist)
 
@@ -279,14 +282,52 @@ func (s *Section) WithoutBelowContent() *Section {
 	return s
 }
 
+// GetKey returns the key given to [ComponentBase.Key]. Without one, a section
+// that needs a key infers it from a fixed heading and its state path, such as
+// "billing::section" or "billing::settings::section". Other sections return "".
+func (s *Section) GetKey() string {
+	return s.componentBase().key
+}
+
+// componentBase gives the page the section's settings with the key GetKey returns.
+func (s *Section) componentBase() *componentSettings {
+	settings := s.ComponentBase.componentBase()
+	heading, isFixed := s.heading.Value()
+	if settings.key != "" || !isFixed || !s.needsKey(settings) {
+		return settings
+	}
+
+	slug := str.Slug(str.ASCII(heading))
+	if slug == "" {
+		return settings
+	}
+
+	inferred := *settings
+	inferred.key = slug + "::section"
+	if settings.statePath != "" {
+		inferred.key = slug + "::" + settings.statePath + "::section"
+	}
+
+	return &inferred
+}
+
+// needsKey reports whether the section uses a key to address itself or its
+// content, which an ordinary section doesn't.
+func (s *Section) needsKey(settings *componentSettings) bool {
+	persist, isFixed := s.persistCollapsed.Value()
+
+	return !isFixed || persist || settings.needsKey()
+}
+
 // Validate reports a section that persists whether it's collapsed without a
-// Key(), and the relationship problems of [ComponentBase.Validate].
+// Key() or a fixed heading to infer one from, and the relationship problems of
+// [ComponentBase.Validate].
 func (s *Section) Validate() error {
 	if persist, isFixed := s.persistCollapsed.Value(); s.GetKey() != "" || (isFixed && !persist) {
 		return s.ComponentBase.Validate()
 	}
 
-	return errors.Join(errors.New("it persists its collapsed state, so it needs Key()"), s.ComponentBase.Validate())
+	return errors.Join(errors.New("it persists its collapsed state, so it needs Key() or a fixed heading"), s.ComponentBase.Validate())
 }
 
 // LocalItemSupport allows sections whose presentation the browser can resolve.

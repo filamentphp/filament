@@ -64,7 +64,6 @@ class Publishing extends Page
                             Select::make('topics')
                                 ->multiple()
                                 ->default(['guides'])
-                                ->searchable()
                                 ->placeholder('Choose topics')
                                 ->options(['guides' => 'Guides', 'news' => 'News', 'releases' => 'Releases'])
                                 ->disableOptionWhen(static fn (Get $get, string $value): bool => $value === 'releases' && $get('country') === 'fr'),

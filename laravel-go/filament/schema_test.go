@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
@@ -409,11 +410,11 @@ func TestSectionsRejectIconSizesTheIconCannotDraw(t *testing.T) {
 	}
 }
 
-func TestSectionsNeedAKeyToPersistWhetherTheyAreCollapsed(t *testing.T) {
-	const want = "it persists its collapsed state, so it needs Key()"
+func TestSectionsNeedAKeyOrAFixedHeadingToPersistWhetherTheyAreCollapsed(t *testing.T) {
+	const want = "it persists its collapsed state, so it needs Key() or a fixed heading"
 	for _, persist := range []*schemas.Section{
-		schemas.NewSection("Billing").Collapsible(true).PersistCollapsed(true),
-		schemas.NewSection("Billing").PersistCollapsed(func(*filament.Context) (bool, error) { panic("persistence ran at startup") }),
+		schemas.NewSection(func(*filament.Context) (string, error) { return "Billing", nil }).Collapsible(true).PersistCollapsed(true),
+		schemas.NewSection("").PersistCollapsed(func(*filament.Context) (bool, error) { panic("persistence ran at startup") }),
 	} {
 		err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{persist})))
 		if err == nil || !strings.Contains(err.Error(), want) {
@@ -422,13 +423,54 @@ func TestSectionsNeedAKeyToPersistWhetherTheyAreCollapsed(t *testing.T) {
 	}
 
 	for _, section := range []*schemas.Section{
-		schemas.NewSection("Billing").Key("billing").Collapsible(true).PersistCollapsed(true),
+		schemas.NewSection("Billing").Collapsible(true).PersistCollapsed(true),
+		schemas.NewSection(func(*filament.Context) (string, error) { return "Billing", nil }).Key("billing").PersistCollapsed(true),
 		schemas.NewSection("Billing").PersistCollapsed(true).PersistCollapsed(false),
 	} {
 		if err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{section}))); err != nil {
 			t.Errorf("got %v, want no startup error", err)
 		}
 	}
+}
+
+func TestSectionsInferAKeyFromAFixedHeadingOnlyWhenTheyNeedOne(t *testing.T) {
+	for _, test := range []struct {
+		section *schemas.Section
+		want    string
+	}{
+		{schemas.NewSection("Rate limiting").Schema([]filament.Component{schemas.NewText("Plain")}), ""},
+		{schemas.NewSection("Rate limiting").PersistCollapsed(true), "rate-limiting::section"},
+		{schemas.NewSection("Rate limiting").PersistCollapsed(true).PersistCollapsed(false), ""},
+		{schemas.NewSection("Billing").StatePath("settings").Footer("Prices exclude tax."), "billing::settings::section"},
+		{schemas.NewSection("Billing").Footer("Prices exclude tax.").WithoutFooter(), ""},
+		{schemas.NewSection("Activity").LazyLoaded(true), "activity::section"},
+		{schemas.NewSection("Activity").Schema(filament.NewSchema(schemas.NewText("Recent")).LazyLoaded(true)), "activity::section"},
+		{schemas.NewSection("Sales").Poll(10 * time.Second), "sales::section"},
+		{schemas.NewSection("Sales").Realtime(true), "sales::section"},
+		{schemas.NewSection("Billing").Key("billing").PersistCollapsed(true), "billing"},
+		{schemas.NewSection(func(*filament.Context) (string, error) { return "Billing", nil }).PersistCollapsed(true), ""},
+		{schemas.NewSection(filament.When(filament.State("draft").IsFilled(), "Draft", "Billing")).PersistCollapsed(true), ""},
+		{schemas.NewSection("!!!").PersistCollapsed(true), ""},
+	} {
+		if got := test.section.GetKey(); got != test.want {
+			t.Errorf("got key %q, want %q", got, test.want)
+		}
+	}
+
+	inertia := newPage(t,
+		schemas.NewSection("Rate limiting").Schema([]filament.Component{schemas.NewText("Plain").Key("plain")}),
+		schemas.NewSection("Billing").AfterHeader([]filament.Component{schemas.NewText("Summary").Key("summary")}).Schema([]filament.Component{schemas.NewText("Total").Key("total")}),
+		schemas.NewSection("Shipping").AfterHeader([]filament.Component{schemas.NewText("Summary").Key("summary")}),
+	).WithHeader("X-Inertia", "true")
+
+	inertia.Get(editPage).AssertOK().
+		AssertJSONMissingPath("props.page.schema.0.key").
+		AssertJSONPath("props.page.schema.0.schema.0.key", "plain").
+		AssertJSONPath("props.page.schema.1.key", "billing::section").
+		AssertJSONPath("props.page.schema.1.schema.0.key", "billing::section.afterHeader").
+		AssertJSONPath("props.page.schema.1.schema.0.schema.0.key", "billing::section.afterHeader.summary").
+		AssertJSONPath("props.page.schema.1.schema.1.key", "billing::section.total").
+		AssertJSONPath("props.page.schema.2.schema.0.schema.0.key", "shipping::section.afterHeader.summary")
 }
 
 func TestARendererErrorFailsThePage(t *testing.T) {

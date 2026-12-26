@@ -484,11 +484,39 @@ export type SchemaComponent =
     | HiddenSchemaComponent
     | LazySchemaComponent
 
-/** A deferred component has no display props until its first read. */
+/** The label a deferred entry shows around its loading state. */
+export interface LazyLoadedEntry {
+    label: string
+    hiddenLabel: boolean
+    inlineLabel: boolean
+}
+
+/**
+ * A deferred component has no display props until its first read. Its
+ * `filament:load` returns it as an ordinary component with the same key.
+ */
 export interface LazySchemaComponent extends CustomSchemaComponent {
     key: string
     props: Record<string, never>
-    lazyLoaded: { target: 'component'; placeholder?: string }
+    lazyLoaded: {
+        target: 'component'
+        placeholder?: string
+        /** For an entry, the label it keeps while its state loads. */
+        entry?: LazyLoadedEntry
+        /**
+         * The state paths of the fields in the component's deferred child
+         * components, which the form submits and validates before they load.
+         */
+        fields?: string[]
+        /**
+         * The server's identifier of the explicit group the component loads
+         * with. The mounted members of a group in the same schema load in one
+         * `filament:load` on the first member, whose arguments are
+         * `components`, the members' keys, and this `group`. It returns one
+         * component for each key.
+         */
+        group?: string
+    }
 }
 
 /** A successful action can open a sibling dialog with fresh opening arguments. */

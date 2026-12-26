@@ -608,6 +608,7 @@ impl<M: Model, A> Resource<M, A> {
     }
 
     /// Returns the resource's table like [`get_table()`](Self::get_table), for a named list.
+    /// Its default key is the slug and list name, such as `projects:open`.
     ///
     /// # Panics
     /// Panics if the list isn't defined.
@@ -660,7 +661,11 @@ impl<M: Model, A> Resource<M, A> {
             Some((_, configure)) => configure(Table::default()),
             None => Table::default(),
         };
-        table.component.key.get_or_insert_with(|| self.slug.clone());
+        table.component.key.get_or_insert_with(|| match list {
+            Some(name) => format!("{}:{name}", self.slug),
+            None => self.slug.clone(),
+        });
+        table.plural_model_label = Some(self.plural_label());
         table.resource_defaults = Some(Arc::new(std::mem::take(&mut table.defaults)));
         table.named = list.map(|name| Arc::clone(&self.lists[name]));
         table.default_list.clone_from(&self.list);

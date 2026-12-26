@@ -64,7 +64,7 @@ The resource fills the table's `query()` with the list's records from the resour
 
 If middleware provides a [verified membership](../resources/overview#reading-records-with-a-verified-membership), use `get_table_from_extension()` or `get_table_for_list_from_extension()` instead. Filament reads the signed-in user or membership again on each request.
 
-Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `key("active-projects")` to distinguish tables for the same resource on one page.
+Naming a list doesn't add a page or tab. The default list's table uses the resource slug as its key, and a named list's table adds a colon and the list name, such as `projects:active`. Use `key("active-projects")` to set another key, such as to show the same list twice on one page.
 
 Use `projects.get_table().lazy_loaded(true)` to [defer loading records](../schemas/overview#lazy-loading-a-read-only-component) until the table enters the viewport.
 
@@ -163,10 +163,8 @@ use crate::models::{Project, User};
 fn project_lists(projects: &Resource<Project, User>) -> [Table<User>; 2] {
     [
         projects.get_table_for_list("open")
-            .key("open")
             .realtime(true),
         projects.get_table_for_list("closed")
-            .key("closed")
             .realtime(true),
     ]
 }
@@ -214,7 +212,9 @@ Filament combines nearby changes and refreshes on reconnect. If the connection d
 
 ## Customizing headings
 
-Use `label()` to change a column heading and `empty_state_heading()` to replace “No records”:
+Filament generates each column heading from its name. For example, `tasks_count` becomes “Tasks count” and `owner.name` uses the relationship name, “Owner”.
+
+Use `label()` to change a column heading and `empty_state_heading()` to replace the empty state's heading. It defaults to “No records”, or “No” followed by the resource's plural model label, such as “No projects”:
 
 ```rust
 use filament::tables::{Table, TextColumn};
@@ -272,6 +272,8 @@ If the table is inside a form, use an action with a modal form to collect input.
 Use `without_empty_state()` to remove a customization and restore the default.
 
 ## Formatting a column
+
+By default, a `TextColumn` bound to a model column of type `Timestamp` or `Option<Timestamp>` displays the date and time in UTC, such as `2026-04-03 12:09:51`. A column bound by name or a `format_state_using()` callback receives the original serialized value.
 
 Use `format_state_using()` to change the displayed value without changing the underlying attribute, sort order or filters:
 

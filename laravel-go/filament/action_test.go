@@ -1790,7 +1790,7 @@ func TestDirectAndCustomizedRepeaterMethodsCheckTheTargetItem(t *testing.T) {
 	}
 }
 
-func TestRepeaterButtonsGetTheirDefaultLabelsAndItemButtonsAreLinks(t *testing.T) {
+func TestRepeaterButtonsGetTheirDefaultLabelsAndItemButtonsShowOnlyTheirIcons(t *testing.T) {
 	keep := func(action *actions.Action) *actions.Action { return action }
 	rows := forms.NewRepeater("members").DefaultItems(0).Label("API keys").ValidationAttribute("credentials").AddBetween(true).Cloneable(true).
 		AddAction(keep).AddBetweenAction(keep).CloneAction(keep).DeleteAction(keep).ReorderAction(keep).MoveUpAction(keep).MoveDownAction(keep).
@@ -1822,11 +1822,17 @@ func TestRepeaterButtonsGetTheirDefaultLabelsAndItemButtonsAreLinks(t *testing.T
 		{"addBetween", "Insert between"},
 	} {
 		button := repeater + "schema.3.schema." + strconv.Itoa(index) + ".schema.0."
-		page.AssertProp(button+"props.label", want.label).AssertProp(button+"props.action.repeaterOperation", want.operation).AssertPropMissing(button + "props.icon")
+		page.AssertProp(button+"props.label", want.label).AssertProp(button+"props.action.repeaterOperation", want.operation).AssertPropMissing(button+"props.icon").
+			AssertProp(button+"props.trigger", "button")
 		if want.operation == "addBetween" {
-			page.AssertProp(button+"props.trigger", "button")
+			page.AssertPropMissing(button + "props.hiddenLabel")
 		} else {
-			page.AssertProp(button+"props.trigger", "link")
+			// Item buttons show only the item's default icon, as the built-in ones do.
+			color := "gray"
+			if want.operation == "delete" {
+				color = "danger"
+			}
+			page.AssertProp(button+"props.hiddenLabel", true).AssertProp(button+"props.outlined", want.operation != "reorder").AssertProp(button+"props.color", color)
 		}
 	}
 	page.AssertProp(repeater+"schema.3.schema.8.key", "form.members.0.@extraItemActions").

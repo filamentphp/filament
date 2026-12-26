@@ -18,6 +18,7 @@
                             "schema": [
                                 {
                                     "type": "text-entry",
+                                    "key": "name",
                                     "props": {
                                         "$etc": true,
                                         "state": "Ada",

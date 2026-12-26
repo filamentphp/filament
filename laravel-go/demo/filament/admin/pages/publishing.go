@@ -38,7 +38,7 @@ func Publishing() *filament.Page {
 								[]forms.SelectOption{forms.NewSelectOption("paris", "Paris"), forms.NewSelectOption("lyon", "Lyon")},
 								[]forms.SelectOption{forms.NewSelectOption("london", "London"), forms.NewSelectOption("edinburgh", "Edinburgh")},
 							)),
-						forms.NewSelect("topics").Multiple(true).Default([]string{"guides"}).Searchable(true).
+						forms.NewSelect("topics").Multiple(true).Default([]string{"guides"}).
 							Placeholder("Choose topics").
 							Options([][2]string{
 								{"guides", "Guides"},

@@ -203,6 +203,8 @@ pub struct Table<A = Context> {
     pub(crate) resource_defaults: Option<Arc<RecordList<A>>>,
     pub(crate) named: Option<Arc<RecordList<A>>>,
     pub(crate) default_list: Option<Arc<RecordList<A>>>,
+    // Names a resource's records in the default empty state heading.
+    pub(crate) plural_model_label: Option<String>,
     #[cfg(feature = "database")]
     query: Option<LoadQuery<A>>,
     pub(crate) access: Option<ResolveAccess<A>>,
@@ -231,6 +233,7 @@ impl<A> Table<A> {
             resource_defaults: None,
             named: None,
             default_list: None,
+            plural_model_label: None,
             #[cfg(feature = "database")]
             query: None,
             access: None,
@@ -390,7 +393,8 @@ impl<A> Table<A> {
         self
     }
 
-    /// Replaces the default empty state's "No records" heading.
+    /// Replaces the default empty state's heading: "No records", or "No" and the
+    /// plural model label on a resource's table.
     #[must_use]
     pub fn empty_state_heading(mut self, heading: impl Into<Prop<String>>) -> Self {
         self.empty_state.heading = Some(heading.into());
@@ -509,7 +513,7 @@ impl<A> Table<A> {
         }
 
         let default = default_empty_state(match &self.empty_state.heading {
-            None => EmptyState::new("No records"),
+            None => EmptyState::new(self.default_empty_state_heading()),
             Some(heading) => {
                 let heading = heading.clone();
                 let scope = context.scope();
@@ -527,11 +531,20 @@ impl<A> Table<A> {
         Ok(default.into())
     }
 
+    fn default_empty_state_heading(&self) -> String {
+        format!(
+            "No {}",
+            self.plural_model_label.as_deref().unwrap_or("records")
+        )
+    }
+
     /// The empty state when it needs no callback, so the slot's schema is fixed.
     fn fixed_empty_state(&self) -> Option<Component> {
         match (&self.empty_state.content, &self.empty_state.heading) {
             (Some(Content::Fixed(component)), _) => Some(component.clone()),
-            (None, None) => Some(default_empty_state(EmptyState::new("No records")).into()),
+            (None, None) => Some(
+                default_empty_state(EmptyState::new(self.default_empty_state_heading())).into(),
+            ),
             (None, Some(heading)) => Some(
                 default_empty_state(if let Some(heading) = heading.value() {
                     EmptyState::new(heading.clone())

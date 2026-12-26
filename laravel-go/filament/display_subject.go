@@ -14,10 +14,12 @@ type displaySubject struct {
 	// record finds the record for attribute checks. It never reaches the browser.
 	record    func(*Context) (any, error)
 	requested map[*entry][]string
-	pending   []string
-	values    map[string]any
-	seen      map[string]bool
-	complete  bool
+	// metadata holds the attributes each lazy-loaded entry's callbacks read.
+	metadata map[*entry][]string
+	pending  []string
+	values   map[string]any
+	seen     map[string]bool
+	complete bool
 }
 
 // GetRecordSubject shares one authorized lookup between the rendered entries.
@@ -54,7 +56,7 @@ func (r *Resource[T]) GetRecordSubject(key any) *Subject {
 
 			return record, nil
 		}
-		subject := &displaySubject{requested: map[*entry][]string{}, pending: []string{}, values: map[string]any{}, seen: map[string]bool{}}
+		subject := &displaySubject{requested: map[*entry][]string{}, metadata: map[*entry][]string{}, pending: []string{}, values: map[string]any{}, seen: map[string]bool{}}
 		subject.record = func(ctx *Context) (any, error) {
 			found, err := find(ctx)
 			if err != nil {
@@ -128,6 +130,14 @@ func (t *tree) requestDisplayAttributes(ctx context.Context, indexes []int, stat
 
 			continue
 		}
+		// Lazy-loading callbacks share the batch, but the value waits for its load.
+		if member, lazy := entry.component.(lazyStateEntry); lazy && settingsOf(entry.component).lazyState.configured() {
+			if _, err := planLazyMetadata(here, entry, member, source); err != nil {
+				return err
+			}
+
+			continue
+		}
 		paths, err := reader.displayAttributes(here)
 		if err != nil {
 			return err
@@ -167,6 +177,12 @@ func (s *displaySubject) read(ctx *Context, entry *entry, reader displayReader) 
 		s.request(paths)
 	}
 	delete(s.requested, entry)
+
+	return s.scoped(ctx, paths)
+}
+
+// scoped returns the values at paths, loading every pending path first.
+func (s *displaySubject) scoped(ctx *Context, paths []string) (map[string]any, error) {
 	if s.pending == nil || len(s.pending) > 0 {
 		values, err := s.load(ctx, s.pending)
 		if err != nil {

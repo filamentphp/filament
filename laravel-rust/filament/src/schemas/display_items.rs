@@ -7,12 +7,12 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use super::{CustomComponent, Node, Responsive, SchemaLayout};
-use crate::Context;
 use crate::forms::relative;
 use crate::infolists::EntryScope;
 use crate::props::{Prop, Props};
 use crate::subject::Instance;
-use crate::tree::{self, Children, Entry, Mode};
+use crate::tree::{self, Children, Entry, Mode, Tree};
+use crate::{Context, Schema};
 
 /// The read-only items of a [`CustomComponent`]. The component's schema resolves
 /// inside each item, with its own subject or collection field scope.
@@ -28,6 +28,8 @@ pub struct DisplayItems {
     /// each item.
     pub columns: Prop<Responsive<usize>>,
     pub(crate) preview: Option<(String, usize)>,
+    /// The name of the entry that displays the items, which scopes their rows.
+    pub(crate) name: Option<String>,
 }
 
 impl DisplayItems {
@@ -40,16 +42,14 @@ impl DisplayItems {
             items: items.into(),
             columns: Prop::fixed(Responsive::default()),
             preview: None,
+            name: None,
         }
     }
 
-    pub(crate) async fn render(
+    async fn items(
         &self,
-        component: &CustomComponent,
-        entry: &Entry,
         context: &Context,
-        mut nodes: Vec<Node>,
-    ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout, Option<String>)> {
+    ) -> laravel::Result<(Vec<DisplayItem>, Option<String>)> {
         // Examples preview only a matching collection. Never call an item source
         // or read a subject to manufacture a display row.
         let (items, items_from) = if let Some(fields) = &context.entry_scope.local_items {
@@ -70,6 +70,17 @@ impl DisplayItems {
         if items.iter().any(|item| !seen.insert(&item.key)) {
             return Err(laravel::Error::msg("display item keys must be unique"));
         }
+        Ok((items, items_from))
+    }
+
+    pub(crate) async fn render(
+        &self,
+        component: &CustomComponent,
+        entry: &Entry,
+        context: &Context,
+        mut nodes: Vec<Node>,
+    ) -> laravel::Result<(Props, Vec<Node>, SchemaLayout, Option<String>)> {
+        let (items, items_from) = self.items(context).await?;
 
         // The owner's settings and `columns` read the collection, as in Laravel PHP.
         let mut collection_context = context.clone();
@@ -92,53 +103,20 @@ impl DisplayItems {
             grid
         };
 
-        let owner = match &entry.key {
-            Some(key) => format!("key:{key}"),
-            None => format!("location:{}", entry.location),
-        };
-        let mut keys = entry.keys.clone();
-        if let Some(key) = component.key.as_ref().filter(|key| !key.is_empty()) {
-            keys.push(key.clone());
-        }
+        let (keys, prefix) = row_keys(component, entry);
+        let length = positional_length(&items);
         nodes.reserve(items.len());
         for (index, item) in items.into_iter().enumerate() {
-            // Object keys can contain dots, slashes and private identifiers. Keep the
-            // selector server-side and scope even unkeyed siblings independently.
-            let mut segment = "display-".to_owned();
-            for byte in Sha256::digest(format!("{}:{owner}{}", owner.len(), item.key)) {
-                write!(segment, "{byte:02x}").expect("writing to a string");
-            }
-            keys.push(segment);
+            let identity = row_identity(&item, length);
             let inside = item.context(context, index);
             let schema = component.schema.resolve(&inside).await?;
             if entry.dynamic {
                 component.validate_item_schema(schema.components.len(), Some(&props.values))?;
             }
-            let tree = tree::resolve(
-                Children::new(&[], &schema, &inside.entry_scope, false),
-                &keys,
-                inside.container_levels(),
-                Mode::Live {
-                    context: &inside,
-                    state: inside.state(),
-                    discover_hidden_schemas: false,
-                    schemas_hidden: false,
-                },
-            )
-            .await?;
-            if context.requires_read_only
-                && tree
-                    .roots
-                    .iter()
-                    .any(|&index| !tree.read_only_subtree(index))
-            {
-                return Err(laravel::Error::msg(
-                    "automatic refresh requires read-only display items",
-                ));
-            }
+            let tree = row_tree(&keys, &prefix, &identity, &inside, &schema, context).await?;
             nodes.push(Node {
                 kind: self.kind.clone(),
-                key: Some(keys.join(".")),
+                key: Some(tree.root_keys.join(".")),
                 schema: tree
                     .render_all(&tree.roots, &inside, inside.state())
                     .await?,
@@ -147,7 +125,6 @@ impl DisplayItems {
                     .with_overrides(component.columns.as_ref(), component.spacing),
                 ..Node::default()
             });
-            keys.pop();
         }
         Ok((
             props,
@@ -155,6 +132,133 @@ impl DisplayItems {
             SchemaLayout::default().with_overrides(Some(&grid), crate::schemas::Spacing::default()),
             items_from,
         ))
+    }
+
+    /// Resolves only the rows among `rows`, by the identity in their keys, for a request that
+    /// loads components inside them. Rows whose items changed identity are left out.
+    pub(crate) async fn rows(
+        &self,
+        component: &CustomComponent,
+        entry: &Entry,
+        context: &Context,
+        rows: &HashSet<&str>,
+    ) -> laravel::Result<Vec<(String, Context, Tree)>> {
+        let (items, _) = self.items(context).await?;
+        let (keys, prefix) = row_keys(component, entry);
+        let length = positional_length(&items);
+        let mut resolved = Vec::new();
+        for (index, item) in items.into_iter().enumerate() {
+            let identity = row_identity(&item, length);
+            if !rows.contains(identity.as_str()) {
+                continue;
+            }
+            let inside = item.context(context, index);
+            let schema = component.schema.resolve(&inside).await?;
+            if entry.dynamic {
+                component.validate_item_schema(schema.components.len(), None)?;
+            }
+            let tree = row_tree(&keys, &prefix, &identity, &inside, &schema, context).await?;
+            resolved.push((identity, inside, tree));
+        }
+        Ok(resolved)
+    }
+}
+
+/// Only use the list length as a fallback when the item has no ID, so appending a row
+/// doesn't invalidate the other records' pending reads.
+fn row_identity(item: &DisplayItem, length: Option<usize>) -> String {
+    let id = match &item.source {
+        Source::Subject(subject) => subject
+            .downcast_ref::<Value>()
+            .and_then(|value| value.get("id")),
+        Source::State(_) => None,
+    };
+    let source = match (id, length) {
+        (Some(id @ (Value::String(_) | Value::Number(_) | Value::Bool(_))), _) => {
+            format!("{}\0{id}", item.key)
+        }
+        (_, Some(length)) => format!("{}\0\0{length}", item.key),
+        _ => format!("{}\0", item.key),
+    };
+    let mut identity = String::with_capacity(48);
+    hex(&mut identity, &Sha256::digest(source)[..24]);
+    identity
+}
+
+/// The number of items when their keys are their positions.
+fn positional_length(items: &[DisplayItem]) -> Option<usize> {
+    items
+        .iter()
+        .enumerate()
+        .all(|(index, item)| item.key == index.to_string())
+        .then_some(items.len())
+}
+
+async fn row_tree(
+    keys: &[String],
+    prefix: &str,
+    identity: &str,
+    inside: &Context,
+    schema: &Schema,
+    context: &Context,
+) -> laravel::Result<Tree> {
+    let mut keys = keys.to_vec();
+    keys.push(format!("{prefix}{identity}"));
+    let tree = tree::resolve(
+        Children::new(&[], schema, &inside.entry_scope, false),
+        &keys,
+        inside.container_levels(),
+        Mode::Live {
+            context: inside,
+            state: inside.state(),
+            discover_hidden_schemas: false,
+            schemas_hidden: false,
+        },
+    )
+    .await?;
+    if context.requires_read_only
+        && tree
+            .roots
+            .iter()
+            .any(|&index| !tree.read_only_subtree(index))
+    {
+        return Err(laravel::Error::msg(
+            "automatic refresh requires read-only display items",
+        ));
+    }
+    Ok(tree)
+}
+
+/// The key levels around the rows and the start of each row's own level, which its item's
+/// identity completes. Object keys can contain dots, slashes and private identifiers, so the
+/// selector stays server-side, and even unkeyed siblings are scoped independently.
+pub(crate) fn row_keys(component: &CustomComponent, entry: &Entry) -> (Vec<String>, String) {
+    // A schema callback can put another collection at the same location.
+    let owner = match &entry.key {
+        Some(key) => format!("key:{key}"),
+        None => format!(
+            "location:{}:{}:{}",
+            entry.location,
+            component.kind,
+            component
+                .display_items
+                .as_ref()
+                .and_then(|items| items.name.as_deref())
+                .unwrap_or_default()
+        ),
+    };
+    let mut keys = entry.keys.clone();
+    if let Some(key) = component.key.as_ref().filter(|key| !key.is_empty()) {
+        keys.push(key.clone());
+    }
+    let mut prefix = "display-".to_owned();
+    hex(&mut prefix, &Sha256::digest(owner)[..8]);
+    (keys, prefix)
+}
+
+fn hex(text: &mut String, bytes: &[u8]) {
+    for byte in bytes {
+        write!(text, "{byte:02x}").expect("writing to a string");
     }
 }
 

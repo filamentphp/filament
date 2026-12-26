@@ -46,8 +46,8 @@ class Select extends Field implements Association
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
-    /** @var bool | Expression<bool> | Closure */
-    protected bool | Expression | Closure $isMultiple = false;
+    /** @var bool | Expression<bool> | Closure | null */
+    protected bool | Expression | Closure | null $isMultiple = null;
 
     /** @var bool | Expression<bool> | Closure | null */
     protected bool | Expression | Closure | null $isSearchable = null;
@@ -148,7 +148,7 @@ class Select extends Field implements Association
 
     public function hasLocalItemDefault(): bool
     {
-        if (! is_bool($this->isMultiple) || $this->fillUsing !== null) {
+        if (! is_bool($this->getFixedMultiple()) || $this->fillUsing !== null) {
             return false;
         }
 
@@ -159,9 +159,9 @@ class Select extends Field implements Association
     public static function fromAttribute(HasAttribute $case): static
     {
         $field = parent::fromAttribute($case);
-        $options = $case->getAttribute()->getOptions();
+        $attribute = $case->getAttribute();
 
-        return $options === null ? $field : $field->options($options);
+        return $field->options($attribute->getOptions() ?? static fn (Context $context) => $attribute->getOptions($context->getSubjectType()));
     }
 
     /** @param array<array-key, string | Htmlable | UnitEnum | array<array-key, string | Htmlable | UnitEnum | SelectOption> | SelectOption> | Arrayable<*, *> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
@@ -198,7 +198,27 @@ class Select extends Field implements Association
 
     public function isMultiple(Context $context): bool
     {
-        return $this->evaluateBoolean($this->isMultiple, $context);
+        return $this->evaluateBoolean($this->getMultipleSetting($context), $context);
+    }
+
+    /**
+     * Without `multiple()`, a relationship select follows its relationship's kind.
+     *
+     * @return bool | Expression<bool> | Closure
+     */
+    protected function getMultipleSetting(Context $context): bool | Expression | Closure
+    {
+        return $this->isMultiple ?? ($this->hasRelationship() && $this->isRelationshipMultiple($context));
+    }
+
+    /** Returns `null` when a callback, an expression or the relationship decides. */
+    protected function getFixedMultiple(): ?bool
+    {
+        if ($this->isMultiple === null) {
+            return $this->hasRelationship() ? null : false;
+        }
+
+        return is_bool($this->isMultiple) ? $this->isMultiple : null;
     }
 
     protected function getInspectedSettings(Context $context): array
@@ -592,13 +612,13 @@ class Select extends Field implements Association
     /** A fixed multiple select with a fixed minimum number of items rejects a missing value. */
     protected function requiresValue(): bool
     {
-        return (static::fixedSetting($this->isMultiple) === true) && is_int($this->minItems) && ($this->minItems > 0);
+        return ($this->getFixedMultiple() === true) && is_int($this->minItems) && ($this->minItems > 0);
     }
 
     /** Lists fixed options unless the server searches or labels them. A required multiple select needs at least one. */
     public function getJsonSchema(bool $isRequired): array
     {
-        $isMultiple = static::fixedSetting($this->isMultiple);
+        $isMultiple = $this->getFixedMultiple();
 
         if (! is_bool($isMultiple)) {
             return [];
@@ -726,7 +746,7 @@ class Select extends Field implements Association
             'native' => $this->isNative($context),
             'loadingPlaceholder' => $this->getLoadingPlaceholder($context),
             ...($this->hasCreateOptionActionFormSchema() || $this->hasEditOptionActionFormSchema() ? ['managesOptions' => true] : []),
-            'multiple' => $this->evaluateBoolean($this->isMultiple, $context, 'multiple'),
+            'multiple' => $this->evaluateBoolean($this->getMultipleSetting($context), $context, 'multiple'),
             'searchable' => $this->isSearchable($context),
             'searchesServer' => $this->searchesServer(),
             ...($this->searchesPages ? ['searchesPages' => true] : []),

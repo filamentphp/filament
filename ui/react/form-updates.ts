@@ -154,10 +154,30 @@ function resetSubmission(
     ): SchemaComponent {
         if (node.hidden) return node
         // Check the loaded fields against the reset values without replacing the placeholder.
-        if (node.key && node.lazyLoaded?.target === 'schema') {
+        if (
+            node.key &&
+            (node.lazyLoaded?.target === 'schema' || node.lazyLoaded?.fields)
+        ) {
             const fields = new Set(node.lazyLoaded.fields)
-            loaded.get(node.key)?.forEach((child) => restore(child, fields))
-            return node
+            // The placeholder's own children, such as an entry's slots, aren't deferred.
+            const own = node.schema ?? []
+            const eager = (child: SchemaComponent) =>
+                own.some((candidate) =>
+                    child.key
+                        ? candidate.key === child.key
+                        : candidate.type === 'slot' &&
+                          child.type === 'slot' &&
+                          candidate.props.slot === child.props.slot,
+                )
+            loaded.get(node.key)?.forEach((child) => {
+                if (!eager(child)) restore(child, fields)
+            })
+            return own.length
+                ? {
+                      ...node,
+                      schema: own.map((child) => restore(child, allowed)),
+                  }
+                : node
         }
         let children = node.schema
         if ('name' in node.props && typeof node.props.name === 'string') {
@@ -233,7 +253,8 @@ function isSubmitResponse(response: MethodResponse | null) {
 export function blocksResubmission(response: MethodResponse) {
     return (
         response.outcome === 'accepted' ||
-        response.outcome === 'partialSuccess' || response.outcome === 'unknown'
+        response.outcome === 'partialSuccess' ||
+        response.outcome === 'unknown'
     )
 }
 
@@ -1625,10 +1646,9 @@ export function replacedItems(
     function visit(nodes: SchemaComponent[], fallback = false) {
         for (const component of nodes) {
             if (component.hidden) continue
-            if (!fallback && component.lazyLoaded?.target === 'schema') {
-                for (const name of component.lazyLoaded.fields ?? [])
+            if (!fallback)
+                for (const name of component.lazyLoaded?.fields ?? [])
                     deferred.add(name)
-            }
             if (component.schema) visit(component.schema, fallback)
             if (
                 !('name' in component.props) ||

@@ -59,10 +59,10 @@ class Radio extends Field
     public static function fromAttribute(HasAttribute $case): static
     {
         $field = parent::fromAttribute($case);
-        $options = $case->getAttribute()->getOptions();
+        $attribute = $case->getAttribute();
 
         // An attribute's options may hold groups, which a radio rejects when it renders them.
-        return $options === null ? $field : $field->setOptions($options);
+        return $field->setOptions($attribute->getOptions() ?? static fn (Context $context) => $attribute->getOptions($context->getSubjectType()));
     }
 
     /** @param array<array-key, string | Htmlable | SelectOption | UnitEnum> | Arrayable<*, covariant string | Htmlable | SelectOption | UnitEnum> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */

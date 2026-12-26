@@ -76,6 +76,7 @@ use Filament\Schemas\TimelinePage;
 use Filament\SimplePage;
 use Filament\Size;
 use Filament\SlideOverPosition;
+use Filament\Support\State\LazyLoadedStateGroup;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -372,6 +373,7 @@ class ConformanceFixture
     {
         config(['database.default' => 'testing', 'database.connections.testing' => ['driver' => 'sqlite', 'database' => ':memory:']]);
         FilamentRealtime::observe(ConformanceEloquentPost::class)->scopeUsing(static fn (): string => 'reader');
+        $metrics = LazyLoadedStateGroup::make('metrics')->state(static fn (): array => ['rank' => null, 'flag' => false, 'score' => 0]);
         $models = static fn (): TextInput => TextInput::make('model')->datalist(static fn (Context $context): array => match ($context->getString('manufacturer')) {
             'Ford' => ['Fiesta', 'Focus'],
             'Toyota' => ['Corolla', 'Yaris'],
@@ -516,6 +518,17 @@ class ConformanceFixture
                         ->submitUsing(static fn (string $state): string => strtolower($state)),
                 ]),
             ])->fillUsing(static fn (): array => ['rows' => [['code' => '  row  ']]])]),
+            Page::make('lazy-entries')->registerNavigation(false)->content([
+                TextEntry::make('health')->lazyLoadedState(group: $metrics, key: 'score')->badge(),
+                TextEntry::make('flag')->lazyLoadedState(group: $metrics),
+                TextEntry::make('rank')->lazyLoadedState(group: $metrics)->placeholder('Unranked'),
+                TextEntry::make('summary')->state('Ready')->lazyLoadedState()->lazyLoadedState(false),
+                Form::make('editor')->schema([
+                    TextInput::make('period')->default('month'),
+                    TextEntry::make('report')->state(static fn (Context $context): string => $context->getString('period'))
+                        ->lazyLoadedState(static fn (Context $context): bool => $context->getString('period') !== 'none'),
+                ]),
+            ]),
             Page::make('lazy-loading')->content([
                 Text::make('Revenue')->key('total')->lazyLoaded()->poll('10s'),
                 Text::make('Static')->key('static')->lazyLoaded()->lazyLoaded(false),
@@ -591,7 +604,12 @@ class ConformanceFixture
             ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')
-                    ->columns([TextColumn::make('name'), ConformanceStatusColumn::make('status')])
+                    ->columns([
+                        TextColumn::make('name')->label('Project'),
+                        ConformanceStatusColumn::make('status')->label(''),
+                        TextColumn::make('owner.name')->state('Ada'),
+                        TextColumn::make('tasks_count')->state(2),
+                    ])
                     ->records(static fn (): array => ['p7' => ['name' => 'Oak', 'status' => 'open']])
                     ->recordUrl(static fn (Record $record): string => '/projects/' . $record->key),
             ]),

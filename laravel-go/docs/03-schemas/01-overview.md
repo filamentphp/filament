@@ -80,6 +80,7 @@ forms.NewForm("settings").
 
 - A form's key is the one you pass to `forms.NewForm()`, unless you replace it with `Key()`.
 - A field's key is its name, unless you set another with `Key()`.
+- An entry uses its name when it needs a key, such as for slots, polling or [lazy loading](../infolists/overview#loading-entry-state-lazily).
 - Components without a key, such as most sections, add nothing to the keys inside them.
 - The page is the root, with no key.
 
@@ -147,7 +148,9 @@ schemas.NewText(func(ctx *filament.Context) (string, error) {
 	Poll(10 * time.Second)
 ```
 
-Each load runs the page's middleware. Authorize the data you read in the callback. The component and its descendants must be read-only, as for [polling](polling). For repeated display items, lazy load the collection as a whole.
+Each load runs the page's middleware. Authorize the data you read in the callback. The component and its descendants must be read-only, as for [polling](polling).
+
+For repeated display items, use `LazyLoaded()` on the collection itself or [load an entry's state lazily](../infolists/overview#loading-entry-state-lazily) inside each item.
 
 Use `LazyLoadingPlaceholder()` on the component to customize its loading indicator. It accepts the same decorative HTML as a child schema's `LoadingPlaceholder()`. Use `WithoutLazyLoadingPlaceholder()` to restore the default indicator.
 
@@ -181,7 +184,7 @@ The form's values, callbacks and validation errors all use state paths, so with 
 
 The section also nests [read-only entries](../infolists/overview#sharing-a-subject-and-nesting-entries), so a `city` entry reads `address.city` from an inherited subject, even outside a form. If you bind a new subject on the section or its schema, the entry reads `city` from that subject instead.
 
-Keys and state paths are independent of each other, and take fixed values, not callbacks or expressions.
+Explicit keys and state paths are independent and take fixed values. A section's state path contributes to its [inferred key](sections#setting-a-sections-key).
 
 ### Sharing a state path between fields
 

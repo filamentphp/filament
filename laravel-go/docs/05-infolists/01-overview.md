@@ -22,7 +22,7 @@ filament.NewSchema(
 	}))
 ```
 
-The entry displays “Ada” under “Display name”. The name isn't a component key, so use `Key()` to [address the entry](../schemas/overview#setting-component-keys).
+The entry displays “Ada” under “Display name”. When an entry needs a [component key](../schemas/overview#setting-component-keys), for example for slots, polling or lazy loading, it uses its name. Use `Key()` to distinguish it from another component with the same key.
 
 Dots descend into `map[string]any` and `[]any`, not struct fields, so read a struct with a [`State()` callback](#reading-a-subject-and-related-data). A segment such as `01` selects a map key, not a list item. `infolists.NewTextEntry()` panics on names with blank segments, or that generate a blank label, such as `___`.
 
@@ -68,7 +68,7 @@ filament.NewSchema(
 	InlineLabel(true)
 ```
 
-The paths combine, so the inner name reads `account.contacts.0.name`, “Ada”. Callbacks still receive the whole subject, and a state path doesn't change component keys.
+The paths combine, so the inner name reads `account.contacts.0.name`, “Ada”. Callbacks still receive the whole subject.
 
 A new subject starts lookups at its root. A schema with its own subject reads from it, even inside a [form preview](#showing-entries-alongside-fields), unless you also call `FromState(true)` on that schema.
 
@@ -231,6 +231,135 @@ infolists.NewTextEntry("funded").
 By default, a `State()` callback receives all readable attributes. Use `WithoutRequires()` to restore that default.
 
 <DynamicSetting language="go" methods="Requires()" expressions="none" />
+
+## Loading entry state lazily
+
+Use `LazyLoadedState(true)` to show the label immediately and load an expensive value when it scrolls into view:
+
+```go
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"go.laravel.com/httpclient"
+)
+
+infolists.NewTextEntry("score").
+	Requires("id").
+	State(func(ctx *filament.Context) (any, error) {
+		project, err := ctx.Subject[map[string]any]()
+		if err != nil || project == nil {
+			return nil, err
+		}
+
+		report, err := httpclient.QueryParam("project", fmt.Sprint((*project)["id"])).
+			GetJSON[map[string]any](ctx, "https://reports.example.com/score")
+
+		return report["score"], err
+	}).
+	LazyLoadedState(true).
+	Suffix("%")
+```
+
+Pass a callback to `LazyLoadedState()` to defer the value only when it returns `true`. Use `LazyLoadedState(false)` to load the value immediately and clear its group and result key.
+
+<DynamicSetting language="go" methods="LazyLoadedState()" expressions="none" />
+
+Each entry loads independently unless you group it. Users can retry a temporary failure without losing form edits, so loaders must only read data the user can access and never write to the form or database.
+
+Use the subject instead of the deferred value for visibility, labels, actions, conditions, group names and keys. Outside the deferred render, `ResolveState()` returns `nil`.
+
+For [resource records](#reading-a-resource-record), declare the attributes your condition, label, group name or result key needs with `Requires()`. Filament reads those attributes before loading the value.
+
+### Grouping lazy-loaded entry state
+
+To fetch several values in one request, pass the same `filament.LazyLoadedStateGroup` to each entry with `LazyLoadedStateGroup()`. When the first entry comes into view, the group loads its mounted entries in the same page, form or dialog:
+
+```go
+import (
+	"fmt"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"go.laravel.com/httpclient"
+)
+
+var metrics = filament.NewLazyLoadedStateGroup("metrics").
+	State(func(ctx *filament.Context, records map[string]*filament.Context) (map[string]any, error) {
+		project, err := ctx.Subject[map[string]any]()
+		if err != nil || project == nil {
+			return nil, err
+		}
+
+		return httpclient.QueryParam("project", fmt.Sprint((*project)["id"])).
+			GetJSON[map[string]any](ctx, "https://reports.example.com/metrics")
+	})
+
+var score = infolists.NewTextEntry("score").
+	Requires("id").
+	LazyLoadedStateGroup(metrics).
+	Suffix("%")
+
+var rank = infolists.NewTextEntry("rank").
+	Requires("id").
+	LazyLoadedStateGroup(metrics).
+	Placeholder("Unranked")
+```
+
+Return raw values keyed by entry name, such as `map[string]any{"score": 92, "rank": nil}`. Filament skips individual `State()` callbacks and applies each entry's defaults and formatting. Missing or duplicate keys fail the load. `0`, `false` and `nil` are valid results.
+
+Filament checks access to each entry before calling the loader. It rejects the whole request if any entry is missing or no longer accessible, or if the group exceeds 500 entries.
+
+The callback receives the first entry's `ctx`, and `records` holds each entry's `ctx` by the group's result keys. For [resource records](#reading-a-resource-record), use `Requires()` on each entry to select the attributes it needs.
+
+Grouping enables lazy loading. You can set a condition with `LazyLoadedState()` before or after setting the group. `WithoutLazyLoadedStateGroup()` removes the group and keeps any condition you set.
+
+### Grouping entries across records
+
+Inside a [repeatable entry](repeatable-entry), use `LazyLoadedStateKey()` to give each project a unique result key. This key identifies a value in the response, independently of the entry's component key:
+
+```go
+import (
+	"fmt"
+	"net/url"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"go.laravel.com/httpclient"
+)
+
+func projectID(ctx *filament.Context) (string, error) {
+	project, err := ctx.Subject[map[string]any]()
+	if err != nil || project == nil {
+		return "", err
+	}
+
+	return fmt.Sprint((*project)["id"]), nil
+}
+
+var scores = filament.NewLazyLoadedStateGroup("scores").
+	State(func(ctx *filament.Context, records map[string]*filament.Context) (map[string]any, error) {
+		ids := url.Values{}
+		for id := range records {
+			ids.Add("projects[]", id)
+		}
+
+		return httpclient.Query(ids).GetJSON[map[string]any](ctx, "https://reports.example.com/scores")
+	})
+
+var projects = infolists.NewRepeatableEntry("projects").
+	Schema([]filament.Component{
+		infolists.NewTextEntry("name"),
+		infolists.NewTextEntry("score").
+			LazyLoadedStateGroup(scores).
+			LazyLoadedStateKey(projectID),
+	})
+```
+
+Return one score per project ID. The group name and result key can each be a string or a callback evaluated for the entry. Use `WithoutLazyLoadedStateKey()` to key the value by the entry's name again.
+
+If rows without an `id` key or `ID` field can change on the server between requests, key the map by record or use a group with a unique result key for each record.
 
 ## Reusing a value in callbacks
 

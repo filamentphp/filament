@@ -153,6 +153,56 @@ fn native_identifier_and_timestamp_columns_retain_their_types() {
 
 #[cfg(feature = "database")]
 #[laravel::test]
+async fn only_bound_timestamp_columns_get_a_default_date_format() {
+    use filament::resources::Record;
+
+    let table = |name: &'static str, column: TextColumn| {
+        Table::new()
+            .key(name)
+            .columns([column])
+            .records(|_, _| async {
+                let paid: Timestamp = "2026-04-03T12:09:51Z".parse().unwrap();
+                Ok(vec![
+                    Record::new("paid".to_owned(), [("paid_at", json!(paid))]),
+                    Record::new("open".to_owned(), [("paid_at", Value::Null)]),
+                ])
+            })
+    };
+    let tables = [
+        table("typed", TextColumn::new(Order::paid_at)),
+        table("named", TextColumn::new("paid_at")),
+        table(
+            "formatted",
+            TextColumn::new(Order::paid_at).format_state_using(|_, state| async move { Ok(state) }),
+        ),
+        table("replaced", TextColumn::new(Order::paid_at).state("Due")),
+    ];
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content(tables)])]);
+    app.get(PAGE)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "page.schema.0.props.records.0.cells.0.props.state",
+            "2026-04-03 12:09:51",
+        )
+        .equals(
+            "page.schema.1.props.records.0.cells.0.props.state",
+            "2026-04-03T12:09:51Z",
+        )
+        .equals(
+            "page.schema.2.props.records.0.cells.0.props.state",
+            "2026-04-03T12:09:51Z",
+        )
+        .equals("page.schema.3.props.records.0.cells.0.props.state", "Due")
+        .equals(
+            "page.schema.0.props.records.1.cells.0.props.state",
+            Value::Null,
+        );
+}
+
+#[cfg(feature = "database")]
+#[laravel::test]
 async fn a_renamed_column_keeps_its_persistence_binding_under_the_rust_field_name() {
     assert_eq!(Order::total.name(), "total_cents");
     let app = common::form_app(
@@ -669,6 +719,8 @@ async fn an_update_denied_repeater_accepts_its_unchanged_item_keys() {
 /// API built from an attribute apply its view and update decisions.
 #[cfg(feature = "database")]
 mod access {
+    use std::collections::BTreeMap;
+
     use filament::expression::state;
     use filament::forms::{Form, TextInput};
     use filament::infolists::TextEntry;
@@ -677,6 +729,7 @@ mod access {
     use filament::resources::filters::{QueryBuilder, TextFilter};
     use filament::resources::{Api, Attribute as ResourceAttribute, RecordList, Resource};
     use filament::schemas::{Component, Section};
+    use filament::support::state::LazyLoadedStateGroup;
     use filament::tables::TextColumn;
     use filament::{Attribute, Attributes, Context, Page, Panel, Schema, Subject};
     use laravel::auth::{self, Access};
@@ -1226,6 +1279,100 @@ mod access {
                 );
             }
         }
+        Ok(())
+    }
+
+    #[laravel::test]
+    async fn a_record_groups_lazy_entries_through_the_attributes_they_require()
+    -> laravel::Result<()> {
+        let orders = Resource::<AccessOrder, Staff>::new(AccessOrder::query)
+            .slug("orders")
+            .attributes(AccessOrderAttribute::VARIANTS);
+        let group = LazyLoadedStateGroup::new("order").state(
+            |_, records: BTreeMap<String, Context>| async move {
+                let mut values = serde_json::Map::new();
+                for (key, record) in records {
+                    let order = record.subject::<Value>()?.unwrap_or_default();
+                    let mut names: Vec<&String> = order
+                        .as_object()
+                        .map(|order| order.keys().collect())
+                        .unwrap_or_default();
+                    names.sort();
+                    values.insert(
+                        key,
+                        json!(
+                            names
+                                .iter()
+                                .map(|name| name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(",")
+                        ),
+                    );
+                }
+                Ok(values)
+            },
+        );
+        let status = |context: Context| async move {
+            let order = context.subject::<Value>()?.unwrap_or_default();
+            Ok::<_, laravel::Error>(order["status"].as_str().unwrap_or("unknown").to_owned())
+        };
+        let page = Page::new("orders").content([Section::new("Order").schema(
+            Schema::new((
+                TextEntry::new("total")
+                    .requires([AccessOrder::status])
+                    .label(move |context: Context| async move {
+                        Ok(format!("Total ({})", status(context).await?))
+                    })
+                    .tooltip(move |context: Context| async move {
+                        Ok(format!("Order {}", status(context).await?))
+                    })
+                    .lazy_loaded_state_group(group.clone()),
+                TextEntry::new("note").lazy_loaded_state_group(group),
+            ))
+            .subject(orders.get_record_subject(1)),
+        )]);
+        let app = common::configure([Panel::new("admin").pages([page]).resources([orders])])
+            .with_migrations(access_orders())
+            .create();
+        let seeded = json!([{"id": 1, "status": "paid", "total": 100, "note": "Rush"}]);
+        app.scope(|| seed(&seeded)).await?;
+        let staff = Staff {
+            id: 1,
+            role: "finance".to_owned(),
+            password: None,
+            remember_token: None,
+        };
+
+        let page = app
+            .get("/admin/orders")
+            .header("X-Inertia", "true")
+            .acting_as(&staff)
+            .await
+            .assert_ok()
+            .json();
+        let schema = &page["props"]["page"]["schema"][0]["schema"];
+        assert_eq!(schema[0]["lazyLoaded"]["entry"]["label"], "Total (paid)");
+        assert_eq!(schema[1]["lazyLoaded"]["entry"]["label"], "Note");
+        let loaded = app
+            .post("/admin/orders")
+            .acting_as(&staff)
+            .json(json!({
+                "component": "total", "form": "", "method": "filament:load",
+                "arguments": {
+                    "components": ["total", "note"],
+                    "group": schema[0]["lazyLoaded"]["group"],
+                },
+            }))
+            .await
+            .assert_ok()
+            .json();
+        let total = &loaded["result"][0]["props"];
+        assert_eq!(total["state"], "status", "{total}");
+        assert_eq!(total["tooltip"], "Order paid", "{total}");
+        let note = loaded["result"][1]["props"]["state"]
+            .as_str()
+            .unwrap_or_default();
+        assert!(note.contains("note") && note.contains("total"), "{note}");
         Ok(())
     }
 }

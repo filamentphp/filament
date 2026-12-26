@@ -407,7 +407,19 @@ func init() {
 		options := attribute.(*Attribute).options
 		switch {
 		case options == nil:
-			return nil
+			// Infer the options from the field type of each request's subject.
+			return func(ctx *Context) ([]SelectOption, error) {
+				subject := ctx.SubjectType()
+				if subject == nil {
+					return []SelectOption{}, nil
+				}
+				inferred, err := attribute.(*Attribute).GetOptions(ctx, reflect.New(subject).Interface())
+				if inferred == nil {
+					inferred = []SelectOption{}
+				}
+
+				return inferred, err
+			}
 		case options.using != nil:
 			return options.using
 		case options.expr != nil:

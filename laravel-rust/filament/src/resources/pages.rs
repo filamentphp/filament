@@ -256,6 +256,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
         self
     }
 
+    pub(super) fn plural_label(&self) -> String {
+        self.pages
+            .plural
+            .clone()
+            .unwrap_or_else(|| self.pages.label.plural())
+    }
+
     pub(super) fn register_pages(&self) -> Vec<Arc<Page>> {
         if self.pages.routes.is_empty() {
             return Vec::new();
@@ -265,11 +272,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
             "invalid resource page slug [{}]",
             self.slug
         );
-        let mut label = self
-            .pages
-            .plural
-            .clone()
-            .unwrap_or_else(|| self.pages.label.plural());
+        let mut label = self.plural_label();
         if self.pages.title_case {
             label = label
                 .split(' ')

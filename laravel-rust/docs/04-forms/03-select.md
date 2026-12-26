@@ -281,6 +281,8 @@ Select::new("technologies")
 
 The form submits a list of the chosen options' values, or an empty list when nothing is chosen.
 
+A multi-select is searchable by default. Use `searchable(false)` to show the options without a search input. Selects with [remote options](#returning-custom-search-results) or [paginated options](#paginating-options) search only when you call `searchable(true)`.
+
 ## Using typed values
 
 The browser holds each option's value as text. After validation, the form submits the chosen option's own value, such as a number, an enum's variant or a bool. Validation rules, and callbacks and expressions that read the field before submission, see the text, such as `"2"`.
@@ -465,14 +467,13 @@ With [model persistence](persistence), pass the typed foreign key to `Select::ne
 
 If the current record is outside the options query or access is denied, the field appears empty and cannot clear or replace that link. Use `submitted(false)` to leave a relationship unchanged.
 
-Use `multiple(true)` for a `BelongsToMany` relationship:
+A `BelongsToMany` relationship makes the select multiple:
 
 ```rust
 use crate::models::{Post, Tag};
 use filament::forms::Select;
 
 Select::new("tags")
-    .multiple(true)
     .relationship(Post::tags, Tag::name)
     .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
 ```
@@ -571,7 +572,6 @@ use filament::forms::Select;
 use serde_json::json;
 
 Select::new("tags")
-    .multiple(true)
     .relationship(Post::tags, Tag::name)
     .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
     .pivot_data(json!({ "role": "editor" }))
@@ -592,7 +592,6 @@ use filament::actions::Action;
 use filament::forms::{Select, TextInput};
 
 Select::new("tags")
-    .multiple(true)
     .relationship(Post::tags, Tag::name)
     .authorize_option_using(|_, record: Tag| async move { Ok(record.active) })
     .create_option_form([TextInput::new(Tag::name)

@@ -185,7 +185,7 @@ func TestLazyLoadingRejectsUnsupportedTargetsBeforeEvaluatingCallbacks(t *testin
 	}
 	for _, component := range []filament.Component{
 		schemas.NewText("No key").LazyLoaded(condition),
-		schemas.NewSection("No key").Schema(body),
+		schemas.NewSection("").Schema(body),
 		schemas.NewSection("Editable").Key("editor").LazyLoaded(condition).Schema([]filament.Component{forms.NewTextInput("name")}),
 		forms.NewForm("editor").Schema(body),
 		infolists.NewRepeatableEntry("projects").Schema(body),

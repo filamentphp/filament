@@ -8,6 +8,7 @@ use Filament\Actions\ActionTrigger;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Item;
+use Filament\Infolists\Components\Entry;
 use Filament\Schemas\Columns;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Text;
@@ -349,6 +350,10 @@ class Schema
             $lazy = $component->hasLazyLoadingConfiguration();
             $pollingReadOnly = $requiresPollingReadOnly || $polls || $lazy;
 
+            if ($direct && $component instanceof Entry && $component->hasLazyLoadedStateConfiguration()) {
+                throw new LogicException('Lazy loading requires an ordinary form.');
+            }
+
             if (($pollingReadOnly && ! $component->allowsAutomaticRefresh()) || (($polls || $lazy) && (! filled($component->getKey()) || $direct))) {
                 throw new LogicException('Polling and lazy loading require a keyed, read-only component in an ordinary page or form.');
             }
@@ -392,7 +397,7 @@ class Schema
             if ($component instanceof HasDisplayItems) {
                 // Each item gets its own key namespace, even when its owner has no key.
                 $itemKeys = [];
-                static::validateComponents($component->getSchema()->getRootComponents(), '', $itemKeys, $targets, displayOnly: true, allowsUpdates: false, requiresPollingReadOnly: $pollingReadOnly);
+                static::validateComponents($component->getSchema()->getRootComponents(), '', $itemKeys, $targets, displayOnly: true, direct: $direct, allowsUpdates: false, requiresPollingReadOnly: $pollingReadOnly);
             } elseif ($component instanceof Field && ($schema = $component->getItemSchema()) !== null) {
                 static::validateComponents($schema->getComponents(), $key . '.*', $keys, $targets, $form, allowsUpdates: false);
             } else {

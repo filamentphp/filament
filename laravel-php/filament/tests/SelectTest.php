@@ -394,6 +394,27 @@ it('browses pages without enabling search or loading options on render', functio
     expect($pages)->toBe([2]);
 });
 
+it('makes a multiple select with local options searchable until `searchable(false)`', function (): void {
+    $options = ['a' => 'A', 'b' => 'B'];
+    $page = static fn (int $page): SelectOptionPage => SelectOptionPage::make($options, hasMore: false);
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->schema([
+            TextInput::make('mode'),
+            Select::make('tags')->multiple()->options($options),
+            Select::make('browsed')->multiple()->searchable(false)->options($options),
+            Select::make('following')->multiple(Expression::state('mode')->is('many'))->options($options),
+            Select::make('paged')->multiple()->options($page)->getOptionLabelsUsing(static fn (): array => []),
+            Select::make('remote')->multiple()->options(static fn (?string $search): array => $options)->getOptionLabelsUsing(static fn (): array => []),
+        ]),
+    ])])->register();
+
+    $fields = $this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema');
+    expect(array_map(static fn (array $field): bool => $field['props']['searchable'], array_slice($fields, 1)))->toBe([true, false, false, false, false])
+        ->and($fields[3]['expressions']['searchable'])->toBe($fields[3]['expressions']['multiple']);
+    $this->postJson('/admin/settings', ['component' => 'form.paged', 'method' => 'optionsPage', 'arguments' => ['search' => 'a', 'page' => 1]])
+        ->assertUnprocessable()->assertJsonValidationErrors('arguments.search');
+});
+
 it('isolates paginated search writes from option disabling and injects the scoped page size', function (): void {
     Panel::make('admin')->pages([Page::make('settings')->content([
         Form::make('form')->schema([

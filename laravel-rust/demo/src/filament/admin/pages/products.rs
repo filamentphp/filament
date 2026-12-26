@@ -55,13 +55,12 @@ async fn correct_product(
 pub fn resource_and_page() -> (Arc<Resource<Product, User>>, Page) {
     let correct = Action::new("correct")
         .schema([
-            TextInput::new("price")
+            TextInput::from_attribute(ProductAttribute::Price)
                 .required(true)
                 .numeric()
                 .min_value(0.01)
                 .prefix("£"),
-            TextInput::new("stock")
-                .label("In stock")
+            TextInput::from_attribute(ProductAttribute::Stock)
                 .required(true)
                 .integer()
                 .min_value(0),

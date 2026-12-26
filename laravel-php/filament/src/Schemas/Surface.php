@@ -406,7 +406,7 @@ abstract class Surface
         abort_if($applying, 403);
 
         if ($request['method'] === 'filament:load') {
-            return ['result' => $tree->load($request['component'], $mounted, $mounted->state)];
+            return ['result' => $tree->load($request['component'], $mounted, $mounted->state, $request['arguments'])];
         }
 
         if ($request['method'] === 'filament:refresh') {

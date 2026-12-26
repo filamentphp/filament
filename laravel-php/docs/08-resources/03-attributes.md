@@ -90,7 +90,7 @@ TextEntry::fromAttribute(OrderAttribute::Total);
 SelectFilter::fromAttribute(OrderAttribute::Status);
 ```
 
-Fields get the attribute's label and rules, and selects and radios get the options you set with `options()`. Callbacks run for each request, as they do when you pass them to the component yourself.
+Fields get the attribute's label and rules. Selects and radios use the attribute's options or infer enum choices from the bound subject's type. Callbacks run for each request, as they do when you pass them to the component yourself.
 
 Columns and entries get the attribute's label, and columns are sortable when the attribute is `sortable()`. A sorting callback isn't copied, so call `sortable()` on the column instead.
 

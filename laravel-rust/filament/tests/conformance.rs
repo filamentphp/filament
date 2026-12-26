@@ -254,6 +254,7 @@ fn fixture() -> Panel {
         entries::text(),
         entries::repeatable(),
         entries::key_value(),
+        entries::lazy(),
         key_value(),
         form_settings(),
         subjects::page(),
@@ -5630,12 +5631,12 @@ impl ConformancePlugin {
 
 impl Plugin for ConformancePlugin {
     fn register(&self, panel: Panel) -> Panel {
-        panel.pages([Page::new("revenue").content([Text::new(
-            |context: Context| async move {
+        panel.pages([
+            Page::new("revenue").content([Text::new(|context: Context| async move {
                 let plugin = context.plugin::<ConformancePlugin>().or_abort(404)?;
                 Ok(format!("Revenue in {}", plugin.currency))
-            },
-        )])])
+            })]),
+        ])
     }
 }
 

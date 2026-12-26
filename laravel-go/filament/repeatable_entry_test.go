@@ -371,7 +371,8 @@ func TestRepeatableEntriesResolveGridAndTableCallbacksAndCheckTheirColumns(t *te
 		AssertProp("page.schema.0.schemaLayout.columns", map[string]int{"md": 3}).
 		AssertProp("page.schema.0.props.table.0.label", "Team").
 		AssertProp("page.schema.0.props.label", "1 teams").
-		AssertProp("page.schema.0.schema.0.key", "aboveContent")
+		AssertProp("page.schema.0.key", "teams").
+		AssertProp("page.schema.0.schema.0.key", "teams.aboveContent")
 	zero := infolists.NewRepeatableEntry("teams").Schema([]filament.Component{infolists.NewTextEntry("name")}).
 		Grid(func(*filament.Context) (filament.Columns, error) { return filament.Columns{"md": 0}, nil })
 	newClient(t, filament.NewPanel("admin").Pages(page(zero))).Get(editPage).AssertInternalServerError().AssertErrorWhere(func(err error) bool {

@@ -63,7 +63,7 @@ func Overview[T any](projects *filament.Resource[T]) *filament.Page {
 
 The resource fills the table's `Query()` with the list's records from the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug and model type, the read fails. Use `panel.Resource("projects")` to retrieve the registered resource.
 
-Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `Key("active-projects")` to distinguish tables for the same resource on one page.
+Naming a list doesn't add a page or tab. The default list's table uses the resource slug as its key, and a named list's table adds a colon and the list name, such as `projects:active`. Use `Key("active-projects")` to set another key, such as to show the same list twice on one page.
 
 The returned table is an ordinary table, so a page may change any of its settings. Replacing its `Query()` replaces the resource's records.
 
@@ -172,10 +172,8 @@ import "github.com/filamentphp/filament-laravel-go"
 func ProjectLists[T any](projects *filament.Resource[T]) []filament.Component {
 	return []filament.Component{
 		projects.GetTableForList("open").
-			Key("open").
 			Realtime(true),
 		projects.GetTableForList("closed").
-			Key("closed").
 			Realtime(true),
 	}
 }
@@ -216,7 +214,9 @@ Filament combines nearby changes and refreshes on reconnect. If the connection d
 
 ## Customizing headings
 
-Use `Label()` to replace the heading derived from a column name and `EmptyStateHeading()` to replace “No records”:
+Filament generates each column heading from its name. For example, `tasks_count` becomes “Tasks count” and `owner.name` uses the relationship name, “Owner”.
+
+Use `Label()` to change a column heading and `EmptyStateHeading()` to replace the empty state's heading. It defaults to “No records”, or “No” followed by the resource's plural model label, such as “No projects”:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/tables"
@@ -277,6 +277,8 @@ Use `WithoutEmptyState()` to remove a customization and restore the default empt
 
 ## Formatting a column
 
+By default, `TextColumn` displays `time.Time` values using `time.DateTime` (`2006-01-02 15:04:05`). A `FormatStateUsing()` callback receives the original time value.
+
 `FormatStateUsing()` changes the displayed value without changing the attribute or sort order:
 
 ```go
@@ -295,7 +297,7 @@ tables.NewTextColumn("status").
 
 ## Calculating column state
 
-Use `State()` to display a fixed value or calculate one from the record. Return a string, number, boolean or `nil`. This column doesn't bind an attribute, so it doesn't add `reference` to the resource:
+Use `State()` to display a fixed value or calculate one from the record. Return a string, number, boolean, `time.Time` (for `TextColumn`) or `nil`. This column doesn't bind an attribute, so it doesn't add `reference` to the resource:
 
 ```go
 import (

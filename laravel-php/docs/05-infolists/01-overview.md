@@ -21,7 +21,7 @@ Schema::make()
     ]);
 ```
 
-The entry displays “Ada” under “Display name”. The name isn't a component key, so use `key()` to [address the entry](../schemas/overview#setting-component-keys).
+The entry displays “Ada” under “Display name”. When an entry needs a [component key](../schemas/overview#setting-component-keys), for example for slots, polling or lazy loading, it uses its name. Use `key()` to distinguish it from another component with the same key.
 
 A segment such as `01` selects a map key, not a list item. `TextEntry::make()` rejects names with blank segments, or that generate a blank label, such as `___`.
 
@@ -63,7 +63,7 @@ Schema::make()
     ]);
 ```
 
-The paths combine, so the inner name reads `account.contacts.0.name`, “Ada”. Callbacks still receive the whole subject, and a state path doesn't change component keys.
+The paths combine, so the inner name reads `account.contacts.0.name`, “Ada”. Callbacks still receive the whole subject.
 
 A new subject starts lookups at its root. A schema with its own subject reads from it, even inside a [form preview](#showing-entries-alongside-fields), unless you also call `fromState()` on that schema.
 
@@ -172,6 +172,96 @@ TextEntry::make('funded')
 <DynamicSetting language="php" methods="requires()" expressions="none" />
 
 Without `requires()`, a state callback receives all readable attributes. Use `requires(null)` to restore that behavior.
+
+## Loading entry state lazily
+
+Use `lazyLoadedState()` to show the label immediately and load an expensive value when it scrolls into view:
+
+```php
+use App\Models\Project;
+use Filament\Infolists\Components\TextEntry;
+use Illuminate\Support\Facades\Http;
+
+TextEntry::make('score')
+    ->state(static fn (Project $subject): int => Http::get('https://reports.example.com/score', [
+        'project' => $subject->getKey(),
+    ])->throw()->json('score'))
+    ->lazyLoadedState()
+    ->suffix('%');
+```
+
+Pass a callback to `lazyLoadedState()` to defer the value only when it returns `true`. Use `lazyLoadedState(false)` to load the value immediately and clear its group and result key.
+
+<DynamicSetting language="php" methods="lazyLoadedState()" expressions="none" />
+
+Each entry loads independently unless you group it. Users can retry a temporary failure without losing form edits, so loaders must only read data the user can access and never write to the form or database.
+
+Use the subject instead of the deferred value for visibility, labels, actions, conditions, group names and keys. Outside the deferred render, `getState()` returns `null`.
+
+For [resource records](#reading-a-resource-record), declare the attributes your condition, label, group name or result key needs with `requires()`. Filament reads those attributes before loading the value.
+
+### Grouping lazy-loaded entry state
+
+To fetch several values in one request, pass the same `LazyLoadedStateGroup` to each entry. When the first entry comes into view, the group loads its mounted entries in the same page, form or dialog:
+
+```php
+use App\Models\Project;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Support\State\LazyLoadedStateGroup;
+use Illuminate\Support\Facades\Http;
+
+$metrics = LazyLoadedStateGroup::make('metrics')
+    ->state(static fn (Project $subject): array => Http::get('https://reports.example.com/metrics', [
+        'project' => $subject->getKey(),
+    ])->throw()->json());
+
+TextEntry::make('score')
+    ->lazyLoadedState(group: $metrics)
+    ->suffix('%');
+
+TextEntry::make('rank')
+    ->lazyLoadedState(group: $metrics)
+    ->placeholder('Unranked');
+```
+
+Return raw values keyed by entry name, such as `['score' => 92, 'rank' => null]`. Filament skips individual `state()` callbacks and applies each entry's defaults and formatting. Missing or duplicate keys fail the load. `0`, `false` and `null` are valid results.
+
+Filament checks access to each entry before calling the loader. It rejects the whole request if any entry is missing or no longer accessible, or if the group exceeds 500 entries.
+
+The callback receives the first entry's utilities. It can also request `$records` and `$components`, both keyed by the group's result keys. For [resource records](#reading-a-resource-record), use `requires()` on each entry to select the attributes it needs.
+
+Pass the condition, group and result key in the same `lazyLoadedState()` call. Calling it again replaces all three settings.
+
+### Grouping entries across records
+
+Inside a [repeatable entry](repeatable-entry), use `key` to give each project a unique result key. This key identifies a value in the response, independently of the entry's component key:
+
+```php
+use App\Models\Project;
+use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Support\State\LazyLoadedStateGroup;
+use Illuminate\Support\Facades\Http;
+
+$scores = LazyLoadedStateGroup::make('scores')
+    ->state(static fn (array $records): array => Http::get('https://reports.example.com/scores', [
+        'projects' => array_keys($records),
+    ])->throw()->json());
+
+RepeatableEntry::make('projects')
+    ->schema([
+        TextEntry::make('name'),
+        TextEntry::make('score')
+            ->lazyLoadedState(
+                group: $scores,
+                key: static fn (Project $subject): string => (string) $subject->getKey(),
+            ),
+    ]);
+```
+
+Return one score per project ID. The group name and result key can each be a string or a callback evaluated for the entry.
+
+If rows without IDs can change on the server between requests, key the collection by record or use a group with a unique result key for each record.
 
 ## Reusing a value in callbacks
 

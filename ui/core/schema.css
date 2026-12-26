@@ -105,6 +105,11 @@
     grid-template-columns: minmax(0, 1fr);
     gap: inherit;
 
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+
     &:is(li) {
         @apply list-item;
     }

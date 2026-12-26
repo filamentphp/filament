@@ -285,10 +285,12 @@ func (r *Resource[T]) embeddedTable() *Table {
 }
 
 // GetTableForList returns a copy of [Resource.Table] that displays a named
-// list, with the list's settings as its defaults and the slug as its default
-// key. Its query reads the list's records through the resource registered
-// with this slug on the request's panel, so that panel's restrictions and
-// tenancy apply. The read fails if that resource is for another model.
+// list, with the list's settings as its defaults. Its default key is the slug
+// followed by a colon and the list name, such as "projects:open", or the slug
+// alone for the default list. Its query reads the list's records through the
+// resource registered with this slug on the request's panel, so that panel's
+// restrictions and tenancy apply. The read fails if that resource is for
+// another model.
 func (r *Resource[T]) GetTableForList(name string) *Table {
 	definition := r.listDefinition(name)
 	if definition == nil {
@@ -299,8 +301,13 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 		table = r.table.clone()
 	}
 	if !table.keySet {
-		table.ComponentBase.Key(r.slug)
+		key := r.slug
+		if name != "" {
+			key += ":" + name
+		}
+		table.ComponentBase.Key(key)
 	}
+	table.pluralModelLabel = r.pluralLabel()
 	table.defaults = *definition
 	// The registered resource's conditions apply in the query instead.
 	table.defaults.conditions = nil

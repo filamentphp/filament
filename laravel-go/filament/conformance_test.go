@@ -1092,6 +1092,18 @@ func conformanceFixture() *filament.Panel {
 		}),
 		filament.NewPage("validation").Content([]filament.Component{conformanceValidation()}),
 		filament.NewPage("validation-shortcuts").Content([]filament.Component{conformanceValidationShortcuts()}),
+		filament.NewPage("lazy-entries").Content([]filament.Component{
+			infolists.NewTextEntry("health").LazyLoadedStateGroup(conformanceMetrics).LazyLoadedStateKey("score").Badge(true),
+			infolists.NewTextEntry("flag").LazyLoadedStateGroup(conformanceMetrics),
+			infolists.NewTextEntry("rank").LazyLoadedStateGroup(conformanceMetrics).Placeholder("Unranked"),
+			infolists.NewTextEntry("summary").State("Ready").LazyLoadedState(true).LazyLoadedState(false),
+			forms.NewForm("editor").Schema([]filament.Component{
+				forms.NewTextInput("period").Default("month"),
+				infolists.NewTextEntry("report").
+					State(func(ctx *filament.Context) (any, error) { return ctx.String("period"), nil }).
+					LazyLoadedState(func(ctx *filament.Context) (bool, error) { return ctx.String("period") != "none", nil }),
+			}),
+		}),
 		filament.NewPage("lazy-loading").Content([]filament.Component{
 			schemas.NewText("Revenue").Key("total").LazyLoaded(true).Poll(10 * time.Second),
 			schemas.NewText("Static").Key("static").LazyLoaded(true).LazyLoaded(false),
@@ -3540,6 +3552,11 @@ func conformanceImages() *filament.Page {
 		}),
 	})
 }
+
+var conformanceMetrics = filament.NewLazyLoadedStateGroup("metrics").
+	State(func(*filament.Context, map[string]*filament.Context) (map[string]any, error) {
+		return map[string]any{"rank": nil, "flag": false, "score": 0}, nil
+	})
 
 // TestEveryConformanceCasePasses runs the shared cases in conformance/cases,
 // which Laravel PHP and Laravel Rust run too.

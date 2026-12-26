@@ -58,6 +58,9 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 	r.title = filament.NewProp[string](title)
 	r.modify, r.ignoreRecord = nil, false
 	metadata, setupError := describeRelationship[Parent, Related](name)
+	if !s.hasMultiple {
+		s.multiple = filament.NewProp[bool](setupError == nil && metadata.foreignKey == "")
+	}
 	r.validate = func() error {
 		if setupError != nil {
 			return setupError

@@ -164,6 +164,7 @@ impl From<RepeatableEntry> for Component {
             && entry.contained.is_local()
             && entry.grid.is_local()
             && entry.table.has_fixed_headers();
+        super::infer_key(&mut component, &entry.presentation.path);
 
         let hint = entry.presentation.hint.actions_slot(
             entry
@@ -183,6 +184,7 @@ impl From<RepeatableEntry> for Component {
             async move { source.rows(&context, &path).await }
         });
         items.columns = entry.grid;
+        items.name = Some(presentation.path.clone());
         if component.supports_local_items {
             items.preview = limit.map(|limit| (presentation.path.clone(), limit));
         }

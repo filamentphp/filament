@@ -27,6 +27,7 @@ import (
 	"go.laravel.com/schema"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
+	"go.laravel.com/webtest"
 )
 
 type orderAttribute string
@@ -395,6 +396,59 @@ func TestAttributeCallbacksCopiedToAFieldRunForEachRequest(t *testing.T) {
 	body := map[string]any{"component": "form", "method": "submit", "state": map[string]any{"cost": "15"}}
 	assertSubmitted(t, client.PostJSON(editPage+"?limit=20", body))
 	assertErrors(t, client.PostJSON(editPage, body), "cost")
+}
+
+type inferredAttribute string
+
+func (a inferredAttribute) Attribute() *filament.Attribute {
+	attribute := filament.NewAttribute(string(a))
+	if a == "stage" {
+		return attribute.Options([]forms.SelectOption{})
+	}
+
+	return attribute
+}
+
+func TestSelectsAndRadiosFromAnAttributeInferOptionsFromTheSubjectUnlessSet(t *testing.T) {
+	type inferredOrder struct {
+		Status   attributeStatus   `json:"status"`
+		Priority attributePriority `json:"priority"`
+		Stage    *attributeStatus  `json:"stage"`
+		Review   attributeStatus   `json:"review"`
+	}
+
+	var submitted inferredOrder
+	client := newPage(t,
+		forms.NewForm("form").Subject(filament.NewSubject[inferredOrder]()).
+			SubmitUsing(func(_ *filament.Context, data inferredOrder) error {
+				submitted = data
+
+				return nil
+			}).
+			Schema([]filament.Component{
+				forms.NewSelectFromAttribute(inferredAttribute("status")),
+				forms.NewRadioFromAttribute(inferredAttribute("priority")),
+				forms.NewSelectFromAttribute(inferredAttribute("stage")),
+				forms.NewSelectFromAttribute(inferredAttribute("review")).Options([][2]string{{"held", "On hold"}}),
+			}),
+		forms.NewForm("plain").Schema([]filament.Component{forms.NewSelectFromAttribute(inferredAttribute("status"))}),
+	)
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.props.options", []forms.SelectOption{{Value: "pending", Label: "Pending"}, {Value: "paid", Label: "Paid"}}).
+		AssertProp("page.schema.0.schema.1.props.options", []forms.SelectOption{{Value: "1", Label: "High"}}).
+		AssertProp("page.schema.0.schema.2.props.options", []any{}).
+		AssertProp("page.schema.0.schema.3.props.options", []forms.SelectOption{{Value: "held", Label: "On hold"}}).
+		AssertProp("page.schema.1.schema.0.props.options", []any{})
+	submit := func(state map[string]any) *webtest.Response {
+		return client.PostJSON(methodsURL, map[string]any{"component": "form", "method": "submit", "state": state})
+	}
+	assertErrors(t, submit(map[string]any{"status": "refunded", "priority": "1"}), "status")
+	assertErrors(t, submit(map[string]any{"stage": "paid"}), "stage")
+	assertErrors(t, submit(map[string]any{"review": "paid"}), "review")
+	assertSubmitted(t, submit(map[string]any{"status": "paid", "priority": "1", "review": "held"}))
+	if submitted.Status != statusPaid || submitted.Priority != 1 || submitted.Review != "held" {
+		t.Fatalf("unexpected submitted order: %+v", submitted)
+	}
 }
 
 // accessOrderMigration creates the access tests' table before each test's transaction starts, since MySQL commits a

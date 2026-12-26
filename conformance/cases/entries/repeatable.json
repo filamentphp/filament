@@ -18,6 +18,7 @@
                             "schema": [
                                 {
                                     "type": "repeatable-entry",
+                                    "key": "account.teams",
                                     "props": {
                                         "label": "Teams",
                                         "hiddenLabel": false,
@@ -30,7 +31,7 @@
                                     "schema": [
                                         {
                                             "type": "slot",
-                                            "key": "aboveLabel",
+                                            "key": "account.teams.aboveLabel",
                                             "props": { "slot": "aboveLabel" },
                                             "schema": [
                                                 {

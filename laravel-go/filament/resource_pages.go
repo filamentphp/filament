@@ -63,7 +63,8 @@ func (r *Resource[T]) ModelLabel(label string) *Resource[T] {
 	return r
 }
 
-// PluralModelLabel sets the default list title and navigation label.
+// PluralModelLabel sets the default list title, navigation label and table
+// empty state heading.
 func (r *Resource[T]) PluralModelLabel(label string) *Resource[T] {
 	r.pluralModelLabel = label
 
@@ -123,12 +124,16 @@ func (r *Resource[T]) singularLabel() string {
 	return cmp.Or(r.modelLabel, strings.ReplaceAll(str.Kebab(reflect.TypeFor[T]().Name()), "-", " "))
 }
 
+func (r *Resource[T]) pluralLabel() string {
+	return cmp.Or(r.pluralModelLabel, str.Plural(r.singularLabel()))
+}
+
 func (r *Resource[T]) resourcePages() ([]*Page, error) {
 	if len(r.pages) == 0 {
 		return nil, nil
 	}
 
-	plural := cmp.Or(r.pluralModelLabel, str.Plural(r.singularLabel()))
+	plural := r.pluralLabel()
 	if r.titleCaseModelLabel {
 		plural = str.Title(plural)
 	}

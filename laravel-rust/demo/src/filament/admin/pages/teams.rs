@@ -4,7 +4,7 @@ use filament::expression::{case, state, switch, when};
 use filament::forms::{Form, Repeater, Select, TextInput};
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::schemas::{Button, Method, Modal, Section, TableColumn};
-use filament::{Color, Context, Heroicon, Page, Schema, Size, Width};
+use filament::{Context, Heroicon, Page, Schema, Size, Width};
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
@@ -266,13 +266,9 @@ fn members() -> Repeater {
         .max_items_for_processing(20)
         .add_action(|action: Action| action.icon(Heroicon::Plus))
         .add_between_action(|action: Action| action.label("Insert member").icon(Heroicon::Plus))
-        .move_up_action(|action: Action| action.icon_button().icon(Heroicon::ArrowUp))
-        .move_down_action(|action: Action| action.icon_button().icon(Heroicon::ArrowDown))
-        .clone_action(|action: Action| action.icon(Heroicon::DocumentDuplicate))
         .delete_action(|action: Action| {
             action
                 .label("Remove")
-                .color(Color::Danger)
                 .modal(removal_confirmation())
         })
         .table([

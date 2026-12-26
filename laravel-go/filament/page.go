@@ -401,7 +401,7 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 				return response, true, errForbiddenSurface()
 			}
 			if request.Method == "filament:load" {
-				return t.load(ctx, request.Component, NewFormState(nil))
+				return t.load(ctx, request.Component, request.Arguments, NewFormState(nil))
 			}
 
 			return t.callPolling(ctx, request, NewFormState(nil))
@@ -412,6 +412,10 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	if index < 0 {
 		if _, batch := request.Arguments["components"]; batch && request.Method == "filament:refresh" && form == "" && (surface == nil || !surface.applying) {
 			return t.callPolling(ctx, request, NewFormState(nil))
+		}
+		// Entries inside display items resolve with their rows.
+		if request.Method == "filament:load" && form == "" && (surface == nil || !surface.applying) {
+			return t.load(ctx, request.Component, request.Arguments, NewFormState(nil))
 		}
 
 		return response, false, nil
@@ -444,7 +448,7 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 		return response, true, errForbiddenSurface()
 	}
 	if request.Method == "filament:load" {
-		return t.load(ctx, request.Component, NewFormState(nil))
+		return t.load(ctx, request.Component, request.Arguments, NewFormState(nil))
 	}
 	if request.Method == "filament:refresh" {
 		return t.callPolling(ctx, request, NewFormState(nil))

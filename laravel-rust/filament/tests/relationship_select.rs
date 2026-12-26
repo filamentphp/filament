@@ -895,6 +895,51 @@ async fn a_relationship_without_a_title_requires_a_record_label() {
 }
 
 #[laravel::test]
+async fn a_belongs_to_many_relationship_makes_the_select_multiple_until_multiple_is_set() {
+    let tags = || {
+        Select::new("tags")
+            .relationship(Post::tags, Tag::name)
+            .authorize_option_using(|_, record: Tag| async move { Ok(record.allowed) })
+            .pivot_data(json!({"role":"editor"}))
+    };
+    let app = edit_app(Form::new("settings").schema([tags()]));
+    app.scope(async || {
+        seed().await.unwrap();
+        Post::create().await.unwrap();
+        app.get(PAGE)
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.schema.0.props.multiple", true)
+            .equals("page.schema.0.schema.0.props.searchable", true);
+        app.post(METHODS)
+            .json(common::submit(json!({"tags":["1","4"]})))
+            .await
+            .assert_errors(&["tags"]);
+        app.post(METHODS)
+            .json(common::submit(json!({"tags":["1","2"]})))
+            .await
+            .assert_submitted();
+        assert_eq!(links().await, json!([[1, "editor"], [2, "editor"]]));
+    })
+    .await;
+
+    for mismatch in [
+        tags().multiple(false),
+        Select::new(Post::author_id)
+            .multiple(true)
+            .relationship(Post::author, User::name)
+            .authorize_option_using(|_, _: User| async { Ok(true) }),
+    ] {
+        let error = edit_app(Form::new("settings").schema([mismatch]))
+            .boot()
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("belongs_to_many"), "{error}");
+    }
+}
+
+#[laravel::test]
 async fn a_relationship_requires_explicit_authorization() {
     let form = Form::new("settings")
         .schema([Select::new(Post::author_id).relationship(Post::author, User::name)]);

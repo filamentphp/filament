@@ -388,6 +388,8 @@ pub struct Select {
     actions: OptionActions,
     pub(super) multiple: Prop<bool>,
     pub(super) searchable: Prop<bool>,
+    explicit_multiple: bool,
+    explicit_searchable: bool,
     pub(super) options: Prop<Vec<SelectOption>>,
     search: Option<SearchFn>,
     get_option_labels: Option<ResolveFn>,
@@ -452,6 +454,8 @@ impl Select {
             actions: OptionActions::default(),
             multiple: Prop::fixed(false),
             searchable: Prop::fixed(false),
+            explicit_multiple: false,
+            explicit_searchable: false,
             options: Prop::fixed(Vec::new()),
             search: None,
             get_option_labels: None,
@@ -620,17 +624,18 @@ impl Select {
     }
 
     /// Sets whether the user can filter the options by typing: a `bool`, a closure, or an
-    /// [`Expression`](crate::expression::Expression) that the browser follows. Defaults to `false`,
-    /// or to [`multiple()`](Self::multiple) for a relationship. For a relationship, pass an array
-    /// of related columns to search instead of the title column.
+    /// [`Expression`](crate::expression::Expression) that the browser follows. Until you set
+    /// it, a select with local options or a relationship follows [`multiple()`](Self::multiple),
+    /// and remote options don't search. For a relationship, pass an array of related columns to
+    /// search instead of the title column.
     #[must_use]
     pub fn searchable(mut self, searchable: impl Into<SelectSearch>) -> Self {
         let searchable = searchable.into();
         #[cfg(feature = "database")]
         {
             self.relationship.columns = searchable.columns;
-            self.relationship.explicit_search = true;
         }
+        self.explicit_searchable = true;
         self.searchable = searchable.enabled;
         self
     }
@@ -747,9 +752,11 @@ impl Select {
     /// `bool`, a closure that works it out from the [`Context`] each time the form renders,
     /// validates and fills, such as for some users only, or an [`Expression`](crate::expression::Expression) that
     /// the browser follows. A value of the other shape becomes this one: a list keeps its first
-    /// value, and a value becomes a list of it.
+    /// value, and a value becomes a list of it. Until you set it, a relationship select is
+    /// multiple for a belongs-to-many relationship.
     #[must_use]
     pub fn multiple(mut self, multiple: impl Into<Prop<bool>>) -> Self {
+        self.explicit_multiple = true;
         self.multiple = multiple.into();
         self
     }
@@ -1008,6 +1015,10 @@ impl Field for Select {
     fn configure(&mut self) {
         #[cfg(feature = "database")]
         self.configure_relationship();
+        // As in Classic, a multiple select is searchable until `searchable(false)`.
+        if !self.explicit_searchable && self.search.is_none() {
+            self.searchable = self.multiple.clone();
+        }
         self.configure_option_actions();
     }
 

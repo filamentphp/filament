@@ -43,7 +43,9 @@ func NewRadio(name string) *Radio {
 
 // NewRadioFromAttribute returns a radio group named after the case, with its
 // attribute's label, rules and options set by [filament.Attribute.Options],
-// which mustn't hold groups.
+// which mustn't hold groups. Without them, the options come from the field
+// type of each request's subject, as [filament.Attribute.GetOptions] infers
+// them.
 func NewRadioFromAttribute(attributeCase filament.HasAttribute) *Radio {
 	field := filament.FromAttribute(attributeCase, NewRadio)
 	switch options := fields.AttributeOptions(attributeCase.Attribute()).(type) {

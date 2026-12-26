@@ -18,6 +18,7 @@ use Filament\Schemas\Method;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Carbon;
 
 it('refreshes a table or a parent containing it with `poll()`', function (bool $onParent): void {
     $table = Table::make()->columns([TextColumn::make('name')])->records(static fn (): array => [['id' => 1, 'name' => 'Oak']]);
@@ -147,6 +148,26 @@ it('passes only validated rule settings and resolved attributes to `records()`',
     expect($selections)->toBe([['queryBuilder' => ['boolean' => 'or', 'rules' => [
         ['constraint' => 'title', 'attribute' => 'name', 'operator' => 'longerThan', 'settings' => ['length' => 4]],
     ]]]]);
+});
+
+it('displays native dates in `TextColumn` and passes them unchanged to `formatStateUsing()`', function (): void {
+    $published = Carbon::parse('2026-03-04 05:06:07+02:00');
+    $table = Table::make()
+        ->columns([
+            TextColumn::make('published_at'),
+            TextColumn::make('expires_at')->state(new DateTimeImmutable('2026-04-05 06:07:08+02:00')),
+            TextColumn::make('day')->state($published)->formatStateUsing(static fn (Carbon $state): string => $state->format('j M')),
+            TextColumn::make('timestamp')->state('2026-03-04T05:06:07+02:00'),
+        ])
+        ->records(static fn (): array => [['published_at' => $published]]);
+
+    Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.0.props.state', '2026-03-04 05:06:07')
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.1.props.state', '2026-04-05 06:07:08')
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.2.props.state', '4 Mar')
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.3.props.state', '2026-03-04T05:06:07+02:00');
 });
 
 it('keeps table reads separate from the surrounding form and preserves large integer keys and cells', function (): void {

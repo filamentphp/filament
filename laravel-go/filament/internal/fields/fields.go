@@ -6,6 +6,19 @@ import (
 	"reflect"
 )
 
+// TableHeading is the label and required mark of a table column that a
+// repeater builds from one field of its item schema.
+type TableHeading struct {
+	Label    string
+	Required bool
+}
+
+// TableHeadings returns a heading for each component of schema, a
+// *filament.Schema, from its fixed label and required mark, or a problem
+// naming the first component that isn't a field or whose label or required
+// mark is a callback or expression. Package filament sets it.
+var TableHeadings func(schema any) ([]TableHeading, string)
+
 // SetOptionKey preserves the native type of a relationship key read from model metadata.
 var SetOptionKey func(option any, value string, key any)
 
@@ -14,8 +27,9 @@ var DefaultLabelFrom func(field any, name string)
 
 // AttributeOptions returns the options set on attribute, a
 // *filament.Attribute: a []filament.SelectOption, a
-// func(*filament.Context) ([]filament.SelectOption, error), a
-// filament.Expression[[]filament.SelectOption], or nil without them. Package
+// func(*filament.Context) ([]filament.SelectOption, error), or a
+// filament.Expression[[]filament.SelectOption]. Without them, it returns a
+// callback inferring them from the request subject's field type. Package
 // filament sets it.
 var AttributeOptions func(attribute any) any
 

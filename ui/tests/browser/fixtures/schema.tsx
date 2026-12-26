@@ -1,5 +1,7 @@
 import {
     Badge,
+    Entry,
+    type EntryProps,
     builtInRenderers,
     type ComponentRenderer,
     type DataBinding,
@@ -29,6 +31,7 @@ declare global {
     interface Window {
         exampleSchema: SchemaComponent[]
         realtime?: Realtime
+        entryRenders?: EntryProps[]
     }
 }
 
@@ -123,6 +126,15 @@ registerComponents({
         <Schema schema={nodes} methodsUrl={url} />
     ),
     'browser-built': BrowserBuilt,
+    // Records the props each render receives, to prove deferred entries only render loaded props.
+    'recorded-entry': (props: EntryProps, { children, slots }) => {
+        ;(window.entryRenders ??= []).push(props)
+        return (
+            <Entry {...props} slots={slots} renderState={String}>
+                {children}
+            </Entry>
+        )
+    },
     raw: (_props, { schema, layout }) => (
         <Schema schema={schema} layout={layout} />
     ),

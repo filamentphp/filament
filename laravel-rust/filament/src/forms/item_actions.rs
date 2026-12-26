@@ -9,10 +9,10 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{CallbackFuture, DEFAULT_MAX_ITEMS_FOR_PROCESSING, Field, Limit, join};
-use crate::Context;
 use crate::actions::Action;
 use crate::props::Prop;
-use crate::schemas::{Component, CustomComponent, InvalidArguments, Method};
+use crate::schemas::{Button, Component, CustomComponent, InvalidArguments, Method};
+use crate::{Color, Context};
 
 /// The names of the methods that change a field's items.
 pub(super) const ADD: &str = "add";
@@ -321,7 +321,7 @@ pub(super) trait HasItemActions: Field {
             _ => false,
         });
         let method = self.button_method(context, operation, item.map(|(key, _, _)| key.to_owned()));
-        let link = item.is_some() && operation != RepeaterAction::AddBetween;
+        let item_button = item.is_some() && operation != RepeaterAction::AddBetween;
         let label = self.button_label(operation);
         CustomComponent::new("slot", json!({"slot":slot}))
             .key(format!("@{slot}"))
@@ -338,8 +338,20 @@ pub(super) trait HasItemActions: Field {
                     if !operation.runs_in_browser() {
                         action = action.disabled(disabled);
                     }
-                    if link {
-                        action = action.link();
+                    // Customizations start from the look of the item's built-in buttons, which show
+                    // the item's default icon. A trigger they set wins.
+                    if item_button {
+                        action = action
+                            .color(if operation == RepeaterAction::Delete {
+                                Color::Danger
+                            } else {
+                                Color::Gray
+                            })
+                            .default_trigger(
+                                Button::new()
+                                    .outlined(operation != RepeaterAction::Reorder)
+                                    .hidden_label(true),
+                            );
                     }
                     Ok(vec![configure(context, action).await?])
                 }

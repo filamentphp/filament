@@ -300,8 +300,8 @@ async fn a_dynamic_section_checks_the_settled_table_and_refreshes_it_when_switch
                 .default("full")
                 .live(true)
                 .partially_render_components_after_state_updated([
-                    "/members.a",
-                    "/afterHeader.teams.b",
+                    "/team::section.members.a",
+                    "/team::section.afterHeader.teams.b",
                 ]),
             section,
         )),
@@ -320,9 +320,15 @@ async fn a_dynamic_section_checks_the_settled_table_and_refreshes_it_when_switch
         .json();
     let mut keys = common::rendered_keys(&response);
     keys.sort_unstable();
-    assert_eq!(keys, ["settings.afterHeader.teams.b", "settings.members"]);
+    assert_eq!(
+        keys,
+        [
+            "settings.team::section.afterHeader.teams.b",
+            "settings.team::section.members"
+        ]
+    );
     assert!(
-        response["nodes"]["settings.members"]["props"]
+        response["nodes"]["settings.team::section.members"]["props"]
             .get("table")
             .is_none()
     );
@@ -332,6 +338,189 @@ async fn a_dynamic_section_checks_the_settled_table_and_refreshes_it_when_switch
         .json(common::update("mode", &empty))
         .await
         .assert_server_error();
+}
+
+#[laravel::test]
+async fn table_from_schema_builds_headers_from_fixed_fields_without_items_until_replaced() {
+    let fields = |name: &str| {
+        Repeater::new(name.to_owned()).schema((
+            TextInput::new("name").label("Full name").required(true),
+            TextInput::new("email_address").mark_as_required(true),
+            TextInput::new("role")
+                .required(true)
+                .mark_as_required(false),
+            TextInput::new("secret").hidden(true),
+        ))
+    };
+    let app = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({"members": []})) })
+            .schema([
+                fields("members").table_from_schema(),
+                fields("explicit").table_from_schema().table([
+                    TableColumn::new("Member"),
+                    TableColumn::new("Email"),
+                    TableColumn::new("Role"),
+                    TableColumn::new("Secret"),
+                ]),
+                fields("cleared").table_from_schema().table([]),
+                fields("simple")
+                    .table_from_schema()
+                    .simple(TextInput::new("email")),
+            ]),
+    );
+
+    let page = app
+        .get(PAGE)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    let headers = |index: usize| {
+        page["props"]["page"]["schema"][0]["schema"][index]["props"]["table"]
+            .as_array()
+            .map(|columns| {
+                columns
+                    .iter()
+                    .map(|column| (column["label"].clone(), column.get("required").cloned()))
+                    .collect::<Vec<_>>()
+            })
+    };
+    assert_eq!(
+        headers(0),
+        Some(vec![
+            (json!("Full name"), Some(json!(true))),
+            (json!("Email address"), Some(json!(true))),
+            (json!("Role"), None),
+            (json!("Secret"), None),
+        ])
+    );
+    assert!(
+        page["props"]["page"]["schema"][0]["schema"][0]["schema"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    );
+    assert_eq!(
+        headers(1).map(|columns| columns
+            .into_iter()
+            .map(|(label, _)| label)
+            .collect::<Vec<_>>()),
+        Some(vec![
+            json!("Member"),
+            json!("Email"),
+            json!("Role"),
+            json!("Secret")
+        ])
+    );
+    assert_eq!(headers(2), None);
+    assert_eq!(headers(3), None);
+}
+
+#[laravel::test]
+async fn customized_item_buttons_start_from_the_built_in_look_and_the_customization_can_replace_it()
+{
+    let page = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({"members": [{"name": "Ada"}]})) })
+            .schema([Repeater::new("members")
+                .cloneable(true)
+                .reorderable_with_buttons(true)
+                .reorder_action(|action: Action| action.label("Drag"))
+                .move_up_action(|action: Action| action.label("Raise"))
+                .clone_action(|action: Action| action.link().color(filament::Color::Primary))
+                .delete_action(|action: Action| action.label("Remove"))
+                .schema([TextInput::new("name")])]),
+    )
+    .get(PAGE)
+    .header("X-Inertia", "true")
+    .await
+    .assert_ok()
+    .json();
+
+    fn collect(node: &Value, buttons: &mut Map<String, Value>) {
+        if let Some(name) = node["key"]
+            .as_str()
+            .and_then(|key| key.strip_suffix("Button.button"))
+            .and_then(|key| key.rsplit_once('@'))
+            .map(|(_, name)| name)
+        {
+            let props = &node["props"];
+            let look: Map<String, Value> = ["label", "color", "trigger", "outlined", "hiddenLabel"]
+                .into_iter()
+                .filter_map(|prop| {
+                    props
+                        .get(prop)
+                        .map(|value| (prop.to_owned(), value.clone()))
+                })
+                .collect();
+            buttons.insert(name.to_owned(), Value::Object(look));
+        }
+        for child in node["schema"].as_array().into_iter().flatten() {
+            collect(child, buttons);
+        }
+    }
+    let mut buttons = Map::new();
+    collect(&page["props"]["page"]["schema"][0], &mut buttons);
+
+    assert_eq!(
+        Value::Object(buttons),
+        json!({
+            "reorder": {"label": "Drag", "color": "gray", "trigger": "button", "outlined": false, "hiddenLabel": true},
+            "moveUp": {"label": "Raise", "color": "gray", "trigger": "button", "outlined": true, "hiddenLabel": true},
+            "clone": {"label": "Clone", "color": "primary", "trigger": "link"},
+            "delete": {"label": "Remove", "color": "danger", "trigger": "button", "outlined": true, "hiddenLabel": true},
+        })
+    );
+}
+
+#[laravel::test]
+async fn table_from_schema_rejects_schemas_it_cannot_build_headers_from_at_startup() {
+    let cases: Vec<(Repeater, &str)> = vec![
+        (
+            Repeater::new("members").schema(|_: Context| async {
+                Err::<Schema, _>(laravel::Error::msg("schema evaluated"))
+            }),
+            "a schema() callback",
+        ),
+        (Repeater::new("members"), "an empty schema()"),
+        (
+            Repeater::new("members")
+                .schema([Section::new("Member").schema([TextInput::new("name")])]),
+            "a \"section\" component",
+        ),
+        (
+            Repeater::new("members").schema([TextInput::new("name").label(|_: Context| async {
+                Err::<String, _>(laravel::Error::msg("label evaluated"))
+            })]),
+            "field \"name\" is a closure or expression",
+        ),
+        (
+            Repeater::new("members")
+                .schema([TextInput::new("name").required(state("role").is_filled())]),
+            "field \"name\" is a closure or expression",
+        ),
+        (
+            Repeater::new("members").schema([TextInput::new("name")
+                .required(true)
+                .mark_as_required(|_: Context| async { Ok(false) })]),
+            "field \"name\" is a closure or expression",
+        ),
+    ];
+    for (repeater, problem) in cases {
+        let page = Page::new("settings")
+            .content([Form::new("settings").schema([repeater.table_from_schema()])]);
+        let error = common::configure([Panel::new("admin").pages([page])])
+            .create()
+            .boot()
+            .await
+            .expect_err("an unsupported schema");
+        let error = error.to_string();
+        assert!(error.contains(problem), "{error}");
+        assert!(
+            error.contains("pass one TableColumn per component to table() instead"),
+            "{error}"
+        );
+    }
 }
 
 #[laravel::test]
