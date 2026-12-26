@@ -199,6 +199,8 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `actions::action-group.dropdown-indicator` | `heroicon-c-chevron-down` | Indicator on the trigger button of an action group's dropdown |
 | `actions::action-group.submenu-indicator` | `heroicon-c-chevron-right` | Indicator on the trigger of a nested action group |
 | `badge.delete-button` | `heroicon-c-x-mark` | Button to remove a badge, such as a chosen option of a multiple select |
+| `forms::components.builder.actions.clone` | `heroicon-m-square-2-stack` | Button to clone a rule or a group of rules |
+| `forms::components.builder.actions.delete` | `heroicon-m-trash` | Button to delete a rule or a group of rules |
 | `forms::components.file-upload.actions.download` | `heroicon-o-arrow-down-tray` | Button to download a file in a file upload field |
 | `forms::components.file-upload.actions.edit` | `heroicon-o-pencil-square` | Button to edit an image in a file upload field |
 | `forms::components.file-upload.actions.open` | `heroicon-o-arrow-top-right-on-square` | Button to open a file in a file upload field |
@@ -239,6 +241,9 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `pagination.previous-button` | `heroicon-m-chevron-left` | Button to go to the previous page |
 | `panels::tenant-menu.toggle-button` | `heroicon-m-chevron-down` | Button to open the tenant menu |
 | `panels::topbar.group.toggle-button` | `heroicon-m-chevron-down` | Button to open a navigation group in the topbar |
+| `query-builder::add-rule-action` | `heroicon-m-plus` | Button to add a rule |
+| `query-builder::constraints.text` | `heroicon-m-language` | Text constraint in the query builder |
+| `query-builder::or-group.add-group-action` | `heroicon-m-rectangle-stack` | Button to add a group of rules |
 | `section.collapse-button` | `heroicon-m-chevron-down` | Button to collapse a section |
 | `tables::actions.filter` | `heroicon-m-funnel` | Button to open table filters |
 | `tables::empty-state` | `heroicon-o-inbox` | Empty table |

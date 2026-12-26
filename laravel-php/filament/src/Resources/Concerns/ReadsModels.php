@@ -4,6 +4,8 @@ namespace Filament\Resources\Concerns;
 
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
@@ -151,7 +153,7 @@ trait ReadsModels
     private function applyListFilters(Builder $query, ListSelection $selection, bool $validateInput): void
     {
         foreach ($selection->filters as $name => $filter) {
-            if (! isset($selection->values[$name]) || ! ($filter instanceof Filter) || ! $filter->hasBaseQueryModificationCallback()) {
+            if (! isset($selection->values[$name]) || ! ($filter instanceof QueryFilter) || ! $filter->hasBaseQueryModificationCallback()) {
                 continue;
             }
 
@@ -171,6 +173,12 @@ trait ReadsModels
             }
 
             $value = $selection->values[$name];
+
+            if ($filter instanceof QueryBuilder && is_array($value)) {
+                $filter->apply($scope ?? $query, $value);
+
+                continue;
+            }
 
             if ($filter instanceof Filter) {
                 ($scope ?? $query)->where(static fn (Builder $query) => $filter->apply($query, is_array($value) ? $value : ['isActive' => $value]));

@@ -313,6 +313,18 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 		if !isJSONAPIMember(filter.Name()) {
 			continue
 		}
+		if builder, ok := filter.(*QueryBuilder); ok {
+			constraints := map[string][]string{}
+			for name, choices := range builder.available {
+				constraints[name] = choices.names
+			}
+			parameters = append(parameters, map[string]any{
+				"name": "filter[" + builder.Name() + "]", "in": "query", "x-constraints": constraints,
+				"content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object"}}},
+			})
+
+			continue
+		}
 		if condition, ok := filter.(*Filter); ok {
 			name := "filter[" + condition.name + "]"
 			if condition.form == nil {

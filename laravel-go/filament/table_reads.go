@@ -88,6 +88,11 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		names = nil
 		for _, attribute := range allowed {
 			names = append(names, attribute.name)
+			if attribute.options != nil && requested[attribute.name].options == nil {
+				column := *requested[attribute.name]
+				column.options = attribute.options
+				requested[attribute.name] = &column
+			}
 		}
 	}
 	var attributes []*Attribute
@@ -207,6 +212,14 @@ type tableSummary struct {
 	name, operation, column string
 }
 
+func modelTable[T any]() string {
+	if named, ok := any(new(T)).(interface{ TableName() string }); ok {
+		return named.TableName()
+	}
+
+	return db.TableName(reflect.TypeFor[T]().Name())
+}
+
 // Scan summaries alongside the page, without requiring synthetic attributes
 // or aggregate fields on the application's model.
 func tableModels[T any](ctx *Context, query *db.Query, columns []string, summaries []tableSummary) ([]T, []map[string]any, error) {
@@ -216,10 +229,7 @@ func tableModels[T any](ctx *Context, query *db.Query, columns []string, summari
 		return models, nil, err
 	}
 	parent := reflect.TypeFor[T]()
-	table := db.TableName(parent.Name())
-	if named, ok := any(new(T)).(interface{ TableName() string }); ok {
-		table = named.TableName()
-	}
+	table := modelTable[T]()
 	var fields []db.Field
 	var scan []reflect.StructField
 	for _, field := range db.Fields(parent) {

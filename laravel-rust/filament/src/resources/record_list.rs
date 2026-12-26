@@ -388,6 +388,10 @@ impl<A> ResolvedList<A> {
             let invalid = || invalid_selection(format!("filters.{name}"));
             let mut value = input.remove(name);
             let resolved = match filter {
+                BaseFilter::QueryBuilder(filter) => {
+                    let Some(raw) = &value else { continue };
+                    filter.validate(context, raw, table).await?
+                }
                 BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
                     let Some(raw) = &value else { continue };
                     filter.value(access, raw)?.clone()
@@ -459,9 +463,19 @@ impl<A> ResolvedList<A> {
 
 impl<A> ResolvedList<A> {
     /// Removes the filters built from an attribute that the caller may not view without a record.
-    pub(crate) async fn retain_viewable_filters(&mut self) -> laravel::Result<()> {
-        for filter in std::mem::take(&mut self.filters) {
-            let case = match &filter {
+    pub(crate) async fn retain_viewable_filters(
+        &mut self,
+        access: &A,
+        allowed: impl Fn(AttributeName) -> laravel::Result<bool>,
+    ) -> laravel::Result<()> {
+        for mut filter in std::mem::take(&mut self.filters) {
+            let case = match &mut filter {
+                BaseFilter::QueryBuilder(builder) => {
+                    if !builder.resolve(access, &allowed).await? {
+                        continue;
+                    }
+                    None
+                }
                 BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
                     filter.attribute_case()
                 }
@@ -485,6 +499,7 @@ impl<A> ResolvedList<A> {
     #[cfg(feature = "database")]
     pub(super) async fn exclude_denied<M: Model>(
         &mut self,
+        access: &A,
         attributes: &mut Vec<SelectedField<M>>,
     ) -> laravel::Result<()> {
         let denied = SelectedField::denied(attributes, None).await?;
@@ -507,11 +522,20 @@ impl<A> ResolvedList<A> {
                     .is_none_or(|filter| !denied.contains(filter.attribute_name()))
             });
         }
-        self.retain_viewable_filters().await
+        for filter in &mut self.filters {
+            if let BaseFilter::QueryBuilder(builder) = filter {
+                builder.infer(attributes);
+            }
+        }
+        self.retain_viewable_filters(access, |target| {
+            let name = target.resolve::<M>()?;
+            Ok(attributes.iter().any(|field| field.column.field == name))
+        })
+        .await
     }
 }
 
-fn filter_error(error: laravel::Error, name: &str, table: bool) -> laravel::Error {
+pub(super) fn filter_error(error: laravel::Error, name: &str, table: bool) -> laravel::Error {
     let Some(errors) = error.downcast_ref::<InvalidInput>() else {
         return error;
     };
@@ -805,6 +829,8 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         mut query: Builder<M>,
         scope: &Builder<M>,
         list: &ResolvedList<A>,
+        attributes: &[SelectedField<M>],
+        required: &mut Vec<&'static str>,
     ) -> laravel::Result<Builder<M>> {
         // Keep mandatory restrictions outside the callbacks, even when one returns a
         // replacement builder. Every `query()` callback shares one builder after all the
@@ -814,6 +840,9 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             .iter()
             .filter_map(|filter| match filter {
                 BaseFilter::Filter(filter) => Some((filter, list.values.get(filter.name())?)),
+                BaseFilter::QueryBuilder(builder) => {
+                    Some((builder.filter.as_ref(), list.values.get(builder.name())?))
+                }
                 _ => None,
             })
             .collect();
@@ -821,6 +850,15 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         let mut base_modified = false;
         for &(filter, value) in &active {
             base_modified |= filter.apply(self.access, &mut base, value, true)?;
+        }
+        for filter in &list.filters {
+            if let BaseFilter::QueryBuilder(builder) = filter
+                && let Some(group) = list.values.get(builder.name())
+                && let Some(condition) =
+                    builder.condition(self.access, &base, group, attributes, required)?
+            {
+                query = query.filter(condition);
+            }
         }
         let mut combined = base.clone();
         let mut queries = Vec::new();
@@ -875,12 +913,19 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             });
             list.fields = Some(plan.visible.clone());
         }
-        list.exclude_denied(&mut attributes).await?;
+        list.exclude_denied(self.access, &mut attributes).await?;
         let mut input = Map::new();
         for (field, value) in &self.filters {
             let invalid = || invalid_selection(format!("filters.{}", field.name));
             let name = field.resolve::<M>().map_err(|_| invalid())?;
-            if input.insert(name.to_owned(), value.clone()).is_some() {
+            let value = if self.api.is_some() && list.filters.iter().any(|filter| {
+                matches!(filter, BaseFilter::QueryBuilder(builder) if builder.name() == name)
+            }) {
+                serde_json::from_str(value.as_str().ok_or_else(invalid)?).map_err(|_| invalid())?
+            } else {
+                value.clone()
+            };
+            if input.insert(name.to_owned(), value).is_some() {
                 return Err(invalid());
             }
         }
@@ -921,8 +966,8 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         )]
         let models = Builder::new(scope.on.clone(), M::META.table.into())
             .filter(M::META.key.expr().is_in(keys));
-        let (query, required) = self.query(models, &mut list, &attributes)?;
-        let query = self.match_filters(query, &scope, &list)?;
+        let (query, mut required) = self.query(models, &mut list, &attributes)?;
+        let query = self.match_filters(query, &scope, &list, &attributes, &mut required)?;
         let query = match display {
             Some(plan) => {
                 attributes.extend(plan.private.iter().cloned());
@@ -960,11 +1005,8 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             }
             Ok(record)
         };
-        // Laravel's metadata doesn't expose Serde exclusions. Even an empty filtered page
-        // could reveal a hidden field through its total. Check one scoped model in that case.
         if page.items().is_empty()
-            && !prepared.required.is_empty()
-            && let Some(model) = prepared.scope.first().await?
+            && let Some(model) = prepared.visibility_sample().await?
         {
             checked(&model)?;
         }
@@ -996,6 +1038,15 @@ pub(super) struct ListQuery<M: Model, A> {
 
 #[cfg(feature = "database")]
 impl<M: Model + Serialize, A> ListQuery<M, A> {
+    // Laravel's metadata doesn't expose Serde exclusions. An empty page or selection could
+    // still reveal a hidden field, so check one model from the scope before user filters.
+    pub(super) async fn visibility_sample(&self) -> laravel::Result<Option<M>> {
+        if self.required.is_empty() {
+            return Ok(None);
+        }
+        self.scope.first().await
+    }
+
     pub(super) fn checked(&self, model: &M) -> laravel::Result<Record<M::Key>> {
         let record = project(model, &self.attributes)?;
         if self

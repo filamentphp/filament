@@ -6,9 +6,12 @@ use Closure;
 use Filament\Context;
 use Filament\Resources\Filters\BaseFilter;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Tables\Columns\Column;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use LogicException;
@@ -394,8 +397,8 @@ class RecordList
                 continue;
             }
 
-            if ($source instanceof Filter || $filter instanceof Filter) {
-                if ($source instanceof Filter && $filter instanceof Filter) {
+            if ($source instanceof QueryFilter || $filter instanceof QueryFilter) {
+                if (($source instanceof Filter && $filter instanceof Filter) || ($source instanceof QueryBuilder && $filter instanceof QueryBuilder)) {
                     $restricted[] = $source;
                 }
 
@@ -449,6 +452,8 @@ class RecordList
         bool $describe = false,
         ?Context $tableContext = null,
         bool $useDefaults = false,
+        ?Model $model = null,
+        bool $fromApi = false,
     ): ListSelection {
         $options = $this->validatePageOptions($this->getPaginationPageOptions());
         $perPage = $this->resolvePageSize($options, $perPage);
@@ -508,6 +513,16 @@ class RecordList
         [$definitions, $comparisons] = $this->selectionFilters();
 
         foreach ($definitions as $filter) {
+            if ($filter instanceof QueryBuilder) {
+                $filter = $filter->forAttributes($attributes, $model);
+
+                if ($filter !== null) {
+                    $available[$filter->getName()] = $filter;
+                }
+
+                continue;
+            }
+
             // A filter built from an attribute also needs the caller to view it without a record.
             $isAvailable = ($filter instanceof Filter)
                 || (isset($attributes[$filter->getAttribute()]) && ((! $filter instanceof TextFilter) || $filter->canViewAttribute()));
@@ -522,6 +537,7 @@ class RecordList
 
         $forms = [];
         $schemas = [];
+
         foreach ($available as $name => $filter) {
             if (! ($filter instanceof Filter) || $tableContext === null) {
                 continue;
@@ -532,6 +548,7 @@ class RecordList
                 $rendered = $form->render($tableContext->forSurface(), 'filters.' . $name);
                 $schemas[$name] = $rendered['schema'];
                 $defaults = array_filter((array) $rendered['props']['state'], static fn ($value) => filled($value) && $value !== false);
+
                 if ($useDefaults && $defaults !== []) {
                     $filters[$name] = $defaults;
                 }
@@ -545,8 +562,25 @@ class RecordList
 
         foreach ($filters as $name => $input) {
             $filter = $available[$name] ?? null;
+
             try {
-                $value = $filter instanceof Filter ? $filter->resolveValue($input, $forms[$name] ?? null) : $filter?->resolveValue($input);
+                if ($filter instanceof QueryBuilder) {
+                    // Associative decoding loses the distinction between JSON objects and lists.
+                    $wire = data_get($tableContext?->wireRequest, ['arguments', 'filters', $name]);
+
+                    if ($fromApi) {
+                        $wire = is_string($input) ? json_decode($input) : null;
+                        $input = is_string($input) ? json_decode($input, true) : null;
+                    }
+
+                    $value = $filter->resolveValue($input, wire: $wire);
+
+                    if (! $fromApi && $wire !== null) {
+                        $filters[$name] = $wire;
+                    }
+                } else {
+                    $value = $filter instanceof Filter ? $filter->resolveValue($input, $forms[$name] ?? null) : $filter?->resolveValue($input);
+                }
             } catch (ValidationException $exception) {
                 if ($useDefaults) {
                     $drafts[$name] = $input;
@@ -559,6 +593,7 @@ class RecordList
                 }
 
                 $messages = [];
+
                 foreach ($exception->errors() as $field => $errors) {
                     $messages["arguments.filters.{$name}.{$field}"] = $errors;
                 }

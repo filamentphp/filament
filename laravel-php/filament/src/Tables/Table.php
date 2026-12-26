@@ -13,6 +13,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\Concerns\ReadsModels;
 use Filament\Resources\Filters\BaseFilter;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
@@ -486,7 +487,7 @@ class Table extends Component
                 $attributes = array_intersect_key($attributes, array_flip($only));
             }
 
-            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults);
+            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults, model: $query->getModel());
             $selection->columnInputs = $requirements;
             $inputs = clone $selection;
             $inputs->attributes += array_diff_key($this->viewableAttributes($readable), $bound);
@@ -562,8 +563,9 @@ class Table extends Component
         $indicators = [];
 
         foreach ($selection->filters as $name => $filter) {
-            if ($filter instanceof Filter) {
+            if ($filter instanceof QueryFilter) {
                 $value = $selection->values[$name] ?? null;
+
                 if ($value !== null) {
                     foreach ($filter->getIndicators(is_array($value) ? $value : ['isActive' => $value]) as $indicator) {
                         $indicators[] = [
@@ -573,13 +575,13 @@ class Table extends Component
                     }
                 }
 
-                if ($filter->hasForm()) {
+                if ($filter instanceof Filter && $filter->hasForm()) {
                     continue;
                 }
             }
 
             $fields[] = match (true) {
-                $filter instanceof Filter => $filter->getFormField(),
+                $filter instanceof QueryFilter => $filter->getFormField(),
                 $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder('All')->options($filter->getOptions()),
                 default => TextInput::make($filter->getName()),
             };

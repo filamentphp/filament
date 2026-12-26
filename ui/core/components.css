@@ -17,6 +17,7 @@
 @import './upload-image.css' layer(filament.components);
 @import './select.css' layer(filament.components);
 @import './repeater.css' layer(filament.components);
+@import './rule-builder.css' layer(filament.components);
 @import './modal.css' layer(filament.components);
 @import './width.css' layer(filament.components);
 @import './badge.css' layer(filament.components);

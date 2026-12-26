@@ -2,6 +2,7 @@
 
 mod filter;
 mod indicator;
+mod query_builder;
 
 #[cfg(feature = "database")]
 use std::any::{Any, TypeId};
@@ -24,6 +25,7 @@ use crate::schemas::Component;
 use crate::{Attribute, Attributes};
 pub use filter::Filter;
 pub use indicator::Indicator;
+pub use query_builder::QueryBuilder;
 
 type Options = Arc<[(String, Value, String)]>;
 type OptionRule<A> = Arc<Rule<A, laravel::Result<Options>>>;
@@ -449,6 +451,8 @@ impl<A> TryFrom<BaseFilter<A>> for SelectFilter<A> {
 pub enum BaseFilter<A> {
     /// A named condition, optionally with a form.
     Filter(Filter<A>),
+    /// Nested groups of conditions on readable attributes.
+    QueryBuilder(QueryBuilder<A>),
     /// An exact match against an attribute.
     Text(TextFilter<A>),
     /// An exact match limited to select options.
@@ -461,6 +465,7 @@ impl<A> BaseFilter<A> {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Filter(filter) => filter.name(),
+            Self::QueryBuilder(filter) => filter.name(),
             Self::Text(filter) | Self::Select(SelectFilter(filter)) => filter.name(),
         }
     }
@@ -468,14 +473,14 @@ impl<A> BaseFilter<A> {
     /// The attribute match of a text or select filter.
     pub(crate) fn comparison(&self) -> Option<&TextFilter<A>> {
         match self {
-            Self::Filter(_) => None,
+            Self::Filter(_) | Self::QueryBuilder(_) => None,
             Self::Text(filter) | Self::Select(SelectFilter(filter)) => Some(filter),
         }
     }
 
     pub(crate) fn comparison_mut(&mut self) -> Option<&mut TextFilter<A>> {
         match self {
-            Self::Filter(_) => None,
+            Self::Filter(_) | Self::QueryBuilder(_) => None,
             Self::Text(filter) | Self::Select(SelectFilter(filter)) => Some(filter),
         }
     }
@@ -485,6 +490,7 @@ impl<A> Clone for BaseFilter<A> {
     fn clone(&self) -> Self {
         match self {
             Self::Filter(filter) => Self::Filter(filter.clone()),
+            Self::QueryBuilder(filter) => Self::QueryBuilder(filter.clone()),
             Self::Text(filter) => Self::Text(filter.clone()),
             Self::Select(filter) => Self::Select(filter.clone()),
         }
@@ -494,6 +500,12 @@ impl<A> Clone for BaseFilter<A> {
 impl<A> From<Filter<A>> for BaseFilter<A> {
     fn from(filter: Filter<A>) -> Self {
         Self::Filter(filter)
+    }
+}
+
+impl<A> From<QueryBuilder<A>> for BaseFilter<A> {
+    fn from(filter: QueryBuilder<A>) -> Self {
+        Self::QueryBuilder(filter)
     }
 }
 
@@ -567,6 +579,10 @@ impl<A> Filters<A> {
                 if let BaseFilter::Filter(condition) = source {
                     return matches!(filter, BaseFilter::Filter(_))
                         .then(|| BaseFilter::Filter(condition.clone()));
+                }
+                if let BaseFilter::QueryBuilder(builder) = source {
+                    return matches!(filter, BaseFilter::QueryBuilder(_))
+                        .then(|| BaseFilter::QueryBuilder(builder.clone()));
                 }
                 let (
                     Some(source),

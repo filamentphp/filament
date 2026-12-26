@@ -673,8 +673,9 @@ mod access {
     use filament::forms::{Form, TextInput};
     use filament::infolists::TextEntry;
     use filament::persistence::ModelPersistence;
-    use filament::resources::Resource;
-    use filament::resources::filters::TextFilter;
+    use filament::query_builder::{Constraint, IsFilledOperator, TextConstraint};
+    use filament::resources::filters::{QueryBuilder, TextFilter};
+    use filament::resources::{Api, Attribute as ResourceAttribute, RecordList, Resource};
     use filament::schemas::{Component, Section};
     use filament::tables::TextColumn;
     use filament::{Attribute, Attributes, Context, Page, Panel, Schema, Subject};
@@ -686,6 +687,7 @@ mod access {
     use laravel::{Application, Enum};
     use serde::{Deserialize, Serialize};
     use serde_json::Value;
+    use url::form_urlencoded;
 
     use super::common;
 
@@ -715,6 +717,7 @@ mod access {
     enum AccessOrderAttribute {
         Total,
         Note,
+        Status,
     }
 
     async fn role(context: &Context) -> laravel::Result<String> {
@@ -750,6 +753,8 @@ mod access {
                         )
                     }),
                 Self::Note => Attribute::new(AccessOrder::note),
+                Self::Status => Attribute::new(AccessOrder::status)
+                    .options([("paid", "Paid"), ("disputed", "Disputed")]),
             }
         }
     }
@@ -820,6 +825,196 @@ mod access {
                 .await?;
         }
         Ok(())
+    }
+
+    #[laravel::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "compare the same caller’s table, OpenAPI parameters and list requests"
+    )]
+    async fn query_builder_checks_the_callers_list_and_the_constraints_own_case()
+    -> laravel::Result<()> {
+        let orders = Resource::<AccessOrder, Staff>::new(AccessOrder::query)
+            .slug("orders")
+            .attributes([
+                ResourceAttribute::new(AccessOrder::note),
+                ResourceAttribute::new(AccessOrder::total)
+                    .readable(|staff: &Staff| staff.role == "finance"),
+                ResourceAttribute::new(AccessOrder::status),
+            ])
+            .table(|table| {
+                table.columns([
+                    TextColumn::from_attribute(AccessOrderAttribute::Total),
+                    TextColumn::from_attribute(AccessOrderAttribute::Status),
+                    TextColumn::new(AccessOrder::note),
+                ])
+            })
+            .list(
+                RecordList::new().filters([
+                    QueryBuilder::new(),
+                    QueryBuilder::named("custom").constraints([
+                        TextConstraint::new("message").attribute(AccessOrder::note),
+                        TextConstraint::new("amount").attribute(AccessOrder::total),
+                        TextConstraint::from_attribute(AccessOrderAttribute::Total)
+                            .attribute(AccessOrder::note),
+                        TextConstraint::new("state").attribute(AccessOrder::status),
+                    ]),
+                ]),
+            )
+            .api(Api::new().only((AccessOrder::note, AccessOrder::total)));
+        let app = common::configure([Panel::new("admin")
+            .open_api(true)
+            .pages([Page::new("orders").content([orders.get_table()])])
+            .resources([orders])])
+        .with_migrations(access_orders())
+        .create();
+        let cases: Value =
+            serde_json::from_str(include_str!("../../../conformance/attribute-access.json"))?;
+        app.scope(|| seed(&cases["orders"])).await?;
+        for caller in cases["queryBuilder"].as_array().unwrap() {
+            let role = caller["role"].as_str().unwrap();
+            let staff = Staff {
+                id: 1,
+                role: role.to_owned(),
+                password: None,
+                remember_token: None,
+            };
+            let page = app
+                .get("/admin/orders")
+                .header("X-Inertia", "true")
+                .acting_as(&staff)
+                .await
+                .assert_ok()
+                .json();
+            let filters = &page["props"]["page"]["schema"][0]["props"]["filters"];
+            let names = |index: usize| {
+                filters[index]["props"]["constraints"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|item| item["name"].as_str().unwrap())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(names(0), ["note"]);
+            assert_eq!(json!(names(1)), caller["table"], "{role}");
+
+            let document = app
+                .get("/api/admin/openapi.json")
+                .acting_as(&staff)
+                .await
+                .assert_ok()
+                .json();
+            let parameter = document["paths"]["/api/admin/orders"]["get"]["parameters"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|parameter| parameter["name"] == "filter[custom]")
+                .unwrap();
+            assert_eq!(
+                parameter["content"]["application/json"]["schema"]["type"],
+                "object"
+            );
+            assert_eq!(parameter["x-constraints"], caller["api"], "{role}");
+
+            for read in caller["reads"].as_array().unwrap() {
+                let group = json!({"boolean":"and","rules":[{
+                    "constraint": read["constraint"],
+                    "operator": "equals",
+                    "settings": {"text": read["text"]}
+                }]});
+                let query = form_urlencoded::Serializer::new(String::new())
+                    .append_pair("filter[custom]", &group.to_string())
+                    .finish();
+                let response = app
+                    .get(format!("/api/admin/orders?{query}"))
+                    .header("Accept", API)
+                    .acting_as(&staff)
+                    .await;
+                assert_eq!(response.status().as_u16(), read["status"], "{role}: {read}");
+                if let Some(id) = read["id"].as_str() {
+                    response
+                        .assert_json_path("meta.total", 1)
+                        .assert_json_path("data.0.id", id);
+                } else {
+                    response.assert_json_path("errors.0.source.parameter", "filter[custom]");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[laravel::test]
+    async fn query_builder_infers_nullable_strings_and_matches_literal_text() -> laravel::Result<()>
+    {
+        let app = common::configure([])
+            .with_migrations(access_orders())
+            .create();
+        app.scope(async || {
+            let notes = [
+                None,
+                Some(""),
+                Some("0"),
+                Some("Save 20%!_\\"),
+                Some("Save 200!a\\"),
+            ];
+            for (index, note) in notes.into_iter().enumerate() {
+                db::table("access_orders")
+                    .insert(values! { id: index as u64 + 1, status: "paid", total: 0, note: note })
+                    .await?;
+            }
+            let orders = Resource::new(AccessOrder::query)
+                .attributes([
+                    ResourceAttribute::new(AccessOrder::note),
+                    ResourceAttribute::new(AccessOrder::total),
+                ])
+                .list(
+                    RecordList::new().filters([
+                        QueryBuilder::new(),
+                        QueryBuilder::named("amount")
+                            .constraints([Constraint::new(AccessOrder::total)
+                                .operators([IsFilledOperator::new().cast_to_string(true)])]),
+                    ]),
+                );
+            let filled =
+                json!({"boolean":"and","rules":[{"constraint":"total","operator":"isFilled"}]});
+            assert_eq!(
+                orders.paginate(&()).filter("amount", filled).await?.total(),
+                5
+            );
+
+            for (operator, settings, expected) in [
+                ("isFilled.inverse", json!({}), vec![1, 2]),
+                ("isFilled", json!({}), vec![3, 4, 5]),
+                ("equals", json!({"text":"0"}), vec![3]),
+                ("contains", json!({"text":" %!_\\ "}), vec![4]),
+                ("equals", json!({"text":"Save 20%!_\\"}), vec![4]),
+            ] {
+                let group = json!({"boolean":"and","rules":[
+                    {"constraint":"note","operator":operator,"settings":settings}
+                ]});
+                let page = orders.paginate(&()).filter("queryBuilder", group).await?;
+                let keys = page
+                    .items()
+                    .iter()
+                    .map(|record| record.key)
+                    .collect::<Vec<_>>();
+                assert_eq!(keys, expected);
+            }
+            for (constraint, text) in [("total", "0"), ("note", "  ")] {
+                let group = json!({"boolean":"and","rules":[
+                    {"constraint":constraint,"operator":"equals","settings":{"text":text}}
+                ]});
+                assert!(
+                    orders
+                        .paginate(&())
+                        .filter("queryBuilder", group)
+                        .await
+                        .is_err()
+                );
+            }
+            Ok(())
+        })
+        .await
     }
 
     #[laravel::test]

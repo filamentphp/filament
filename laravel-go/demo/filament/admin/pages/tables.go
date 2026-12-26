@@ -82,6 +82,9 @@ func Tables(projectResource *filament.Resource[models.Project]) *filament.Page {
 				return model.Query[models.Task]().WhereIn("project_id", project.Select("id")), nil
 			}).Key("tasks").
 				Columns(tables.NewTextColumn("position"), tables.NewTextColumn("name").Sortable(true)).
+				Filters([]filament.ListFilter{
+					filters.NewQueryBuilder().Constraints(filters.NewTextConstraint("name").Nullable(true)),
+				}).
 				DefaultSort("position").
 				EmptyStateHeading("No tasks yet"),
 		}),

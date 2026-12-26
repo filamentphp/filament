@@ -113,6 +113,10 @@
     box-shadow: var(--fi-overlay-shadow);
     transition: opacity var(--fi-motion-duration) var(--fi-motion-easing);
 
+    &:has(.fi-fo-rule-builder) {
+        @apply w-xl;
+    }
+
     &[data-starting-style],
     &[data-ending-style] {
         opacity: 0;

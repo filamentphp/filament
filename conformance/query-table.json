@@ -29,5 +29,55 @@
     { "arguments": { "filters": { "cost": { "from": "bad" } } }, "status": 422 },
     { "arguments": { "filters": { "cost": { "extra": "0" } } }, "status": 422 },
     { "arguments": { "filters": { "cost": "30" } }, "status": 422 },
+    {
+        "arguments": { "filters": { "queryBuilder": { "boolean": "or", "rules": [
+            { "constraint": "name", "operator": "startsWith", "settings": { "text": "As" } },
+            { "boolean": "and", "rules": [
+                { "constraint": "status", "operator": "equals", "settings": { "text": "open" } },
+                { "constraint": "name", "operator": "endsWith.inverse", "settings": { "text": "ak" } }
+            ] }
+        ] } } },
+        "keys": ["6", "3"], "total": 2,
+        "indicators": ["Name starts with As or (Status equals open and Name does not end with ak)"]
+    },
+    {
+        "arguments": { "filters": { "activeOnly": true, "queryBuilder": { "boolean": "and", "rules": [
+            { "constraint": "name", "operator": "contains", "settings": { "text": "a" } },
+            { "constraint": "name", "operator": "equals.inverse", "settings": { "text": "Oak" } }
+        ] } } }, "keys": ["6"], "total": 1
+    },
+    {
+        "arguments": { "filters": { "queryBuilder": { "boolean": "and", "rules": [
+            { "constraint": "name", "operator": "contains.inverse", "settings": { "text": "a" } },
+            { "constraint": "name", "operator": "startsWith.inverse", "settings": { "text": "E" } },
+            { "constraint": "name", "operator": "endsWith", "settings": { "text": "ir" } }
+        ] } } }, "keys": ["4"], "total": 1
+    },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "or", "rules": [{ "constraint": "name", "operator": "contains", "settings": { "text": "_%" } }] } } }, "keys": [], "total": 0 },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "and", "rules": [{ "constraint": "name", "operator": "isFilled.inverse" }] } } }, "keys": [], "total": 0 },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "and", "rules": [{ "constraint": "name", "operator": "isFilled", "settings": {} }] } } }, "keys": ["6", "3"], "total": 6 },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "and", "rules": [{ "constraint": "status", "operator": "isFilled.inverse" }] } } }, "status": 422 },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "or", "rules": [{ "constraint": "budget", "operator": "equals", "settings": { "text": "60" } }] } } }, "status": 422 },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "or", "rules": [{ "constraint": "name", "attribute": "budget", "operator": "isFilled" }] } } }, "status": 422 },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "or", "rules": [{ "constraint": "name", "operator": "bogus" }] } } }, "status": 422 },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "and", "rules": [{ "constraint": "name", "operator": "contains", "settings": { "text": ["Oak"] } }] } } }, "status": 422 },
+    {
+        "arguments": { "filters": { "queryBuilder": { "boolean": "and", "rules": [
+            { "constraint": "name", "operator": "isFilled" },
+            { "boolean": "or", "rules": [{ "constraint": "name", "operator": "contains", "settings": { "text": "Oak\u0000Elm" } }] }
+        ] } } },
+        "status": 422, "errorField": "arguments.filters.queryBuilder.rules.1.rules.0.settings.text"
+    },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "and", "rules": { "0": { "constraint": "name", "operator": "isFilled" } } } } }, "status": 422 },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "and", "rules": [{ "constraint": "name", "operator": "isFilled", "settings": [] }] } } }, "status": 422 },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "and", "rules": [{ "boolean": "or", "rules": [] }] } } }, "status": 422 },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "xor", "rules": [{ "constraint": "name", "operator": "isFilled" }] } } }, "status": 422 },
+    {
+        "arguments": { "filters": { "queryBuilder": { "boolean": "or", "rules": [
+            { "boolean": "and", "rules": [{ "constraint": "name", "operator": "isFilled" }, { "constraint": "name", "operator": "isFilled" }] },
+            { "boolean": "and", "rules": [{ "constraint": "name", "operator": "isFilled" }, { "constraint": "name", "operator": "isFilled" }] }
+        ] } } }, "status": 422
+    },
+    { "arguments": { "filters": { "queryBuilder": { "boolean": "or", "rules": [{ "boolean": "and", "rules": [{ "boolean": "or", "rules": [{ "constraint": "name", "operator": "isFilled" }] }] }] } } }, "status": 422 },
     { "arguments": { "perPage": 3 }, "status": 422 }
 ]

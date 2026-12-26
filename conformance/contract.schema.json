@@ -2537,6 +2537,76 @@
                     "properties": {
                         "type": {
                             "type": "string",
+                            "const": "rule-builder"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/RuleBuilderProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
                             "const": "collection-item"
                         },
                         "key": {
@@ -7061,6 +7131,211 @@
             "type": "integer",
             "minimum": 1
         },
+        "RuleBuilderProps": {
+            "type": "object",
+            "properties": {
+                "hint": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "A Heroicon name, or a custom icon's name."
+                },
+                "hintIconTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "hintColor": {
+                    "$ref": "#/definitions/Color",
+                    "description": "The color of the hint and its icon."
+                },
+                "name": {
+                    "type": "string"
+                },
+                "itemIdentity": {
+                    "type": "string",
+                    "description": "An untrusted selector at `<name>.<item>.{itemIdentity}` for each rendered item."
+                },
+                "label": {
+                    "type": "string"
+                },
+                "helperText": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "disabled": {
+                    "type": "boolean"
+                },
+                "live": {
+                    "anyOf": [
+                        {
+                            "type": "object",
+                            "properties": {
+                                "onBlur": {
+                                    "type": "boolean"
+                                },
+                                "debounce": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/definitions/LiveDebounce"
+                                        },
+                                        {
+                                            "type": "null"
+                                        }
+                                    ]
+                                }
+                            },
+                            "required": [
+                                "onBlur",
+                                "debounce"
+                            ],
+                            "additionalProperties": false
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "How a live field sends its changes at once, through its form's `afterStateUpdated` method, which runs the pending hooks and renders the form again; `null` for a field that isn't live. `debounce` is in milliseconds, and `null` leaves it to the field."
+                },
+                "extraInputAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's input element, by attribute name, sent only when there are some. `true` adds an attribute without a value. The field's own attributes win, except `class` and `aria-describedby`, which join, and event handler attributes are ignored."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field's outer element, such as a text input's input wrapper."
+                },
+                "extraFieldWrapperAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes",
+                    "description": "HTML attributes for the field wrapper around the label and content."
+                },
+                "markedAsRequired": {
+                    "type": "boolean",
+                    "description": "Whether the label shows the required mark; follows `required` when absent."
+                },
+                "hiddenLabel": {
+                    "type": "boolean",
+                    "description": "Hides the label visually, keeping it for screen readers."
+                },
+                "inlineLabel": {
+                    "type": "boolean",
+                    "description": "Shows the label beside the content instead of above it."
+                },
+                "autofocus": {
+                    "type": "boolean",
+                    "description": "Focuses the field's control when the page loads."
+                },
+                "allowHtmlValidationMessages": {
+                    "type": "boolean",
+                    "description": "Renders the field's validation messages as HTML, which the browser sanitizes."
+                },
+                "maxRules": {
+                    "type": "number",
+                    "description": "Counts individual rules across all groups."
+                },
+                "maxNestingDepth": {
+                    "type": "number",
+                    "description": "The outer group has depth one."
+                },
+                "constraints": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "label": {
+                                "type": "string"
+                            },
+                            "group": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "icon": {
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "operators": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "name": {
+                                            "type": "string"
+                                        },
+                                        "label": {
+                                            "type": "string"
+                                        },
+                                        "inverseLabel": {
+                                            "type": "string"
+                                        },
+                                        "schema": {
+                                            "type": "array",
+                                            "items": {
+                                                "$ref": "#/definitions/SchemaComponent"
+                                            }
+                                        },
+                                        "defaults": {
+                                            "type": "object",
+                                            "additionalProperties": {
+                                                "$ref": "#/definitions/FormValue"
+                                            }
+                                        }
+                                    },
+                                    "required": [
+                                        "name",
+                                        "label",
+                                        "inverseLabel",
+                                        "schema",
+                                        "defaults"
+                                    ],
+                                    "additionalProperties": false
+                                }
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "label",
+                            "group",
+                            "icon",
+                            "operators"
+                        ],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": [
+                "constraints",
+                "disabled",
+                "helperText",
+                "label",
+                "live",
+                "maxNestingDepth",
+                "maxRules",
+                "name",
+                "required"
+            ],
+            "additionalProperties": false,
+            "description": "A table filter holding a nested group of rules, or `null` when inactive."
+        },
         "CollectionItemProps": {
             "type": "object",
             "properties": {
@@ -7379,6 +7654,7 @@
                             "radio",
                             "file-upload",
                             "select",
+                            "rule-builder",
                             "collection-item",
                             "repeater",
                             "repeater-item"
@@ -8049,6 +8325,9 @@
                 "select": {
                     "$ref": "#/definitions/SelectFieldProps"
                 },
+                "rule-builder": {
+                    "$ref": "#/definitions/RuleBuilderProps"
+                },
                 "collection-item": {
                     "$ref": "#/definitions/CollectionItemProps"
                 },
@@ -8092,6 +8371,7 @@
                 "radio",
                 "file-upload",
                 "select",
+                "rule-builder",
                 "collection-item",
                 "repeater",
                 "repeater-item"

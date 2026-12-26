@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::Panel;
 use filament::forms::{Checkbox, Select, TextInput};
-use filament::resources::filters::{BaseFilter, Filter, SelectFilter, TextFilter};
+use filament::query_builder::{EqualsOperator, TextConstraint};
+use filament::resources::filters::{BaseFilter, Filter, QueryBuilder, SelectFilter, TextFilter};
 use filament::resources::{Api, Attribute, AttributeGroup, RecordList, Resource};
 use filament::tables::TextColumn;
 use laravel::auth::{
@@ -20,6 +21,7 @@ use laravel::mail::Address;
 use laravel::model::model;
 use laravel::testing::prelude::*;
 use serde_json::Value;
+use url::form_urlencoded;
 
 use super::{Project, common, migrations, seed};
 
@@ -108,10 +110,22 @@ fn projects() -> Resource<Project, Caller> {
                 .sortable(true)
                 .readable(|caller: &Caller| caller.role == "manager"),
         ])
-        .list(RecordList::new().filters((
-            TextFilter::new("cost").attribute(Project::budget),
-            SelectFilter::new(Project::status).options([("open", "Open"), ("closed", "Closed")]),
-        )))
+        .list(
+            RecordList::new().filters((
+                TextFilter::new("cost").attribute(Project::budget),
+                SelectFilter::new(Project::status)
+                    .options([("open", "Open"), ("closed", "Closed")]),
+                QueryBuilder::new().constraints([
+                    TextConstraint::new("title")
+                        .attribute(Project::name)
+                        .operators([EqualsOperator::new()]),
+                    TextConstraint::new("state").attribute(Project::status),
+                    TextConstraint::new("cost")
+                        .attribute(Project::budget)
+                        .operators([EqualsOperator::new()]),
+                ]),
+            )),
+        )
         .lists([
             (
                 "active",
@@ -220,7 +234,14 @@ async fn shared_api_reads_apply_panel_access_scopes_and_the_api_attribute_limit(
         serde_json::from_str(include_str!("../../../../conformance/api-reads.json"))
             .expect("API cases");
     for case in cases {
-        let path = case["path"].as_str().expect("path");
+        let mut path = case["path"].as_str().expect("path").to_owned();
+        if let Some(group) = case.get("queryBuilder") {
+            let query = form_urlencoded::Serializer::new(String::new())
+                .append_pair("filter[queryBuilder]", &group.to_string())
+                .finish();
+            path.push('?');
+            path.push_str(&query);
+        }
         let caller = case["caller"].as_str().unwrap_or("manager");
         let mut request = app
             .get(path)
@@ -702,6 +723,15 @@ fn assert_operation(panel: &str, path: &str, operation: &Value, expected: &Value
             );
             count += 1;
         }
+    }
+    if let Some(constraints) = expected.get("queryBuilder") {
+        let parameter = parameters["filter[queryBuilder]"];
+        assert_eq!(
+            parameter["content"]["application/json"]["schema"]["type"],
+            "object"
+        );
+        assert_eq!(&parameter["x-constraints"], constraints);
+        count += 1;
     }
     if let Some(sort) = expected.get("sort") {
         assert_eq!(&parameters["sort"]["schema"]["enum"], sort);

@@ -12,8 +12,9 @@ use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
 use filament::history::Tracking;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
+use filament::query_builder::{Operator, TextConstraint};
 use filament::realtime;
-use filament::resources::filters::Filter;
+use filament::resources::filters::{Filter, QueryBuilder};
 use filament::resources::pages::ListRecords;
 use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Method, Section, Text, Timeline};
@@ -2237,6 +2238,54 @@ async fn scopes_resource_tables_to_the_current_tenant_unless_the_resource_opts_o
                 .assert_not_found();
         }
     }
+}
+
+#[laravel::test]
+async fn query_builder_operators_receive_the_current_tenants_projects() -> laravel::Result<()> {
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let captured = observed.clone();
+    let first = Operator::new("first").base_query(move |_, query: Builder<Project>, _| {
+        captured.lock().unwrap().push(query.clone());
+        query.filter(Project::id.eq(11))
+    });
+    let projects = || {
+        Resource::<_, User>::new(Project::query)
+            .attributes([Attribute::new(Project::name)])
+            .list(RecordList::new().filters([QueryBuilder::new().constraints([
+                TextConstraint::new(Project::name).push_operators([first.clone()]),
+            ])]))
+            .api(true)
+    };
+    let app = app([panel().resources([
+        projects().slug("catalogue").scope_to_tenant(false),
+        projects(),
+    ])]);
+    app.scope(seed_projects).await?;
+    let rules = json!({"boolean":"or","rules":[
+        {"constraint":"name","operator":"first"},
+        {"constraint":"name","operator":"equals","settings":{"text":"Launch"}}
+    ]});
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("filter[queryBuilder]", &rules.to_string())
+        .finish();
+    for (path, expected) in [
+        ("north/projects", vec![11, 13]),
+        ("south/projects", vec![12]),
+        ("north/catalogue", vec![11, 12, 13]),
+    ] {
+        app.get(format!("/api/app/{path}?{query}"))
+            .acting_as(&member())
+            .header("Accept", "application/vnd.api+json")
+            .await
+            .assert_ok()
+            .assert_json_count_at("data", expected.len());
+        let scoped = observed.lock().unwrap().pop().unwrap();
+        let ids = app
+            .scope(async || scoped.order_by(Project::id.asc()).pluck(Project::id).await)
+            .await?;
+        assert_eq!(ids, expected);
+    }
+    Ok(())
 }
 
 #[laravel::test]

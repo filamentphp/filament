@@ -21,9 +21,12 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
+use Filament\QueryBuilder\Constraints\Operators\Operator;
+use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Record;
@@ -665,6 +668,37 @@ it('keeps tenant and global restrictions outside `baseQuery()` and `query()`', f
         ->assertJsonPath('props.page.schema.0.props.content', '11')
         ->assertJsonPath('props.page.schema.1.props.content', '11,12');
 })->with(['baseQuery', 'query']);
+
+it('keeps an OR group inside the current tenant when filtering a resource list', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::table('projects')->where('id', 11)->update(['name' => 'Migration']);
+    $observed = [];
+    $migration = Operator::make('migration')->query(static function (Builder $query, string $column) use (&$observed): void {
+        $observed[] = (clone $query)->orderBy('id')->pluck('id')->all();
+        $query->where($column, 'Migration');
+    });
+    $list = RecordList::make()->filters([QueryBuilder::make()->constraints([TextConstraint::make('name')->nullable()->pushOperators([$migration])])]);
+    $projects = Resource::make(Project::class)->attributes([Attribute::make('name')])->list($list);
+    $shared = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->attributes([Attribute::make('name')])->list($list);
+    $filters = ['queryBuilder' => ['boolean' => 'or', 'rules' => [
+        ['constraint' => 'name', 'operator' => 'migration'],
+        ['constraint' => 'name', 'operator' => 'isFilled.inverse'],
+    ]]];
+    Panel::make('app')->tenant(Organization::class)->resources([$projects, $shared])
+        ->pages([Page::make('projects')->content([
+            Text::make(static fn (): string => implode(',', $projects->paginate(filters: $filters)->pluck('key')->all())),
+            Text::make(static fn (): string => implode(',', $shared->paginate(filters: $filters)->pluck('key')->all())),
+        ])])->register();
+
+    foreach ([1 => '11,13', 2 => '12'] as $tenant => $keys) {
+        $this->get("/app/{$tenant}/projects", ['X-Inertia' => 'true'])->assertOk()
+            ->assertJsonPath('props.page.schema.0.props.content', $keys)
+            ->assertJsonPath('props.page.schema.1.props.content', '11,12,13');
+    }
+
+    expect($observed)->toBe([[11, 13], [11, 12, 13], [12], [11, 12, 13]]);
+});
 
 it('rechecks tenant ownership before counting and opening a record from a custom resource query', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer)');

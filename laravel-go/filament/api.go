@@ -182,7 +182,7 @@ func (a API) listRead(name string) listRead {
 		override = a.listModifiers[name]
 	}
 
-	return listRead{only: a.only, override: override}
+	return listRead{only: a.only, override: override, fromAPI: true}
 }
 
 // API enables or disables HTTP reads, replaces their settings, or enables and

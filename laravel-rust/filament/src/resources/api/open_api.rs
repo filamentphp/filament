@@ -174,7 +174,7 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
                 };
                 let (mut list, mut fields) =
                     query.selection(&query.layers()?, Some(&is_json_api_member))?;
-                list.exclude_denied(&mut fields).await?;
+                list.exclude_denied(access, &mut fields).await?;
                 (operation, Some(list), fields)
             }
         };
@@ -434,6 +434,14 @@ async fn parameters<M: Model, A>(
             continue;
         }
         let mut filter = match filter {
+            BaseFilter::QueryBuilder(filter) => {
+                parameters.push(json!({
+                    "name": format!("filter[{name}]"), "in": "query",
+                    "content": {"application/json": {"schema": {"type": "object"}}},
+                    "x-constraints": filter.description(),
+                }));
+                continue;
+            }
             BaseFilter::Filter(filter) => {
                 condition_parameters(&mut parameters, &filter, context).await?;
                 continue;

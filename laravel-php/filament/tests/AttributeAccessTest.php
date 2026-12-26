@@ -10,7 +10,12 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\QueryBuilder\Constraints\TextConstraint;
+use Filament\Resources\Api;
+use Filament\Resources\Attribute as ResourceAttribute;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\TextFilter;
+use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Section;
@@ -26,6 +31,8 @@ class AccessOrder extends Model
 {
     protected $table = 'orders';
 
+    protected $casts = ['status' => 'string', 'note' => 'string'];
+
     protected $guarded = [];
 
     public $timestamps = false;
@@ -35,6 +42,7 @@ enum AccessOrderAttribute: string implements HasAttribute
 {
     case Total = 'total';
     case Note = 'note';
+    case Status = 'status';
 
     public function getAttribute(): Attribute
     {
@@ -50,6 +58,7 @@ enum AccessOrderAttribute: string implements HasAttribute
                     ? Response::allow()
                     : Response::deny('Only finance can change totals.')),
             self::Note => Attribute::make($this),
+            self::Status => Attribute::make($this)->options(['paid' => 'Paid', 'disputed' => 'Disputed']),
         };
     }
 }
@@ -104,6 +113,54 @@ function registerOrderPanel(): void
         ])
         ->register();
 }
+
+it('restricts rule choices and submissions by attribute, attached case and API selection', function (): void {
+    $orders = Resource::make(AccessOrder::class)->slug('orders')
+        ->attributes([
+            ResourceAttribute::make('total')->attributeCase(AccessOrderAttribute::Total),
+            ResourceAttribute::make('status')->attributeCase(AccessOrderAttribute::Status),
+            ResourceAttribute::make('note'),
+        ])
+        ->table(Table::make()->columns([
+            TextColumn::fromAttribute(AccessOrderAttribute::Total),
+            TextColumn::fromAttribute(AccessOrderAttribute::Status),
+            TextColumn::make('note'),
+        ]))
+        ->list(RecordList::make()->filters([
+            QueryBuilder::make(),
+            QueryBuilder::make('custom')->constraints([
+                TextConstraint::make('message')->attribute('note'),
+                TextConstraint::make('amount')->attribute('total'),
+                TextConstraint::fromAttribute(AccessOrderAttribute::Total)->attribute('note'),
+                TextConstraint::make('state')->attribute('status'),
+            ]),
+        ]))->api(Api::make()->only(['note', 'total']));
+    Panel::make('admin')->resources([$orders])->openApi()->pages([Page::make('orders')->content([$orders->getTable()])])->register();
+
+    foreach ($this->cases['queryBuilder'] as $index => $caller) {
+        $this->actingAs(new GenericUser(['id' => $index + 1, 'role' => $caller['role']]));
+        $response = $this->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk();
+        expect($response->json('props.page.schema.0.props.filters.0.props.constraints.*.name'))->toBe(['note'])
+            ->and($response->json('props.page.schema.0.props.filters.1.props.constraints.*.name'))->toBe($caller['table']);
+        $parameters = $this->getJson('/api/admin/openapi.json')->assertOk()->json('paths./api/admin/orders.get.parameters');
+        expect(collect($parameters)->firstWhere('name', 'filter[custom]')['x-constraints'])->toEqual($caller['api']);
+
+        foreach ($caller['reads'] as $read) {
+            $group = ['boolean' => 'and', 'rules' => [[
+                'constraint' => $read['constraint'], 'operator' => 'equals', 'settings' => ['text' => $read['text']],
+            ]]];
+            $response = $this->get('/api/admin/orders?filter[custom]=' . rawurlencode(json_encode($group, JSON_THROW_ON_ERROR)), [
+                'Accept' => 'application/vnd.api+json',
+            ])->assertStatus($read['status']);
+
+            if (isset($read['id'])) {
+                $response->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $read['id']);
+            } else {
+                $response->assertJsonPath('errors.0.source.parameter', 'filter[custom]');
+            }
+        }
+    }
+});
 
 it('applies an attribute\'s view and update decisions to components and the resource API', function (array $caller): void {
     registerOrderPanel();

@@ -247,6 +247,12 @@ export const plans: ComponentRenderer<RadioFieldProps> = (props, context) => (
 
 The [conflict review modal](#reviewing-concurrent-edits) uses the registered `radio` renderer too. If you replace it, keep each option's description visible and bind the choice with `useField()`. The review stores choices separately from the draft.
 
+## Reusing the rule builder
+
+Use `builtInRenderers['rule-builder']` for a table filter that sends `RuleBuilderProps`. Each constraint offers operators with a `schema` and `defaults` for their settings. Custom fields in an operator's schema bind to the local setting name with `useField()`, such as `text`, not the path of the rule. Edits stay local until the user applies the filters.
+
+The field holds `null` when empty. Otherwise its value is a group with `boolean` set to `and` or `or` and a `rules` array. Each item is another group or a rule with a `constraint` name, an `operator` name and any `settings`. An inverse operator uses the `.inverse` suffix, such as `contains.inverse`.
+
 ## Sending changes to the server
 
 On pages that [submit a form directly](pages-and-schemas#submitting-a-form-directly), edits stay local until submission. Give your input the field's full `name` so the browser includes it in the form.

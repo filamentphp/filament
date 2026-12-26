@@ -240,6 +240,7 @@ export interface SchemaComponentProps {
     radio: RadioFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
+    'rule-builder': RuleBuilderProps
     'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
     'repeater-item': RepeaterItemProps
@@ -1414,6 +1415,27 @@ export type SelectOptionsLimit = number
  * @asType integer
  */
 export type SelectItemCount = number
+
+/** A table filter holding a nested group of rules, or `null` when inactive. */
+export interface RuleBuilderProps extends FieldProps {
+    /** Counts individual rules across all groups. */
+    maxRules: number
+    /** The outer group has depth one. */
+    maxNestingDepth: number
+    constraints: {
+        name: string
+        label: string
+        group: string | null
+        icon: string | null
+        operators: {
+            name: string
+            label: string
+            inverseLabel: string
+            schema: SchemaComponent[]
+            defaults: Record<string, FormValue>
+        }[]
+    }[]
+}
 
 /**
  * The `props` of a `repeater` component. Its value is its item keys in order,

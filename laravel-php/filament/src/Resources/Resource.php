@@ -742,6 +742,7 @@ class Resource
 
     /**
      * @internal
+     *
      * @return list<string>
      */
     public function getReadableAttributeNames(Model $record): array
@@ -860,6 +861,6 @@ class Resource
             $this->readingTable = $previous;
         }
 
-        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly())];
+        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly(), model: $query->getModel(), fromApi: $api !== null)];
     }
 }

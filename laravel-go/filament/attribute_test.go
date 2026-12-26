@@ -429,11 +429,15 @@ func (accessCaller) AuthRememberToken() string { return "" }
 type accessOrderAttribute string
 
 const (
-	accessOrderTotal accessOrderAttribute = "total"
-	accessOrderNote  accessOrderAttribute = "note"
+	accessOrderTotal  accessOrderAttribute = "total"
+	accessOrderNote   accessOrderAttribute = "note"
+	accessOrderStatus accessOrderAttribute = "status"
 )
 
 func (a accessOrderAttribute) Attribute() *filament.Attribute {
+	if a == accessOrderStatus {
+		return filament.NewAttribute(string(a)).Options([][2]string{{"paid", "Paid"}, {"disputed", "Disputed"}})
+	}
 	if a != accessOrderTotal {
 		return filament.NewAttribute(string(a))
 	}

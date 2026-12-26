@@ -52,6 +52,7 @@ export type {
     RepeaterFieldProps,
     RepeaterItemProps,
     Responsive,
+    RuleBuilderProps,
     SchemaComponent,
     SchemaComponentProps,
     SchemaIconProps,

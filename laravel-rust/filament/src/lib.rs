@@ -41,6 +41,7 @@ pub mod persistence;
 #[cfg(feature = "database")]
 pub mod proposals;
 pub mod props;
+pub mod query_builder;
 pub mod realtime;
 pub mod resources;
 pub mod schemas;

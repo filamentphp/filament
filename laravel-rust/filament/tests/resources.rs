@@ -22,7 +22,10 @@ use filament::actions::{
     Action, ActionApi, ActionReceipt, ActionReceipts, ResultContext, StaleRecord,
 };
 use filament::forms::{Checkbox, Radio, Repeater, Select, SelectOption, TextInput, Toggle};
-use filament::resources::filters::{BaseFilter, Filter, Indicator, SelectFilter, TextFilter};
+use filament::query_builder::{Constraint, Operator, TextConstraint};
+use filament::resources::filters::{
+    BaseFilter, Filter, Indicator, QueryBuilder, SelectFilter, TextFilter,
+};
 use filament::resources::{
     Attribute, AttributeGroup, AttributeName, Record, RecordList, RegisteredResource, Resource,
 };
@@ -1714,6 +1717,13 @@ fn project_table(table: Table) -> Table {
                     .into_iter()
                     .flatten()
                 }),
+            QueryBuilder::new()
+                .max_rules(3)
+                .max_nesting_depth(2)
+                .constraints([
+                    TextConstraint::new(Project::name).nullable(true),
+                    TextConstraint::new("status"),
+                ]),
         ))
         .default_sort(Project::name)
         .paginated([2, 5])
@@ -1721,6 +1731,149 @@ fn project_table(table: Table) -> Table {
             assert_eq!(record.attributes.len(), 2);
             Ok(format!("/projects/{}", record.key))
         })
+}
+
+#[laravel::test]
+async fn query_builder_filter_query_replaces_only_the_validated_comparisons() -> laravel::Result<()>
+{
+    let filter = QueryBuilder::new()
+        .constraints([TextConstraint::new("title").attribute(Project::name)])
+        .base_query(|(), query: Builder<Project>, group| {
+            assert_eq!(group["rules"][0]["attribute"], "name");
+            query.filter(Project::active.eq(true))
+        })
+        .query(|(), _: Builder<Project>, group| {
+            assert_eq!(group["rules"][0]["settings"]["text"], "open");
+            Project::query().filter(Project::status.eq("open"))
+        });
+    let resource = |filter| {
+        Resource::new(Project::query)
+            .modify_query_using(|(), query| query.filter(Project::organization_id.eq(7)))
+            .attributes([Attribute::new(Project::name)])
+            .list(RecordList::new().filters([filter]))
+    };
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let group = |text| {
+            json!({"boolean":"and","rules":[
+                {"constraint":"title","operator":"equals","settings":{"text":text}}
+            ]})
+        };
+        let projects = resource(filter.clone());
+        assert!(
+            projects
+                .paginate(&())
+                .filter("queryBuilder", group(" "))
+                .await
+                .is_err()
+        );
+        let page = projects
+            .paginate(&())
+            .filter("queryBuilder", group(" open "))
+            .await?;
+        let keys = page
+            .items()
+            .iter()
+            .map(|record| record.key)
+            .collect::<Vec<_>>();
+        assert_eq!(keys, [1, 5, 6, 8]);
+
+        let projects = resource(filter.without_query().without_base_query());
+        let page = projects
+            .paginate(&())
+            .filter("queryBuilder", group("Elm"))
+            .await?;
+        assert_eq!(page.total(), 1);
+        assert_eq!(page.items()[0].key, 3);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn query_builder_custom_operators_match_only_in_their_branch_and_scoped_list()
+-> laravel::Result<()> {
+    let matches = Operator::new("matches")
+        .form([TextInput::new("value").required(true).trim(true)])
+        .query(|_, column, rule| {
+            let matches = column.eq(rule.settings["value"].as_str().unwrap());
+            if rule.is_inverse { !matches } else { matches }
+        });
+    let projects = Resource::new(Project::query)
+        .modify_query_using(|access: &Access, query| {
+            query.filter(Project::organization_id.eq(access.tenant))
+        })
+        .attributes([
+            Attribute::new(Project::name),
+            Attribute::new(Project::status),
+        ])
+        .list(
+            RecordList::new().filters([QueryBuilder::new().constraints([
+                TextConstraint::new("title")
+                    .attribute(|_: &Access| Project::name)
+                    .operators([matches.clone()]),
+                Constraint::new("state").attribute("status").operators([
+                    matches,
+                    Operator::new("inactive")
+                        .query(|_, _, _| panic!("base_query replaces query"))
+                        .base_query(|_, query: Builder<Project>, _| {
+                            query.filter(Project::active.eq(false))
+                        }),
+                ]),
+            ])]),
+        )
+        .lists([("titles", RecordList::new().only([Project::name]))]);
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let access = Access {
+            tenant: 7,
+            manager: false,
+            blocked: false,
+        };
+        let group = json!({"boolean":"or","rules":[
+            {"constraint":"title","operator":"matches","settings":{"value":" Ash "}},
+            {"constraint":"state","operator":"matches.inverse","settings":{"value":"open"}},
+            {"constraint":"state","operator":"inactive"}
+        ]});
+        let page = projects
+            .paginate(&access)
+            .filter("queryBuilder", group.clone())
+            .await?;
+        assert_eq!(
+            page.items()
+                .iter()
+                .map(|record| record.key)
+                .collect::<Vec<_>>(),
+            [3, 4, 6]
+        );
+        assert!(
+            projects
+                .paginate(&access)
+                .list("titles")
+                .filter("queryBuilder", group.clone())
+                .await
+                .is_err()
+        );
+        let access = Access {
+            tenant: 9,
+            ..access
+        };
+        let page = projects
+            .paginate(&access)
+            .filter("queryBuilder", group)
+            .await?;
+        assert_eq!(
+            page.items()
+                .iter()
+                .map(|record| record.key)
+                .collect::<Vec<_>>(),
+            [2]
+        );
+        Ok(())
+    })
+    .await
 }
 
 #[laravel::test]
@@ -1760,7 +1913,10 @@ async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
                     ))
                     .await;
                 if let Some(status) = case["status"].as_u64() {
-                    response.assert_status(u16::try_from(status)?);
+                    let response = response.assert_status(u16::try_from(status)?);
+                    if let Some(field) = case["errorField"].as_str() {
+                        response.assert_invalid(&[field]);
+                    }
                     continue;
                 }
                 let result = &response.assert_ok().json()["result"];
@@ -1773,8 +1929,10 @@ async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
                             .map(|indicator| &indicator["label"])
                             .eq(labels)
                     );
-                    assert_eq!(actual[1]["removeField"], "from");
-                    assert_eq!(actual[2]["removable"], false);
+                    if case["arguments"]["filters"]["cost"].get("from").is_some() {
+                        assert_eq!(actual[1]["removeField"], "from");
+                        assert_eq!(actual[2]["removable"], false);
+                    }
                 }
                 let keys = result["records"]
                     .as_array()

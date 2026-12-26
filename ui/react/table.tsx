@@ -32,11 +32,12 @@ import {
     ErrorNotificationsContext,
     notifyRequestFailure,
 } from './error-notifications'
-import { FormContext, LocalFieldContext } from './form'
+import { FormContext } from './form'
 import { hasValidationErrors, refused } from './form-updates'
 import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
+import { LocalFields } from './local-fields'
 import { MethodError } from './method-error'
 import { denied } from './realtime'
 import {
@@ -63,21 +64,6 @@ type Selection = Pick<TableProps, 'page' | 'perPage' | 'sort' | 'direction'> & {
 }
 
 const emptyFilters: Filters = {}
-
-// A local field also needs to stay out of a surrounding HTML form's submission.
-function filterField(node: SchemaComponent): SchemaComponent {
-    if (node.hidden) return node
-    const { extraInputAttributes } = node.props as Partial<FieldProps>
-
-    return {
-        ...node,
-        ...(node.schema && { schema: node.schema.map(filterField) }),
-        props: {
-            ...node.props,
-            extraInputAttributes: { ...extraInputAttributes, form: '' },
-        },
-    }
-}
 
 function fields(value: FormValue | undefined): Filters {
     return value && typeof value === 'object' && !Array.isArray(value)
@@ -144,45 +130,35 @@ function TableFilters({
             ? `arguments.filters.${name}.`
             : 'arguments.filters.'
         return (
-            <LocalFieldContext.Provider
+            <LocalFields
                 key={name}
-                value={{
-                    componentKey: name
-                        ? `${componentKey}.${name}`
-                        : componentKey,
-                    submitting: loading,
-                    values: data,
-                    shownValues: shownValues(data, fieldNames(components)),
-                    errors: Object.fromEntries(
-                        Object.entries(errors ?? {})
-                            .filter(([key]) => key.startsWith(prefix))
-                            .map(([key, value]) => [
-                                key.slice(prefix.length),
-                                value,
-                            ]),
-                    ),
-                    setValue(field, value) {
-                        setValues((current) =>
-                            name
-                                ? {
-                                      ...current,
-                                      [name]: {
-                                          ...fields(ownValue(current, name)),
-                                          [field]: value,
-                                      },
-                                  }
-                                : { ...current, [field]: value },
-                        )
-                        return undefined
-                    },
+                schema={components}
+                componentKey={name ? `${componentKey}.${name}` : componentKey}
+                submitting={loading}
+                values={data}
+                errors={errors}
+                errorPrefix={prefix}
+                setValue={(field, value) => {
+                    setValues((current) =>
+                        name
+                            ? {
+                                  ...current,
+                                  [name]: {
+                                      ...fields(ownValue(current, name)),
+                                      [field]: value,
+                                  },
+                              }
+                            : { ...current, [field]: value },
+                    )
+                    return undefined
                 }}
-            >
-                <Schema schema={components.map(filterField)} />
-            </LocalFieldContext.Provider>
+            />
         )
     }
 
     function remove(name: string, field: string | null = null) {
+        // Only custom filter forms have independently removable fields.
+        if (!Object.hasOwn(forms, name)) field = null
         setValues((draft) => removeFilter(draft, name, field))
         trigger.current?.focus()
         apply(removeFilter(applied, name, field))
@@ -296,12 +272,10 @@ function TableFilters({
                         <PopoverTitle className="fi-ta-filters-heading">
                             Filters
                         </PopoverTitle>
-                        <FormContext.Provider value={null}>
-                            {schema.length > 0 && renderFields(schema)}
-                            {Object.entries(forms).map(([name, components]) =>
-                                renderFields(components, name),
-                            )}
-                        </FormContext.Provider>
+                        {schema.length > 0 && renderFields(schema)}
+                        {Object.entries(forms).map(([name, components]) =>
+                            renderFields(components, name),
+                        )}
                         <div className="fi-ta-filters-actions-ctn">
                             <Button
                                 color="gray"

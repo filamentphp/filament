@@ -47,6 +47,8 @@ By default, new readable attributes appear automatically, subject to each list's
 
 `only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
 
+The [query builder](../tables/query-builder#passing-rules-to-the-api) accepts JSON in `filter[queryBuilder]`. Each rule must target an attribute available to the caller on this list.
+
 Only named lists you pass to `lists()` get routes. Use `record(false)` to disable lookups and `defaultList(false)` to disable the default list independently.
 
 To adjust the settings for one panel, pass a callback to `api()` before adding the resource to `resources()`:

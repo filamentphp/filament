@@ -62,6 +62,7 @@ import { RadioField } from './radio'
 import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
+import { RuleBuilder } from './rule-builder'
 import { SchemaIcon } from './schema-icon'
 import { Presence, PresenceScope } from './presence'
 import { componentProps, renderKeys } from './schema-values'
@@ -281,6 +282,9 @@ export const builtInRenderers: {
         )) satisfies ComponentRenderer<SchemaComponentProps['select']>,
         { convertValue: convertSelectValue },
     ),
+    'rule-builder': (props, { slots }) => (
+        <RuleBuilder {...props} slots={slots} />
+    ),
     'collection-item': Object.assign(
         (
             _props: SchemaComponentProps['collection-item'],
@@ -386,7 +390,7 @@ const targets = [
     'extraDropdownAttributes',
 ] as const
 
-function ItemIds({
+export function ItemIds({
     schema,
     children,
 }: {

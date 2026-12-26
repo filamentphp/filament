@@ -1,0 +1,52 @@
+package filters
+
+import "github.com/filamentphp/filament-laravel-go"
+
+// QueryBuilder combines comparisons in nested AND and OR groups.
+type QueryBuilder = filament.QueryBuilder
+
+// Constraint defines the operators available for an attribute.
+type Constraint = filament.Constraint
+
+// Operator defines a comparison, its form and its inverse.
+type Operator = filament.Operator
+
+// Rule gives callbacks the current comparison and its validated settings.
+type Rule = filament.Rule
+
+// NewQueryBuilder offers nested groups of conditions on readable attributes.
+func NewQueryBuilder() *QueryBuilder { return filament.NewQueryBuilder() }
+
+// NewConstraint starts a constraint without any operators.
+func NewConstraint(name string) *Constraint { return filament.NewConstraint(name) }
+
+// NewConstraintFromAttribute inherits the attribute's name, label and view decision.
+func NewConstraintFromAttribute(attributeCase filament.HasAttribute) *Constraint {
+	return filament.FromAttribute(attributeCase, NewConstraint)
+}
+
+// NewTextConstraint offers the standard text comparisons.
+func NewTextConstraint(name string) *Constraint { return filament.NewTextConstraint(name) }
+
+// NewTextConstraintFromAttribute offers text comparisons subject to the attribute's view decision.
+func NewTextConstraintFromAttribute(attributeCase filament.HasAttribute) *Constraint {
+	return filament.FromAttribute(attributeCase, NewTextConstraint)
+}
+
+// NewOperator starts a custom comparison and its inverse.
+func NewOperator(name string) *Operator { return filament.NewOperator(name) }
+
+// NewContainsOperator matches text anywhere in the value.
+func NewContainsOperator() *Operator { return filament.NewContainsOperator() }
+
+// NewStartsWithOperator matches a literal prefix.
+func NewStartsWithOperator() *Operator { return filament.NewStartsWithOperator() }
+
+// NewEndsWithOperator matches a literal suffix.
+func NewEndsWithOperator() *Operator { return filament.NewEndsWithOperator() }
+
+// NewEqualsOperator matches the entire text.
+func NewEqualsOperator() *Operator { return filament.NewEqualsOperator() }
+
+// NewIsFilledOperator treats null and empty strings as blank.
+func NewIsFilledOperator() *Operator { return filament.NewIsFilledOperator() }

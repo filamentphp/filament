@@ -82,6 +82,6 @@ trait HasApi
             $this->readingTable = $previous;
         }
 
-        return $list->select($attributes, [], null, 'asc', 1, null, $api->getOnly(), describe: true);
+        return $list->select($attributes, [], null, 'asc', 1, null, $api->getOnly(), describe: true, model: $model);
     }
 }

@@ -1,0 +1,381 @@
+<?php
+
+namespace Filament\Resources\Filters;
+
+use Closure;
+use Filament\QueryBuilder\Constraints\Constraint;
+use Filament\QueryBuilder\Constraints\Operators\Operator;
+use Filament\QueryBuilder\Constraints\TextConstraint;
+use Filament\QueryBuilder\Forms\Components\RuleBuilder;
+use Filament\Resources\Attribute;
+use Filament\Resources\InvalidSelection;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
+use LogicException;
+use stdClass;
+
+class QueryBuilder extends QueryFilter
+{
+    /** @var array<string, Constraint> | null */
+    protected ?array $constraints = null;
+
+    /** @var array<string, array<string, true>> */
+    protected array $groups = [];
+
+    /** @var int | Closure(mixed ...): (int | null) | null */
+    protected int | Closure | null $maxRules = null;
+
+    /** @var int | Closure(mixed ...): (int | null) | null */
+    protected int | Closure | null $maxNestingDepth = null;
+
+    /** @var array<string, array<string, Operator>> */
+    private array $operators = [];
+
+    public function __clone(): void
+    {
+        if ($this->constraints !== null) {
+            $this->constraints = array_map(static fn (Constraint $constraint): Constraint => clone $constraint, $this->constraints);
+        }
+    }
+
+    public static function make(?string $name = null): static
+    {
+        return parent::make($name ?? static::getDefaultName())->label('Query builder');
+    }
+
+    public static function getDefaultName(): string
+    {
+        return 'queryBuilder';
+    }
+
+    /** @param array<Constraint | array<Constraint>> $constraints */
+    public function constraints(array $constraints): static
+    {
+        $this->constraints ??= [];
+
+        foreach ($constraints as $group => $items) {
+            foreach (is_array($items) ? $items : [$items] as $constraint) {
+                $name = $constraint->getName();
+                $this->constraints[$name] = $constraint;
+
+                foreach (array_keys($this->groups) as $key) {
+                    unset($this->groups[$key][$name]);
+                }
+
+                if (is_string($group) && is_array($items)) {
+                    $this->groups[$group][$name] = true;
+                }
+            }
+        }
+
+        return $this;
+    }
+
+    /** @return array<string, Constraint> */
+    public function getConstraints(): array
+    {
+        return $this->constraints ?? [];
+    }
+
+    public function getConstraint(string $name): ?Constraint
+    {
+        return $this->getConstraints()[$name] ?? null;
+    }
+
+    /** @return array<Constraint | array<Constraint>> */
+    public function getGroupedConstraints(): array
+    {
+        $constraints = $this->getConstraints();
+        $groups = [];
+
+        foreach ($this->groups as $group => $names) {
+            foreach (array_keys($names) as $name) {
+                if (isset($constraints[$name])) {
+                    $groups[$group][] = $constraints[$name];
+                    unset($constraints[$name]);
+                }
+            }
+        }
+
+        return [...array_values($constraints), ...$groups];
+    }
+
+    public function maxRules(int | Closure | null $count): static
+    {
+        $this->maxRules = $count;
+
+        return $this;
+    }
+
+    public function getMaxRules(): int
+    {
+        return ($this->maxRules instanceof Closure ? $this->evaluate($this->maxRules, ['filter' => $this]) : $this->maxRules) ?? 50;
+    }
+
+    public function maxNestingDepth(int | Closure | null $depth): static
+    {
+        $this->maxNestingDepth = $depth;
+
+        return $this;
+    }
+
+    public function getMaxNestingDepth(): int
+    {
+        return ($this->maxNestingDepth instanceof Closure ? $this->evaluate($this->maxNestingDepth, ['filter' => $this]) : $this->maxNestingDepth) ?? 5;
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     *
+     * @internal
+     */
+    public function forAttributes(array $attributes, ?Model $model): ?static
+    {
+        $filter = clone $this;
+
+        if ($filter->constraints === null && $model !== null) {
+            foreach ($attributes as $name => $attribute) {
+                $case = $attribute->getAttributeCase();
+                $definition = $case?->getAttribute();
+
+                if ($definition?->getOptions($model) !== null || $model->hasAnyGetMutator($name)) {
+                    continue;
+                }
+
+                $cast = $model->getCasts()[$name] ?? null;
+
+                if (($cast === 'string') || ($cast === null && $definition?->getType($model) === 'string')) {
+                    $constraint = $case === null ? TextConstraint::make($name) : TextConstraint::fromAttribute($case);
+                    $filter->constraints([$constraint->nullable()]);
+                }
+            }
+        }
+
+        // Resolve each target once. A later callback must not change the column after authorization.
+        $declared = $filter->getConstraints();
+        $filter->constraints = [];
+        $filter->operators = [];
+
+        foreach ($declared as $name => $constraint) {
+            $target = $constraint->getAttribute();
+
+            if (! isset($attributes[$target]) || str_contains($target, '.') || str_contains($target, '->') || ! $constraint->canViewAttribute()) {
+                continue;
+            }
+
+            $constraint->attribute($target);
+            $operators = $constraint->getOperators();
+
+            if ($operators !== []) {
+                $filter->constraints[$name] = $constraint;
+                $filter->operators[$name] = $operators;
+            }
+        }
+
+        if ($filter->constraints === []) {
+            return null;
+        }
+
+        $filter->maxRules = $filter->getMaxRules();
+        $filter->maxNestingDepth = $filter->getMaxNestingDepth();
+
+        if ($filter->maxRules < 1 || $filter->maxNestingDepth < 1) {
+            throw new LogicException('Query builder limits must be positive.');
+        }
+
+        return $filter;
+    }
+
+    /**
+     * @return array<string, array<string, Operator>>
+     *
+     * @internal
+     */
+    public function getAvailableOperators(): array
+    {
+        return $this->operators;
+    }
+
+    public function getFormField(): RuleBuilder
+    {
+        return RuleBuilder::make($this->getName())->label($this->getLabel())->filter($this);
+    }
+
+    /** @return array<string, mixed> */
+    public function resolveValue(mixed $value, mixed $wire = null): array
+    {
+        $remaining = $this->getMaxRules();
+
+        return $this->validateGroup($value, 1, $remaining, '', $wire);
+    }
+
+    /** @return array<string, mixed> */
+    private function validateGroup(mixed $group, int $depth, int &$remaining, string $path, mixed $wire): array
+    {
+        $wireRules = $wire instanceof stdClass ? ($wire->rules ?? null) : null;
+
+        if ($depth > $this->getMaxNestingDepth() || ! is_array($group) || count($group) !== 2
+            || ! in_array($group['boolean'] ?? null, ['and', 'or'], true)
+            || ($wire !== null && ! is_array($wireRules))
+            || ! is_array($group['rules'] ?? null) || ! array_is_list($group['rules'])
+            || $group['rules'] === [] || count($group['rules']) > $remaining) {
+            throw new InvalidSelection('filters.' . $this->name);
+        }
+
+        $rules = [];
+
+        foreach ($group['rules'] as $index => $rule) {
+            $prefix = "{$path}rules.{$index}.";
+            $wireRule = is_array($wireRules) ? ($wireRules[$index] ?? null) : null;
+
+            if (is_array($rule) && isset($rule['rules'])) {
+                $rules[] = $this->validateGroup($rule, $depth + 1, $remaining, $prefix, $wireRule);
+
+                continue;
+            }
+
+            if (--$remaining < 0 || ! is_array($rule) || ! is_string($rule['constraint'] ?? null) || ! is_string($rule['operator'] ?? null)
+                || array_diff_key($rule, array_flip(['constraint', 'operator', 'settings']))) {
+                throw new InvalidSelection('filters.' . $this->name);
+            }
+
+            $input = array_key_exists('settings', $rule) ? $rule['settings'] : [];
+
+            if (! is_array($input) || ($wireRule instanceof stdClass && isset($wireRule->settings) && ! ($wireRule->settings instanceof stdClass))) {
+                throw new InvalidSelection('filters.' . $this->name);
+            }
+
+            $settings = [];
+
+            foreach ($input as $key => $value) {
+                if (! is_string($key)) {
+                    throw new InvalidSelection('filters.' . $this->name);
+                }
+                $settings[$key] = $value;
+            }
+
+            $operator = $this->operatorFor($rule['constraint'], $rule['operator']);
+
+            try {
+                $settings = $operator->validatedSettings($settings);
+            } catch (InvalidSelection) {
+                throw new InvalidSelection('filters.' . $this->name);
+            } catch (ValidationException $exception) {
+                $messages = [];
+
+                foreach ($exception->errors() as $field => $errors) {
+                    $messages["{$prefix}settings.{$field}"] = $errors;
+                }
+
+                throw ValidationException::withMessages($messages);
+            }
+
+            $rules[] = [
+                'constraint' => $rule['constraint'],
+                'attribute' => $operator->getConstraint()->getAttribute(),
+                'operator' => $rule['operator'],
+                ...$settings === [] ? [] : ['settings' => $settings],
+            ];
+        }
+
+        return ['boolean' => $group['boolean'], 'rules' => $rules];
+    }
+
+    private function operatorFor(string $constraint, string $name): Operator
+    {
+        $inverse = str_ends_with($name, '.inverse');
+        $operator = $this->operators[$constraint][$inverse ? substr($name, 0, -8) : $name] ?? throw new InvalidSelection('filters.' . $this->name);
+
+        return clone $operator;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $group
+     * @return iterable<Operator | array<array-key, mixed>>
+     */
+    private function rules(array $group): iterable
+    {
+        /** @var list<array{constraint:string, operator:string, settings?:array<array-key, mixed>} | array{rules:list<mixed>}> $rules */
+        $rules = $group['rules'];
+
+        foreach ($rules as $rule) {
+            if (isset($rule['rules'])) {
+                yield $rule;
+
+                continue;
+            }
+
+            $operator = $this->operatorFor($rule['constraint'], $rule['operator']);
+            $inverse = str_ends_with($rule['operator'], '.inverse');
+            $settings = $rule['settings'] ?? [];
+            $constraint = (clone $operator->getConstraint())->settings($settings)->inverse($inverse);
+
+            yield $operator->constraint($constraint)->settings($settings)->inverse($inverse);
+        }
+    }
+
+    public function apply(Builder $query, array $data = []): Builder
+    {
+        if ($this->modifyQueryUsing !== null) {
+            $key = $query->getModel()->getQualifiedKeyName();
+            $query->whereIn($key, parent::apply(clone $query, $data)->reorder()->select($key));
+
+            return $query;
+        }
+
+        $query->where(fn (Builder $group) => $this->applyGroup($group, $data, $query));
+
+        return $query;
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @param  array<array-key, mixed>  $data
+     * @param  Builder<Model>  $source
+     */
+    private function applyGroup(Builder $query, array $data, Builder $source): void
+    {
+        foreach ($this->rules($data) as $rule) {
+            $query->where(function (Builder $branch) use ($rule, $source): void {
+                if (! ($rule instanceof Operator)) {
+                    $this->applyGroup($branch, $rule, $source);
+
+                    return;
+                }
+
+                // Eloquent discards joins on nested WHERE builders. Keep custom queries scoped
+                // to the source and intersect their keys inside this branch only.
+                if ($rule->requiresScopedQuery()) {
+                    $key = $source->getModel()->getQualifiedKeyName();
+                    $branch->whereIn($key, $rule->applyToBaseQuery(clone $source)->reorder()->select($key));
+
+                    return;
+                }
+
+                $rule->applyToBaseQuery($branch);
+            }, boolean: $data['boolean'] === 'or' ? 'or' : 'and');
+        }
+    }
+
+    public function getIndicators(array $data): array
+    {
+        if ($this->indicator !== null || $this->indicateUsing !== null) {
+            return parent::getIndicators($data);
+        }
+
+        return [Indicator::make($this->summary($data))];
+    }
+
+    /** @param array<array-key, mixed> $group */
+    private function summary(array $group): string
+    {
+        $parts = [];
+
+        foreach ($this->rules($group) as $rule) {
+            $parts[] = $rule instanceof Operator ? $rule->getSummary() : '(' . $this->summary($rule) . ')';
+        }
+
+        return implode($group['boolean'] === 'and' ? ' and ' : ' or ', $parts);
+    }
+}

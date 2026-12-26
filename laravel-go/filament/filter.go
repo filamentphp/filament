@@ -56,6 +56,11 @@ func filterAttributeCase(filter ListFilter) HasAttribute {
 	return nil
 }
 
+type namedFilter interface {
+	ListFilter
+	condition() *Filter
+}
+
 // Filter applies a named condition when enabled, independently of the displayed columns.
 type Filter struct {
 	name             string
@@ -178,7 +183,7 @@ func (f *Filter) ResolveValue(ctx context.Context, value any) (any, error) {
 			return nil, err
 		}
 
-		return f.validateForm(ctx, form, value, false, false)
+		return f.validateForm(ctx, form, value, false, false, "")
 	}
 	switch value {
 	case true, 1, float64(1), json.Number("1"), "1", "true":
@@ -189,6 +194,8 @@ func (f *Filter) ResolveValue(ctx context.Context, value any) (any, error) {
 
 	return nil, InvalidSelection("filters." + f.name)
 }
+
+func (f *Filter) condition() *Filter { return f }
 
 func (f *Filter) newForm(ctx context.Context) (*formSettings, error) {
 	components, err := f.form(ctx)
@@ -203,15 +210,29 @@ func (f *Filter) newForm(ctx context.Context) (*formSettings, error) {
 // callback uses another model than the list's, before any record is read.
 func checkFilterModels[T any](filters []ListFilter) error {
 	for _, filter := range filters {
-		condition, ok := filter.(*Filter)
+		named, ok := filter.(namedFilter)
 		if !ok {
 			continue
 		}
+		condition := named.condition()
 		for _, callback := range []any{condition.baseQuery, condition.query} {
 			switch callback.(type) {
 			case nil, func(context.Context, *model.Builder[T]) *model.Builder[T], func(context.Context, *model.Builder[T], map[string]any) *model.Builder[T]:
 			default:
 				return fmt.Errorf("filament: the %q filter's query must use the list's %s model", condition.name, reflect.TypeFor[T]())
+			}
+		}
+		if builder, ok := filter.(*QueryBuilder); ok {
+			for _, constraint := range builder.constraints {
+				for _, operator := range constraint.operators {
+					for _, callback := range []any{operator.baseQuery, operator.query} {
+						switch callback.(type) {
+						case nil, func(context.Context, *model.Builder[T]) *model.Builder[T], func(context.Context, *model.Builder[T], Rule) *model.Builder[T]:
+						default:
+							return fmt.Errorf("filament: the %q operator's query must use the list's %s model", operator.name, reflect.TypeFor[T]())
+						}
+					}
+				}
 			}
 		}
 	}
@@ -220,8 +241,9 @@ func checkFilterModels[T any](filters []ListFilter) error {
 }
 
 type activeFilter struct {
-	filter *Filter
-	data   map[string]any
+	filter  *Filter
+	data    map[string]any
+	builder *QueryBuilder
 }
 
 func (a activeFilter) apply[T any](ctx context.Context, query *model.Builder[T], callback any) (*model.Builder[T], error) {

@@ -332,9 +332,11 @@ func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) 
 	for _, filter := range filters {
 		original := allowed[filter.Name()]
 		if original != nil && original.Column() == filter.Column() {
-			_, sourceCondition := original.(*Filter)
-			_, condition := filter.(*Filter)
-			if sourceCondition && condition {
+			_, sourceCondition := original.(namedFilter)
+			_, condition := filter.(namedFilter)
+			_, sourceBuilder := original.(*QueryBuilder)
+			_, builder := filter.(*QueryBuilder)
+			if sourceCondition && condition && sourceBuilder == builder {
 				selected = append(selected, original)
 			} else if !sourceCondition && !condition {
 				selected = append(selected, restrictedFilter{original, filter})
@@ -361,6 +363,7 @@ type listRead struct {
 	table         *Table
 	controls      bool
 	describe      bool
+	fromAPI       bool
 	activeFilters map[string]listCondition
 	// denied names the attributes the caller may not view without a record.
 	denied map[string]bool
@@ -452,7 +455,17 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 	}
 	available := map[string]ListFilter{}
 	for _, filter := range filters {
-		_, condition := filter.(*Filter)
+		if builder, ok := filter.(*QueryBuilder); ok {
+			resolved, err := builder.forFields(ctx, selection.fields, read.table != nil)
+			if err != nil {
+				return err
+			}
+			if resolved == nil {
+				continue
+			}
+			filter = resolved
+		}
+		_, condition := filter.(namedFilter)
 		if field, ok := selection.fields[filter.Column()]; !condition && (!ok || field.related != nil) {
 			continue
 		}
@@ -485,10 +498,11 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 	}
 	for _, filter := range filters {
 		name := filter.Name()
-		if available[name] == nil {
+		filter = available[name]
+		if filter == nil {
 			continue
 		}
-		if condition, ok := filter.(*Filter); ok {
+		if condition, ok := filter.(namedFilter); ok {
 			if err := selection.resolveCondition(ctx, condition, read, defaults); err != nil {
 				return err
 			}
@@ -698,15 +712,30 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 			return nil, err
 		}
 	}
+	var builders []activeFilter
 	for _, active := range s.active {
+		if active.builder != nil && active.filter.query == nil {
+			builders = append(builders, active)
+			continue
+		}
 		source, err = active.apply(ctx, source, active.filter.query)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if source != query {
+	if source != query || len(builders) > 0 {
+		keys := source.Reorder().Select(key)
+		for _, active := range builders {
+			keys = keys.Scope(func(group *db.Query) *db.Query {
+				group, err = active.builder.applyGroup(ctx, group, source, key, active.data)
+				return group
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
 		query = query.Scope(func(outer *model.Builder[T]) *model.Builder[T] {
-			return restrictQuery(outer, source, key, nil)
+			return outer.WhereIn(key, keys)
 		})
 	}
 	if len(s.conditions) > 0 {

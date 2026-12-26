@@ -13,6 +13,11 @@
             "/api/office/projects": {
                 "fields": ["name", "status", "budget"],
                 "filters": { "cost": null, "status": ["open", "closed"] },
+                "queryBuilder": {
+                    "title": ["equals"],
+                    "state": ["contains", "startsWith", "endsWith", "equals"],
+                    "cost": ["equals"]
+                },
                 "sort": ["name", "-name", "budget", "-budget"],
                 "sizes": [5, 10, 25, 50],
                 "defaultSize": 10
@@ -28,6 +33,10 @@
             "/api/office/projects": {
                 "fields": ["name", "status"],
                 "filters": { "status": ["open", "closed"] },
+                "queryBuilder": {
+                    "title": ["equals"],
+                    "state": ["contains", "startsWith", "endsWith", "equals"]
+                },
                 "sort": ["name", "-name"],
                 "sizes": [5, 10, 25, 50],
                 "defaultSize": 10
@@ -43,6 +52,10 @@
             "/api/staff/projects": {
                 "fields": ["name", "status"],
                 "filters": { "status": ["open", "closed"] },
+                "queryBuilder": {
+                    "title": ["equals"],
+                    "state": ["contains", "startsWith", "endsWith", "equals"]
+                },
                 "sort": ["name", "-name"],
                 "sizes": [5, 10, 25, 50],
                 "defaultSize": 10
@@ -50,6 +63,10 @@
             "/api/staff/projects/lists/active": {
                 "fields": ["name", "status"],
                 "filters": { "status": ["open", "closed"] },
+                "queryBuilder": {
+                    "title": ["equals"],
+                    "state": ["contains", "startsWith", "endsWith", "equals"]
+                },
                 "sort": ["name", "-name"],
                 "defaultSort": "name",
                 "sizes": [2, 5],

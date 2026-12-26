@@ -551,6 +551,39 @@ impl<A> Table<A> {
         }
     }
 
+    async fn retain_standalone_filters(
+        &self,
+        list: &mut ResolvedList<A>,
+        access: &A,
+        mut fields: BTreeSet<&'static str>,
+    ) -> laravel::Result<()> {
+        list.filters.retain(|filter| {
+            filter
+                .comparison()
+                .is_none_or(|filter| fields.contains(filter.attribute_name()))
+        });
+        // Comparisons authorize their own attribute case. Rules can target a column by
+        // name alone, so also check the column's case before offering it as a target.
+        if list
+            .filters
+            .iter()
+            .any(|filter| matches!(filter, BaseFilter::QueryBuilder(_)))
+        {
+            for column in &self.columns {
+                if let Some(case) = column.attribute_case()
+                    && !case
+                        .view_authorization_response(None::<&()>)
+                        .await?
+                        .allowed()
+                {
+                    fields.remove(column.cell.name.name);
+                }
+            }
+        }
+        list.retain_viewable_filters(access, |target| Ok(fields.contains(target.name)))
+            .await
+    }
+
     async fn read(&self, context: &Context, mut arguments: Arguments) -> laravel::Result<Value>
     where
         A: Send + Sync + 'static,
@@ -602,12 +635,8 @@ impl<A> Table<A> {
         {
             return Err(invalid_selection("sort"));
         }
-        list.filters.retain(|filter| {
-            filter
-                .comparison()
-                .is_none_or(|filter| fields.contains(filter.attribute_name()))
-        });
-        list.retain_viewable_filters().await?;
+        self.retain_standalone_filters(&mut list, access, fields)
+            .await?;
         let defaults = arguments.filters.is_none();
         list.resolve_filters(
             access,
@@ -958,6 +987,17 @@ impl<'a> Display<'a> {
             match filter {
                 BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
                     fields.push(filter.field(access)?);
+                }
+                BaseFilter::QueryBuilder(filter) => {
+                    filter
+                        .render(
+                            context,
+                            access,
+                            list.values.get(filter.name()),
+                            &mut fields,
+                            &mut indicators,
+                        )
+                        .await?;
                 }
                 BaseFilter::Filter(filter) => {
                     filter

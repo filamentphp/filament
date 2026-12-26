@@ -3,6 +3,35 @@
         { "id": 1, "status": "paid", "total": 1250, "note": "Gift" },
         { "id": 2, "status": "disputed", "total": 900, "note": "Late" }
     ],
+    "queryBuilder": [
+        {
+            "role": "auditor",
+            "table": ["message", "state"],
+            "api": {
+                "message": ["contains", "startsWith", "endsWith", "equals"]
+            },
+            "reads": [
+                { "constraint": "message", "text": "Gift", "status": 200, "id": "1" },
+                { "constraint": "total", "text": "Gift", "status": 400 },
+                { "constraint": "amount", "text": "1250", "status": 400 },
+                { "constraint": "state", "text": "paid", "status": 400 }
+            ]
+        },
+        {
+            "role": "finance",
+            "table": ["message", "amount", "total", "state"],
+            "api": {
+                "message": ["contains", "startsWith", "endsWith", "equals"],
+                "amount": ["contains", "startsWith", "endsWith", "equals"],
+                "total": ["contains", "startsWith", "endsWith", "equals"]
+            },
+            "reads": [
+                { "constraint": "total", "text": "Gift", "status": 200, "id": "1" },
+                { "constraint": "amount", "text": "900", "status": 200, "id": "2" },
+                { "constraint": "state", "text": "paid", "status": 400 }
+            ]
+        }
+    ],
     "callers": [
         {
             "role": "finance",

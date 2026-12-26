@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -70,6 +71,11 @@ func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
 		List(filament.NewRecordList().Filters([]filament.ListFilter{
 			filters.NewTextFilter("cost").Attribute("budget"),
 			filters.NewSelectFilter("status").Options([][2]string{{"open", "Open"}, {"closed", "Closed"}}),
+			filters.NewQueryBuilder().Constraints(
+				filters.NewTextConstraint("title").Attribute("name").Operators(filters.NewEqualsOperator()),
+				filters.NewTextConstraint("state").Attribute("status"),
+				filters.NewTextConstraint("cost").Attribute("budget").Operators(filters.NewEqualsOperator()),
+			),
 		})).
 		Lists(map[string]*filament.RecordList{
 			"active":  filament.NewRecordList().Where("active", true).DefaultSort("name").Paginated(2, 5),
@@ -133,14 +139,15 @@ func projectAPIClient(t *testing.T) func(caller string) *laraveltest.Client {
 
 func TestResourceAPIReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 	var cases []struct {
-		Path        string
-		Caller      string
-		Status      int
-		Field       string
-		JSON        map[string]any
-		Accept      string
-		ContentType string
-		Unmatched   bool
+		Path         string
+		QueryBuilder json.RawMessage
+		Caller       string
+		Status       int
+		Field        string
+		JSON         map[string]any
+		Accept       string
+		ContentType  string
+		Unmatched    bool
 	}
 	var fixture struct{ Projects []db.Values }
 	for path, target := range map[string]any{"api-reads.json": &cases, "reads.json": &fixture} {
@@ -160,6 +167,9 @@ func TestResourceAPIReadsUseThePanelAndCallerForEachRequest(t *testing.T) {
 
 	for _, test := range cases {
 		caller := cmp.Or(test.Caller, "manager")
+		if test.QueryBuilder != nil {
+			test.Path += "?filter[queryBuilder]=" + url.QueryEscape(string(test.QueryBuilder))
+		}
 		t.Log(caller, test.Path, test.Accept, test.ContentType)
 		request := client(caller).WithHeader("Accept", cmp.Or(test.Accept, apiMediaType))
 		if test.ContentType != "" {

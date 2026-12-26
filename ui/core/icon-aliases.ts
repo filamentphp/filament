@@ -4,6 +4,8 @@ export const iconAliases = {
     'actions::action-group.dropdown-indicator': 'heroicon-c-chevron-down',
     'actions::action-group.submenu-indicator': 'heroicon-c-chevron-right',
     'badge.delete-button': 'heroicon-c-x-mark',
+    'forms::components.builder.actions.clone': 'heroicon-m-square-2-stack',
+    'forms::components.builder.actions.delete': 'heroicon-m-trash',
     'forms::components.file-upload.actions.download':
         'heroicon-o-arrow-down-tray',
     'forms::components.file-upload.actions.edit': 'heroicon-o-pencil-square',
@@ -72,6 +74,9 @@ export const iconAliases = {
     'pagination.previous-button': 'heroicon-m-chevron-left',
     'panels::tenant-menu.toggle-button': 'heroicon-m-chevron-down',
     'panels::topbar.group.toggle-button': 'heroicon-m-chevron-down',
+    'query-builder::add-rule-action': 'heroicon-m-plus',
+    'query-builder::constraints.text': 'heroicon-m-language',
+    'query-builder::or-group.add-group-action': 'heroicon-m-rectangle-stack',
     'schemas::refresh-notice': 'heroicon-m-exclamation-triangle',
     'panels::topbar.open-database-notifications-button': 'heroicon-o-bell',
     'section.collapse-button': 'heroicon-m-chevron-down',

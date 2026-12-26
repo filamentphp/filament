@@ -564,6 +564,8 @@ Selecting fields doesn't change the available filters, sorts or pagination. With
 
 For [named filters](../tables/filters), use `filter[featured]=true` to enable a condition or `filter[cost][from]=30` to supply a form field. Unknown fields, invalid values and mixing a scalar and fields for the same filter return `400`.
 
+The [query builder](../tables/query-builder#passing-rules-to-the-api) accepts JSON in `filter[queryBuilder]`. Each rule must target an attribute available to the caller on this list.
+
 For a multiple select, repeat the field with `[]` after its name: `filter[cost][status][]=open&filter[cost][status][]=closed`. Repeating a field without `[]`, or sending both scalar and array values for the same field, returns `400`.
 
 This example assumes the `active` route exposes `name` and `status`, allows sorting by name and filtering by status, and uses `Paginated(2, 5)`. With those settings, `GET /api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2` returns:

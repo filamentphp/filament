@@ -559,6 +559,8 @@ Selecting fields doesn't change the available filters, sorts or pagination. With
 
 ## Filtering records
 
+The [query builder](../tables/query-builder#passing-rules-to-the-api) accepts JSON in `filter[queryBuilder]`. Each rule must target an attribute available to the caller on this list.
+
 Use `filter[featured]=true` to enable a [named condition](../tables/filters). For a custom filter form, send each field separately, such as `filter[cost][from]=30&filter[cost][until]=60`. Table defaults don't apply to API requests.
 
 For a multiple select, repeat the field name with `[]`, such as `filter[cost][status][]=open&filter[cost][status][]=closed`. OpenAPI describes this parameter as an array.
