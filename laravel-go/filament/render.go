@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -138,6 +139,8 @@ func (t *tree) renderKeys(ctx context.Context, keys []string, state *FormState) 
 // Only the target of a load or refresh bypasses lazy loading, not its children.
 type targetRead struct {
 	updates *realtimeSubscription
+	// loaded is a group's value for a lazy-loaded entry, already authorized.
+	loaded *loadedEntryState
 }
 
 func (t *tree) render(ctx context.Context, index int, state *FormState, read *targetRead) (wireNode, error) {
@@ -208,6 +211,12 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 		}
 
 		settings := component.componentBase()
+		if read != nil && read.loaded == nil {
+			// A refresh of a grouped entry still reads its state through the group.
+			if node, grouped, err := t.refreshGroupedState(ctx, here, index, state, read.updates); grouped || err != nil {
+				return node, err
+			}
+		}
 		if read != nil {
 			updates = read.updates
 		} else {
@@ -228,28 +237,30 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 				}
 			}
 		} else if loading.Target == "component" {
-			node = wireNode{Key: entry.key, Type: component.Node().Type, Props: struct{}{}, HiddenWhen: flags.hiddenWhen, ColumnSpan: settings.columnSpan, LazyLoaded: loading}
-			err = node.resolveGrowth(here, settings.grow)
+			node = wireNode{Key: cmp.Or(loading.key, entry.key), Type: component.Node().Type, Props: struct{}{}, HiddenWhen: flags.hiddenWhen, ColumnSpan: settings.columnSpan, LazyLoaded: loading}
+			if err := node.resolveGrowth(here, settings.grow); err != nil || loading.Entry == nil {
+				return node, err
+			}
+			// A deferred entry keeps its children, so the form still finds their fields.
+			children := entry.children
+			if loading.body {
+				children = t.namedSlots(index)
+			}
+			node.Schema, err = t.renderAll(ctx, children, state)
 
 			return node, err
 		}
 
 		hiddenWhen = flags.hiddenWhen
-		if source, ok := here.subjectInstance().(*displaySubject); ok {
-			if reader, ok := component.(displayReader); ok {
-				values, err := source.read(here, entry, reader)
-				if err != nil {
-					return wireNode{}, err
-				}
-				here.subject = &subjectScope{subjectType: reflect.TypeFor[map[string]any](), instance: &values, parent: here.subject.parent}
-			}
+		if read != nil && read.loaded != nil {
+			here.where.loadedState = read.loaded
+			here.subject = read.loaded.subject
+		} else if err := readDisplay(here, entry, component); err != nil {
+			return wireNode{}, err
 		}
 		var itemsFrom string
 		if display, ok := component.(DisplayItemComponent); ok {
-			if err := validateFixedItemSchema(display, &display.componentBase().schema); err != nil {
-				return wireNode{}, err
-			}
-			items, err := display.DisplayItems(here.Clone())
+			items, err := displayItemsAt(here, display)
 			if err != nil {
 				return wireNode{}, err
 			}
@@ -261,9 +272,6 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 				}
 			}
 			layout.Columns = items.Columns
-			if state := items.EntryState(); state != nil {
-				here.where.entryState = state
-			}
 			rows, err = t.renderDisplayItems(here, index, display, items)
 			if err != nil {
 				return wireNode{}, err
@@ -337,12 +345,7 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 	}
 	indexes := entry.children
 	if loading != nil {
-		indexes = nil
-		for _, child := range entry.children {
-			if _, named := t.entries[child].component.(*slot); named {
-				indexes = append(indexes, child)
-			}
-		}
+		indexes = t.namedSlots(index)
 	} else if len(entry.slots) > 0 || len(entry.buttons) > 0 {
 		indexes = slices.Concat(entry.slots, entry.buttons, indexes)
 	}
@@ -354,6 +357,17 @@ func (t *tree) render(ctx context.Context, index int, state *FormState, read *ta
 	node.Schema = append(children, rows...)
 
 	return node, nil
+}
+
+func (t *tree) namedSlots(index int) []int {
+	var slots []int
+	for _, child := range t.entries[index].children {
+		if _, named := t.entries[child].component.(*slot); named {
+			slots = append(slots, child)
+		}
+	}
+
+	return slots
 }
 
 func (n *wireNode) resolveGrowth(ctx *Context, setting *Prop[bool]) error {

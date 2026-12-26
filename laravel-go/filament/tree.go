@@ -256,7 +256,7 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 	}
 	for index := range resolved.entries {
 		entry := &resolved.entries[index]
-		if settings := settingsOf(entry.component); settings.hasLazyLoadingConfiguration() && (strings.TrimSpace(settings.key) == "" || entry.direct || !resolved.readOnlyBranch(index)) {
+		if settings := settingsOf(entry.component); settings.hasLazyLoadingConfiguration() && (strings.TrimSpace(settings.ownKey()) == "" || entry.direct || !resolved.readOnlyBranch(index)) {
 			return nil, errors.New("filament: lazy loading requires a keyed, read-only component in an ordinary page or form")
 		}
 	}
@@ -470,7 +470,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		if parent >= 0 {
 			owner = settingsOf(t.entries[parent].component)
 		}
-		if owner == nil || strings.TrimSpace(owner.key) == "" || inherited.direct || inherited.entryScope.displayItem {
+		if owner == nil || strings.TrimSpace(owner.ownKey()) == "" || inherited.direct || inherited.entryScope.displayItem {
 			return errors.New("filament: a lazy child schema requires a keyed owner in an ordinary page or form")
 		}
 		t.entries[parent].lazySchema = schema
@@ -625,7 +625,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				ownKey = field.base().fieldKey()
 			} else if settings := settingsOf(component); settings != nil {
 				setting = settings.subject
-				ownKey = settings.key
+				ownKey = settings.ownKey()
 				if relationship != nil && (!setting.set || mode.owner != nil) {
 					source := at(mode.ctx, place, copyState(mode.state))
 					bound, err := mode.bindRelationship(source, relationship, strings.Join(keys, ".")+"/"+location+"/"+ownKey)
@@ -851,15 +851,19 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			}
 
 			innerKeys := keys
-			if len(surfaces) > 0 && settings.key == "" {
+			ownKey := settings.ownKey()
+			if len(surfaces) > 0 && ownKey == "" {
 				return errors.New("filament: a surface owner needs a key")
 			}
-			if settings.key != "" {
-				innerKeys = with(keys, settings.key)
+			if ownKey != "" {
+				innerKeys = with(keys, ownKey)
 				here.key = strings.Join(innerKeys, ".")
 			}
 			if mode.direct && settings.hasPollingConfiguration() {
 				return errors.New("filament: polling requires a keyed, read-only component in an ordinary page or form")
+			}
+			if mode.direct && settings.lazyState.configured() {
+				return errors.New("filament: lazy-loaded entry state requires an ordinary page or form")
 			}
 			if mode.direct && here.upload != nil {
 				return fmt.Errorf("filament: component %q needs an ordinary form for uploads; remove SubmitDirectly", here.key)

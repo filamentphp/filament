@@ -398,6 +398,17 @@ abstract class Component
         return $this->key;
     }
 
+    protected function needsKey(): bool
+    {
+        return ($this->slots !== [])
+            || ($this->methods !== [])
+            || ($this->resolveSurfaces() !== [])
+            || $this->hasLazyLoadingConfiguration()
+            || $this->hasPollingConfiguration()
+            || $this->hasRealtimeConfiguration()
+            || (($this->schema instanceof Schema) && $this->schema->hasLazyLoadingConfiguration());
+    }
+
     public function subjectKey(string | Closure | null $key): static
     {
         $this->subjectKey = $key;

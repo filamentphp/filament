@@ -206,6 +206,10 @@ Polling pauses while offline, in a hidden tab or inside hidden content. It refre
 
 Components due together share a request within their page, form or mounted modal. Each target keeps its own result and access checks.
 
+## Loading content lazily
+
+Filament loads a deferred component or child schema when it comes into view. A [lazy entry](custom-entries#loading-entry-state-lazily) shows its label while it waits. When one entry in a group comes into view, Filament loads the group's mounted entries in the same page, form or modal together (up to 500 entries per group).
+
 ## Rendering a timeline
 
 `TimelineProps.sources` contains one `TimelineSourcePage` per visible source. Each page supplies a `key`, renderer `type`, source `props`, `entries` and a `nextCursor` or `null`. An entry's `id` is unique within its source. The `text` renderer displays `entry.data.text` as plain text.
@@ -225,6 +229,7 @@ A page's `schema` is a list of component nodes. Each node has:
 - `key`, when the component has one.
 - `realtime`, when the component [receives real-time updates](#receiving-real-time-updates). Filament uses its private channel and viewer scope to refresh just this component.
 - `pollingInterval`, when the component [refreshes at an interval](#refreshing-data-at-an-interval), in whole milliseconds.
+- `lazyLoaded`, when Filament [loads content lazily](#loading-content-lazily). Its `target` is `component` or `schema`. For a deferred entry, `entry` supplies the label settings and `group` identifies a shared request, if configured.
 - `schema`, when the component has children.
 - `expressions`, when some props [follow other fields](custom-components#following-expressions).
 

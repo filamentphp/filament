@@ -410,6 +410,26 @@ it('rejects relationship settings without a relationship before resolving callba
     $field->getOptionLabelFromRecordUsing(static fn (User $record): string => $record->name)->validate();
 });
 
+it('infers `multiple()` from a `BelongsToMany` relationship ', function (): void {
+    DB::table('posts')->insert(['id' => 1]);
+    registerPostForm([Select::make('tags')->relationship(titleAttribute: 'name')->authorizeOptionUsing(static fn (Tag $record): bool => (bool) $record->allowed)]);
+    $field = $this->get('/admin/post', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0.schema.0');
+    expect($field['props']['multiple'])->toBeTrue()
+        ->and($field['props']['searchable'])->toBeTrue();
+    submitPost(['tags' => ['1', '4']])->assertOk()->assertJsonStructure(['errors' => ['tags']]);
+    submitPost(['tags' => ['1', '2']])->assertOk()->assertJsonStructure(['submitted']);
+    expect(links())->toBe([1 => null, 2 => null]);
+});
+
+it('rejects a `multiple()` setting that contradicts the relationship', function (Select $select): void {
+    registerPostForm([$select->preload()->authorizeOptionUsing(static fn (): bool => true)]);
+    $this->withoutExceptionHandling();
+    expect(fn () => optionsPage('form.' . $select->getName()))->toThrow(LogicException::class, 'must declare');
+})->with([
+    'single `BelongsToMany`' => fn (): Select => Select::make('tags')->multiple(false)->relationship(titleAttribute: 'name'),
+    'multiple `BelongsTo`' => fn (): Select => Select::make('author_id')->multiple()->relationship('author', 'name'),
+]);
+
 it('requires explicit authorization even when the options query is restricted', function (): void {
     expect(static fn () => registerPostForm([
         Select::make('author_id')->relationship('author', 'name', modifyQueryUsing: static fn (Builder $query): Builder => $query->where('allowed', true)),

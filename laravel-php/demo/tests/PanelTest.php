@@ -152,3 +152,30 @@ it('previews the submitted email unless preparing another invitation', function 
         'arguments' => ['surface' => 'modal', 'mount' => $response->json('result.replacement.arguments')],
     ])->assertOk()->assertJsonPath('result.schema.0.props.content', 'Prepared for ' . $email);
 });
+
+it('applies a product correction with a decimal price and zero stock', function (): void {
+    $correct = function (string $component, string $surface, string $form, array $mount, ?array $state = null): void {
+        $opened = $this->postJson('/admin/products', [
+            'component' => $component, 'method' => 'prepareSurface',
+            'arguments' => ['surface' => $surface, 'mount' => (object) $mount],
+        ])->assertOk()->json('result.schema.0.props');
+
+        $this->postJson('/admin/products', [
+            'component' => $component, 'method' => 'applySurface',
+            'arguments' => ['surface' => $surface, 'key' => $surface, 'mount' => (object) $mount, 'request' => [
+                'component' => $form, 'method' => 'submit', 'state' => $state ?? $opened['state'],
+                'arguments' => (object) [], 'editBaseline' => $opened['editBaseline'],
+            ]],
+        ])->assertOk()->assertJsonMissingPath('result.errors');
+    };
+
+    $correct('product.correctSuggestion', 'modal', 'suggestion', [], ['price' => 0.01, 'stock' => 0]);
+    $this->assertDatabaseHas('products', ['name' => 'Oak desk lamp', 'price' => 89, 'stock' => 24]);
+
+    $source = data_get($this->get('/admin/products')->assertOk()->viewData('page'), 'props.page.schema.0.schema.3.props.sources.0');
+    $correct('product.timeline', 'applyProposal', 'proposal', [
+        'scope' => $source['props']->scope,
+        'proposal' => $source['entries'][0]['id'],
+    ]);
+    $this->assertDatabaseHas('products', ['name' => 'Oak desk lamp', 'price' => 0.01, 'stock' => 0]);
+});

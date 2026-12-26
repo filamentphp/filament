@@ -55,29 +55,29 @@ class Settings extends Page
                 ->schema([
                     Presence::forPage()->authorizeUsing(static fn (User $participant): bool => $participant->is_admin),
                     Section::make('General')->schema([
-                        TextInput::make('site_name')->label('Site name')->required()->maxLength(255),
-                        TextInput::make('support_email')->label('Support email')->email()
+                        TextInput::make('site_name')->required()->maxLength(255),
+                        TextInput::make('support_email')->email()
                             ->helperText('Customers reply to this address.'),
-                        Rating::make('satisfaction')->label('Satisfaction')
+                        Rating::make('satisfaction')
                             ->helperText('A custom field, which the demo app defines.'),
                     ]),
                     Section::make('Contact')->schema([
-                        Select::make('contact_by')->label('Contact by')->options(['email' => 'Email', 'phone' => 'Phone']),
+                        Select::make('contact_by')->options(['email' => 'Email', 'phone' => 'Phone']),
                         TextInput::make('contact')
                             ->label(Expression::when(Expression::state('contact_by')->is('phone'), then: 'Phone number', otherwise: 'Email address'))
                             ->type(Expression::switch(Expression::state('contact_by'), cases: [['phone', 'tel']], otherwise: 'email'))
                             ->required(Expression::state('contact_by')->isFilled()),
-                        TextInput::make('agency')->label('Agency')->helperText('Fill in to add its contact.'),
+                        TextInput::make('agency')->helperText('Fill in to add its contact.'),
                         Section::make('Agency')
                             ->visible(Expression::state('agency')->isFilled())
-                            ->schema([TextInput::make('agency_contact')->label('Agency contact')->required()]),
+                            ->schema([TextInput::make('agency_contact')->required()]),
                     ]),
                     Section::make('Location')->schema([
-                        Select::make('country')->label('Country')->placeholder('Select a country')
+                        Select::make('country')->placeholder('Select a country')
                             ->options(['fr' => 'France', 'gb' => 'United Kingdom', 'us' => 'United States'])
                             ->searchable()->required()->live()
                             ->afterStateUpdated(static fn (Set $set) => $set('city', null)),
-                        Select::make('city')->label('City')->placeholder('Select a city')
+                        Select::make('city')->placeholder('Select a city')
                             ->options(static function (Get $get): array {
                                 $cities = match ($get('country')) {
                                     'fr' => ['Lyon', 'Marseille', 'Paris'],
@@ -91,23 +91,23 @@ class Settings extends Page
                             ->helperText('The cities change with the country.'),
                     ]),
                     Section::make('Ownership')->schema([
-                        Select::make('owner')->label('Owner')->placeholder('Search for a person')
+                        Select::make('owner')->placeholder('Search for a person')
                             ->searchable()
                             ->options(static fn (?string $search): array => $search === null ? [] : array_filter(
                                 self::PEOPLE,
                                 static fn (string $name): bool => str_contains(strtolower($name), strtolower($search)),
                             ))
                             ->getOptionLabelsUsing(static fn (array $values): array => Arr::only(self::PEOPLE, $values)),
-                        Select::make('tags')->label('Tags')->multiple()->placeholder('Select tags')
+                        Select::make('tags')->multiple()->placeholder('Select tags')
                             ->options(['news' => 'News', 'guides' => 'Guides', 'releases' => 'Releases'])
                             ->disableOptionWhen(static fn (Get $get, string $value): bool => $value === 'releases' && $get('country') === 'fr'),
                     ]),
                     Section::make('Team')->schema([
-                        Repeater::make('members')->label('Members')->addActionLabel('Add member')->defaultItems(0)->schema([
-                            TextInput::make('name')->label('Name')->required(),
-                            Select::make('role')->label('Role')->placeholder('Select a role')
+                        Repeater::make('members')->addActionLabel('Add member')->defaultItems(0)->schema([
+                            TextInput::make('name')->required(),
+                            Select::make('role')->placeholder('Select a role')
                                 ->options(['admin' => 'Admin', 'editor' => 'Editor']),
-                            Repeater::make('links')->label('Links')->addActionLabel('Add link')->schema([
+                            Repeater::make('links')->addActionLabel('Add link')->schema([
                                 TextInput::make('url')->label('URL')->url()->required(),
                             ]),
                         ]),
@@ -119,12 +119,12 @@ class Settings extends Page
                             default => 'The fields change with the billing type.',
                         })
                         ->schema(static fn (Get $get): array => [
-                            Select::make('billing_type')->label('Billing type')->placeholder('Select a billing type')
+                            Select::make('billing_type')->placeholder('Select a billing type')
                                 ->options(['person' => 'Person', 'company' => 'Company'])->live(),
                             ...match ($get('billing_type')) {
                                 'person' => [TextInput::make('billing_name')->label('Full name')->required()],
                                 'company' => [
-                                    TextInput::make('company_name')->label('Company name')->required(),
+                                    TextInput::make('company_name')->required(),
                                     TextInput::make('vat_number')->label('VAT number'),
                                 ],
                                 default => [],

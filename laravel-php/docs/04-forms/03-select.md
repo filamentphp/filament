@@ -232,6 +232,8 @@ Select::make('technologies')
 
 The form submits a list of the chosen options' values, or an empty list when nothing is chosen.
 
+A multi-select is searchable by default. Use `searchable(false)` to show the options without a search input. Selects with [remote options](#returning-custom-search-results) or [paginated options](#paginating-options) search only when you call `searchable()`.
+
 ## Using typed values
 
 Array keys submit strings, unless you [set an enum](#using-an-enum-for-the-options) with `enum()`. To submit an integer, float, boolean or enum case, pass `SelectOption` instances with typed values, an enum, or use [`boolean()`](#setting-boolean-options). The form converts the chosen value after validation, so validation rules, and callbacks and expressions that read the field before submission, see text such as `'2'`.
@@ -409,7 +411,7 @@ If the current record falls outside the options query or the user may not choose
 
 You may use callbacks for `name` and `titleAttribute`. Only return trusted relationship and column names, never raw form values.
 
-Use `multiple()` for a `BelongsToMany` relationship. If you omit `name`, Filament uses the field name:
+When the model method declares a `BelongsToMany` return type, Filament makes the select multiple. If you omit `name`, Filament uses the field name:
 
 ```php
 use App\Models\Tag;
@@ -417,7 +419,6 @@ use Filament\Forms\Components\Select;
 use Illuminate\Support\Facades\Gate;
 
 Select::make('tags')
-    ->multiple()
     ->relationship(titleAttribute: 'name')
     ->authorizeOptionUsing(static fn (Tag $record): bool => Gate::allows('attach', $record));
 ```
@@ -531,7 +532,6 @@ use Filament\Forms\Components\Select;
 use Illuminate\Support\Facades\Gate;
 
 Select::make('members')
-    ->multiple()
     ->relationship(titleAttribute: 'name')
     ->authorizeOptionUsing(static fn (User $record): bool => Gate::allows('invite', $record))
     ->pivotData(['role' => 'editor']);

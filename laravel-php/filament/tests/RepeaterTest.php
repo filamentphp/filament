@@ -6,6 +6,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Forms\Set;
@@ -195,6 +196,60 @@ it('lets the last of `simple()` and `table()` choose the layout and submitted it
 
     $repeater->simple(TextInput::make('email'))->table(static fn (): array => []);
     expect($repeater->getSimpleItem())->toBeNull();
+});
+
+it('derives `table()` columns from fixed field labels and required indicators without items, and lets explicit columns or removal replace them', function (): void {
+    $repeater = Repeater::make('members')->table()->schema([
+        TextInput::make('name')->label('Full name')->required(),
+        TextInput::make('email_address')->markAsRequired(),
+        TextInput::make('role')->required()->markAsRequired(false),
+        TextInput::make('secret')->hidden(),
+    ]);
+    $form = Form::make('edit')->fillUsing(static fn (): array => ['members' => []])->schema([$repeater]);
+    Schema::validate([$form]);
+    $render = static fn (): array => Schema::render([$form], new Context(Request::create('/')))[0]['schema'][0];
+
+    $node = $render();
+    expect($node['schema'] ?? [])->toBe([])
+        ->and(array_map(static fn (array $column): array => [$column['label'], $column['required'] ?? false], $node['props']->table))->toBe([
+            ['Full name', true],
+            ['Email address', true],
+            ['Role', false],
+            ['Secret', false],
+        ])
+        ->and($repeater->shouldRenderWithItem())->toBeTrue();
+
+    $repeater->table([TableColumn::make('Member'), TableColumn::make('Email'), TableColumn::make('Role'), TableColumn::make('Secret')]);
+    expect(array_column($render()['props']->table, 'label'))->toBe(['Member', 'Email', 'Role', 'Secret']);
+
+    foreach ([false, null] as $columns) {
+        expect($repeater->table()->table($columns)->shouldRenderWithItem())->toBeFalse()
+            ->and($render()['props'])->not->toHaveKey('table');
+    }
+
+    $repeater->table()->simple(TextInput::make('email'));
+    expect($repeater->getSimpleItem())->toBe('email')
+        ->and($render()['props'])->not->toHaveKey('table');
+});
+
+it('rejects deriving `table()` columns from schemas that need callbacks or expressions, without running them', function (Closure $configure, string $message): void {
+    $repeater = $configure(Repeater::make('members')->table());
+
+    expect(static fn () => Schema::validate([Form::make('edit')->schema([$repeater])]))
+        ->toThrow(LogicException::class, "Repeater [members] can't derive {$message}. Pass one TableColumn per component to table() instead.");
+})->with([
+    'schema callback' => [static fn (Repeater $repeater): Repeater => $repeater->schema(static fn (): never => throw new RuntimeException('Schema evaluated')), 'table() columns from a schema callback'],
+    'empty schema' => [static fn (Repeater $repeater): Repeater => $repeater->schema([]), 'table() columns from an empty schema'],
+    'layout component' => [static fn (Repeater $repeater): Repeater => $repeater->schema([Section::make()->schema([TextInput::make('name')])]), 'table() columns from a [section] component'],
+    'label callback' => [static fn (Repeater $repeater): Repeater => $repeater->schema([TextInput::make('name')->label(static fn (): never => throw new RuntimeException('Label evaluated'))]), 'a table() column from field [name], whose label or required indicator is set by a callback or expression'],
+    'required expression' => [static fn (Repeater $repeater): Repeater => $repeater->schema([TextInput::make('name')->required(Expression::state('role')->isFilled())]), 'a table() column from field [name], whose label or required indicator is set by a callback or expression'],
+    'required indicator callback' => [static fn (Repeater $repeater): Repeater => $repeater->schema([TextInput::make('name')->required()->markAsRequired(static fn (): bool => false)]), 'a table() column from field [name], whose label or required indicator is set by a callback or expression'],
+    'relationship name callback without a label' => [static fn (Repeater $repeater): Repeater => $repeater->schema([Select::make('author_id')->relationship(static fn (): never => throw new RuntimeException('Relationship evaluated'), 'name')]), 'a table() column from field [author_id], whose label or required indicator is set by a callback or expression'],
+]);
+
+it('derives a `table()` column from a relationship select with a callback name once it has a fixed label', function (): void {
+    expect(Select::make('author_id')->relationship(static fn (): string => 'author', 'name')->label('Author')->hasFixedTableColumn())->toBeTrue()
+        ->and(Select::make('author_id')->relationship('author', 'name')->hasFixedTableColumn())->toBeTrue();
 });
 
 it('checks fixed column counts at startup and dynamic columns and each resolved row when rendering', function (): void {
@@ -917,6 +972,35 @@ it('replaces delete button configuration and can remove its confirmation', funct
         ->assertJsonPath('props.page.schema.0.schema.0.schema.0.schema.0.schema.0.props.label', 'Remove')
         ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.0.schema.0.schema.0.surfaces.modal')
         ->assertJsonMissingPath('props.page.schema.0.schema.1.schema.0.props.deleteButton');
+});
+
+it('starts customized item buttons from the built-in icon button look and lets the customization replace it', function (): void {
+    Panel::make('admin')->pages([Page::make('settings')->content([
+        Form::make('form')->fillUsing(static fn (): array => ['members' => [['name' => 'Ada']]])->schema([
+            Repeater::make('members')->cloneable()->reorderableWithButtons()
+                ->reorderAction(static fn (Action $action): Action => $action->label('Drag'))
+                ->moveUpAction(static fn (Action $action): Action => $action->label('Raise'))
+                ->cloneAction(static fn (Action $action): Action => $action->link()->color('primary'))
+                ->deleteAction(static fn (Action $action): Action => $action->label('Remove'))
+                ->schema([TextInput::make('name')]),
+        ]),
+    ])])->register();
+
+    $buttons = [];
+    $collect = static function (array $node) use (&$collect, &$buttons): void {
+        if (preg_match('/@(\w+)Button\.button$/', $node['key'] ?? '', $matches)) {
+            $buttons[$matches[1]] = array_intersect_key($node['props'], array_flip(['label', 'color', 'trigger', 'outlined', 'hiddenLabel']));
+        }
+        array_map($collect, $node['schema'] ?? []);
+    };
+    $collect($this->get('/admin/settings', ['X-Inertia' => 'true'])->assertOk()->json('props.page.schema.0'));
+
+    expect($buttons)->toBe([
+        'reorder' => ['label' => 'Drag', 'color' => 'gray', 'trigger' => 'button', 'outlined' => false, 'hiddenLabel' => true],
+        'moveUp' => ['label' => 'Raise', 'color' => 'gray', 'trigger' => 'button', 'outlined' => true, 'hiddenLabel' => true],
+        'clone' => ['label' => 'Clone', 'color' => 'primary', 'trigger' => 'link'],
+        'delete' => ['label' => 'Remove', 'color' => 'danger', 'trigger' => 'button', 'outlined' => true, 'hiddenLabel' => true],
+    ]);
 });
 
 it('keeps protected repeater slot fields outside the items while the add button reads the collection', function (): void {

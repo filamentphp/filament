@@ -562,7 +562,7 @@ return [
 
             'link' => [
 
-                'label' => 'Chỉnh sửa',
+                'label' => 'Liên kết',
 
                 'modal' => [
 

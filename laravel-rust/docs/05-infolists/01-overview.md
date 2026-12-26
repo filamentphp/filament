@@ -19,7 +19,7 @@ Schema::new([TextEntry::new("customer.contacts.0.display_name")])
     }))
 ```
 
-The entry displays “Ada” under “Display name”. The name isn't a component key, so use `key()` to [address the entry](../schemas/overview#setting-component-keys).
+The entry displays “Ada” under “Display name”. When an entry needs a [component key](../schemas/overview#setting-component-keys), for example for slots, polling or lazy loading, it uses its name. Use `key()` to distinguish it from another component with the same key.
 
 A segment such as `01` selects an object key, not a list item. `TextEntry::new()` panics on names with blank segments, or that generate a blank label, such as `___`.
 
@@ -61,7 +61,7 @@ Schema::new([
     .inline_label(true)
 ```
 
-The paths combine, so the inner name reads `account.contacts.0.name`, “Ada”. Callbacks still receive the whole subject, and a state path doesn't change component keys.
+The paths combine, so the inner name reads `account.contacts.0.name`, “Ada”. Callbacks still receive the whole subject.
 
 A new subject starts lookups at its root. A schema with its own subject reads from it, even inside a [form preview](#showing-entries-alongside-fields), unless you also call `from_state(true)` on that schema.
 
@@ -216,6 +216,133 @@ The entry's callbacks read the contact with `context.subject()` and the customer
 <DynamicSetting language="rust" methods="resolve_using()" expressions="none" />
 
 A [repeater](../forms/repeater)'s items inherit the surrounding subject, so return a `Schema` with its own `subject()` from the repeater's `schema()` callback to display a different one per item. Item keys and form values come from the browser, so they don't prove access.
+
+## Loading entry state lazily
+
+Use `lazy_loaded_state()` to show the label immediately and load an expensive value when it scrolls into view:
+
+```rust
+use filament::Context;
+use filament::infolists::TextEntry;
+use laravel::OrAbort;
+use laravel::http::client;
+use serde_json::Value;
+
+TextEntry::new("score")
+    .requires(["id"])
+    .state(|context: Context| async move {
+        let project = context.subject::<Value>()?.or_abort(404)?;
+        let report: Value = client::get("https://reports.example.com/score")
+            .query([("project", &project["id"])])
+            .ensure_successful()
+            .await?
+            .json()?;
+
+        Ok(report["score"].clone())
+    })
+    .lazy_loaded_state(true)
+    .suffix("%")
+```
+
+Pass a callback to `lazy_loaded_state()` to defer the value only when it returns `true`. Use `lazy_loaded_state(false)` to load the value immediately and clear its group and result key.
+
+<DynamicSetting language="rust" methods="lazy_loaded_state()" expressions="none" />
+
+Each entry loads independently unless you group it. Users can retry a temporary failure without losing form edits, so loaders must only read data the user can access and never write to the form or database.
+
+Use the subject instead of the deferred value for visibility, labels, actions, conditions, group names and keys. Outside the deferred render, `resolve_state()` returns `null`.
+
+For [resource records](#reading-a-resource-record), declare the attributes your condition, label, group name or result key needs with `requires()`. Filament reads those attributes before loading the value.
+
+### Grouping lazy-loaded entry state
+
+To fetch several values in one request, pass clones of the same `LazyLoadedStateGroup` to each entry's `lazy_loaded_state_group()`. When the first entry comes into view, the group loads its mounted entries in the same page, form or dialog:
+
+```rust
+use filament::Context;
+use filament::infolists::TextEntry;
+use filament::support::state::LazyLoadedStateGroup;
+use laravel::OrAbort;
+use laravel::http::client;
+use serde_json::Value;
+
+let metrics = LazyLoadedStateGroup::new("metrics")
+    .state(|context: Context, _| async move {
+        let project = context.subject::<Value>()?.or_abort(404)?;
+
+        Ok(client::get("https://reports.example.com/metrics")
+            .query([("project", &project["id"])])
+            .ensure_successful()
+            .await?
+            .json::<Value>()?)
+    });
+
+TextEntry::new("score")
+    .requires(["id"])
+    .lazy_loaded_state_group(metrics.clone())
+    .suffix("%");
+
+TextEntry::new("rank")
+    .requires(["id"])
+    .lazy_loaded_state_group(metrics)
+    .placeholder("Unranked")
+```
+
+Return raw values keyed by entry name, such as `{"score": 92, "rank": null}`. Filament skips individual `state()` callbacks and applies each entry's defaults and formatting. Missing or duplicate keys fail the load. `0`, `false` and `null` are valid results.
+
+Filament checks access to each entry before calling the loader. It rejects the whole request if any entry is missing or no longer accessible, or if the group exceeds 500 entries.
+
+The callback receives the first entry's context and a map of contexts keyed by result key. Use `subject()` to read each entry's record and `requires()` to select the attributes it needs.
+
+Grouping enables lazy loading. You can set a condition with `lazy_loaded_state()` before or after setting the group. `without_lazy_loaded_state_group()` removes the group and keeps any condition you set.
+
+### Grouping entries across records
+
+Inside a [repeatable entry](repeatable-entry), use `lazy_loaded_state_key()` to give each project a unique result key. This key identifies a value in the response, independently of the entry's component key:
+
+```rust
+use std::collections::BTreeMap;
+
+use filament::Context;
+use filament::infolists::{RepeatableEntry, TextEntry};
+use filament::support::state::LazyLoadedStateGroup;
+use laravel::OrAbort;
+use laravel::http::client;
+use serde_json::Value;
+
+let scores = LazyLoadedStateGroup::new("scores")
+    .state(|_, records: BTreeMap<String, Context>| async move {
+        let projects: Vec<_> = records.into_keys().map(|id| ("projects[]", id)).collect();
+
+        Ok(client::get("https://reports.example.com/scores")
+            .query(projects)
+            .ensure_successful()
+            .await?
+            .json::<Value>()?)
+    });
+
+RepeatableEntry::new("projects")
+    .schema([
+        TextEntry::new("name"),
+        TextEntry::new("score")
+            .lazy_loaded_state_group(scores)
+            .lazy_loaded_state_key(|context: Context| async move {
+                let project = context.subject::<Value>()?.or_abort(404)?;
+
+                match &project["id"] {
+                    Value::String(id) => Ok(id.clone()),
+                    Value::Number(id) => Ok(id.to_string()),
+                    _ => Err(laravel::abort(404)),
+                }
+            }),
+    ])
+```
+
+Return one score per project ID. `LazyLoadedStateGroup::new()` accepts a fixed name or a closure evaluated for each entry. `without_lazy_loaded_state_key()` restores the entry's name as its result key.
+
+<DynamicSetting language="rust" methods="lazy_loaded_state_key()" expressions="none" />
+
+For lists that can change between requests, use JSON items with an `id` or a unique result key for each record.
 
 ## Reusing a value in callbacks
 

@@ -80,7 +80,6 @@ pub(super) struct Settings {
     insensitive: Option<Prop<bool>>,
     pivot: Option<Prop<Value>>,
     pub(super) columns: Vec<AttributeName<String>>,
-    pub(super) explicit_search: bool,
     pub(super) custom_options: bool,
 }
 
@@ -164,6 +163,9 @@ impl Select {
                     },
                 ) as SyncPivot
             });
+        if !self.explicit_multiple {
+            self.multiple = Prop::fixed(sync.is_some());
+        }
         self.relationship.binding = Some(Binding {
             name,
             title,
@@ -283,7 +285,7 @@ impl Select {
             binding,
             settings: (*self.relationship).clone(),
             multiple: self.multiple.clone(),
-            searchable: if self.relationship.explicit_search {
+            searchable: if self.explicit_searchable {
                 self.searchable.clone()
             } else {
                 self.multiple.clone()

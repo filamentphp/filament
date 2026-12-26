@@ -179,6 +179,108 @@ func TestRepeaterTablesAndSimpleItemsReplaceEachOtherInBothOrders(t *testing.T) 
 	assertJSONEqual(t, submitted["invitations"], []any{"grace@example.com"})
 }
 
+func TestRepeaterTableFromSchemaBuildsHeadingsFromFixedFieldsWithoutItemsUntilReplaced(t *testing.T) {
+	fields := func(name string) *forms.Repeater {
+		return forms.NewRepeater(name).DefaultItems(0).Schema([]filament.Component{
+			forms.NewTextInput("name").Label("Full name").Required(true),
+			forms.NewTextInput("email_address").MarkAsRequired(true),
+			forms.NewTextInput("role").Required(true).MarkAsRequired(false),
+			forms.NewTextInput("secret").Hidden(true),
+		})
+	}
+	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
+		fields("members").TableFromSchema(),
+		fields("explicit").TableFromSchema().Table([]schemas.TableColumn{
+			schemas.NewTableColumn("Member"), schemas.NewTableColumn("Email"), schemas.NewTableColumn("Role"), schemas.NewTableColumn("Secret"),
+		}),
+		fields("cleared").TableFromSchema().Table(nil),
+		fields("simple").TableFromSchema().Simple(forms.NewTextInput("email")),
+	}))
+	response := client.Get(editPage).AssertOK()
+	headings := func(index int) [][2]any {
+		var got [][2]any
+		for _, column := range response.Prop[[]any](fmt.Sprintf("page.schema.0.schema.%d.props.table", index)) {
+			column := column.(map[string]any)
+			got = append(got, [2]any{column["label"], column["required"]})
+		}
+
+		return got
+	}
+	assertJSONEqual(t, headings(0), [][2]any{{"Full name", true}, {"Email address", true}, {"Role", nil}, {"Secret", nil}})
+	assertJSONEqual(t, headings(1), [][2]any{{"Member", nil}, {"Email", nil}, {"Role", nil}, {"Secret", nil}})
+	response.AssertPropMissing("page.schema.0.schema.0.schema.0").
+		AssertPropMissing("page.schema.0.schema.2.props.table").
+		AssertPropMissing("page.schema.0.schema.3.props.table").
+		AssertProp("page.schema.0.schema.3.props.simple", true)
+}
+
+func TestCustomizedRepeaterItemButtonsStartFromTheBuiltInLookAndTheCustomizationCanReplaceIt(t *testing.T) {
+	client := newPage(t, forms.NewForm("form").FillUsing(func(*filament.Context) (any, error) {
+		return map[string]any{"members": []map[string]any{{"name": "Ada"}}}, nil
+	}).Schema([]filament.Component{
+		forms.NewRepeater("members").Cloneable(true).ReorderableWithButtons(true).
+			ReorderAction(func(action *actions.Action) *actions.Action { return action.Label("Drag") }).
+			MoveUpAction(func(action *actions.Action) *actions.Action { return action.Label("Raise") }).
+			CloneAction(func(action *actions.Action) *actions.Action { return action.Link().Color(filament.ColorPrimary) }).
+			DeleteAction(func(action *actions.Action) *actions.Action { return action.Label("Remove") }).
+			Schema([]filament.Component{forms.NewTextInput("name")}),
+	}))
+	buttons := map[string]map[string]any{}
+	var collect func(node map[string]any)
+	collect = func(node map[string]any) {
+		key, _ := node["key"].(string)
+		if name, found := strings.CutSuffix(key, "Button.button"); found {
+			props, _ := node["props"].(map[string]any)
+			look := map[string]any{}
+			for _, prop := range []string{"label", "color", "trigger", "outlined", "hiddenLabel"} {
+				if value, ok := props[prop]; ok {
+					look[prop] = value
+				}
+			}
+			buttons[name[strings.LastIndex(name, "@")+1:]] = look
+		}
+		children, _ := node["schema"].([]any)
+		for _, child := range children {
+			collect(child.(map[string]any))
+		}
+	}
+	collect(client.Get(editPage).AssertOK().Prop[map[string]any]("page.schema.0"))
+	assertJSONEqual(t, buttons, map[string]map[string]any{
+		"reorder": {"label": "Drag", "color": "gray", "trigger": "button", "outlined": false, "hiddenLabel": true},
+		"moveUp":  {"label": "Raise", "color": "gray", "trigger": "button", "outlined": true, "hiddenLabel": true},
+		"clone":   {"label": "Clone", "color": "primary", "trigger": "link"},
+		"delete":  {"label": "Remove", "color": "danger", "trigger": "button", "outlined": true, "hiddenLabel": true},
+	})
+}
+
+func TestRepeaterTableFromSchemaRejectsSchemasItCannotBuildHeadingsFromAtStartup(t *testing.T) {
+	for problem, repeater := range map[string]*forms.Repeater{
+		"a schema callback": forms.NewRepeater("members").Schema(func(*filament.Context) ([]filament.Component, error) {
+			return nil, errors.New("schema evaluated")
+		}),
+		"an empty schema": forms.NewRepeater("members"),
+		`a "section" component`: forms.NewRepeater("members").Schema([]filament.Component{
+			schemas.NewSection("Member").Schema([]filament.Component{forms.NewTextInput("name")}),
+		}),
+		`field "name", whose label or required mark is a callback or expression`: forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewTextInput("name").Label(func(*filament.Context) (string, error) { return "", errors.New("label evaluated") }),
+		}),
+		`field "role", whose label or required mark is a callback or expression`: forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewTextInput("name"),
+			forms.NewTextInput("role").Required(filament.State("name").IsFilled()),
+		}),
+		`field "email", whose label or required mark is a callback or expression`: forms.NewRepeater("members").Schema([]filament.Component{
+			forms.NewTextInput("email").Required(true).MarkAsRequired(func(*filament.Context) (bool, error) { return false, nil }),
+		}),
+	} {
+		form := forms.NewForm("form").Schema([]filament.Component{repeater.TableFromSchema()})
+		err := startupError(filament.NewPanel("admin").Pages(filament.NewPage("edit").Content([]filament.Component{form})))
+		if err == nil || !strings.Contains(err.Error(), "can't build a column from "+problem+": pass a schemas.TableColumn per component to Table instead") {
+			t.Errorf("got %v, want an error about %s", err, problem)
+		}
+	}
+}
+
 func TestRepeaterTablesRejectMismatchedFixedAndDynamicItemSchemas(t *testing.T) {
 	repeater := members().Table([]schemas.TableColumn{schemas.NewTableColumn("Member")})
 	form := forms.NewForm("form").Schema([]filament.Component{repeater})
@@ -264,10 +366,10 @@ func TestARepeaterFromADynamicAncestorRendersWithItsItemsEvenWhenSwitchingToCard
 	client := newPage(t, forms.NewForm("form").Schema([]filament.Component{
 		forms.NewTextInput("mode").Live(true).PartiallyRenderComponentsAfterStateUpdated(func(ctx *filament.Context) ([]string, error) {
 			if ctx.String("mode") == "leaf" {
-				return []string{"members.a.name"}, nil
+				return []string{"details::section.members.a.name"}, nil
 			}
 
-			return []string{"members.a", "members.b", "afterHeader.teams.b"}, nil
+			return []string{"details::section.members.a", "details::section.members.b", "details::section.afterHeader.teams.b"}, nil
 		}),
 		schemas.NewSection("Details").AfterHeader([]filament.Component{forms.NewRepeater("teams").DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")})}).Schema(func(ctx *filament.Context) ([]filament.Component, error) {
 			repeater := members()
@@ -282,12 +384,12 @@ func TestARepeaterFromADynamicAncestorRendersWithItsItemsEvenWhenSwitchingToCard
 	for _, mode := range []string{"table", "cards"} {
 		state["mode"] = mode
 		nodes := renderedNodes(t, client.PostJSON(methodsURL, update("mode", state)).AssertOK())
-		assertKeys(t, nodes, "form.members", "form.afterHeader.teams.b")
-		_, table := nodes["form.members"].(map[string]any)["props"].(map[string]any)["table"]
+		assertKeys(t, nodes, "form.details::section.members", "form.details::section.afterHeader.teams.b")
+		_, table := nodes["form.details::section.members"].(map[string]any)["props"].(map[string]any)["table"]
 		assertJSONEqual(t, table, mode == "table")
 	}
 	state["mode"] = "leaf"
-	assertKeys(t, renderedNodes(t, client.PostJSON(methodsURL, update("mode", state)).AssertOK()), "form.members.a.name")
+	assertKeys(t, renderedNodes(t, client.PostJSON(methodsURL, update("mode", state)).AssertOK()), "form.details::section.members.a.name")
 }
 
 func TestARepeaterRejectsAnInvalidAddActionAlignmentInAnInactiveBranch(t *testing.T) {

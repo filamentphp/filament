@@ -10,8 +10,6 @@ import (
 	"github.com/filamentphp/filament-laravel-go/proposals"
 	"go.laravel.com/auth"
 	"go.laravel.com/model"
-	"go.laravel.com/validation"
-	"go.laravel.com/validation/rule"
 
 	"app/models"
 )
@@ -33,7 +31,7 @@ func (a ProductAttribute) Attribute() *filament.Attribute {
 
 type productCorrection struct {
 	Price string `json:"price"`
-	Stock string `json:"stock"`
+	Stock int64  `json:"stock"`
 }
 
 func correctProduct(ctx context.Context, product *models.Product, input productCorrection) (*models.Product, error) {
@@ -44,11 +42,7 @@ func correctProduct(ctx context.Context, product *models.Product, input productC
 	if err != nil {
 		return nil, err
 	}
-	stock, err := strconv.ParseInt(input.Stock, 10, 64)
-	if err != nil {
-		return nil, err
-	}
-	product.Price, product.Stock = price, stock
+	product.Price, product.Stock = price, input.Stock
 
 	return product, model.Save(ctx, product)
 }
@@ -56,14 +50,15 @@ func correctProduct(ctx context.Context, product *models.Product, input productC
 func products() *filament.Resource[models.Product] {
 	correct := actions.NewAction("correct").
 		Schema([]filament.Component{
-			forms.NewTextInput("price").
+			forms.NewTextInputFromAttribute(ProductPrice).
 				Required(true).
-				Rules([]validation.Rule{rule.Numeric, rule.Min(0.01)}).
+				Numeric().
+				MinValue(0.01).
 				Prefix("£"),
-			forms.NewTextInput("stock").
-				Label("In stock").
+			forms.NewTextInputFromAttribute(ProductStock).
 				Required(true).
-				Rules([]validation.Rule{rule.Integer, rule.Min(0)}),
+				Integer().
+				MinValue(0),
 		}).
 		Proposals(proposals.New(ProductPrice, ProductStock).
 			AuthorizeUsing(func(_ *filament.Context, user *models.User, operation proposals.Operation, _ *models.Product) error {

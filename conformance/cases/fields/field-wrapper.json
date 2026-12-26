@@ -1,5 +1,5 @@
 {
-    "description": "Fields send their wrapper settings: hint, hint icon, tooltip and color, hidden and inline labels (an inline label follows the schema's), autofocus, the required mark, and extra attributes on the component and on its wrapper. `extraAttributes()` replaces earlier calls unless asked to merge, and merged classes join. Content slots render text and components, a callback reads the form's state, `null` removes a slot, and hint actions render in a `hintActions` slot after the content slots. Sections, text and unordered lists send extra attributes too.",
+    "description": "Fields send their wrapper settings: hint, hint icon, tooltip and color, hidden and inline labels (an inline label follows the schema's), autofocus, the required mark, and extra attributes on the component and on its wrapper. `extraAttributes()` replaces earlier calls unless asked to merge, and merged classes join. Content slots render text and components, a callback reads the form's state, `null` removes a slot, and hint actions render in a `hintActions` slot after the content slots. Actions and groups in these slots default to small triggers, and a trigger they choose stays small. Sections, text and unordered lists send extra attributes too.",
     "steps": [
         {
             "request": {
@@ -130,7 +130,8 @@
                                                             "props": {
                                                                 "$etc": true,
                                                                 "label": "Fill",
-                                                                "trigger": "button"
+                                                                "trigger": "button",
+                                                                "size": "sm"
                                                             }
                                                         },
                                                         {
@@ -279,7 +280,7 @@
                                                     "type": "action-group",
                                                     "props": {
                                                         "$etc": true,
-                                                        "trigger": "iconButton",
+                                                        "trigger": "button",
                                                         "size": "sm"
                                                     },
                                                     "schema": [

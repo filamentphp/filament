@@ -9,6 +9,7 @@ use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Infolists\Components\Entry;
+use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Subject\SubjectScope;
@@ -26,6 +27,8 @@ class ResolvedComponent
     public array | false | null $displayPaths = false;
 
     public ?bool $displayHidden = null;
+
+    public ?bool $stateDeferred = null;
 
     /** @var EntryScope | null */
     public ?array $entryScope = null;
@@ -176,7 +179,7 @@ class ResolvedComponent
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null
             ? $entry->component->isHidden($entry->context($context, $state, resolvingSchema: true))
             : ($entry->component instanceof Action && ! $entry->component->isAuthorized($entry->context($context, $state, resolvingSchema: true)))
-                || ((($entry->component instanceof Field) || ($entry->component instanceof Entry)) && $entry->component->getAttributeViewResponse($entry->context($context, $state, resolvingSchema: true))->denied()));
+                || ((($entry->component instanceof Field) || ($entry->component instanceof Entry) || ($entry->component instanceof RepeatableEntry)) && $entry->component->getAttributeViewResponse($entry->context($context, $state, resolvingSchema: true))->denied()));
     }
 
     public function maySubmitWhenHidden(): bool

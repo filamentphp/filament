@@ -925,7 +925,9 @@ impl Form {
         if !attributes.is_empty() {
             props.insert("extraAttributes".to_owned(), Value::Object(attributes));
         }
-        let schema = tree.render_all(&tree.roots, context, &state).await?;
+        let mut inside = context.clone();
+        inside.submits_directly = self.submits_directly;
+        let schema = tree.render_all(&tree.roots, &inside, &state).await?;
         if tree.has_collections()
             && let Some(items) = self.local_items(context, key, &schema, &root.items).await
         {
@@ -1834,7 +1836,7 @@ impl Form {
         if name == "filament:load" {
             dispatch.check(MethodMode::Read)?;
             return Ok(Some(
-                json!({ "result": tree.load(&component, context, &state).await? }),
+                json!({ "result": tree.load(&component, context, &state, &arguments).await? }),
             ));
         }
 

@@ -14,8 +14,13 @@ import (
 // componentSettings are what every component that isn't a field or a form
 // may have, which the page reads to walk, render and address it.
 type componentSettings struct {
-	surfaces               surfaceSet
-	key                    string
+	surfaces surfaceSet
+	key      string
+	// nameKey is an entry's name, which keys it when a feature needs a key
+	// and Key gives none. methods is whether the entry has component methods.
+	nameKey                string
+	methods                bool
+	lazyState              lazyLoadedState
 	id                     Prop[string]
 	statePath              string
 	statePathSet           bool
@@ -225,9 +230,11 @@ func (c *ComponentBase[Self]) Key(key string) Self {
 }
 
 // GetKey returns the key given to [ComponentBase.Key], or "" without one, so
-// a component's Validate can check it, as Laravel PHP's getKey() does.
+// a component's Validate can check it, as Laravel PHP's getKey() does. An
+// entry without one returns its name when it has slots, polling, real-time
+// updates, lazy loading, surfaces, component methods or lazy-loaded state.
 func (c *ComponentBase[Self]) GetKey() string {
-	return c.key
+	return c.ownKey()
 }
 
 // GetStatePath returns the state path given to [ComponentBase.StatePath], or
@@ -577,6 +584,23 @@ type baseComponent interface {
 
 // settingsOf returns the shared settings of a component that embeds a
 // [ComponentBase], or nil.
+// A plain entry stays unkeyed, so a preview can share its field's name.
+func (c *componentSettings) ownKey() string {
+	if c.key == "" && c.nameKey != "" && c.needsKey() {
+		return c.nameKey
+	}
+
+	return c.key
+}
+
+// needsKey reports whether a feature addresses the component by its key.
+func (c *componentSettings) needsKey() bool {
+	schema, fixed := c.schema.Value()
+
+	return len(c.slots) > 0 || len(c.surfaces) > 0 || c.methods || c.hasPollingConfiguration() || c.hasRealtimeConfiguration() ||
+		c.hasLazyLoadingConfiguration() || c.lazyState.configured() || fixed && schema.hasLazyLoadingConfiguration()
+}
+
 func settingsOf(component Component) *componentSettings {
 	if component, ok := component.(baseComponent); ok {
 		return component.componentBase()

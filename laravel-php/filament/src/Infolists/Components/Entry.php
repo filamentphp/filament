@@ -12,6 +12,7 @@ use Filament\Infolists\Concerns\HasEntrySlots;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Slot;
 use Filament\Subject\HasRequiredAttributes;
+use Filament\Support\State\LazyLoadedStateGroup;
 use LogicException;
 use ReflectionMethod;
 use stdClass;
@@ -23,6 +24,17 @@ abstract class Entry extends Component
     }
     use HasEntrySlots;
     use HasRequiredAttributes;
+
+    /** @var array<class-string, bool> */
+    private static array $lazyLoadedStateOverrides = [];
+
+    /** @var bool | Closure(mixed ...): bool */
+    protected bool | Closure $isStateLazyLoaded = false;
+
+    protected ?LazyLoadedStateGroup $lazyLoadedStateGroup = null;
+
+    /** @var string | Closure(mixed ...): string | null */
+    protected string | Closure | null $lazyLoadedStateKey = null;
 
     protected bool $hasState = false;
 
@@ -50,6 +62,53 @@ abstract class Entry extends Component
     /** @var bool | Expression<bool> | Closure(mixed ...): bool */
     protected bool | Expression | Closure $shouldOpenUrlInNewTab = false;
 
+    protected function needsKey(): bool
+    {
+        return $this->hasLazyLoadedStateConfiguration() || parent::needsKey();
+    }
+
+    public function lazyLoadedState(bool | Closure $condition = true, ?LazyLoadedStateGroup $group = null, string | Closure | null $key = null): static
+    {
+        $this->isStateLazyLoaded = $condition;
+        $this->lazyLoadedStateGroup = $group;
+        $this->lazyLoadedStateKey = $key;
+
+        return $this;
+    }
+
+    /** @internal */
+    public function hasLazyLoadedStateConfiguration(): bool
+    {
+        return $this->isStateLazyLoaded !== false
+            || (self::$lazyLoadedStateOverrides[static::class] ??= new ReflectionMethod($this, 'isStateLazyLoaded')->getDeclaringClass()->name !== self::class);
+    }
+
+    public function isStateLazyLoaded(Context $context): bool
+    {
+        return $this->evaluateBoolean($this->isStateLazyLoaded, $context);
+    }
+
+    public function getLazyLoadedStateGroup(): ?LazyLoadedStateGroup
+    {
+        return $this->lazyLoadedStateGroup;
+    }
+
+    public function getLazyLoadedStateKey(Context $context): string
+    {
+        return (string) ($this->evaluate($this->lazyLoadedStateKey, $context) ?? $this->getName());
+    }
+
+    /** @internal */
+    public function hasDynamicLazyLoadedStateMetadata(): bool
+    {
+        return $this->isStateLazyLoaded instanceof Closure
+            || $this->label instanceof Closure
+            || $this->isLabelHidden instanceof Closure
+            || $this->isLabelInline instanceof Closure
+            || $this->lazyLoadedStateGroup?->hasDynamicName()
+            || $this->lazyLoadedStateKey instanceof Closure;
+    }
+
     /**
      * @return list<string> | null
      *
@@ -64,11 +123,6 @@ abstract class Entry extends Component
         }
 
         return ($context->getEntryScope()['fromState'] ?? false) ? ($required ?? []) : [$this->getEntryPath($context), ...($required ?? [])];
-    }
-
-    public function isHidden(Context $context): bool
-    {
-        return parent::isHidden($context) || $this->getAttributeViewResponse($context)->denied();
     }
 
     /** @param string | int | float | bool | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null $state */
@@ -199,7 +253,7 @@ abstract class Entry extends Component
 
     public function getState(Context $context): mixed
     {
-        return $this->resolveState($context)[0];
+        return $this->isStateLazyLoaded($context) ? null : $this->resolveState($context)[0];
     }
 
     /** @return array{mixed, bool, ?string} */

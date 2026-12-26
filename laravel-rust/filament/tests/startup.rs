@@ -9,7 +9,9 @@ use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, SelectOptions, TextInput};
 use filament::infolists::TextEntry;
-use filament::schemas::{Breakpoint, Component, CustomComponent, EmptyState, Section, Span, Text};
+use filament::schemas::{
+    Breakpoint, Callout, Component, CustomComponent, EmptyState, Section, Span, Text,
+};
 use filament::tables::{Table, TextColumn};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
@@ -288,6 +290,23 @@ fn an_empty_state_rejects_slots_other_than_its_footer() {
 }
 
 #[test]
+#[should_panic(expected = "callout does not support child schemas")]
+fn a_callout_rejects_children_outside_its_footer_and_controls() {
+    let _ = Component::from(Callout::new("Note").schema([TextInput::new("note").required(true)]));
+}
+
+#[test]
+#[should_panic(expected = "callout does not support child schemas")]
+fn a_callout_rejects_slots_other_than_its_footer_and_controls() {
+    let _ = Component::from(
+        Callout::new("Note")
+            .footer("Try again")
+            .controls("2 GB")
+            .slot("header", [TextInput::new("note").required(true)]),
+    );
+}
+
+#[test]
 #[should_panic(expected = "text does not support child schemas")]
 fn text_rejects_named_slots() {
     let _ = Component::from(Text::new("Summary").slot("header", [TextInput::new("unseen")]));
@@ -329,28 +348,31 @@ fn text_rejects_schema_callbacks_without_running_them() {
 }
 
 #[laravel::test]
-async fn a_section_needs_a_key_to_persist_whether_it_is_collapsed() {
+async fn a_section_needs_a_key_or_a_fixed_heading_to_persist_whether_it_is_collapsed() {
     let persisting = [
-        Section::new("Billing")
+        Section::new(|_: Context| async { Ok("Billing".to_owned()) })
             .collapsible(true)
             .persist_collapsed(true),
         Section::new("Billing")
             .key("")
             .persist_collapsed(state("mode").is("closed")),
-        Section::new("Billing").persist_collapsed(|_: Context| async { Ok(false) }),
+        Section::new("").persist_collapsed(|_: Context| async { Ok(false) }),
     ];
     for section in persisting {
         let error =
             boot_error(Panel::new("admin").pages([Page::new("settings").content([section])])).await;
         assert!(
-            error.contains("it persists its collapsed state, so it needs key()"),
+            error.contains("it persists its collapsed state, so it needs key() or a fixed heading"),
             "{error}"
         );
     }
 
     common::configure([Panel::new("admin").pages([Page::new("settings").content([
         Section::new("Billing")
-            .key("billing")
+            .collapsible(true)
+            .persist_collapsed(true),
+        Section::new(|_: Context| async { Ok("Shipping".to_owned()) })
+            .key("shipping")
             .persist_collapsed(true),
         Section::new("Notes")
             .persist_collapsed(true)

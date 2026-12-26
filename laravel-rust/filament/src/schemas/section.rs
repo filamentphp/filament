@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use laravel::str::Str;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -36,6 +37,10 @@ impl From<HeadingLevel> for Prop<HeadingLevel> {
 }
 
 /// Groups components under a heading.
+///
+/// Without a [`key()`](Section::key), a section that needs one, such as to persist whether it's
+/// collapsed or for content in its slots, infers it from a fixed heading and its state path,
+/// such as `billing::section` or `billing::settings::section`. Other sections have no key.
 #[derive(Clone, Debug)]
 pub struct Section {
     component: CustomComponent,
@@ -166,8 +171,8 @@ impl Section {
     /// Remembers the user's choice in the browser, under the section's absolute key: a flag,
     /// a closure or an expression. Defaults to false.
     ///
-    /// Startup validation reports a section without a [`key()`](Section::key) unless
-    /// persistence is a fixed `false`.
+    /// Startup validation reports a section without a [`key()`](Section::key) or a fixed
+    /// heading to infer one from, unless persistence is a fixed `false`.
     #[must_use]
     pub fn persist_collapsed(mut self, persist: impl Into<Prop<bool>>) -> Self {
         self.settings.persist_collapsed = persist.into();
@@ -307,11 +312,26 @@ impl From<Section> for Component {
             settings,
         } = section;
 
+        if component.key.is_none()
+            && settings.needs_key(&component)
+            && let Some(slug) = settings
+                .heading
+                .value()
+                .map(|heading| heading.ascii().slug())
+                .filter(|slug| !slug.is_empty())
+        {
+            component.key = Some(match component.nested_state_path() {
+                Some(path) if !path.is_empty() => format!("{slug}::{path}::section"),
+                _ => format!("{slug}::section"),
+            });
+        }
+
         let persists_collapsed = settings.persist_collapsed.value() != Some(&false);
         component = component.validate_using(move |component| {
             if persists_collapsed && component.get_key().is_none_or(str::is_empty) {
                 return Err(vec![
-                    "it persists its collapsed state, so it needs key()".to_owned(),
+                    "it persists its collapsed state, so it needs key() or a fixed heading"
+                        .to_owned(),
                 ]);
             }
 
@@ -367,6 +387,12 @@ struct Settings {
 }
 
 impl Settings {
+    /// Whether the section uses a key to address itself or its content, which an ordinary
+    /// section doesn't.
+    fn needs_key(&self, component: &CustomComponent) -> bool {
+        self.persist_collapsed.value() != Some(&false) || component.needs_key()
+    }
+
     /// The flags sent only when they aren't a fixed `false`, by prop name.
     fn flags(&self) -> [(&'static str, &Prop<bool>); 7] {
         [

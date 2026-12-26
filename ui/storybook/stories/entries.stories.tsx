@@ -1,4 +1,4 @@
-import type { TextEntryProps } from '@filament-hq/ui/react'
+import type { SchemaComponent, TextEntryProps } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { colors } from './support/layout'
@@ -13,7 +13,7 @@ import {
     textEntry,
     textEntryProps,
 } from './support/schema'
-import type { Server } from './support/server'
+import { delay, type Server } from './support/server'
 
 const meta = {
     title: 'Infolists/Text entry',
@@ -246,6 +246,68 @@ export const RichContentActions: Story = {
                         ],
                     },
                 ),
+            ]}
+        />
+    ),
+}
+
+const lazyEntry = (
+    key: string,
+    label: string,
+    group?: string,
+    entry: { hiddenLabel?: boolean; inlineLabel?: boolean } = {},
+): SchemaComponent => ({
+    type: 'text-entry',
+    key,
+    props: {},
+    lazyLoaded: {
+        target: 'component',
+        entry: { label, hiddenLabel: false, inlineLabel: false, ...entry },
+        ...(group && { group }),
+    },
+})
+
+const lazyStates: Record<string, [string, string | number | null]> = {
+    score: ['Health score', 87],
+    rank: ['Risk rank', 0],
+    owner: ['Owner', 'Ada Lovelace'],
+    forecast: ['Forecast', null],
+}
+let forecastAttempts = 0
+
+/**
+ * Entries whose state loads after the page renders. The health score and risk
+ * rank load in one grouped read, and the forecast fails once so it can be retried.
+ */
+export const LazyLoadedState: Story = {
+    parameters: {
+        server: (async ({ component, arguments: methodArguments }) => {
+            await delay(1500)
+            const keys = (methodArguments.components as
+                string[] | undefined) ?? [component]
+            if (component === 'forecast' && forecastAttempts++ % 2 === 0)
+                return { result: null }
+            const nodes = keys.map((key) =>
+                textEntry(
+                    lazyStates[key][0],
+                    lazyStates[key][1],
+                    {
+                        inlineLabel: key === 'owner',
+                        placeholder: 'No forecast',
+                    },
+                    { key },
+                ),
+            )
+            return { result: methodArguments.components ? nodes : nodes[0] }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            schema={[
+                lazyEntry('score', 'Health score', 'metrics'),
+                lazyEntry('rank', 'Risk rank', 'metrics'),
+                lazyEntry('owner', 'Owner', undefined, { inlineLabel: true }),
+                lazyEntry('forecast', 'Forecast'),
             ]}
         />
     ),

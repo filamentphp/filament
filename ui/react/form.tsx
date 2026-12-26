@@ -61,6 +61,7 @@ import {
     type WriteOptions,
 } from './form-updates'
 import { withAttributes } from './input-attributes'
+import { createLazyGroups, type LazyGroups } from './lazy-content'
 import { Modal, modalFieldSelector } from './modal'
 import { OperationScopeContext } from './operation-scope'
 import { subscribeToForm } from './realtime'
@@ -207,10 +208,11 @@ interface FormContextValue {
     /** Changes when a successful submission reloads the form's input. */
     resetVersion: number
     beginSlotRead: () => (slot?: SchemaComponent) => void
+    /** Returns whether the form still had `expected` to replace. */
     installSchemaNode: (
         node: SchemaComponent,
         expected: SchemaComponent,
-    ) => void
+    ) => boolean
     componentKey: string
     submitting: boolean
     uploading: boolean
@@ -219,6 +221,8 @@ interface FormContextValue {
     currentValues: () => Record<string, FormValue>
     childDrafts: Set<() => boolean>
     recoverDraft: (draft: DetachedDraft) => void
+    /** The explicit lazy loading groups that the form's header, body and footers share. */
+    lazyGroups: LazyGroups
     values: Record<string, FormValue>
     /**
      * The values that expressions read: those of the fields the form
@@ -505,6 +509,7 @@ export function Form({
         refreshers,
     } = useContext(FormTargetsContext)!
     const [draft, recoverDraft] = useState<DetachedDraft>()
+    const [lazyGroups] = useState(createLazyGroups)
     const submissionBlock = detached
         ? { message: undefined }
         : getBlock(componentKey)
@@ -617,15 +622,16 @@ export function Form({
         node: SchemaComponent,
         expected?: SchemaComponent,
     ) {
-        if (!node.key) return
+        if (!node.key) return false
         const next = replaceNodes(
             latestSchema.current,
             { [node.key]: node },
             expected,
         )
-        if (expected && next !== latestSchema.current)
-            loadedSchemas.current.add(node.key)
+        const installed = next !== latestSchema.current
+        if (expected && installed) loadedSchemas.current.add(node.key)
         updateSchema(next)
+        return installed
     }
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
@@ -1131,6 +1137,7 @@ export function Form({
         <FormContext.Provider
             value={{
                 ...fields,
+                lazyGroups,
                 resetVersion,
                 installSchemaNode,
                 beginSlotRead: () => {

@@ -590,7 +590,7 @@ it('mounts a named list, shares its controls and rechecks the selected key on ev
         ->lists(['active' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))]);
 
     Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([$projects->getTableForList('active')])])->register();
-    $read = ['component' => 'projects', 'method' => 'getRecords'];
+    $read = ['component' => 'projects:active', 'method' => 'getRecords'];
     $arguments = ['sort' => 'name', 'direction' => 'desc', 'filters' => ['status' => 'open']];
     $this->postJson('/admin/overview', $read + ['arguments' => $arguments])->assertOk()
         ->assertJsonPath('result.records.0.key', '8')->assertJsonPath('result.records.1.key', '5')
@@ -603,7 +603,7 @@ it('mounts a named list, shares its controls and rechecks the selected key on ev
         ->assertJsonPath('result.page', 3)->assertJsonCount(1, 'result.records')->assertJsonPath('result.columns.0.sortable', true);
     $this->postJson('/admin/overview', $read + ['arguments' => ['filters' => ['status' => 'bad']]])->assertUnprocessable();
 
-    $open = fn (string $key, array $options = []) => $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'openRecord', 'arguments' => ['key' => $key, ...$options]]);
+    $open = fn (string $key, array $options = []) => $this->postJson('/admin/overview', ['component' => 'projects:active', 'method' => 'openRecord', 'arguments' => ['key' => $key, ...$options]]);
     $open('5', $arguments)->assertOk()->assertJsonPath('result', '/projects/5');
     $open('1', $arguments)->assertNotFound();
     $before = $calls;
@@ -613,6 +613,43 @@ it('mounts a named list, shares its controls and rechecks the selected key on ev
     $open('5', $arguments)->assertNotFound();
     $projects->authorizeResourceUsing(static fn (): bool => false);
     $open('8', $arguments)->assertForbidden();
+});
+
+it('keys named list tables by slug and list name, and names the plural model label in their empty state', function (): void {
+    $projects = Resource::make(Project::class)
+        ->pluralModelLabel('initiatives')
+        ->table(Table::make()->columns([TextColumn::make('name')]))
+        ->list(RecordList::make())
+        ->lists([
+            'open' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('status', 'open')),
+            'closed' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('status', 'closed')),
+        ]);
+
+    Panel::make('admin')->resources([$projects])->pages([Page::make('overview')->content([
+        $projects->getTable(),
+        $projects->getTableForList('open'),
+        $projects->getTableForList('closed'),
+        $projects->getTableForList('open')->key('mine'),
+    ])])->register();
+
+    $this->get('/admin/overview', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.key', 'projects')
+        ->assertJsonPath('props.page.schema.1.key', 'projects:open')
+        ->assertJsonPath('props.page.schema.2.key', 'projects:closed')
+        ->assertJsonPath('props.page.schema.3.key', 'mine')
+        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.props.heading', 'No initiatives');
+
+    foreach (['open', 'closed'] as $status) {
+        $this->postJson('/admin/overview', ['component' => "projects:{$status}", 'method' => 'getRecords'])->assertOk()
+            ->assertJsonPath('result.total', Project::query()->where('status', $status)->count());
+    }
+
+    $this->postJson('/admin/overview', ['component' => 'projects', 'method' => 'getRecords'])->assertOk()
+        ->assertJsonPath('result.total', Project::query()->count());
+
+    $explicit = Resource::make(Project::class)->table(Table::make()->key('table'))->lists(['open' => RecordList::make()]);
+    expect($explicit->getTableForList('open')->getKey())->toBe('table')
+        ->and($explicit->getTable()->getKey())->toBe('table');
 });
 
 it('configures a fresh default list for each read without changing the supplied list', function (): void {

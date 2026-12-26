@@ -13,6 +13,7 @@ use Filament\Forms\Items;
 use Filament\Persistence\ModelPersistence;
 use Filament\Schema;
 use Filament\Schemas\Columns;
+use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Concerns\HasTable;
 use Filament\Schemas\Method;
@@ -45,6 +46,8 @@ class Repeater extends Field
     ];
 
     protected bool $hasRecordIdentity = false;
+
+    protected bool $isTableFromSchema = false;
 
     protected ?string $simpleItem = null;
 
@@ -283,8 +286,12 @@ class Repeater extends Field
                 };
                 $action = Action::make('button')->label($label);
 
+                // Customizations start from the look of the item's built-in buttons, which show the
+                // item's default icon. A trigger they set wins.
                 if ($item !== null && $operation !== 'addBetween') {
-                    $action->link();
+                    $action
+                        ->color($operation === 'delete' ? 'danger' : 'gray')
+                        ->defaultTrigger(Button::make()->outlined($operation !== 'reorder')->hiddenLabel());
                 }
 
                 // Collapsing happens in the browser, which never calls this handler.
@@ -391,7 +398,7 @@ class Repeater extends Field
     public function shouldRenderWithItem(): bool
     {
         // Resolve the headings and check every row against them in the same render.
-        return $this->table !== null && $this->table !== [];
+        return $this->isTableFromSchema || ($this->table !== null && $this->table !== []);
     }
 
     public function validate(): void
@@ -408,6 +415,10 @@ class Repeater extends Field
 
         if ($this->simpleItem !== null && $this->getItemIdentity() !== null) {
             throw new LogicException("Repeater [{$this->getName()}] has simple() with relationship() or recordIdentity(), which need items that are arrays.");
+        }
+
+        if ($this->isTableFromSchema) {
+            $this->getTableFieldsFromSchema();
         }
     }
 
@@ -426,23 +437,62 @@ class Repeater extends Field
     public function simple(Field $field): static
     {
         $this->table = null;
+        $this->isTableFromSchema = false;
         $this->schema([$field]);
         $this->simpleItem = $field->getName();
 
         return $this;
     }
 
-    /** @param list<TableColumn> | Closure(mixed ...): (list<TableColumn> | null) | null $columns */
-    public function table(array | Closure | null $columns): static
+    /**
+     * Without columns, each field in a fixed `schema()` gives its column's heading from its label and its required mark:
+     * `markAsRequired()` when the field sets it, and `required()` otherwise. `false` and `null` return to the default layout.
+     *
+     * @param  list<TableColumn> | bool | Closure(mixed ...): (list<TableColumn> | null) | null  $columns
+     */
+    public function table(array | bool | Closure | null $columns = true): static
     {
         // The item shape cannot depend on a callback's result at render time.
-        if ($columns !== null && $columns !== []) {
+        if ($columns !== null && $columns !== [] && $columns !== false) {
             $this->simpleItem = null;
         }
 
-        $this->table = $columns;
+        $this->isTableFromSchema = $columns === true;
+        $this->table = is_bool($columns) ? null : $columns;
 
         return $this;
+    }
+
+    /**
+     * Checks that every component is a field whose heading needs no application code, without running callbacks.
+     *
+     * @return list<Field>
+     */
+    protected function getTableFieldsFromSchema(): array
+    {
+        $guidance = 'Pass one TableColumn per component to table() instead.';
+
+        if ($this->hasDynamicSchema()) {
+            throw new LogicException("Repeater [{$this->getName()}] can't derive table() columns from a schema callback. {$guidance}");
+        }
+
+        $components = $this->getSchema()->getComponents();
+
+        if ($components === []) {
+            throw new LogicException("Repeater [{$this->getName()}] can't derive table() columns from an empty schema. {$guidance}");
+        }
+
+        foreach ($components as $component) {
+            if (! $component instanceof Field) {
+                throw new LogicException("Repeater [{$this->getName()}] can't derive table() columns from a [{$component->getType()}] component. {$guidance}");
+            }
+
+            if (! $component->hasFixedTableColumn()) {
+                throw new LogicException("Repeater [{$this->getName()}] can't derive a table() column from field [{$component->getName()}], whose label or required indicator is set by a callback or expression. {$guidance}");
+            }
+        }
+
+        return $components;
     }
 
     public function getSimpleItem(): ?string
@@ -672,7 +722,9 @@ class Repeater extends Field
     public function getProps(Context $context): array
     {
         $props = parent::getProps($context);
-        $table = $this->getTableProps($context);
+        $table = $this->isTableFromSchema
+            ? array_map(fn (Field $field): array => $field->getTableColumn($context->inside(''))->getProps($context, $this, []), $this->getTableFieldsFromSchema())
+            : $this->getTableProps($context);
         $grid = $this->grid instanceof Closure ? Columns::normalize($this->evaluate($this->grid, $context->inside(''))) : $this->grid;
         $labelBetweenItems = $context->prop('labelBetweenItems', $this->labelBetweenItems, $this);
 

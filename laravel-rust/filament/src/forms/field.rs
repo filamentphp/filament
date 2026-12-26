@@ -17,7 +17,7 @@ use crate::props::{Prop, Props, attributes, default_label, non_empty};
 use crate::schemas::Modal;
 use crate::schemas::{
     Component, CustomComponent, Hint, Inner, Method, Node, Responsive, Schema, SchemaLayout,
-    Spacing, Span, Surfaces,
+    Spacing, Span, Surfaces, TableColumn,
 };
 use crate::tree::{Inherited, OwnFlags, Resolution};
 use crate::{Attribute, Attributes, Context, Subject, Upload};
@@ -624,6 +624,23 @@ impl Default for FieldWrapper {
 }
 
 impl FieldBase {
+    /// The column [`Repeater::table_from_schema`](super::Repeater::table_from_schema) builds from
+    /// the field's label and required indicator, or `None` when a closure or expression sets
+    /// either.
+    pub(crate) fn table_column(&self) -> Option<TableColumn> {
+        let label = self
+            .label
+            .value()
+            .filter(|label| !label.trim().is_empty())?;
+        let required = self
+            .wrapper
+            .marked_as_required
+            .as_ref()
+            .unwrap_or(&self.required)
+            .value()?;
+        Some(TableColumn::new(label.clone()).mark_as_required(*required))
+    }
+
     /// Makes a field that isn't live live, keeping a closure that [`live()`] set.
     ///
     /// [`live()`]: super::TextInput::live

@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
@@ -429,14 +430,14 @@ func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *
 			t.Fatal(err)
 		}
 	}
-	client.Get(editPage).AssertOK().AssertProp("page.schema.0.key", "projects").
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.key", "projects:active").
 		AssertProp("page.schema.0.props.total", 1).
 		AssertPropMissing("page.schema.0.props.emptyStateHeading").
 		AssertProp("page.schema.0.schema.0.schema.0.props.heading", "No matching projects").
 		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "OAK").
 		AssertProp("page.schema.0.props.records.0.cells.1.type", "status-column").
 		AssertProp("page.schema.0.props.records.0.cells.3.props.state", "Oak: 3")
-	client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{
+	client.PostJSON(methodsURL, call("projects:active", "getRecords", map[string]any{
 		"sort": "name", "direction": "desc", "filters": map[string]any{"stage": "closed"}, "perPage": 5,
 	}, nil)).AssertOK().AssertJSONPath("result.records", []any{}).
 		AssertJSONPath("result.columns.0.label", "Project").AssertJSONPath("result.columns.0.sortable", true).
@@ -459,7 +460,7 @@ func TestTableControlsAndRowsShareAnAuthorizedListResolutionEvenOnEmptyPages(t *
 		{"filters": map[string]any{"cost": "1"}},
 		{"filters": map[string]any{"stage": "unknown"}},
 	} {
-		client.PostJSON(methodsURL, call("projects", "getRecords", arguments, nil)).AssertStatus(422)
+		client.PostJSON(methodsURL, call("projects:active", "getRecords", arguments, nil)).AssertStatus(422)
 	}
 }
 
@@ -486,6 +487,35 @@ func TestTableMountsOverrideTheEmptyStateAndItsHeadingIndependently(t *testing.T
 		AssertProp("page.schema.1.schema.0.schema.0.props.heading", "No projects").
 		AssertProp("page.schema.1.schema.0.schema.0.props.description", nil).
 		AssertProp("page.schema.1.schema.0.schema.0.schema.0.key", "recent.emptyState.footer")
+}
+
+func TestResourceTablesKeyNamedListsAndNameThePluralModelLabelInTheirEmptyState(t *testing.T) {
+	projects := filament.NewResource[project]().PluralModelLabel("initiatives").
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).
+		Lists(map[string]*filament.RecordList{
+			"open":   filament.NewRecordList().Where("status", "open"),
+			"closed": filament.NewRecordList().Where("status", "closed"),
+		})
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(filament.NewPage("edit").Content(filament.NewSchema(
+		projects.GetTable(),
+		projects.GetTableForList("open"),
+		projects.GetTableForList("closed"),
+		projects.GetTableForList("open").Key("mine"),
+	))))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.key", "projects").
+		AssertProp("page.schema.1.key", "projects:open").
+		AssertProp("page.schema.2.key", "projects:closed").
+		AssertProp("page.schema.3.key", "mine").
+		AssertProp("page.schema.1.schema.0.schema.0.props.heading", "No initiatives")
+	for _, row := range []project{{ID: 1, Name: "Oak", Status: "open"}, {ID: 2, Name: "Ash", Status: "closed"}, {ID: 3, Name: "Elm", Status: "closed"}} {
+		if err := model.Create(client.Context(), &row); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for component, total := range map[string]int{"projects": 3, "projects:open": 1, "projects:closed": 2} {
+		client.PostJSON(methodsURL, call(component, "getRecords", map[string]any{}, nil)).AssertOK().AssertJSONPath("result.total", total)
+	}
 }
 
 func TestTableEmptyStateReplacementsSkipTheDefaultHeadingAndEarlierSettings(t *testing.T) {
@@ -721,6 +751,25 @@ func TestTableFilterAmendmentsRejectClonesThatLoseTheCustomFilterType(t *testing
 			t.Fatalf("got %v, want a Clone configuration error for %T", err, filter)
 		}
 	}
+}
+
+func TestTableTextColumnsDisplayNativeTimesAndPassThemUnchangedToFormatStateUsing(t *testing.T) {
+	published := time.Date(2026, 3, 4, 5, 6, 7, 0, time.FixedZone("EET", 2*60*60))
+	client := newPage(t, tables.NewTable().Columns(
+		tables.NewTextColumn("published_at"),
+		tables.NewTextColumn("expires_at").State(published.AddDate(0, 1, 0)),
+		tables.NewTextColumn("day").State(published).FormatStateUsing(func(_ *filament.Context, state any) (any, error) {
+			return state.(time.Time).Format("2 Jan"), nil
+		}),
+		tables.NewTextColumn("timestamp").State("2026-03-04T05:06:07+02:00"),
+	).Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+		return []filament.Record{{Key: "p7", Attributes: map[string]any{"published_at": published}}}, nil
+	}))
+	client.Get(editPage).AssertOK().
+		AssertProp("page.schema.0.props.records.0.cells.0.props.state", "2026-03-04 05:06:07").
+		AssertProp("page.schema.0.props.records.0.cells.1.props.state", "2026-04-04 05:06:07").
+		AssertProp("page.schema.0.props.records.0.cells.2.props.state", "4 Mar").
+		AssertProp("page.schema.0.props.records.0.cells.3.props.state", "2026-03-04T05:06:07+02:00")
 }
 
 type referenceColumn struct {

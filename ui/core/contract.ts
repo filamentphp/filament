@@ -288,6 +288,7 @@ export interface SchemaComponentProps {
     'inbox-item': InboxItemProps
     'collaboration-center': CollaborationCenterProps
     'simple-header': SimpleHeaderProps
+    callout: CalloutProps
     'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
     slot: {
@@ -483,11 +484,39 @@ export type SchemaComponent =
     | HiddenSchemaComponent
     | LazySchemaComponent
 
-/** A deferred component has no display props until its first read. */
+/** The label a deferred entry shows around its loading state. */
+export interface LazyLoadedEntry {
+    label: string
+    hiddenLabel: boolean
+    inlineLabel: boolean
+}
+
+/**
+ * A deferred component has no display props until its first read. Its
+ * `filament:load` returns it as an ordinary component with the same key.
+ */
 export interface LazySchemaComponent extends CustomSchemaComponent {
     key: string
     props: Record<string, never>
-    lazyLoaded: { target: 'component'; placeholder?: string }
+    lazyLoaded: {
+        target: 'component'
+        placeholder?: string
+        /** For an entry, the label it keeps while its state loads. */
+        entry?: LazyLoadedEntry
+        /**
+         * The state paths of the fields in the component's deferred child
+         * components, which the form submits and validates before they load.
+         */
+        fields?: string[]
+        /**
+         * The server's identifier of the explicit group the component loads
+         * with. The mounted members of a group in the same schema load in one
+         * `filament:load` on the first member, whose arguments are
+         * `components`, the members' keys, and this `group`. It returns one
+         * component for each key.
+         */
+        group?: string
+    }
 }
 
 /** A successful action can open a sibling dialog with fresh opening arguments. */
@@ -630,6 +659,23 @@ export interface SectionProps extends DisclosureProps {
     divided?: boolean
     /** Draws the section as a card. Defaults to true. */
     contained?: boolean
+}
+
+/** A `callout` can put actions and other components in its `footer` and `controls` slots. */
+export interface CalloutProps {
+    extraAttributes?: ExtraAttributes
+    heading: TextContent | null
+    description: TextContent | null
+    /** Defaults to `h2`. */
+    headingLevel?: HeadingLevel
+    /** Sets the default colors and, for danger, info, success and warning, the icon. */
+    status?: string | null
+    /** Omit to use the status color. Set to null for a neutral background. */
+    color?: Color | null
+    icon?: string | null
+    iconColor?: Color | null
+    /** Defaults to `lg`. */
+    iconSize?: 'sm' | 'md' | 'lg' | null
 }
 
 /** An `empty-state` can put actions and other components in its `footer` slot. */

@@ -32,18 +32,27 @@ var actionLabels = map[string]string{
 // built-in buttons, whatever the action's concrete type.
 type collectionButton interface {
 	Component
-	asCollectionButton(label anyProp, defaultLabel string, link bool, disabled bool, handler func(button collectionButton) Method)
+	asCollectionButton(label anyProp, defaultLabel string, itemOperation string, disabled bool, handler func(button collectionButton) Method)
 	hasActionSchema() bool
 }
 
-func (a *ActionBase[Self]) asCollectionButton(label anyProp, defaultLabel string, link bool, disabled bool, handler func(button collectionButton) Method) {
+// asCollectionButton configures a built-in button. itemOperation names the
+// operation of an item's own button, or is empty for any other.
+func (a *ActionBase[Self]) asCollectionButton(label anyProp, defaultLabel string, itemOperation string, disabled bool, handler func(button collectionButton) Method) {
 	if label != nil {
 		a.label = label
 	} else {
 		a.Label(defaultLabel)
 	}
-	if link {
-		a.Link()
+	// Customizations start from the look of the item's built-in buttons, which
+	// show the item's default icon. A trigger they set wins.
+	if itemOperation != "" {
+		color := ColorGray
+		if itemOperation == "delete" {
+			color = ColorDanger
+		}
+		a.Color(color)
+		a.DefaultTrigger((&Button{}).Outlined(itemOperation != "reorder").HiddenLabel(true))
 	}
 	a.Disabled(disabled)
 	a.Action(handler(any(a.self).(collectionButton)))
@@ -74,7 +83,11 @@ func (r *CollectionBase[Self]) collectionActionUsing(operation string, label *Pr
 		}
 		browser := slices.Contains(browserOperations, operation)
 		disabled := !browser && (operation == "moveUp" && ctx.ItemIndex() == 0 || operation == "moveDown" && ctx.ItemIndex() == count-1)
-		action.asCollectionButton(custom, actionLabels[operation], item != "" && operation != "addBetween", disabled, func(button collectionButton) Method {
+		itemOperation := ""
+		if item != "" && operation != "addBetween" {
+			itemOperation = operation
+		}
+		action.asCollectionButton(custom, actionLabels[operation], itemOperation, disabled, func(button collectionButton) Method {
 			if browser {
 				return Method{writes: true, repeaterOperation: operation, call: func(*Context, map[string]any) (any, error) { return false, nil }}
 			}

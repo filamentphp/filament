@@ -1392,7 +1392,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 	ctx = bound
 
 	if request.Method == "filament:load" {
-		return resolved.load(ctx, request.Component, state)
+		return resolved.load(ctx, request.Component, request.Arguments, state)
 	}
 	if request.Method == "filament:refresh" {
 		return resolved.callPolling(ctx, request, state)

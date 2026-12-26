@@ -18,6 +18,7 @@ use Filament\Schemas\Concerns\HasHint;
 use Filament\Schemas\Concerns\HasName;
 use Filament\Schemas\Contracts\RendersDisabledState;
 use Filament\Schemas\Slot;
+use Filament\Schemas\TableColumn;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -260,6 +261,18 @@ abstract class Field extends Component implements RendersDisabledState
     public function getLabel(Context $context): string
     {
         return $this->evaluate($this->label, $context) ?? static::generateDefaultLabel($this->getName());
+    }
+
+    /** @internal Whether `Repeater::table()` can derive this field's column without running callbacks or expressions. */
+    public function hasFixedTableColumn(): bool
+    {
+        return ($this->label === null || (is_string($this->label) && filled($this->label))) && is_bool($this->isMarkedAsRequired ?? $this->isRequired);
+    }
+
+    /** @internal The column `Repeater::table()` derives from this field's label and required indicator. */
+    public function getTableColumn(Context $context): TableColumn
+    {
+        return TableColumn::make($this->getLabel($context))->markAsRequired(($this->isMarkedAsRequired ?? $this->isRequired) === true);
     }
 
     protected static function lcfirstPreservingAcronyms(string $value): string

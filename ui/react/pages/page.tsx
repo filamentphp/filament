@@ -1,5 +1,5 @@
 import { router } from '@inertiajs/react'
-import { useLayoutEffect } from 'react'
+import { useLayoutEffect, useMemo } from 'react'
 
 import type { Notification, Page as PageData, Panel } from '../../core/contract'
 import { MethodsUrlContext } from '../call-method'
@@ -9,6 +9,7 @@ import {
     notifyRequestFailure,
 } from '../error-notifications'
 import { sendNotification } from '../notification-queue'
+import { createLazyGroups, LazyGroupsContext } from '../lazy-content'
 import { Notifications } from '../notifications'
 import { PageHeader, PanelLayout } from '../panel-layout'
 import { PresenceScope } from '../presence'
@@ -59,6 +60,8 @@ export default function Page({ panel, page }: PageProps) {
         }
     }, [errorNotifications])
     const Layout = page.simple ? SimpleLayout : PanelLayout
+    // The page's header and content load explicit lazy groups together.
+    const lazyGroups = useMemo(createLazyGroups, [page.methodsUrl])
     const content = (
         <Schema
             className={page.simple ? 'fi-simple-page-content' : undefined}
@@ -79,16 +82,18 @@ export default function Page({ panel, page }: PageProps) {
                             panelId={panel.id}
                             pageUrl={page.methodsUrl}
                         >
-                            {page.simple ? (
-                                content
-                            ) : (
-                                <PresenceScope>
-                                    <PageHeader page={page} />
-                                    <div className="fi-page-content">
-                                        {content}
-                                    </div>
-                                </PresenceScope>
-                            )}
+                            <LazyGroupsContext.Provider value={lazyGroups}>
+                                {page.simple ? (
+                                    content
+                                ) : (
+                                    <PresenceScope>
+                                        <PageHeader page={page} />
+                                        <div className="fi-page-content">
+                                            {content}
+                                        </div>
+                                    </PresenceScope>
+                                )}
+                            </LazyGroupsContext.Provider>
                         </DisclosureScope>
                     </MethodsUrlContext.Provider>
                 </Layout>

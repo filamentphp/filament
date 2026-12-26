@@ -13,6 +13,7 @@ use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\HeadingLevel;
 use Filament\Schemas\Slot;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Str;
 use LogicException;
 
 class Section extends Component
@@ -276,10 +277,35 @@ class Section extends Component
         return 'section';
     }
 
+    /** Without a `key()`, a section that needs one infers it from a fixed heading and its state path, such as `billing::settings::section`. */
+    public function getKey(): ?string
+    {
+        $key = parent::getKey();
+
+        if ($key !== null || ! is_string($this->heading) || ! $this->needsKey()) {
+            return $key;
+        }
+
+        $slug = Str::slug(Str::transliterate($this->heading, strict: true));
+
+        if ($slug === '') {
+            return null;
+        }
+
+        $statePath = $this->getStatePath();
+
+        return $slug . '::' . (filled($statePath) ? "{$statePath}::section" : 'section');
+    }
+
+    protected function needsKey(): bool
+    {
+        return ($this->shouldPersistCollapsed !== false) || parent::needsKey();
+    }
+
     public function validate(): void
     {
         if (($this->shouldPersistCollapsed !== false) && blank($this->getKey())) {
-            throw new LogicException('A section needs a key() to persist whether it is collapsed.');
+            throw new LogicException('A section needs a key() or a fixed heading to persist whether it is collapsed.');
         }
     }
 

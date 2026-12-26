@@ -79,7 +79,6 @@ pub fn page() -> Page {
                     Select::new("topics")
                         .multiple(true)
                         .default(["guides"])
-                        .searchable(true)
                         .placeholder("Choose topics")
                         .options([
                             ("guides", "Guides"),

@@ -263,10 +263,10 @@ func (t *itemTemplate) projectChildren(resolved *tree, entry *entry, current wir
 		key = field.fieldKey()
 	} else {
 		settings := settingsOf(entry.component)
-		if settings == nil || !localVisibility(settings.hidden, settings.disabled) || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
+		if settings == nil || !localVisibility(settings.hidden, settings.disabled) || hasTemplateItem(settings.ownKey()) || hasTemplateItem(settings.statePath) {
 			return false
 		}
-		key, statePath = settings.key, settings.statePath
+		key, statePath = settings.ownKey(), settings.statePath
 	}
 	if hasExamples {
 		node.hidden = fixed(false)
@@ -390,7 +390,7 @@ func (t *itemTemplate) content(branch *itemBranch, component Component, parent s
 	if settings == nil {
 		return true
 	}
-	if settings.hasLazyLoadingConfiguration() || settings.schema.dynamic() || len(slotsOf(component, settings)) > 0 || hasTemplateItem(settings.key) || hasTemplateItem(settings.statePath) {
+	if settings.hasLazyLoadingConfiguration() || settings.lazyState.configured() || settings.schema.dynamic() || len(slotsOf(component, settings)) > 0 || hasTemplateItem(settings.ownKey()) || hasTemplateItem(settings.statePath) {
 		return false
 	}
 	if settings.hidden.using != nil || settings.hidden.value {

@@ -8,6 +8,7 @@ export type {
     NotificationSettings,
     AffixProps,
     Alignment,
+    CalloutProps,
     CenterProps,
     CollaborationCenterProps,
     FlexProps,
@@ -152,6 +153,7 @@ export { Center } from './center'
 export { Fieldset } from './fieldset'
 export { Section } from './section'
 export { SimpleHeader } from './simple-header'
+export { Callout } from './callout'
 export { EmptyState } from './empty-state'
 export { sanitizeRichContent } from './rich-content'
 export { TextColumn } from './table'

@@ -66,6 +66,7 @@ type Repeater struct {
 	orderColumn                string
 	recordIdentity             bool
 	table                      schemas.TableColumns
+	tableFromSchema            bool
 	invalidActions             map[string]string
 }
 
@@ -260,19 +261,65 @@ func (r *Repeater) ExtraItemActions[V []*actions.Action | func(ctx *filament.Con
 
 // Table displays one column per immediate item component, including hidden ones.
 // A nonempty table replaces Simple, keeping its field as an ordinary schema.
+// It replaces [Repeater.TableFromSchema].
 func (r *Repeater) Table(columns []schemas.TableColumn) *Repeater {
 	r.table = schemas.NewTableColumns(columns)
-	if len(r.table) > 0 && r.SimpleItem() != "" {
-		schema, _ := r.ItemSchema().Value()
-		r.Schema(schema)
+	r.tableFromSchema = false
+	if len(r.table) > 0 {
+		r.keepSimpleFieldAsSchema()
 	}
 
 	return r
 }
 
+// TableFromSchema displays one column per field in a fixed [Repeater.Schema],
+// headed by the field's label and its required mark: MarkAsRequired when the
+// field sets it, and Required otherwise. Startup rejects a schema callback,
+// a component that isn't a field, and a label or required setting that is a
+// callback or expression; pass a [schemas.TableColumn] per component to
+// [Repeater.Table] for those. It replaces [Repeater.Table] and
+// [Repeater.Simple].
+func (r *Repeater) TableFromSchema() *Repeater {
+	r.table = nil
+	r.tableFromSchema = true
+	r.keepSimpleFieldAsSchema()
+
+	return r
+}
+
+func (r *Repeater) keepSimpleFieldAsSchema() {
+	if r.SimpleItem() != "" {
+		schema, _ := r.ItemSchema().Value()
+		r.Schema(schema)
+	}
+}
+
+// tableColumns returns the headings [Repeater.Table] or
+// [Repeater.TableFromSchema] sets.
+func (r *Repeater) tableColumns() (schemas.TableColumns, error) {
+	if !r.tableFromSchema {
+		return r.table, nil
+	}
+	problem := "a schema callback"
+	if schema, fixed := r.ItemSchema().Value(); fixed {
+		var headings []fields.TableHeading
+		if headings, problem = fields.TableHeadings(schema); problem == "" {
+			columns := make([]schemas.TableColumn, len(headings))
+			for index, heading := range headings {
+				columns[index] = schemas.NewTableColumn(heading.Label).MarkAsRequired(heading.Required)
+			}
+
+			return schemas.NewTableColumns(columns), nil
+		}
+	}
+
+	return nil, fmt.Errorf("its TableFromSchema can't build a column from %s: pass a schemas.TableColumn per component to Table instead", problem)
+}
+
 // Simple replaces the table and schema with a flat list of field values.
 func (r *Repeater) Simple(field filament.Field) *Repeater {
 	r.table = nil
+	r.tableFromSchema = false
 
 	return r.CollectionBase.Simple(field)
 }
@@ -590,9 +637,10 @@ func (r *Repeater) ItemIdentity() string {
 	return r.FieldBase.ItemIdentity()
 }
 
-// Validate reports item limits no count can satisfy, a negative DefaultItems
-// and a button customizer given false or a nil callback, besides the
-// collection's own problems.
+// Validate reports item limits no count can satisfy, a negative DefaultItems,
+// a button customizer given false or a nil callback and a schema that
+// TableFromSchema can't build columns from, besides the collection's own
+// problems.
 func (r *Repeater) Validate() error {
 	problems := r.itemCount.problems()
 	if count, fixed := r.defaultItems.Value(); fixed && !r.hasDefault && count < 0 {
@@ -600,6 +648,9 @@ func (r *Repeater) Validate() error {
 	}
 	for _, method := range slices.Sorted(maps.Keys(r.invalidActions)) {
 		problems = append(problems, r.invalidActions[method])
+	}
+	if _, err := r.tableColumns(); err != nil {
+		problems = append(problems, err.Error())
 	}
 
 	return errors.Join(r.CollectionBase.Validate(), joinProblems(problems))
@@ -828,8 +879,12 @@ func (r *Repeater) Props(ctx *filament.Context, field filament.ResolvedField) (a
 		props["grid"] = columns
 	}
 
-	if len(r.table) > 0 {
-		props["table"] = r.table
+	table, err := r.tableColumns()
+	if err != nil {
+		return nil, fmt.Errorf("filament: repeater %q: %w", field.StatePath(), err)
+	}
+	if len(table) > 0 {
+		props["table"] = table
 	}
 
 	return props, nil
@@ -839,7 +894,7 @@ func (r *Repeater) Props(ctx *filament.Context, field filament.ResolvedField) (a
 func (r *Repeater) ItemType() string { return "repeater-item" }
 
 // ShouldRenderWithItem keeps table headings and cells together on partial renders.
-func (r *Repeater) ShouldRenderWithItem() bool { return len(r.table) > 0 }
+func (r *Repeater) ShouldRenderWithItem() bool { return r.tableFromSchema || len(r.table) > 0 }
 
 // ItemProps returns the item's label, whether it can be deleted unless it
 // always can, and whether it can be cloned when the repeater's own

@@ -34,6 +34,8 @@ type Table struct {
 	emptyState       func(*Context, *EmptyState) (Component, error)
 	fixedEmptyState  bool
 	emptyHeading     *Prop[string]
+	// pluralModelLabel names the records in the default empty state heading.
+	pluralModelLabel string
 	// list names the resource list a resource's table displays, for inspection.
 	list *tableList
 }
@@ -57,7 +59,8 @@ func (t *Table) Embeddable[V bool | func(*Context) (bool, error)](condition V) *
 	return t
 }
 
-// Key overrides the default key "table", or the resource slug on a resource's table.
+// Key overrides the default key "table", or the resource slug and list name on
+// a resource's table.
 func (t *Table) Key(key string) *Table {
 	t.keySet = true
 
@@ -229,7 +232,8 @@ func (t *Table) WithoutEmptyState() *Table {
 	return t.Slot("emptyState", t.emptyStateSchema)
 }
 
-// EmptyStateHeading replaces "No records" in the default empty state.
+// EmptyStateHeading replaces the default empty state's heading, "No records",
+// or "No " followed by the plural model label on a resource's table.
 func (t *Table) EmptyStateHeading[V string | func(*Context) (string, error)](heading V) *Table {
 	t.emptyHeading = new(NewProp[string](heading))
 
@@ -314,7 +318,7 @@ func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
 		ctx.where.container, _ = relativeScope(ctx.where.container, nil, "../")
 	}
 	configure, heading := t.emptyState, t.emptyHeading
-	state := NewEmptyState("No records").Icon("tables::empty-state").IconColor(ColorGray).Contained(false)
+	state := NewEmptyState("No " + cmp.Or(t.pluralModelLabel, "records")).Icon("tables::empty-state").IconColor(ColorGray).Contained(false)
 	if heading != nil {
 		state.Heading(func(*Context) (string, error) { return heading.Resolve(ctx) })
 	}

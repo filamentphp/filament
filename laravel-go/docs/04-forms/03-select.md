@@ -299,6 +299,8 @@ forms.NewSelect("technologies").
 
 The form submits the chosen options' values as a list, or an empty list when nothing is chosen.
 
+A multi-select is searchable by default. Use `Searchable(false)` to show the options without a search input. Selects with [remote options](#returning-custom-search-results) or [paginated options](#paginating-options) search only when you call `Searchable(true)`.
+
 ## Using typed values
 
 The browser holds each option's value as text. After validation, the form submits the chosen option's own value. Validation rules, and callbacks and expressions that read the field before submission, see the text, such as `"2"`.
@@ -488,7 +490,7 @@ With [model persistence](persistence), Filament loads the current selection and 
 
 If the linked author is outside the query or denied, the field appears empty and cannot clear or replace that link. [Custom fields](custom-fields#linking-existing-records) can use the same association.
 
-Use `Multiple(true)` for a `belongs_to_many` relationship:
+A `belongs_to_many` relationship makes the select multiple:
 
 ```go
 import (
@@ -509,7 +511,6 @@ type Post struct {
 }
 
 forms.NewSelect("tags").
-	Multiple(true).
 	Relationship[Post, Tag]("Tags", "name").
 	AuthorizeOptionUsing(func(ctx *filament.Context, record *Tag) error {
 		return auth.Allow(record.Active)
@@ -681,7 +682,6 @@ type Team struct {
 }
 
 forms.NewSelect("members").
-	Multiple(true).
 	Relationship[Team, models.User]("Members", "name").
 	AuthorizeOptionUsing(func(ctx *filament.Context, record *models.User) error {
 		return auth.Allow(record.EmailVerifiedAt != nil)

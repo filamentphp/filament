@@ -42,7 +42,7 @@ pub struct AttributeName<S = &'static str> {
     #[cfg(feature = "database")]
     model: Option<TypeId>,
     #[cfg(feature = "database")]
-    pub(super) value_type: Option<TypeId>,
+    pub(crate) value_type: Option<TypeId>,
 }
 
 #[cfg(feature = "database")]

@@ -48,13 +48,13 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, CollaborationCenter, Component, CustomComponent, EmptyState, Flex,
-    HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text,
-    Timeline, UnorderedList,
+    Breakpoint, Button, Callout, Center, CollaborationCenter, Component, CustomComponent,
+    EmptyState, Flex, HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal, Section, Span,
+    TableColumn, Text, Timeline, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
-    IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Subject, TextSize, Upload,
+    IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Size, Subject, TextSize, Upload,
     Width,
 };
 use laravel::Enum as _;
@@ -254,6 +254,7 @@ fn fixture() -> Panel {
         entries::text(),
         entries::repeatable(),
         entries::key_value(),
+        entries::lazy(),
         form_settings(),
         subjects::page(),
         Page::new("hidden-fields").content([recording(
@@ -534,6 +535,7 @@ fn fixture() -> Panel {
         section_collapse(),
         unordered_list(),
         text_presentation(),
+        callouts(),
         empty_states(),
         icons(),
         Page::new("repeater-simple-invalid").content([Form::new("form").schema([Section::new(
@@ -3039,6 +3041,74 @@ fn sections() -> Page {
     ))
 }
 
+fn callouts() -> Page {
+    Page::new("callouts").content((
+        Callout::new("Read this first"),
+        Callout::new("")
+            .description("Save your work.")
+            .warning()
+            .without_color(),
+        Callout::new("Removed")
+            .heading_level(HeadingLevel::H3)
+            .danger()
+            .status("")
+            .footer("Old")
+            .without_footer()
+            .controls("Old")
+            .without_controls(),
+        Callout::new("Storage almost full")
+            .key("storage")
+            .controls("2 GB left")
+            .actions([ActionGroup::new("plans").actions([Action::new("upgrade").url("/plans")])]),
+        Callout::new("Need help?")
+            .key("support")
+            .heading_level(|_| async { Ok(HeadingLevel::H2) })
+            .footer("Contact support")
+            .actions([Action::new("ignored")]),
+        Callout::new("Trial ending")
+            .key("trial")
+            .info()
+            .actions([Action::new("upgrade")
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Upgraded") }))])
+            .footer_actions(|_| async { Ok([Action::new("compare").button().url("/plans")]) })
+            .footer_actions_alignment(when(all([]), Alignment::Right, Alignment::Center))
+            .control_actions([Action::new("dismiss")
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Dismissed") }))])
+            .control_actions([Action::new("delete")
+                .authorize(false)
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Deleted") }))]),
+        Callout::new("Old")
+            .key("backup")
+            .danger()
+            .success()
+            .heading(HtmlString::new("Backup <strong>complete</strong>"))
+            .description(|_: Context| async { Ok(HtmlString::new("Saved <em>today</em>.")) })
+            .icon(Heroicon::Clock)
+            .icon_color(Color::Indigo)
+            .icon_size(IconSize::Small)
+            .color(Color::Primary)
+            .actions([Action::new("old")])
+            .footer(|_| async {
+                Ok(Schema::between((
+                    CustomComponent::new("help", ()),
+                    Action::new("view").url("/backups"),
+                )))
+            })
+            .controls(CustomComponent::new("details", ())),
+        Form::new("profile").schema((
+            TextInput::new("name").default("Ada"),
+            Callout::new(|context: Context| async move {
+                Ok(format!(
+                    "Name: {}",
+                    context.get_string("name").unwrap_or_default()
+                ))
+            })
+            .status(when(state("name").is_filled(), "success", "danger"))
+            .extra_attributes([("role", "status")]),
+        )),
+    ))
+}
+
 fn empty_states() -> Page {
     Page::new("empty-states").content((
         EmptyState::new("No results").footer("Old").without_footer(),
@@ -3321,7 +3391,7 @@ fn entry_wrapper() -> Page {
                     .suffix_action(Action::new("inspect").icon(Heroicon::MagnifyingGlass))
                     .prefix_actions(|_: Context| async { Ok([Action::new("first").button()]) })
                     .suffix_action(Action::new("open").button())
-                    .prefix_action(Action::new("second").button())
+                    .prefix_action(Action::new("second").trigger(Button::new().size(Size::Large)))
                     .helper_text(|context: Context| async move {
                         let length = context.entry_state().as_str().map_or(0, str::len);
                         Ok(format!("Length: {length}"))
@@ -3508,6 +3578,7 @@ fn field_wrapper() -> Page {
             .above_content([
                 Component::from(Action::new("expand")),
                 ActionGroup::new("tools")
+                    .button()
                     .actions([Action::new("export")])
                     .into(),
             ])
@@ -5477,12 +5548,12 @@ impl ConformancePlugin {
 
 impl Plugin for ConformancePlugin {
     fn register(&self, panel: Panel) -> Panel {
-        panel.pages([Page::new("revenue").content([Text::new(
-            |context: Context| async move {
+        panel.pages([
+            Page::new("revenue").content([Text::new(|context: Context| async move {
                 let plugin = context.plugin::<ConformancePlugin>().or_abort(404)?;
                 Ok(format!("Revenue in {}", plugin.currency))
-            },
-        )])])
+            })]),
+        ])
     }
 }
 

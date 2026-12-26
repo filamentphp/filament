@@ -17,14 +17,15 @@ class ProductResource extends Resource
         return [
             Action::make('correct')
                 ->schema([
-                    TextInput::make('price')
+                    TextInput::fromAttribute(ProductAttribute::Price)
                         ->required()
-                        ->rules(['numeric', 'min:0.01'])
+                        ->numeric()
+                        ->minValue(0.01)
                         ->prefix('£'),
-                    TextInput::make('stock')
-                        ->label('In stock')
+                    TextInput::fromAttribute(ProductAttribute::Stock)
                         ->required()
-                        ->rules(['integer', 'min:0']),
+                        ->integer()
+                        ->minValue(0),
                 ])
                 ->proposals(Proposals::make([ProductAttribute::Price, ProductAttribute::Stock])
                     ->authorizeUsing(static fn (User $user, Operation $operation): bool => match ($operation) {

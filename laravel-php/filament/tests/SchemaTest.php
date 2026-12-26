@@ -20,6 +20,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Flex;
@@ -460,12 +461,55 @@ it('rejects section icon sizes the icon cannot draw', function (): void {
         ->toThrow(LogicException::class, "Unsupported section icon size ['2xl'].");
 });
 
-it('requires a key to persist whether a section is collapsed', function (): void {
-    expect(fn () => Schema::validate([Section::make('Billing')->collapsible()->persistCollapsed()]))
-        ->toThrow(LogicException::class, 'A section needs a key() to persist whether it is collapsed.');
+it('requires a key or a fixed heading to persist whether a section is collapsed', function (): void {
+    expect(fn () => Schema::validate([Section::make(static fn (): string => 'Billing')->collapsible()->persistCollapsed()]))
+        ->toThrow(LogicException::class, 'A section needs a key() or a fixed heading to persist whether it is collapsed.');
 
-    Schema::validate([Section::make('Billing')->key('billing')->collapsible()->persistCollapsed()]);
-    Schema::validate([Section::make('Billing')->persistCollapsed()->persistCollapsed(false)]);
+    expect(fn () => Schema::validate([Section::make()->collapsible()->persistCollapsed()]))
+        ->toThrow(LogicException::class, 'A section needs a key() or a fixed heading to persist whether it is collapsed.');
+
+    Schema::validate([Section::make('Billing')->collapsible()->persistCollapsed()]);
+    Schema::validate([Section::make(Expression::when(Expression::state('draft')->isFilled(), then: 'Draft', otherwise: 'Billing'))->key('billing')->collapsible()->persistCollapsed()]);
+    Schema::validate([Section::make()->persistCollapsed()->persistCollapsed(false)]);
+});
+
+it('infers a section key from a fixed heading only when the section needs one', function (): void {
+    expect(Section::make('Rate limiting')->schema([Text::make('Plain')])->getKey())->toBeNull()
+        ->and(Section::make('Rate limiting')->persistCollapsed()->getKey())->toBe('rate-limiting::section')
+        ->and(Section::make('Rate limiting')->persistCollapsed()->persistCollapsed(false)->getKey())->toBeNull()
+        ->and(Section::make('Billing')->statePath('settings')->footer('Prices exclude tax.')->getKey())->toBe('billing::settings::section')
+        ->and(Section::make('Billing')->footer('Prices exclude tax.')->footer(null)->getKey())->toBeNull()
+        ->and(Section::make('Activity')->lazyLoaded()->getKey())->toBe('activity::section')
+        ->and(Section::make('Activity')->schema(Schema::make()->lazyLoaded()->components(['Recent']))->getKey())->toBe('activity::section')
+        ->and(Section::make('Sales')->poll('10s')->getKey())->toBe('sales::section')
+        ->and(Section::make('Sales')->realtime()->getKey())->toBe('sales::section')
+        ->and(Section::make('Tools')->methods(['lookup' => Method::make(static fn (): string => 'Found')])->getKey())->toBe('tools::section')
+        ->and(Section::make('Billing')->key('billing')->persistCollapsed()->getKey())->toBe('billing')
+        ->and(Section::make('Billing')->key('billing')->key(null)->persistCollapsed()->getKey())->toBe('billing::section')
+        ->and(Section::make(static fn (): string => 'Billing')->persistCollapsed()->getKey())->toBeNull()
+        ->and(Section::make(Expression::when(Expression::state('draft')->isFilled(), then: 'Draft', otherwise: 'Billing'))->persistCollapsed()->getKey())->toBeNull()
+        ->and(Section::make('!!!')->persistCollapsed()->getKey())->toBeNull()
+        ->and(Section::make()->persistCollapsed()->getKey())->toBeNull();
+});
+
+it('addresses the content of a section by the key inferred from its heading', function (): void {
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->content([
+            Section::make('Rate limiting')->schema([Text::make('Plain')->key('plain')]),
+            Section::make('Billing')->afterHeader([Text::make('Summary')->key('summary')])->schema([Text::make('Total')->key('total')]),
+            Section::make('Shipping')->afterHeader([Text::make('Summary')->key('summary')]),
+        ]),
+    ])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])
+        ->assertOk()
+        ->assertJsonMissingPath('props.page.schema.0.key')
+        ->assertJsonPath('props.page.schema.0.schema.0.key', 'plain')
+        ->assertJsonPath('props.page.schema.1.key', 'billing::section')
+        ->assertJsonPath('props.page.schema.1.schema.0.key', 'billing::section.afterHeader')
+        ->assertJsonPath('props.page.schema.1.schema.0.schema.0.key', 'billing::section.afterHeader.summary')
+        ->assertJsonPath('props.page.schema.1.schema.1.key', 'billing::section.total')
+        ->assertJsonPath('props.page.schema.2.schema.0.schema.0.key', 'shipping::section.afterHeader.summary');
 });
 
 it('rejects duplicate static keys without running request callbacks', function (): void {
@@ -572,7 +616,7 @@ it('overrides only the configured child layout settings regardless of `schema()`
 });
 
 it('rejects child layout settings on components without children', function (): void {
-    foreach ([Text::make('Title'), EmptyState::make('No results'), TextInput::make('name'), Select::make('country')] as $component) {
+    foreach ([Text::make('Title'), EmptyState::make('No results'), Callout::make('Note'), TextInput::make('name'), Select::make('country')] as $component) {
         expect(fn () => $component->columns(2))->toThrow(LogicException::class);
         expect(fn () => $component->dense())->toThrow(LogicException::class);
         expect(fn () => $component->schema(Schema::make()->columns(2)))->toThrow(LogicException::class);
@@ -710,14 +754,46 @@ it('rejects children and schema callbacks on text without evaluating them', func
     }
 });
 
-it('only accepts components in the footer of an empty state', function (): void {
+it('only accepts components in the slots of an empty state or a callout', function (Component $component, array $slots): void {
     $fields = [TextInput::make('note')->required()];
-    $state = EmptyState::make('No results');
 
-    expect(fn () => $state->schema($fields))->toThrow(LogicException::class)
-        ->and(fn () => $state->schema(static fn (): never => throw new RuntimeException('Leaf schema evaluated')))->toThrow(LogicException::class)
-        ->and(fn () => $state->slot('header', $fields))->toThrow(LogicException::class)
-        ->and($state->slot('footer', $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+    expect(fn () => $component->schema($fields))->toThrow(LogicException::class)
+        ->and(fn () => $component->schema(static fn (): never => throw new RuntimeException('Leaf schema evaluated')))->toThrow(LogicException::class)
+        ->and(fn () => $component->slot('header', $fields))->toThrow(LogicException::class);
+
+    foreach ($slots as $slot) {
+        expect((clone $component)->slot($slot, $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+    }
+})->with([
+    'empty state' => [fn (): EmptyState => EmptyState::make('No results'), ['footer']],
+    'callout' => [fn (): Callout => Callout::make('Note'), ['footer', 'controls']],
+]);
+
+it('isolates `Callout` footer alignment and action configuration callbacks from each other', function (): void {
+    $context = new Context(Request::create('/'), new FormState(['name' => 'Ada']));
+    $edit = static function (Get $get, Set $set): Action {
+        $name = $get('name');
+        $set('name', 'Grace');
+
+        return Action::make('edit')->label("Edit {$name}")->url('/edit');
+    };
+    $view = static fn (Get $get): Action => Action::make('view')->label("View {$get('name')}")->url('/view');
+
+    $nodes = Schema::render([
+        Callout::make('Profile')
+            ->footerActionsAlignment(static function (Set $set): Alignment {
+                $set('name', 'Ben');
+
+                return Alignment::End;
+            })
+            ->actions([$edit])
+            ->footerActions([$view])
+            ->controlActions([$edit, $view]),
+    ], $context);
+
+    expect(data_get($nodes, '0.schema.0.schemaLayout.alignment'))->toBe('end')
+        ->and(data_get($nodes, '0.schema.*.schema.*.props.label'))->toBe(['Edit Ada', 'View Ada', 'Edit Ada', 'View Ada'])
+        ->and($context->get('name'))->toBe('Ada');
 });
 
 it('renders action triggers and executes their own actions without a form', function (): void {

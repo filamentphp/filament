@@ -391,19 +391,7 @@ class Form extends Component
     /** @internal */
     public function tree(Context $context, FormState $state, string $key, bool $isDisabled = false, bool $isBrowserInput = false): Tree
     {
-        $tree = new Tree($this->getSchemaWithActions(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope());
-
-        if ($this->shouldSubmitDirectly()) {
-            foreach ($tree->entries as $entry) {
-                if ($entry->lazySchema !== null || $entry->component->hasLazyLoadingConfiguration()) {
-                    throw new LogicException('Lazy loading requires an ordinary form.');
-                }
-
-                static::validateDirectComponent($entry->component, $entry->key);
-            }
-        }
-
-        return $tree;
+        return new Tree($this->getSchemaWithActions(), $context, $state, $key, $isDisabled, $this->getMaxItemsForProcessing($context), $isBrowserInput, $this->persistence === null ? null : $context->getSubjectScope(), direct: $this->shouldSubmitDirectly());
     }
 
     /** @internal */
@@ -1203,7 +1191,7 @@ class Form extends Component
         }
 
         if ($request['method'] === 'filament:load') {
-            return ['result' => $tree->load($request['component'], $context, $state)];
+            return ['result' => $tree->load($request['component'], $context, $state, $request['arguments'])];
         }
 
         if ($request['method'] === 'filament:refresh') {

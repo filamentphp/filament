@@ -137,7 +137,7 @@ it('keeps the subject path when leaving a preview and registers fields in the ou
         ->schema(Schema::make()->subject(['city' => 'Outside', 'profile' => ['city' => 'York']])->fromState()->components([
             Section::make()->statePath('profile')->schema([
                 Repeater::make('members')->schema([TextInput::make('name')]),
-                RepeatableEntry::make('members')->slot('belowLabel', [TextInput::make('note')->default('Draft')])->schema([
+                RepeatableEntry::make('members')->key('preview')->slot('belowLabel', [TextInput::make('note')->default('Draft')])->schema([
                     TextEntry::make('name'),
                     Section::make()->schema(Schema::make()->fromState(false)->components([TextEntry::make('city')])),
                 ]),

@@ -17,9 +17,10 @@ use crate::actions::Action;
 use crate::expression::Expression;
 use crate::props::{Prop, Props};
 use crate::schemas::{
-    Component, ComponentSchema, CustomComponent, InvalidArguments, Method, Responsive, TableColumn,
+    Button, Component, ComponentSchema, CustomComponent, Inner, InvalidArguments, Method,
+    Responsive, TableColumn,
 };
-use crate::{Alignment, Attributes, Context, Schema};
+use crate::{Alignment, Attributes, Color, Context, Schema};
 
 /// An optional repeater label or an expression with string literal branches. `Kind` is inferred.
 pub trait IntoRepeaterLabel<Kind> {
@@ -251,6 +252,8 @@ pub struct Repeater {
     removed_actions: Vec<RepeaterAction>,
     extra_item_actions: Prop<Vec<Action>>,
     table: Prop<Vec<TableColumn>>,
+    /// Whether [`Repeater::table_from_schema`] builds the columns from the item schema.
+    table_from_schema: bool,
     default_items: Prop<usize>,
     item_count: ItemCount,
     add_action_label: Prop<String>,
@@ -300,6 +303,7 @@ impl Repeater {
             removed_actions: Vec::new(),
             extra_item_actions: Prop::fixed(Vec::new()),
             table: Prop::fixed(Vec::new()),
+            table_from_schema: false,
             default_items: Prop::fixed(1),
             item_count: ItemCount::default(),
             add_action_label: Prop::fixed(String::new()),
@@ -445,18 +449,67 @@ impl Repeater {
 
     /// Displays the items in a table with one column per immediate child, including
     /// hidden components. A nonempty list or callback replaces [`Self::simple`].
-    /// An empty list clears the table.
+    /// An empty list clears the table. It replaces [`Self::table_from_schema`].
     #[must_use]
     pub fn table(mut self, columns: impl Into<Prop<Vec<TableColumn>>>) -> Self {
         self.table = columns.into();
+        self.table_from_schema = false;
         if self.has_table() {
             self.simple_item = None;
         }
         self
     }
 
+    /// Displays the items in a table with one column per field in a fixed [`Self::schema`],
+    /// headed by the field's label and its required mark: `mark_as_required()` when the field sets
+    /// it, and `required()` otherwise. Startup rejects a schema callback, a component that isn't a
+    /// field, and a label or required setting that is a closure or expression; pass
+    /// [`TableColumn`]s to [`Self::table`] for those. It replaces [`Self::table`] and
+    /// [`Self::simple`].
+    #[must_use]
+    pub fn table_from_schema(mut self) -> Self {
+        self.table = Prop::fixed(Vec::new());
+        self.table_from_schema = true;
+        self.simple_item = None;
+        self
+    }
+
     fn has_table(&self) -> bool {
-        !self.table.value().is_some_and(Vec::is_empty)
+        self.table_from_schema || !self.table.value().is_some_and(Vec::is_empty)
+    }
+
+    /// The columns [`Self::table_from_schema`] builds, or why it can't.
+    fn columns_from_schema(&self) -> Result<Vec<TableColumn>, String> {
+        let guidance = "pass one TableColumn per component to table() instead";
+        let Some(schema) = self.schema.value() else {
+            return Err(format!(
+                "it has table_from_schema() with a schema() callback; {guidance}"
+            ));
+        };
+        if schema.components.is_empty() {
+            return Err(format!(
+                "it has table_from_schema() with an empty schema(); {guidance}"
+            ));
+        }
+        schema
+            .components
+            .iter()
+            .map(|component| match &*component.0 {
+                Inner::Field(field) => field.base().table_column().ok_or_else(|| {
+                    format!(
+                        "it has table_from_schema(), but the label or required indicator of field \"{}\" is a closure or expression; {guidance}",
+                        field.base().name
+                    )
+                }),
+                Inner::Node(node) => Err(format!(
+                    "it has table_from_schema(), which can't build a column from a \"{}\" component; {guidance}",
+                    node.kind
+                )),
+                Inner::Form(_) => Err(format!(
+                    "it has table_from_schema(), which can't build a column from a \"form\" component; {guidance}"
+                )),
+            })
+            .collect()
     }
 
     /// Sets whether a table repeater uses less padding, `false` until it's set: a `bool`, a
@@ -477,6 +530,7 @@ impl Repeater {
     pub fn simple(mut self, field: impl Field) -> Self {
         self.simple_item = Some(field.base().name.clone());
         self.table = Prop::fixed(Vec::new());
+        self.table_from_schema = false;
         self.schema = Prop::fixed(Schema::new([field]));
         self
     }
@@ -818,7 +872,14 @@ impl Field for Repeater {
             .or_if_blank(RepeaterAction::AddBetween.label());
         Box::pin(async move {
             let mut props = Props::new();
-            if let Some(headers) = self.table.headers(context).await? {
+            let headers = if self.table_from_schema {
+                Prop::fixed(self.columns_from_schema().map_err(laravel::Error::msg)?)
+                    .headers(context)
+                    .await?
+            } else {
+                self.table.headers(context).await?
+            };
+            if let Some(headers) = headers {
                 props = props.insert("table", headers);
             }
             if !self.grid.is_default() {
@@ -981,6 +1042,11 @@ impl Field for Repeater {
                     .to_owned(),
             );
         }
+        if self.table_from_schema
+            && let Err(problem) = self.columns_from_schema()
+        {
+            problems.push(problem);
+        }
 
         if problems.is_empty() {
             Ok(())
@@ -1019,7 +1085,7 @@ impl Repeater {
             _ => false,
         });
         let method = self.button_method(context, operation, item.map(|(key, _, _)| key.to_owned()));
-        let link = item.is_some() && operation != RepeaterAction::AddBetween;
+        let item_button = item.is_some() && operation != RepeaterAction::AddBetween;
         let label = self.field.label.clone();
         let add = self.add_action_label.clone();
         let between = self.add_between_action_label.clone();
@@ -1051,8 +1117,20 @@ impl Repeater {
                     if !operation.runs_in_browser() {
                         action = action.disabled(disabled);
                     }
-                    if link {
-                        action = action.link();
+                    // Customizations start from the look of the item's built-in buttons, which show
+                    // the item's default icon. A trigger they set wins.
+                    if item_button {
+                        action = action
+                            .color(if operation == RepeaterAction::Delete {
+                                Color::Danger
+                            } else {
+                                Color::Gray
+                            })
+                            .default_trigger(
+                                Button::new()
+                                    .outlined(operation != RepeaterAction::Reorder)
+                                    .hidden_label(true),
+                            );
                     }
                     Ok(vec![configure(context, action).await?])
                 }

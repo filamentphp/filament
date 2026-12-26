@@ -238,6 +238,10 @@ pub struct Context {
     pub(crate) receipt: Option<Arc<Mutex<ReceiptState>>>,
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
+    /// The state a lazy-loaded state group worked out for the entry being rendered.
+    pub(crate) lazy_loaded_state: Option<Arc<crate::infolists::LoadedState>>,
+    /// Whether the components render in a form that submits directly.
+    pub(crate) submits_directly: bool,
     /// Whether display projections are inside an automatic refresh's read-only subtree.
     pub(crate) requires_read_only: bool,
     upload_scope: Option<Arc<str>>,
@@ -335,6 +339,8 @@ impl Context {
             receipt: None,
             entry_scope: EntryScope::default(),
             entry_state: None,
+            lazy_loaded_state: None,
+            submits_directly: false,
             requires_read_only: false,
             upload_scope: None,
             request,

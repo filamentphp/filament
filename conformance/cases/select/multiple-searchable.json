@@ -1,5 +1,5 @@
 {
-    "description": "As in Classic, a multiple select filters as the user types only when it is `searchable()` or searches the server. Otherwise it sends `searchable: false`, and the browser shows a list to choose from without a search input.",
+    "description": "As in Classic, a multiple select lets the user filter its options as they type unless `searchable(false)` turns that off, so `tags` sends `searchable: true` without calling `searchable()`. A single select filters only when it is `searchable()`, and a select whose options come from the server searches it only when it is `searchable()`.",
     "steps": [
         {
             "request": {
@@ -29,7 +29,7 @@
                                             "props": {
                                                 "$etc": true,
                                                 "multiple": true,
-                                                "searchable": false,
+                                                "searchable": true,
                                                 "searchesServer": false
                                             }
                                         },

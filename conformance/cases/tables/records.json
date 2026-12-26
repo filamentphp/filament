@@ -1,5 +1,5 @@
 {
-    "description": "A standalone table displays custom cells, reloads the selected page and opens a record by stable key, never by position.",
+    "description": "A standalone table displays inferred and explicit headings and custom cells, reloads the selected page and opens a record by stable key, never by position.",
     "steps": [
         {
             "request": {
@@ -24,12 +24,22 @@
                                         "columns": [
                                             {
                                                 "name": "name",
-                                                "label": "Name",
+                                                "label": "Project",
                                                 "sortable": false
                                             },
                                             {
                                                 "name": "status",
-                                                "label": "Status",
+                                                "label": "",
+                                                "sortable": false
+                                            },
+                                            {
+                                                "name": "owner.name",
+                                                "label": "Owner",
+                                                "sortable": false
+                                            },
+                                            {
+                                                "name": "tasks_count",
+                                                "label": "Tasks count",
                                                 "sortable": false
                                             }
                                         ],
@@ -48,6 +58,14 @@
                                                         "props": {
                                                             "state": "open"
                                                         }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": { "state": "Ada" }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": { "state": 2 }
                                                     }
                                                 ]
                                             }

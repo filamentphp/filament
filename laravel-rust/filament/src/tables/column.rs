@@ -1,13 +1,18 @@
+#[cfg(feature = "database")]
+use std::any::TypeId;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::Arc;
 
+use laravel::str::Str;
+#[cfg(feature = "database")]
+use laravel::time::Timestamp;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::forms::CallbackFuture;
-use crate::props::{Prop, browser_number, default_label, non_empty};
+use crate::props::{Prop, browser_number, default_label};
 #[cfg(feature = "database")]
 use crate::resources::Aggregate;
 use crate::resources::{AttributeName, IntoRequirements, Record, Rule};
@@ -70,7 +75,7 @@ impl<A> Column<A> {
     pub fn custom(name: impl Into<AttributeName>, kind: impl Into<String>) -> Self {
         let name = name.into();
         let kind = kind.into();
-        let label = default_label(name.name);
+        let label = default_label(name.name.before_last("."));
         assert!(
             !kind.trim().is_empty() && !label.trim().is_empty(),
             "a column needs a type and name"
@@ -234,8 +239,7 @@ impl Cell {
     }
 
     pub async fn label(&self, context: &Context) -> laravel::Result<String> {
-        Ok(non_empty(self.label.resolve(context).await?)
-            .unwrap_or_else(|| default_label(self.name.name)))
+        self.label.resolve(context).await
     }
 
     pub async fn render(
@@ -262,6 +266,18 @@ impl Cell {
                 .cloned()
                 .unwrap_or_default()
         };
+        #[cfg(feature = "database")]
+        if self.kind == "text-column"
+            && self.bound()
+            && self.format.is_none()
+            && self.name.value_type.is_some_and(|kind| {
+                kind == TypeId::of::<Timestamp>() || kind == TypeId::of::<Option<Timestamp>>()
+            })
+            && let Some(value) = state.as_str()
+            && let Ok(timestamp) = value.parse::<Timestamp>()
+        {
+            state = Value::String(timestamp.strftime("%Y-%m-%d %H:%M:%S").to_string());
+        }
         if let Some(format) = &self.format {
             state = format(context.clone(), state).await?;
         }

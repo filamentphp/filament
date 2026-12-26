@@ -642,7 +642,7 @@ impl Page {
 
             let result = if request.method == "filament:refreshSubject" {
                 serde_json::to_value(
-                    tree.render_node(index, context, context.state(), Some(updates), true)
+                    tree.render_node(index, context, context.state(), Some(updates), true, None)
                         .await?,
                 )?
             } else {
@@ -766,8 +766,9 @@ impl Page {
         dispatch.target(None)?;
         if request.method == "filament:load" {
             dispatch.check(MethodMode::Read)?;
+            let arguments = request.arguments.unwrap_or_default();
             return Ok(Some(
-                json!({ "result": tree.load(component, context, empty).await? }),
+                json!({ "result": tree.load(component, context, empty, &arguments).await? }),
             ));
         }
         if request.method == "filament:refresh" {

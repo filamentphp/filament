@@ -6,6 +6,8 @@ import (
 	"maps"
 	"reflect"
 	"strings"
+
+	"go.laravel.com/str"
 )
 
 // Column displays a scalar cell. Embed [ColumnBase] and optionally override
@@ -44,7 +46,7 @@ type ColumnBase[Self any] struct {
 
 // NewColumnBase uses kind as the registered cell type and derives a label from name.
 func NewColumnBase[Self any](self Self, kind, name string) ColumnBase[Self] {
-	label := defaultLabel(name)
+	label := defaultLabel(str.BeforeLast(name, "."))
 	if strings.TrimSpace(kind) == "" || strings.TrimSpace(label) == "" {
 		panic("filament: a table column needs a type and name")
 	}
@@ -54,7 +56,7 @@ func NewColumnBase[Self any](self Self, kind, name string) ColumnBase[Self] {
 
 // Label changes the column heading. The server works out an [Expression].
 func (c *ColumnBase[Self]) Label[V string | func(*Context) (string, error) | Expression[string]](label V) Self {
-	c.settings.label = OrIfBlank(NewProp[string](label), defaultLabel(c.settings.name))
+	c.settings.label = NewProp[string](label)
 
 	return c.self
 }
@@ -70,7 +72,7 @@ func (c *ColumnBase[Self]) Sortable[V bool | func(context.Context) (bool, error)
 	return c.self
 }
 
-// State replaces the binding with a scalar or a callback on the projected record.
+// State replaces the binding with a fixed value or a callback on the projected record.
 func (c *ColumnBase[Self]) State(state any) Self {
 	c.settings.aggregate = nil
 	if callback, ok := state.(func(*Context, Record) (any, error)); ok {
@@ -79,7 +81,7 @@ func (c *ColumnBase[Self]) State(state any) Self {
 		}
 		c.settings.state = callback
 	} else {
-		if _, ok := entryWireState(state); !ok {
+		if _, ok := columnWireState(c.self, state); !ok {
 			panic("filament: column state must be scalar, nil or a record callback")
 		}
 		c.settings.state = func(*Context, Record) (any, error) { return state, nil }
@@ -171,7 +173,7 @@ func (c *ColumnBase[Self]) fromAttribute(attributeCase HasAttribute, attribute *
 	c.settings.attributeCase = attributeCase
 	c.settings.Attribute.attributeCase = attributeCase
 	if attribute.label != nil {
-		c.settings.label = OrIfBlank(*attribute.label, defaultLabel(c.settings.name))
+		c.settings.label = *attribute.label
 	}
 	if attribute.sortable != nil {
 		c.settings.sortable = attribute.sortable
@@ -200,7 +202,7 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record) (wireN
 			state = pointer.Elem().Interface()
 		}
 	}
-	wireState, ok := entryWireState(state)
+	wireState, ok := columnWireState(column, state)
 	if !ok {
 		return wireNode{}, errors.New("filament: table cells must display a scalar or nil")
 	}
@@ -213,4 +215,12 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record) (wireN
 	props["state"] = wireState
 
 	return wireNode{Type: c.kind, Props: props}, nil
+}
+
+func columnWireState(column, state any) (any, bool) {
+	if normalizer, ok := column.(interface{ NormalizeColumnState(any) any }); ok {
+		state = normalizer.NormalizeColumnState(state)
+	}
+
+	return entryWireState(state)
 }

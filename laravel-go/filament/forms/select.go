@@ -76,6 +76,7 @@ type Select struct {
 	management         optionManagement
 	hasPlaceholder     bool
 	multiple           filament.Prop[bool]
+	hasMultiple        bool
 	searchable         filament.Prop[bool]
 	hasSearchable      bool
 	relationship       relationshipOptions
@@ -133,6 +134,8 @@ func NewSelect(name string) *Select {
 
 // NewSelectFromAttribute returns a select named after the case, with its
 // attribute's label, rules and options set by [filament.Attribute.Options].
+// Without them, the options come from the field type of each request's
+// subject, as [filament.Attribute.GetOptions] infers them.
 func NewSelectFromAttribute(attributeCase filament.HasAttribute) *Select {
 	field := filament.FromAttribute(attributeCase, NewSelect)
 	switch options := fields.AttributeOptions(attributeCase.Attribute()).(type) {
@@ -257,8 +260,10 @@ func (s *Select) LoadingPlaceholder[V string | func(ctx *filament.Context) (stri
 func (s *Select) WithoutLoadingPlaceholder() *Select { return s.LoadingPlaceholder("") }
 
 // Searchable sets whether the user can filter the options by typing: a
-// bool, a callback, or an [filament.Expression] the browser follows. A list of
-// columns enables search across those columns of a relationship.
+// bool, a callback, or an [filament.Expression] the browser follows. Until
+// it's set, a select with local options or a relationship follows
+// [Select.Multiple], and remote options don't search. A list of columns
+// enables search across those columns of a relationship.
 func (s *Select) Searchable[V bool | []string | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](searchable V) *Select {
 	s.hasSearchable = true
 	s.relationship.columns = nil
@@ -378,9 +383,11 @@ func (s *Select) DisableOptionsWhenSelectedInSiblingRepeaterItems() *Select {
 // the value a list: a bool, a callback that works it out from ctx each time
 // the form renders, validates and fills, such as for some users only, or an
 // [filament.Expression] the browser follows. A value of the other shape becomes this one: a
-// list keeps its first value, and a value becomes a list of it.
+// list keeps its first value, and a value becomes a list of it. Until it's
+// set, a relationship select is multiple for a belongs_to_many relationship.
 func (s *Select) Multiple[V bool | func(ctx *filament.Context) (bool, error) | filament.Expression[bool]](multiple V) *Select {
 	s.multiple = filament.NewProp[bool](multiple)
+	s.hasMultiple = true
 
 	return s
 }
@@ -568,7 +575,7 @@ func (s *Select) Methods() map[string]filament.Method {
 }
 
 func (s *Select) checkSearchable(ctx *filament.Context) error {
-	searchable, err := s.searchable.Resolve(ctx)
+	searchable, err := s.searchableSetting().Resolve(ctx)
 	if s.relationship.association != nil {
 		searchable, err = s.relationshipSearchable(ctx)
 	}
@@ -933,7 +940,7 @@ func (s *Select) Props(ctx *filament.Context, field filament.ResolvedField) (any
 		"native":             s.native,
 		"loadingPlaceholder": filament.MapProp(s.loadingPlaceholder, wire.TextOrNull),
 		"multiple":           s.multiple,
-		"searchable":         s.searchable,
+		"searchable":         s.searchableSetting(),
 		"searchesServer":     s.searchesServer(),
 		"options":            filament.ResolvedProp(options, s.options),
 		"optionLabels":       labels,
@@ -1031,6 +1038,16 @@ func fixedCount(setting filament.Prop[int]) int {
 	}
 
 	return 0
+}
+
+// searchableSetting follows Multiple, as in Classic, until Searchable is set.
+// Remote options search only when Searchable says so.
+func (s *Select) searchableSetting() filament.Prop[bool] {
+	if s.hasSearchable || s.searchesServer() {
+		return s.searchable
+	}
+
+	return s.multiple
 }
 
 func (s *Select) searchesServer() bool {

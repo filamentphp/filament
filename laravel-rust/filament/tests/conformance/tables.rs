@@ -37,7 +37,12 @@ pub(super) fn live_tasks() -> Page {
 pub(super) fn page() -> Page {
     Page::new("tables").title("Tables").content([Table::new()
         .key("recent")
-        .columns((TextColumn::new("name"), StatusColumn::new("status")))
+        .columns((
+            TextColumn::new("name").label("Project"),
+            StatusColumn::new("status").label(""),
+            TextColumn::new("owner.name").state("Ada"),
+            TextColumn::new("tasks_count").state(2),
+        ))
         .records(|_, _| async {
             Ok(vec![Record::new(
                 "p7".to_owned(),

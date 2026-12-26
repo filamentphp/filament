@@ -15,13 +15,13 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Authentication](docs/02-panels/05-authentication.md) with customizable login, registration, profile, password reset and email verification pages
 - [Tenancy](docs/02-panels/06-tenancy.md) with membership checks and tenant-scoped model queries
 - [Plugins](docs/02-panels/07-plugins.md) that bundle a package's resources, pages and components for the panels that enable them
-- [Schemas](docs/03-schemas/01-overview.md) with [sections](docs/03-schemas/03-sections.md), [empty states](docs/03-schemas/07-empty-states.md), [text, icons, images and lists](docs/03-schemas/04-primes.md), [custom components](docs/03-schemas/05-custom-components.md) and [expressions](docs/03-schemas/06-expressions.md)
+- [Schemas](docs/03-schemas/01-overview.md) with [sections](docs/03-schemas/03-sections.md), [empty states](docs/03-schemas/07-empty-states.md), [callouts](docs/03-schemas/09-callouts.md), [text, icons, images and lists](docs/03-schemas/04-primes.md), [custom components](docs/03-schemas/05-custom-components.md) and [expressions](docs/03-schemas/06-expressions.md)
 - [Forms](docs/04-forms/01-overview.md) with [text inputs](docs/04-forms/02-text-input.md), [textareas](docs/04-forms/15-textarea.md), [checkboxes](docs/04-forms/01-overview.md#adding-a-checkbox), [toggles](docs/04-forms/03-toggle.md), [radio groups](docs/04-forms/03-radio.md), [selects](docs/04-forms/03-select.md), [repeaters](docs/04-forms/04-repeater.md), [file uploads](docs/04-forms/10-file-upload.md), [custom fields](docs/04-forms/06-custom-fields.md) and [live updates](docs/04-forms/05-live-updates.md)
 - [Subjects](docs/04-forms/07-subjects.md) and [Eloquent persistence](docs/04-forms/08-persistence.md) for records, owned relationships and links to existing records
 - [Real-time updates](docs/03-schemas/07-realtime.md) for read-only components and protected edit forms bound to models or explicitly keyed subjects
 - [Polling](docs/03-schemas/08-polling.md) for timed read-only component refreshes
 - [Inbox](docs/03-schemas/09-inbox.md) for outstanding work by person or group
-- [Lazy loading](docs/03-schemas/01-overview.md#lazy-loading-a-child-schema) for child schemas and read-only components
+- [Lazy loading](docs/03-schemas/01-overview.md#lazy-loading-a-child-schema) for child schemas, read-only components and [entry values](docs/05-infolists/01-overview.md#loading-entry-state-lazily), individually or in groups
 - [Timelines](docs/03-schemas/09-timeline.md) for activity from independently authorized sources
 - [Presence](docs/03-schemas/09-presence.md) for participants on a page or record and the fields they have in focus
 - [Discussions](docs/03-schemas/10-discussions.md) for conversations on pages and records

@@ -434,6 +434,32 @@ func init() {
 	fields.InspectSettingsUsing = func(field any, settings func() map[string]any) {
 		field.(Field).base().inspectedSettings = settings
 	}
+	fields.TableHeadings = func(schema any) ([]fields.TableHeading, string) {
+		components := schema.(*Schema).children()
+		if len(components) == 0 {
+			return nil, "an empty schema"
+		}
+		headings := make([]fields.TableHeading, len(components))
+		for index, component := range components {
+			field, ok := component.(Field)
+			if !ok {
+				return nil, fmt.Sprintf("a %q component", component.Node().Type)
+			}
+			settings := field.base()
+			marked := settings.required
+			if settings.markedAsRequired != nil {
+				marked = *settings.markedAsRequired
+			}
+			label, fixedLabel := settings.label.Value()
+			required, fixedRequired := marked.Value()
+			if !fixedLabel || strings.TrimSpace(label) == "" || !fixedRequired {
+				return nil, fmt.Sprintf("field %q, whose label or required mark is a callback or expression", settings.name)
+			}
+			headings[index] = fields.TableHeading{Label: label, Required: required}
+		}
+
+		return headings, ""
+	}
 }
 
 // HasLabelExpression reports whether the browser can change the field's label.

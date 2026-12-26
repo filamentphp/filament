@@ -4,12 +4,14 @@ namespace Filament\Tables\Columns;
 
 use BackedEnum;
 use Closure;
+use DateTimeInterface;
 use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Resources\Attribute;
 use Filament\Resources\Record;
+use Filament\Schemas\Concerns\HasName;
 use Filament\Subject\HasRequiredAttributes;
 use Illuminate\Support\Str;
 use LogicException;
@@ -17,6 +19,7 @@ use LogicException;
 abstract class Column
 {
     use HasAttributeCase;
+    use HasName;
     use HasRequiredAttributes;
 
     protected Attribute $attribute;
@@ -112,11 +115,6 @@ abstract class Column
         $this->attribute = Attribute::make($name);
     }
 
-    public static function make(string $name): static
-    {
-        return app(static::class, ['name' => $name]);
-    }
-
     public static function fromAttribute(HasAttribute $case): static
     {
         $attribute = $case->getAttribute();
@@ -143,11 +141,6 @@ abstract class Column
 
     abstract public function getType(): string;
 
-    public function getName(): string
-    {
-        return $this->name;
-    }
-
     /** @param string | Expression<string | null> | Closure(mixed ...): (string | null) | null $label */
     public function label(string | Expression | Closure | null $label): static
     {
@@ -158,7 +151,7 @@ abstract class Column
 
     public function getLabel(Context $context): string
     {
-        return $context->evaluate($this->label, parameters: ['column' => $this]) ?? Str::headline($this->getName());
+        return $context->evaluate($this->label, parameters: ['column' => $this]) ?? static::generateDefaultLabel(Str::beforeLast($this->getName(), '.'));
     }
 
     public function sortable(bool | Closure $condition = true): static
@@ -186,7 +179,7 @@ abstract class Column
         return ! $this->hasState && ((! $this->hasSortable) || ($attribute === $this->attribute) || $this->attribute->isSortable());
     }
 
-    /** @param scalar | Closure | null $state */
+    /** @param scalar | DateTimeInterface | Closure | null $state */
     public function state(mixed $state): static
     {
         $this->aggregate = null;
@@ -219,6 +212,15 @@ abstract class Column
             $state = $context->evaluate($this->formatStateUsing, parameters: [...$parameters, 'state' => $state]);
         }
 
+        $state = $this->normalizeState($state);
+        $props = $this->getProps($context, $state);
+        $props['state'] = is_int($state) && abs($state) > 9_007_199_254_740_991 ? (string) $state : $state;
+
+        return ['type' => $this->getType(), 'props' => $props];
+    }
+
+    protected function normalizeState(mixed $state): string | int | float | bool | null
+    {
         if ($state instanceof BackedEnum) {
             $state = $state->value;
         }
@@ -227,9 +229,6 @@ abstract class Column
             throw new LogicException('A table cell must be a scalar or null.');
         }
 
-        $props = $this->getProps($context, $state);
-        $props['state'] = is_int($state) && abs($state) > 9_007_199_254_740_991 ? (string) $state : $state;
-
-        return ['type' => $this->getType(), 'props' => $props];
+        return $state;
     }
 }

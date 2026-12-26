@@ -8,13 +8,13 @@ use Illuminate\Support\Facades\Gate;
 
 class CorrectProduct
 {
-    /** @param array{price: string, stock: string} $data */
+    /** @param array{price: string, stock: int} $data */
     public function __invoke(Product $product, array $data, User $user): void
     {
         Gate::forUser($user)->authorize('update', $product);
 
         $product->price = $data['price'];
-        $product->stock = (int) $data['stock'];
+        $product->stock = $data['stock'];
         $product->saveOrFail();
     }
 }

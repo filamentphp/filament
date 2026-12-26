@@ -64,7 +64,7 @@ Page::make('overview')
 
 The resource fills the table's `query()` with the list's records from the resource registered on the current panel, so that panel's restrictions and tenancy apply. If the panel has no resource with the same slug and class, the read fails. Use `$panel->getResource(ProjectResource::class)` to retrieve the registered resource.
 
-Naming a list doesn't add a page or tab. The table uses the resource slug as its key. Use `key('active-projects')` to distinguish tables for the same resource on one page.
+Naming a list doesn't add a page or tab. The default list's table uses the resource slug as its key, and a named list's table adds a colon and the list name, such as `projects:active`. Use `key('active-projects')` to set another key, such as to show the same list twice on one page.
 
 The returned table is an ordinary table, so a page may change any of its settings. Replacing its `query()` replaces the resource's records.
 
@@ -149,10 +149,8 @@ function projectLists(Resource $projects): array
 {
     return [
         $projects->getTableForList('open')
-            ->key('open')
             ->realtime(),
         $projects->getTableForList('closed')
-            ->key('closed')
             ->realtime(),
     ];
 }
@@ -192,7 +190,9 @@ Filament combines nearby changes and refreshes on reconnect. If the connection d
 
 ## Customizing headings
 
-Use `label()` to change a column heading and `emptyStateHeading()` to replace “No records”:
+Filament generates each column heading from its name. For example, `tasks_count` becomes “Tasks count” and `owner.name` uses the relationship name, “Owner”.
+
+Use `label()` to change a column heading and `emptyStateHeading()` to replace the empty state's heading. It defaults to “No records”, or “No” followed by the resource's plural model label, such as “No projects”:
 
 ```php
 use Filament\Tables\Columns\TextColumn;
@@ -242,6 +242,8 @@ Use `emptyState(null)` to remove a customization and restore the resource or tab
 
 ## Formatting a column
 
+By default, `TextColumn` displays `DateTimeInterface` values, including Carbon dates, in the `Y-m-d H:i:s` format. A `formatStateUsing()` callback receives the original date object.
+
 `formatStateUsing()` changes the displayed value without changing the underlying attribute, filters or sort order:
 
 ```php
@@ -253,7 +255,7 @@ TextColumn::make('status')
 
 ## Calculating column state
 
-Use `state()` to display a scalar value, `null` or the result of a callback. A calculated column doesn't add a resource attribute. The `$record` passed to the callback contains the key and the list's readable attributes:
+Use `state()` to display a fixed value or calculate one from the record. A calculated column doesn't add a resource attribute. The `$record` passed to the callback contains the key and the list's readable attributes:
 
 ```php
 use Filament\Resources\Record;

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { createContext, type ReactNode, useContext } from 'react'
 
 import type { EntryLabelProps, EntryProps } from '../../core/contract'
 import { ButtonScope } from '../action'
@@ -177,6 +177,12 @@ export function EntryPlaceholder({
     ) : null
 }
 
+/**
+ * Whether an entry's renderer runs inside a deferred entry's layout, which
+ * keeps its label, slots and children mounted, so it renders only its value.
+ */
+export const DeferredEntryContext = createContext(false)
+
 /** Keeps labels and slots outside the displayed value, including lists and tables. */
 export function EntryLayout({
     label,
@@ -203,6 +209,14 @@ export function EntryLayout({
     const labelRow =
         !hiddenLabel || hasHint || slots.beforeLabel || slots.afterLabel
     const isInline = inlineLabel && !hiddenLabel
+    const deferred = useContext(DeferredEntryContext)
+
+    if (deferred)
+        return (
+            <DeferredEntryContext.Provider value={false}>
+                {value}
+            </DeferredEntryContext.Provider>
+        )
 
     return (
         <div
