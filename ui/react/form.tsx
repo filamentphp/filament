@@ -148,6 +148,7 @@ interface FocusRequest {
     focused: Element | null
     trigger?: HTMLElement | null
     repeat?: boolean
+    freshErrorKeys?: ReadonlySet<string>
 }
 
 // A named control can shadow the form's own DOM methods.
@@ -165,14 +166,30 @@ export function formElements<T extends Element = Element>(
 export function revealInvalidFields(
     form: HTMLFormElement,
     shouldFocus: () => boolean,
+    freshErrorKeys?: ReadonlySet<string>,
 ) {
-    const targets = formElements<HTMLElement>(
+    const errors = formElements<HTMLElement>(
         form,
-        '[aria-invalid="true"], [data-fi-error-for]',
+        '[aria-invalid="true"], [data-fi-error-for], [data-fi-deferred-error]',
     )
+    const targets = [...errors].filter((target) => {
+        if (!freshErrorKeys) return true
+        const deferred = target.dataset.fiDeferredError
+        if (deferred)
+            return JSON.parse(deferred).some((name: string) =>
+                freshErrorKeys.has(name),
+            )
+        const name =
+            target.closest<HTMLElement>('[data-fi-error-for]')?.dataset
+                .fiErrorFor ?? target.getAttribute('name')
+        return name != null && freshErrorKeys.has(name)
+    })
     const reveals: Promise<void>[] = []
 
     for (const target of targets) {
+        // Independent disclosures can expand together, but sibling panels are mutually exclusive.
+        const panel = target.closest('[data-fi-schema-panel]')
+        if (panel && !panel.contains(targets[0])) continue
         target.dispatchEvent(
             new CustomEvent('filament:reveal', {
                 bubbles: true,
@@ -184,6 +201,15 @@ export function revealInvalidFields(
     let cancelled = false
 
     void Promise.all(reveals).then(() => {
+        // An earlier field may still be loading. Its schema update resumes this request.
+        const first = targets.find((target) =>
+            target.matches('[aria-invalid="true"], [data-fi-deferred-error]'),
+        )
+        if (
+            first?.hasAttribute('data-fi-deferred-error') &&
+            !first.closest('[data-fi-schema-panel][hidden]')
+        )
+            return
         if (cancelled || !shouldFocus()) return
 
         for (const invalid of targets) {
@@ -963,21 +989,15 @@ export function Form({
         const form = element.current
         if (!form) return
 
-        return revealInvalidFields(form, () => {
-            if (revealsInvalidFields.current !== request) return false
-            const focus = ownsFocus(request)
-            // A later control may mount first. Wait for the earlier error in form order.
-            if (
-                focus &&
-                formElements(
-                    form,
-                    '[aria-invalid="true"], [data-fi-deferred-error]',
-                )[0]?.hasAttribute('data-fi-deferred-error')
-            )
-                return false
-            revealsInvalidFields.current = null
-            return focus
-        })
+        return revealInvalidFields(
+            form,
+            () => {
+                if (revealsInvalidFields.current !== request) return false
+                revealsInvalidFields.current = null
+                return ownsFocus(request)
+            },
+            request.freshErrorKeys,
+        )
     }, [errors, schema])
 
     const passwordNames = useRef(new Set<string>())

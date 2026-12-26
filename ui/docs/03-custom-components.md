@@ -141,6 +141,26 @@ summary.layoutOnly = true
 
 Set `layoutOnly` on a layout that shares the surrounding state. This keeps actions without triggers registered outside the layout so they don't count as visible children.
 
+### Keeping inactive panels mounted
+
+Use `SchemaPanel` inside a custom layout to keep fields and errors mounted while a panel is closed. Set `active` on the open panel and open it in `onReveal` so validation can focus an invalid field. Deferred children wait until their panel is active.
+
+```tsx
+import { SchemaPanel, type SchemaComponent, Schema } from '@filament-hq/ui/react'
+
+export function BillingPanel({ active, open, schema }: {
+    active: boolean
+    open: () => void
+    schema: SchemaComponent[]
+}) {
+    return (
+        <SchemaPanel active={active} onReveal={open}>
+            <Schema schema={schema} />
+        </SchemaPanel>
+    )
+}
+```
+
 ### Arranging children with flex
 
 Use the built-in `flex` renderer, or pass the child schema and layout to `Flex` from your own renderer:
