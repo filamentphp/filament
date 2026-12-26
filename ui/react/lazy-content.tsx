@@ -26,6 +26,7 @@ import {
 import { FormContext } from './form'
 import { Icon } from './icon'
 import { DeferredEntryContext, EntryLayout } from './infolists/entry'
+import { LoadingIndicator } from './loading-indicator'
 import { MethodError } from './method-error'
 import { independentRead, nextRefreshSequence } from './poll'
 import { denied } from './realtime'
@@ -341,6 +342,15 @@ export function LazyContent({
         />
     ) : undefined
 
+    const indicator = placeholder ? (
+        <div role="status">
+            <span className="fi-sr-only">Loading...</span>
+            {placeholder}
+        </div>
+    ) : (
+        <LoadingIndicator label="Loading..." />
+    )
+
     if (entry) {
         return (
             <div
@@ -379,14 +389,8 @@ export function LazyContent({
                                 </Button>
                             </span>
                         ) : (
-                            <div
-                                className="fi-lazy-loaded-state-loading"
-                                role="status"
-                            >
-                                <span className="fi-sr-only">Loading…</span>
-                                {placeholder ?? (
-                                    <span aria-hidden="true">Loading…</span>
-                                )}
+                            <div className="fi-lazy-loaded-state-loading">
+                                {indicator}
                             </div>
                         )
                     }
@@ -417,10 +421,7 @@ export function LazyContent({
                     </Button>
                 </div>
             ) : (
-                <div className="fi-sc-loading-indicator" role="status">
-                    <span className="fi-sr-only">Loading…</span>
-                    {placeholder ?? <span aria-hidden="true">Loading…</span>}
-                </div>
+                <div className="fi-sc-loading-indicator">{indicator}</div>
             )}
         </div>
     )

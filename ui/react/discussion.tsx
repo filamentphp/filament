@@ -2,6 +2,7 @@ import { Textarea } from '@ui-sdk/react/textarea'
 import { useEffect, useId, useRef, useState } from 'react'
 
 import type { DiscussionMessage, DiscussionProps } from '../core/contract'
+import { Link } from './action-trigger'
 import { Button } from './button'
 import { useClipboard } from './clipboard'
 import { useComponentMethod } from './component-methods'
@@ -23,8 +24,6 @@ interface Mention {
 }
 
 const messageLink = {
-    className: 'fi-btn-link',
-    variant: 'outlined',
     color: 'gray',
     size: 'sm',
 } as const
@@ -322,12 +321,9 @@ export function DiscussionEntry(source: TimelineEntryProps) {
                 {discussionLabel(source.sourceKey)}
                 {unread && <span className="fi-badge">Unread</span>}
                 {data.replyTo && (
-                    <Button
-                        {...messageLink}
-                        render={<a href={link(data.replyTo)} />}
-                    >
+                    <Link {...messageLink} href={link(data.replyTo)}>
                         In reply to an earlier message
-                    </Button>
+                    </Link>
                 )}
             </div>
             <p className="fi-discussion-message-body" dir="auto">
@@ -340,23 +336,23 @@ export function DiscussionEntry(source: TimelineEntryProps) {
             )}
             <div className="fi-discussion-actions">
                 {canReply && !replying && (
-                    <Button
+                    <Link
                         {...messageLink}
                         disabled={disabled}
                         onClick={() => setReplying(true)}
                     >
                         Reply
-                    </Button>
+                    </Link>
                 )}
-                <Button
+                <Link
                     {...messageLink}
                     disabled={clipboard.pending}
                     onClick={() => clipboard.copy(link(id))}
                 >
                     Copy link
-                </Button>
+                </Link>
                 {unread && (
-                    <Button
+                    <Link
                         {...messageLink}
                         disabled={disabled}
                         onClick={() =>
@@ -366,7 +362,7 @@ export function DiscussionEntry(source: TimelineEntryProps) {
                         }
                     >
                         Mark as read
-                    </Button>
+                    </Link>
                 )}
                 <span className="fi-discussion-meta" aria-live="polite">
                     {clipboard.feedback}

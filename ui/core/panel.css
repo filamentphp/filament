@@ -115,7 +115,7 @@
     max-height: var(--available-height);
 }
 
-.fi-dropdown-list-item {
+.fi-dropdown-list-item:where(:not(.fi-btn)) {
     @apply rounded-fi-option p-fi-item gap-fi-control-gap flex items-center no-underline;
 
     min-height: var(--fi-control-min-height);

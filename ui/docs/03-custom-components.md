@@ -31,6 +31,8 @@ Registering a built-in `type`, such as `text-input`, replaces Filament's rendere
 
 An app page that renders a `Schema` itself, outside a panel, calls `registerComponents()` with the same map before it renders.
 
+You may use Filament's [dropdowns, links, pagination and loading indicators](shared-controls) in your renderer or on an application page.
+
 Filament calls the renderer as a function, so don't call React hooks in it directly. Put the component in its own file, such as `resources/js/filament/status-card.tsx`, call hooks there, and put its CSS in the panel's [theme](themes#styling-custom-components).
 
 ## Reusing a built-in renderer

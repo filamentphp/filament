@@ -1,9 +1,11 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactElement, ReactNode } from 'react'
 
 import type { ActionTriggerProps } from '../core/contract'
 import type { IconAlias } from '../core/icon-aliases'
 import { Badge } from './badge'
+import { Button, type ButtonProps } from './button'
 import { hasIcon, Icon } from './icon'
+import { withTooltip } from './tooltip'
 
 export function actionAttributes(
     attributes: ActionTriggerProps['extraAttributes'],
@@ -101,8 +103,8 @@ export function actionTrigger(
                   ? ('outlined' as const)
                   : ('solid' as const),
         className: [
-            trigger === 'link' && 'fi-btn-link',
-            iconOnly && graphic && 'fi-btn-icon-only',
+            trigger === 'link' && 'fi-link fi-btn-link',
+            iconOnly && graphic && 'fi-icon-btn fi-btn-icon-only',
         ]
             .filter(Boolean)
             .join(' '),
@@ -112,4 +114,97 @@ export function actionTrigger(
 /** Includes a visible badge in the accessible name, so it matches the trigger's text. */
 export function withBadge(name: string, badge?: string | number | null) {
     return badge == null || badge === '' ? name : `${name} ${badge}`
+}
+
+export type IconButtonProps = Omit<ButtonProps, 'children' | 'className'> & {
+    label: string
+    icon: string
+    tooltip?: string | null
+    className?: string
+} & Pick<ActionTriggerProps, 'badge' | 'badgeColor' | 'iconSize'>
+
+/** Names an icon-only action independently of its tooltip. */
+export function IconButton({
+    label,
+    icon,
+    tooltip,
+    badge,
+    badgeColor,
+    iconSize,
+    color = 'gray',
+    className,
+    ...props
+}: IconButtonProps) {
+    const look = actionTrigger(
+        {
+            trigger: 'iconButton',
+            icon,
+            iconSize,
+            badge,
+            badgeColor,
+            size: props.size,
+        },
+        { text: label, color },
+    )
+    return withTooltip(
+        <Button
+            aria-label={withBadge(label, badge)}
+            {...props}
+            color={color}
+            className={[look.className, className].filter(Boolean).join(' ')}
+        >
+            {look.content}
+        </Button>,
+        tooltip,
+    )
+}
+
+export type Destination =
+    | ({ href: string; render?: never } & Pick<
+          ComponentProps<'a'>,
+          'ref' | 'target' | 'rel'
+      >)
+    | {
+          href?: never
+          render?: ReactElement
+          ref?: ButtonProps['ref']
+          target?: never
+          rel?: never
+      }
+
+export function linkAttributes({
+    href,
+    render,
+    ref,
+    target,
+    rel,
+    ...props
+}: Destination & Omit<ButtonProps, 'ref' | 'render'>): ButtonProps {
+    return href === undefined
+        ? { ...props, render, ref }
+        : {
+              ...props,
+              render: <a href={href} ref={ref} target={target} rel={rel} />,
+          }
+}
+
+export type LinkProps = Omit<
+    ButtonProps,
+    'className' | 'render' | 'variant' | 'ref'
+> &
+    Destination & {
+        className?: string
+    }
+
+/** Inline text that navigates to a URL or runs a command. */
+export function Link({ className, ...props }: LinkProps) {
+    return (
+        <Button
+            {...linkAttributes(props)}
+            variant="outlined"
+            className={['fi-link fi-btn-link', className]
+                .filter(Boolean)
+                .join(' ')}
+        />
+    )
 }

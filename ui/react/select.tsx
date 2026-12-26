@@ -28,6 +28,7 @@ import {
 import { FormContext } from './form'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
+import { LoadingIndicator } from './loading-indicator'
 
 /** An option, or a group of options under a label. */
 export type SelectEntry = SelectOption | SelectOptionGroup
@@ -218,11 +219,6 @@ function LoadingSelect(props: SelectControlProps) {
             ),
         }))
         .filter((choice) => choice.label)
-    const loading = (
-        <span role="status" className="fi-sr-only">
-            Loading…
-        </span>
-    )
 
     return (
         <FieldWrapper
@@ -270,7 +266,7 @@ function LoadingSelect(props: SelectControlProps) {
                                 </span>
                             )}
                         </span>
-                        {loading}
+                        <LoadingIndicator />
                     </div>
                 ) : (
                     <div className="fi-select-input fi-select-input-ctn">
@@ -293,21 +289,19 @@ function LoadingSelect(props: SelectControlProps) {
                                     >
                                         {loadingPlaceholder}
                                     </span>
+                                ) : chosen.length === 0 ? (
+                                    <span className="fi-select-input-placeholder">
+                                        {placeholder}
+                                    </span>
                                 ) : (
-                                    <>
-                                        {chosen.length === 0 ? (
-                                            <span className="fi-select-input-placeholder">
-                                                {placeholder}
-                                            </span>
-                                        ) : (
-                                            <span className="fi-select-input-value-label">
-                                                {chosen[0].label}
-                                            </span>
-                                        )}
-                                        {loading}
-                                    </>
+                                    <span className="fi-select-input-value-label">
+                                        {chosen[0].label}
+                                    </span>
                                 )}
                             </span>
+                            <LoadingIndicator
+                                aria-hidden={!!loadingPlaceholder}
+                            />
                         </div>
                     </div>
                 )}

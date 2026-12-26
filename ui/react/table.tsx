@@ -1,14 +1,5 @@
 import { Button as ButtonRoot } from '@ui-sdk/react/button'
 import {
-    Pagination,
-    PaginationEllipsis,
-    PaginationItem,
-    PaginationLink,
-    PaginationList,
-    PaginationNext,
-    PaginationPrevious,
-} from '@ui-sdk/react/pagination'
-import {
     Popover,
     PopoverContent,
     PopoverTitle,
@@ -40,6 +31,7 @@ import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
 import { LocalFields } from './local-fields'
 import { MethodError } from './method-error'
+import { Pagination } from './pagination'
 import { denied } from './realtime'
 import {
     RefuseRefreshContext,
@@ -48,7 +40,7 @@ import {
     useSchemaVisibility,
 } from './schema'
 import { fieldNames, shownValues } from './schema-values'
-import { flattenOptions, plainLabel, Select } from './select'
+import { flattenOptions, plainLabel } from './select'
 import { ListTabs } from './tabs'
 import { textColors } from './text'
 
@@ -346,185 +338,6 @@ function TableFilters({
                 </PopoverContent>
             </Popover>
         </div>
-    )
-}
-
-function TablePagination({
-    componentKey,
-    table,
-    loading,
-    load,
-}: {
-    componentKey: string
-    table: TableProps
-    loading: boolean
-    load: (change: Partial<Selection>) => void
-}) {
-    const { perPage, paginationPageOptions, records } = table
-    const label = `Pagination for ${componentKey}`
-    const navigation = useRef<HTMLElement>(null)
-    const focused = useRef<HTMLElement | null>(null)
-
-    useLayoutEffect(() => {
-        // At either end of the list the button that loaded the page disappears.
-        if (focused.current && !focused.current.isConnected) {
-            focused.current = null
-            if (document.activeElement === document.body) {
-                navigation.current?.querySelector('button')?.focus()
-            }
-        }
-    }, [table])
-
-    const size = paginationPageOptions.length > 1 && (
-        <div className="fi-pagination-records-per-page-select-ctn">
-            <Select
-                label="Per page"
-                name="perPage"
-                wrapper={{ hiddenLabel: true }}
-                prefix="Per page"
-                extraInputAttributes={{ form: '' }}
-                selectablePlaceholder={false}
-                disabled={loading}
-                options={paginationPageOptions.map((size) => ({
-                    label: String(size),
-                    value: String(size),
-                }))}
-                value={String(perPage)}
-                onValueChange={(value) => load({ perPage: Number(value) })}
-            />
-        </div>
-    )
-
-    if (!('total' in table)) {
-        const previous =
-            'page' in table
-                ? table.page > 1 && { page: table.page - 1 }
-                : table.previousCursor && { cursor: table.previousCursor }
-        const next =
-            'page' in table
-                ? table.hasMore && { page: table.page + 1 }
-                : table.nextCursor && { cursor: table.nextCursor }
-
-        if (!previous && !next && !size) return null
-
-        return (
-            <nav
-                ref={navigation}
-                className="fi-pagination fi-simple"
-                aria-label={label}
-                onFocus={(event) => (focused.current = event.target)}
-                onBlur={() => (focused.current = null)}
-            >
-                {previous && (
-                    <Button
-                        color="gray"
-                        className="fi-pagination-previous-btn"
-                        disabled={loading}
-                        focusableWhenDisabled
-                        onClick={() => load(previous)}
-                    >
-                        <Icon
-                            alias="pagination.previous-button"
-                            size="sm"
-                            fallback="‹"
-                        />
-                        Previous
-                    </Button>
-                )}
-                {size}
-                {next && (
-                    <Button
-                        color="gray"
-                        className="fi-pagination-next-btn"
-                        disabled={loading}
-                        focusableWhenDisabled
-                        onClick={() => load(next)}
-                    >
-                        Next
-                        <Icon
-                            alias="pagination.next-button"
-                            size="sm"
-                            fallback="›"
-                        />
-                    </Button>
-                )}
-            </nav>
-        )
-    }
-
-    const { page, total } = table
-    const offset = (page - 1) * perPage
-    // Keep Previous available when records disappeared since the last request.
-    const pageCount = Math.max(page, Math.ceil(total / perPage))
-
-    return (
-        <Pagination
-            className="fi-pagination"
-            aria-label={label}
-            page={page}
-            pageCount={pageCount}
-            disabled={loading}
-            onPageChange={(page) => load({ page })}
-        >
-            <span className="fi-pagination-overview" role="status">
-                {records.length > 0 &&
-                    `Showing ${offset + 1} to ${offset + records.length} of `}
-                {total} {total === 1 ? 'result' : 'results'}
-            </span>
-            {size}
-            {pageCount > 1 && (
-                <PaginationList className="fi-pagination-items">
-                    {({ items }) => (
-                        <>
-                            <PaginationItem className="fi-pagination-item">
-                                <PaginationPrevious
-                                    className="fi-pagination-item-btn"
-                                    aria-label="Previous"
-                                >
-                                    <Icon
-                                        alias="pagination.previous-button"
-                                        size="sm"
-                                        fallback="‹"
-                                    />
-                                </PaginationPrevious>
-                            </PaginationItem>
-                            <PaginationItem className="fi-pagination-page-count">
-                                <bdi dir="ltr">
-                                    {page} / {pageCount}
-                                </bdi>
-                            </PaginationItem>
-                            {items.map((item) => (
-                                <PaginationItem
-                                    key={item}
-                                    className="fi-pagination-item"
-                                >
-                                    {typeof item === 'number' ? (
-                                        <PaginationLink
-                                            className="fi-pagination-item-btn"
-                                            page={item}
-                                        />
-                                    ) : (
-                                        <PaginationEllipsis />
-                                    )}
-                                </PaginationItem>
-                            ))}
-                            <PaginationItem className="fi-pagination-item">
-                                <PaginationNext
-                                    className="fi-pagination-item-btn"
-                                    aria-label="Next"
-                                >
-                                    <Icon
-                                        alias="pagination.next-button"
-                                        size="sm"
-                                        fallback="›"
-                                    />
-                                </PaginationNext>
-                            </PaginationItem>
-                        </>
-                    )}
-                </PaginationList>
-            )}
-        </Pagination>
     )
 }
 
@@ -963,11 +776,23 @@ export function Table({
                     )}
                 {table.paginationPageOptions.length > 0 &&
                     (records.length > 0 || (page ?? 1) > 1 || cursor) && (
-                        <TablePagination
-                            componentKey={componentKey}
-                            table={table}
+                        <Pagination
+                            {...('page' in table
+                                ? {
+                                      ...table,
+                                      count: records.length,
+                                      onPageChange: (page: number) =>
+                                          load({ page }),
+                                  }
+                                : {
+                                      ...table,
+                                      onCursorChange: (cursor: string) =>
+                                          load({ cursor }),
+                                  })}
+                            label={`Pagination for ${componentKey}`}
+                            pageOptions={table.paginationPageOptions}
+                            onPerPageChange={(perPage) => load({ perPage })}
                             loading={loading}
-                            load={load}
                         />
                     )}
             </div>

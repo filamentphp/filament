@@ -63,36 +63,20 @@ select.fi-input.fi-select-input {
     cursor: progress;
 
     &::after {
-        @apply size-3.5 rounded-full;
+        content: none;
+    }
 
-        margin-inline-end: 0;
-        border: 1.5px solid var(--fi-muted-color);
-        border-inline-end-color: transparent;
-        transform: none;
-        animation:
-            fi-select-loading-in var(--fi-motion-duration) 300ms both,
-            fi-select-loading-spin 0.8s linear infinite;
+    & > .fi-loading-indicator {
+        @apply text-fi-muted ms-auto;
+    }
 
-        @media (prefers-reduced-motion: reduce) {
-            animation: fi-select-loading-in var(--fi-motion-duration) 300ms both;
-        }
+    & > .fi-loading-indicator > span::before {
+        @apply size-3.5;
     }
 
     /* Stands in for the search input, which is a line tall even when empty. */
     & > .fi-input {
         min-height: 1lh;
-    }
-}
-
-@keyframes fi-select-loading-in {
-    from {
-        opacity: 0;
-    }
-}
-
-@keyframes fi-select-loading-spin {
-    to {
-        rotate: 1turn;
     }
 }
 
@@ -223,7 +207,7 @@ select.fi-input.fi-select-input {
     }
 }
 
-.fi-dropdown-panel {
+.fi-dropdown-panel:where(:not(.fi-action-group-menu), .fi-panel-menu) {
     @apply rounded-fi-overlay bg-fi-surface text-fi-text m-0 grid overflow-y-auto p-0;
 
     width: var(--anchor-width);

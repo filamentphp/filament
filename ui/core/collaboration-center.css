@@ -77,7 +77,7 @@
             & .fi-sc-loading-indicator {
                 @apply sticky top-24 self-start py-6;
 
-                & > span[aria-hidden] {
+                & .fi-loading-indicator > span[aria-hidden] {
                     @apply bg-fi-surface rounded-fi px-3 py-2;
                 }
             }
@@ -85,7 +85,9 @@
     }
 
     & .fi-pagination {
-        @apply px-fi-section py-fi-action gap-fi-action flex flex-wrap items-center;
+        @apply px-fi-section py-fi-action;
+
+        border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
     }
 
     @container fi-collaboration-center (width < 40rem) {

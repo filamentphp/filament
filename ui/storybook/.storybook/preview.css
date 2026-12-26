@@ -26,6 +26,15 @@
     gap: 1rem;
 }
 
+.story-invoice {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 1rem;
+    align-items: baseline;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
 .story-label {
     flex: none;
     width: 5.5rem;

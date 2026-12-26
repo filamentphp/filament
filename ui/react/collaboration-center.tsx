@@ -1,11 +1,4 @@
 import { router } from '@inertiajs/react'
-import {
-    Pagination,
-    PaginationItem,
-    PaginationList,
-    PaginationNext,
-    PaginationPrevious,
-} from '@ui-sdk/react/pagination'
 import { Tabs, TabsList, TabsPanel, TabsTab } from '@ui-sdk/react/tabs'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
@@ -17,9 +10,10 @@ import { useComponentMethod } from './component-methods'
 import { EmptyState } from './empty-state'
 import { followFragment } from './follow-fragment'
 import { useFieldState } from './form'
-import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
+import { LoadingIndicator } from './loading-indicator'
+import { Pagination } from './pagination'
 import { denied } from './realtime'
 
 type Tab = keyof CollaborationCenterProps['counts']
@@ -161,7 +155,6 @@ export function CollaborationCenter({
         )
     } else if (displayed) {
         const { tab, page, result } = displayed
-        const pageCount = Math.max(page, Math.ceil(result.counts[tab] / 25))
         const active = tabs.find(({ value }) => value === tab)!
         content = (
             <div inert={!!previous} aria-hidden={!!previous}>
@@ -180,44 +173,15 @@ export function CollaborationCenter({
                         }
                     />
                 )}
-                {pageCount > 1 && (
+                {(page > 1 || result.counts[tab] > 25) && (
                     <Pagination
-                        className="fi-pagination"
-                        aria-label={`${active.label} pages`}
+                        compact
+                        label={`${active.label} pages`}
                         page={page}
-                        pageCount={pageCount}
+                        total={result.counts[tab]}
+                        perPage={25}
                         onPageChange={changePage}
-                    >
-                        <span className="fi-pagination-overview" role="status">
-                            Page {page} of {pageCount}
-                        </span>
-                        <PaginationList className="fi-pagination-items">
-                            <PaginationItem className="fi-pagination-item">
-                                <PaginationPrevious
-                                    className="fi-pagination-item-btn"
-                                    aria-label="Previous"
-                                >
-                                    <Icon
-                                        alias="pagination.previous-button"
-                                        size="sm"
-                                        fallback="‹"
-                                    />
-                                </PaginationPrevious>
-                            </PaginationItem>
-                            <PaginationItem className="fi-pagination-item">
-                                <PaginationNext
-                                    className="fi-pagination-item-btn"
-                                    aria-label="Next"
-                                >
-                                    <Icon
-                                        alias="pagination.next-button"
-                                        size="sm"
-                                        fallback="›"
-                                    />
-                                </PaginationNext>
-                            </PaginationItem>
-                        </PaginationList>
-                    </Pagination>
+                    />
                 )}
             </div>
         )
@@ -261,16 +225,8 @@ export function CollaborationCenter({
                         {value === tab && content}
                         {value === tab && !result && !error && (
                             <div className="fi-sc fi-sc-loading">
-                                <div
-                                    role="status"
-                                    className="fi-sc-loading-indicator"
-                                >
-                                    <span className="fi-sr-only">
-                                        Loading discussions…
-                                    </span>
-                                    <span aria-hidden="true">
-                                        Loading discussions…
-                                    </span>
+                                <div className="fi-sc-loading-indicator">
+                                    <LoadingIndicator label="Loading discussions…" />
                                 </div>
                             </div>
                         )}

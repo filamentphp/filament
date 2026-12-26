@@ -305,3 +305,51 @@ A writing method runs after the hooks of the user's pending changes and renders 
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.
+
+### Using a dropdown to update a field
+
+You may use Filament's [dropdown and loading indicator](../../../ui/docs/13-shared-controls.md#opening-a-dropdown-from-a-custom-component) in a custom renderer. For example, add `NewAssignTeam()` to a form with a `team` field. Its `assign` method accepts either of the two teams offered by the menu:
+
+```go
+import (
+	"net/http"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/web"
+)
+
+type AssignTeam struct {
+	filament.ComponentBase[*AssignTeam]
+}
+
+var _ filament.MethodComponent = (*AssignTeam)(nil)
+
+func NewAssignTeam() *AssignTeam {
+	assignment := &AssignTeam{}
+	assignment.ComponentBase = filament.NewComponentBase(assignment)
+
+	return assignment.Key("assignment")
+}
+
+func (*AssignTeam) Node() filament.Node {
+	return filament.Node{Type: "assign-team", Props: map[string]any{}}
+}
+
+func (*AssignTeam) Methods() map[string]filament.Method {
+	return map[string]filament.Method{
+		"assign": filament.NewWriteMethod(func(ctx *filament.Context, arguments struct {
+			Team string `json:"team"`
+		}) (any, error) {
+			if arguments.Team != "Finance" && arguments.Team != "Support" {
+				return nil, web.Errorf(http.StatusUnprocessableEntity, "The selected team is invalid.")
+			}
+
+			ctx.Set("team", arguments.Team)
+
+			return nil, nil
+		}),
+	}
+}
+```
+
+You may also use the same controls on [your own application pages](../../../ui/docs/13-shared-controls.md#paginating-an-application-page) without a schema.

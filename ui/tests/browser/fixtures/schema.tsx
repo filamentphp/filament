@@ -6,6 +6,14 @@ import {
     type ComponentRenderer,
     type DataBinding,
     dataMethods,
+    Button,
+    Dropdown,
+    DropdownDivider,
+    DropdownItem,
+    IconButton,
+    Link,
+    LoadingIndicator,
+    Pagination,
     registerComponents,
     Schema,
     type SchemaComponent,
@@ -15,7 +23,7 @@ import {
     useSchemaVisibility,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
-import { type ReactNode, useMemo } from 'react'
+import { type ReactNode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import {
@@ -66,6 +74,85 @@ function Card({ header = 'Overview' }: { header?: ReactNode }) {
     return <article>{header}</article>
 }
 
+function TeamPicker({ componentKey }: { componentKey: string }) {
+    const { write } = useComponentMethod(componentKey)
+    const [team, setTeam] = useState('')
+    const [pending, setPending] = useState(false)
+
+    return (
+        <>
+            <Dropdown
+                trigger={
+                    <IconButton
+                        label="Assign team"
+                        tooltip="Choose a team"
+                        icon="heroicon-user-plus"
+                        disabled={pending}
+                        focusableWhenDisabled
+                    />
+                }
+            >
+                <DropdownItem
+                    render={<button type="button" />}
+                    icon="heroicon-banknotes"
+                    badge={0}
+                    badgeColor="success"
+                    onClick={async () => {
+                        setPending(true)
+                        await write('assign', { team: 'Finance' })
+                        setTeam('Finance')
+                        setPending(false)
+                    }}
+                >
+                    Finance
+                </DropdownItem>
+                <DropdownItem disabled href="#unavailable">
+                    Unavailable
+                </DropdownItem>
+                <DropdownDivider />
+                <DropdownItem href="#teams" color="primary">
+                    Manage teams
+                </DropdownItem>
+            </Dropdown>
+            {pending && <LoadingIndicator label="Assigning…" />}
+            {team && (
+                <Link href="#finance" target="_blank" rel="noopener">
+                    {team}
+                </Link>
+            )}
+        </>
+    )
+}
+
+function InvoiceLinks() {
+    const [perPage, setPerPage] = useState(10)
+    return (
+        <>
+            <Button render={<a href="#new" />}>New invoice</Button>
+            <Pagination
+                page={2}
+                total={23}
+                perPage={perPage}
+                pageOptions={[5, 10]}
+                onPerPageChange={setPerPage}
+                getHref={(page) => `#page-${page}-${perPage}`}
+            />
+            <Pagination
+                label="Unpaid"
+                page={1}
+                hasMore
+                getHref={(page) => `#unpaid-${page}`}
+            />
+            <Pagination
+                label="Paid"
+                previousCursor="a+b"
+                nextCursor={null}
+                getHref={(cursor) => `#paid-${encodeURIComponent(cursor)}`}
+            />
+        </>
+    )
+}
+
 function Summary({ schema }: { schema: SchemaComponent[] }) {
     const isVisible = useSchemaVisibility()
     return schema.some(isVisible) ? (
@@ -103,6 +190,8 @@ const orderedList: ComponentRenderer = (_props, { schema, layout }) => (
 orderedList.hideWhenEmpty = true
 
 registerComponents({
+    'team-picker': (_props, { key }) => <TeamPicker componentKey={key} />,
+    'invoice-links': () => <InvoiceLinks />,
     amount: builtInRenderers['text-input'],
     members: builtInRenderers.repeater,
     'office-image': builtInRenderers.image,

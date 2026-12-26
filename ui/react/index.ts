@@ -172,6 +172,21 @@ export { UnorderedList } from './unordered-list'
 export { Inbox, InboxItem } from './inbox'
 export { CollaborationCenter } from './collaboration-center'
 export { Button, type ButtonProps } from './button'
+export {
+    IconButton,
+    type IconButtonProps,
+    Link,
+    type LinkProps,
+} from './action-trigger'
+export {
+    Dropdown,
+    type DropdownProps,
+    DropdownItem,
+    type DropdownItemProps,
+    DropdownDivider,
+} from './dropdown'
+export { LoadingIndicator } from './loading-indicator'
+export { Pagination, type PaginationProps } from './pagination'
 export { Badge, type BadgeProps } from './badge'
 export { useColor } from './colors'
 export type { ColorMap, ColorCombination, ColorSlot } from '../core/colors'
