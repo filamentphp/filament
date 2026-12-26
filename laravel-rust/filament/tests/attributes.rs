@@ -689,6 +689,10 @@ mod access {
 
     use super::common;
 
+    // A migration creates the table before each test's transaction starts, since MySQL commits a transaction that
+    // creates a table.
+    db::migrations!(fn access_orders = "tests/fixtures/attributes");
+
     const API: &str = "application/vnd.api+json";
 
     #[model]
@@ -800,19 +804,11 @@ mod access {
             .open_api(true)
             .pages([Page::new("orders").content(content)])
             .resources([orders])])
+        .with_migrations(access_orders())
         .create()
     }
 
     async fn seed(orders: &Value) -> laravel::Result<()> {
-        db::default_connection()?
-            .schema()
-            .create("access_orders", |table| {
-                table.id();
-                table.string("status");
-                table.big_integer("total");
-                table.string("note").nullable();
-            })
-            .await?;
         for order in orders.as_array().unwrap() {
             db::table("access_orders")
                 .insert(values! {

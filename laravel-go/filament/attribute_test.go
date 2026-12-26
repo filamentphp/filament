@@ -397,6 +397,17 @@ func TestAttributeCallbacksCopiedToAFieldRunForEachRequest(t *testing.T) {
 	assertErrors(t, client.PostJSON(editPage, body), "cost")
 }
 
+// accessOrderMigration creates the access tests' table before each test's transaction starts, since MySQL commits a
+// transaction that creates a table.
+var accessOrderMigration = db.Migration{Name: "2026_12_26_000000_create_access_orders", Run: func(ctx context.Context) error {
+	return schema.Create(ctx, "access_orders", func(columns *schema.Blueprint) {
+		columns.ID()
+		columns.String("status")
+		columns.BigInteger("total")
+		columns.String("note")
+	})
+}}
+
 type accessOrder struct {
 	ID     int64
 	Status string
@@ -435,7 +446,7 @@ func (a accessOrderAttribute) Attribute() *filament.Attribute {
 			}
 			role := auth.User[accessCaller](ctx).Role
 
-			return auth.Allow(role != "guest" && !(role == "auditor" && order == nil) && (order == nil || order.Status != "disputed" || role == "finance" || role == "auditor"))
+			return auth.Allow(role != "guest" && (role != "auditor" || order != nil) && (order == nil || order.Status != "disputed" || role == "finance" || role == "auditor"))
 		}).
 		AuthorizeUpdate(func(ctx *filament.Context) error {
 			if auth.User[accessCaller](ctx).Role == "finance" && ctx.PanelID() == "admin" {
@@ -509,14 +520,6 @@ func TestAttributeAccessDecisionsApplyToComponentsAndTheResourceAPI(t *testing.T
 			orders.GetTable().Key("orders"),
 		})
 		client := newClient(t, filament.NewPanel("admin").CanAccessPanel[accessCaller](true).OpenAPI(true).Resources(orders).Pages(page))
-		if err := schema.Create(client.Context(), "access_orders", func(columns *schema.Blueprint) {
-			columns.ID()
-			columns.String("status")
-			columns.BigInteger("total")
-			columns.String("note")
-		}); err != nil {
-			t.Fatal(err)
-		}
 		for _, order := range cases.Orders {
 			if err := db.Table("access_orders").Insert(client.Context(), db.Values(order)); err != nil {
 				t.Fatal(err)

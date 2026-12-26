@@ -114,6 +114,10 @@ pub(crate) async fn document(
     Ok(document)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "each route's operation shares the caller's visible record fields"
+)]
 pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
     resource: &Resource<M, A>,
     access: &A,
