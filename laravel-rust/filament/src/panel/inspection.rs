@@ -254,8 +254,7 @@ impl Placements {
                         self.actions
                             .push((definition.as_ptr().addr(), page.to_owned()));
                     }
-                    if let Some(read) = &node.resource_read {
-                        let (slug, list) = read.as_ref();
+                    for (slug, list) in node.resource_reads.iter() {
                         self.reads
                             .push((slug.clone(), list.clone(), page.to_owned()));
                     }

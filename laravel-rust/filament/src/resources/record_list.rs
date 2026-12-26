@@ -21,6 +21,8 @@ use serde_json::{Map, Value};
 
 use super::filters::{BaseFilter, Filters, SelectFilter};
 #[cfg(feature = "database")]
+use super::pages::ListTab;
+#[cfg(feature = "database")]
 use super::reads::Reads;
 use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selection};
 #[cfg(feature = "database")]
@@ -732,7 +734,12 @@ pub(super) struct DataListSelection {
 #[derive(Debug)]
 pub(crate) enum ListSource<'a, M: Model, A> {
     Resource(&'a Resource<M, A>),
-    Query(&'a Table<A>, Box<Builder<M>>),
+    Query {
+        table: &'a Table<A>,
+        query: Box<Builder<M>>,
+        named: Option<&'a RecordList<A>>,
+        tab: Option<(&'a str, Option<&'a str>)>,
+    },
 }
 
 /// A pending list read from [`Resource::paginate`].
@@ -948,7 +955,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
     pub(super) fn layers(&self) -> laravel::Result<ListLayers<'_, A>> {
         let resource = match &self.source {
             ListSource::Resource(resource) => resource,
-            ListSource::Query(table, _) => return Ok(table.layers()),
+            ListSource::Query { table, named, .. } => return Ok(table.layers(*named)),
         };
         let (named, default) = resource.list_layers(self.list.as_deref())?;
         Ok(ListLayers {
@@ -1010,7 +1017,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                     (resource.attributes.as_ref(), None)
                 }
                 (None, ListSource::Resource(resource)) => resource.readable_attributes(),
-                (None, ListSource::Query(table, _)) => (Some(&table.attributes), None),
+                (None, ListSource::Query { table, .. }) => (Some(&table.attributes), None),
             },
             self.access,
             only,
@@ -1114,7 +1121,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             self.access,
             input,
             context,
-            matches!(self.source, ListSource::Query(..)),
+            matches!(self.source, ListSource::Query { .. }),
             self.defaults,
         )
         .await
@@ -1236,7 +1243,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
                 }
                 scope
             }
-            ListSource::Query(_, query) => (**query).clone(),
+            ListSource::Query { query, .. } => (**query).clone(),
         };
         // Paginate the model's keys once even if the source joins multiple matching rows.
         // Comparing or grouping whole rows isn't portable for columns like PostgreSQL JSON.
@@ -1413,7 +1420,7 @@ impl<M: Model + Serialize, A> ListQuery<M, A> {
 
 #[cfg(feature = "database")]
 impl<M: Model, A> Resource<M, A> {
-    pub(super) fn list_layers(
+    pub(crate) fn list_layers(
         &self,
         name: Option<&str>,
     ) -> laravel::Result<NamedAndDefault<'_, A>> {
@@ -1433,13 +1440,14 @@ impl<M: Model, A> Resource<M, A> {
     }
 
     /// The caller's records in a list, after checking resource access.
-    pub(crate) fn list_query(
-        &self,
+    pub(crate) async fn list_query<'a>(
+        &'a self,
         access: &A,
-        name: Option<&str>,
+        (named, default): NamedAndDefault<'a, A>,
         mode: PaginationMode,
-    ) -> laravel::Result<(Builder<M>, DisplaySource<'_, M, A>)> {
-        let (named, default) = self.list_layers(name)?;
+        context: &Context,
+        active: Option<&'a (String, ListTab)>,
+    ) -> laravel::Result<(Builder<M>, DisplaySource<'a, M, A>)> {
         let only = named
             .into_iter()
             .chain(default)
@@ -1452,11 +1460,16 @@ impl<M: Model, A> Resource<M, A> {
         {
             query = query.filter((condition.0)(access));
         }
+        if let Some(condition) = active.and_then(|(_, tab)| tab.condition.as_ref()) {
+            query = query.filter(condition.resolve(context).await?);
+        }
         Ok((
             query,
             DisplaySource {
                 resource: self,
                 only,
+                named,
+                tab: active.map(|(key, tab)| (key.as_str(), tab.list.as_deref())),
             },
         ))
     }

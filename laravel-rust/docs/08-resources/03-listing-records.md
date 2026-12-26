@@ -24,6 +24,90 @@ Filament checks [resource access](overview#authorizing-resource-access) before s
 
 If you omit `index`, Filament leaves the resource out of navigation. Resources have no pages by default. You can still read their records and [enable the API](api).
 
+## Using tabs to filter the records
+
+Call `tabs()` on a `ListRecords` page to display tabs above the table. Use `list()` to select a [named list](overview#defining-named-lists), or `filter()` to narrow the query:
+
+```rust
+use filament::resources::pages::{ListRecords, ListTab};
+
+use crate::models::Project;
+
+ListRecords::route("/")
+    .tabs([
+        ("all", ListTab::new()
+            .label("All projects")),
+        ("active", ListTab::new()
+            .list("active")),
+        ("archived", ListTab::new()
+            .filter(Project::status.eq("archived"))),
+    ])
+```
+
+Without `list()`, a tab uses the default list. You may combine both methods to narrow a named list. Calling `filter()` again replaces the tab's previous condition.
+
+Records and counts respect resource access and tenant restrictions. Opening a row checks that it still belongs to the active tab.
+
+Filament uses the tab keys in the URL, so you can link directly to `/admin/projects?tab=active`. Unknown tab keys return a 404 response. Switching tabs returns to the first page and keeps compatible filters and sorting.
+
+<DynamicSetting language="rust" methods="filter()" expressions="none" />
+
+### Customizing a tab's label and icon
+
+Filament generates the label from the key. Use `label()` to change it and `icon()` to display an icon before the label, or `icon_position()` to move it after the label:
+
+```rust
+use filament::resources::pages::ListTab;
+use filament::{Heroicon, IconPosition};
+
+ListTab::new()
+    .label("Current projects")
+    .list("active")
+    .icon(Heroicon::OutlinedFolder)
+    .icon_position(IconPosition::After)
+    .extra_attributes([("data-testid", "active-projects")])
+```
+
+<DynamicSetting language="rust" methods="label() icon() icon_position()" expressions="server" />
+
+Use `extra_attributes()` to add HTML attributes to the tab button.
+
+<DynamicSetting language="rust" methods="extra_attributes()" expressions="none" />
+
+### Adding a count badge to a tab
+
+Call `badge()` to count the records in a tab before applying table filters. Filament loads the count separately from the table and displays zero for an empty tab.
+
+```rust
+use filament::resources::pages::ListTab;
+
+ListTab::new()
+    .list("active")
+    .badge()
+```
+
+Each badge runs a count query, even with simple or cursor pagination. Use `badge_when()` to count records conditionally, or omit `badge()` to skip the count.
+
+<DynamicSetting language="rust" methods="badge_when()" expressions="server" />
+
+### Setting the default active tab
+
+Filament selects the first tab when the URL doesn't specify one. Use `default_active_tab()` to select another:
+
+```rust
+use filament::resources::pages::{ListRecords, ListTab};
+
+ListRecords::route("/")
+    .tabs([
+        ("all", ListTab::new()),
+        ("active", ListTab::new()
+            .list("active")),
+    ])
+    .default_active_tab("active")
+```
+
+Call `without_default_active_tab()` to restore the first tab as the default.
+
 ## Changing the labels and navigation
 
 The list page title and navigation label default to the title-cased plural model label. Filament infers the singular label from the model name and pluralizes it for you. You may set either label independently:
@@ -69,25 +153,33 @@ ListRecords::route("/")
 
 To replace the entire header, including its actions, pass a schema to `header()`. An empty header schema restores the default header. The heading remains available to screen readers.
 
-To customize the content, pass a schema to `content()`. Place the resource's table wherever you want it in the schema:
+To customize the content, pass a schema to `content()`. Call `get_table()` on the list page after configuring its tabs to place the table and tabs together in the schema:
 
 ```rust
 use filament::resources::Resource;
-use filament::resources::pages::ListRecords;
+use filament::resources::pages::{ListRecords, ListTab};
 use filament::schemas::Text;
 
 use crate::models::{Project, User};
 
 fn with_list(projects: Resource<Project, User>) -> Resource<Project, User> {
     let list = ListRecords::route("/")
-        .content((
-            Text::new("Projects assigned to your team."),
-            projects.get_table(),
-        ));
+        .tabs([
+            ("all", ListTab::new()),
+            ("active", ListTab::new()
+                .filter(Project::active.eq(true))),
+        ]);
+    let table = list.get_table(&projects);
+    let list = list.content((
+        Text::new("Projects assigned to your team."),
+        table,
+    ));
 
     projects.pages([("index", list)])
 }
 ```
+
+For pages registered with `pages_from_extension()`, use `get_table_from_extension()` instead.
 
 ## Generating URLs to resource pages
 

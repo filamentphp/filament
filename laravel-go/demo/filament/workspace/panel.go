@@ -52,6 +52,13 @@ func Panel() *filament.Panel {
 		"index": filament.NewListRecords("/list").
 			Title("Project list").
 			NavigationLabel("Project list").
+			Tabs(
+				filament.NewListTab("all").Label("All projects").Icon(filament.HeroiconOutlinedFolder).Badge(),
+				filament.NewListTab("briefed").Label("With brief").List("briefed").Icon(filament.HeroiconOutlinedDocumentText).Badge(),
+				filament.NewListTab("unbriefed").Label("Without brief").ModifyQueryUsing(func(_ context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
+					return query.DoesntHave("brief")
+				}).Badge(),
+			).
 			HeaderActions(create.SuccessRedirectURL(func(ctx *filament.Context) (string, error) {
 				return projectList.URL().Absolute(false).Build(ctx)
 			}), actions.NewAction("openEditor").Label("Open project editor").Color(filament.ColorGray).

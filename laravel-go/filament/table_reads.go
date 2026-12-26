@@ -14,13 +14,16 @@ import (
 	"go.laravel.com/pagination"
 )
 
-func (s *resolvedList) tableCursorSource(ctx *Context, table *Table) []any {
+func (s *resolvedList) tableCursorSource(ctx *Context, read listRead) []any {
 	if s.mode != PaginationModeCursor {
 		return nil
 	}
 	source := []any{"table", ctx.where.key}
-	if table.list != nil {
-		source = append(source, table.list.slug, table.list.name)
+	if list := read.table.list; list != nil {
+		source = append(source, list.slug, list.name)
+	}
+	if tab := read.tab; tab != nil {
+		source = append(source, tab.key, tab.list)
 	}
 	if request := ctx.Request(); request != nil {
 		source = append(source, request.URL.Path, memoOf(ctx).surfacePath)
@@ -136,13 +139,9 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		return nil, nil, err
 	}
 	selection.inputs = inputs
-	selection.source = selection.tableCursorSource(ctx, table)
+	selection.source = selection.tableCursorSource(ctx, read)
 	if resource != nil {
-		query, err = resource.query(ctx, nil, list.modifiers, selection.mode)
-		if err != nil {
-			return nil, nil, err
-		}
-		query, err = applyListConditions(ctx, query, list.conditions)
+		query, err = resource.tableQuery(ctx, list, read.tab, selection.mode)
 		if err != nil {
 			return nil, nil, err
 		}

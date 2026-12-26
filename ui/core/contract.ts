@@ -1086,6 +1086,16 @@ export interface TableColumn {
 /** One page of a `table`, also returned by its `getRecords` method. */
 export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
+    activeTab?: string
+    tabs?: {
+        key: string
+        label: string
+        icon?: string | null
+        iconPosition?: 'before' | 'after'
+        extraAttributes?: ExtraAttributes
+        /** `getTabBadges` returns the requested counts as display text keyed by tab. */
+        hasBadge?: boolean
+    }[]
     columns: { name: string; label: string; sortable: boolean }[]
     /** Each record keeps its exact key and one cell per column, in column order. */
     records: { key: string; cells: SchemaComponent[] }[]

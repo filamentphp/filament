@@ -246,6 +246,55 @@ function paginationStory(cursor: boolean): Story {
 export const SimplePagination = paginationStory(false)
 export const CursorPagination = paginationStory(true)
 
+const tabs = [
+    { key: 'all', label: 'All projects', icon: 'heroicon-folder' },
+    ...statuses.map((key) => ({
+        key,
+        label: key[0].toUpperCase() + key.slice(1),
+        hasBadge: true,
+    })),
+]
+
+function tabPage(selection: Selection, activeTab: string) {
+    return {
+        ...page(
+            selection,
+            projects.filter(
+                (project) =>
+                    activeTab === 'all' || project.status === activeTab,
+            ),
+        ),
+        activeTab,
+        tabs,
+    }
+}
+
+export const ListTabs: Story = {
+    parameters: {
+        server: (({ method, arguments: selection }) => ({
+            result:
+                method === 'getTabBadges'
+                    ? Object.fromEntries(
+                          statuses.map((status) => [
+                              status,
+                              String(
+                                  projects.filter(
+                                      (project) => project.status === status,
+                                  ).length,
+                              ),
+                          ]),
+                      )
+                    : tabPage(
+                          selection as unknown as Selection,
+                          String(selection.tab),
+                      ),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory wide schema={[table(tabPage(firstPage, 'all'))]} />
+    ),
+}
+
 function embeddedPage(selection: Selection) {
     const result = page(selection)
     return {

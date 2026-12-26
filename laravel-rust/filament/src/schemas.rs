@@ -857,10 +857,9 @@ pub struct CustomComponent {
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
     #[cfg(feature = "database")]
     pub(crate) list_subscription: Option<Arc<ListSubscription>>,
-    /// For a resource's table, the resource's slug and the list it reads, or `None` for the
-    /// default list.
+    /// Resource lists exposed by this table. `None` denotes the default list.
     #[cfg(feature = "database")]
-    pub(crate) resource_read: Option<Arc<(String, Option<String>)>>,
+    pub(crate) resource_reads: Arc<[(String, Option<String>)]>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -1011,7 +1010,7 @@ impl CustomComponent {
             #[cfg(feature = "database")]
             list_subscription: None,
             #[cfg(feature = "database")]
-            resource_read: None,
+            resource_reads: Arc::default(),
             subject: None,
             kind: kind.into(),
             key: None,

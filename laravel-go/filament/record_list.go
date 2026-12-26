@@ -395,6 +395,7 @@ type listRead struct {
 	override      listOverride
 	searchTerm    *string
 	table         *Table
+	tab           *ListTab
 	controls      bool
 	describe      bool
 	fromAPI       bool

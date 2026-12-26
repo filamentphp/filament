@@ -22,15 +22,18 @@ trait HasIcon
         return $this;
     }
 
-    /** @return array{icon?: string | null} */
-    protected function getIconProps(Context $context, ?Component $component = null): array
+    /**
+     * @param  array<string, mixed>  $parameters
+     * @return array{icon?: string | null}
+     */
+    protected function getIconProps(Context $context, ?Component $component = null, array $parameters = []): array
     {
         // A blank icon is no icon, as Classic renders nothing for it.
         if (($this->icon === null) || ($this->icon === '')) {
             return [];
         }
 
-        $icon = $context->prop('icon', $this->icon, $component);
+        $icon = $context->prop('icon', $this->icon, $component, $parameters);
 
         if ($icon instanceof BackedEnum) {
             $icon = $icon->value;

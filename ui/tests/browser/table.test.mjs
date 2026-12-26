@@ -149,6 +149,190 @@ test('cursor navigation follows the server and starts over on a new sort', async
     expect(requests.every((selection) => !('page' in selection))).toBe(true)
 })
 
+test('list tabs clear the old cursor and paginate within the selected tab', async (context) => {
+    const { page: _page, total: _total, ...base } = table.props
+    const props = {
+        ...base,
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'recent', label: 'Recent' },
+        ],
+        previousCursor: null,
+        nextCursor: 'forward',
+    }
+    const requests = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props: { ...props, cursor: 'old' } }],
+        ({ arguments: selection }) => {
+            requests.push(selection)
+            return { result: { ...props, activeTab: selection.tab } }
+        },
+    )
+    const recent = page.getByRole('button', { name: 'Recent' })
+    await recent.click()
+    await expect(recent).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect.poll(() => requests.length).toBe(2)
+    expect(requests.map(({ tab, cursor }) => [tab, cursor])).toEqual([
+        ['recent', undefined],
+        ['recent', 'forward'],
+    ])
+})
+
+test('list tabs switch by keyboard before badges load and keep the applied selection', async (context) => {
+    const props = {
+        ...table.props,
+        page: 2,
+        appliedFilters: { name: 'Oak' },
+        sort: 'name',
+        direction: 'desc',
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            {
+                key: 'active',
+                label: 'Active',
+                hasBadge: true,
+                extraAttributes: { value: 'other' },
+            },
+        ],
+    }
+    const requests = []
+    const badges = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        async (request) => {
+            if (request.method === 'getTabBadges') {
+                await badges.promise
+                return { result: { active: '0' } }
+            }
+            requests.push(request.arguments)
+            return {
+                result: {
+                    ...props,
+                    activeTab: 'active',
+                    page: 1,
+                    records: [],
+                    total: 0,
+                },
+            }
+        },
+    )
+    const group = page.getByRole('group', { name: 'Filter records' })
+    const all = group.getByRole('button', { name: 'All' })
+    const active = group.getByRole('button', { name: 'Active' })
+    await all.press('ArrowRight')
+    await expect(active).toBeFocused()
+    await expect(all).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Enter')
+    await expect(active).toHaveAttribute('aria-pressed', 'true')
+    await expect(active).toBeFocused()
+    await expect(page).toHaveURL('http://filament.test/?tab=active')
+    expect(requests).toEqual([
+        {
+            tab: 'active',
+            page: 1,
+            perPage: 1,
+            filters: { name: 'Oak' },
+            sort: 'name',
+            direction: 'desc',
+        },
+    ])
+    badges.resolve()
+    await expect(active).toHaveAccessibleName('Active 0')
+    await expect(all).toHaveAccessibleName('All')
+    await checkAccessibility(page)
+})
+
+test('list tabs restore the linked records when history contains the initial table', async (context) => {
+    const props = {
+        ...table.props,
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'recent', label: 'Recent' },
+        ],
+    }
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        ({ arguments: selection }) => ({
+            result: {
+                ...props,
+                activeTab: selection.tab,
+                records: [record('7', 'Elm', 'open')],
+            },
+        }),
+        (page) =>
+            page.addInitScript(() =>
+                history.replaceState(null, '', '?tab=recent#list'),
+            ),
+    )
+    await expect(page.getByRole('button', { name: 'Recent' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+    )
+    await expect(page.getByRole('cell', { name: 'Elm' })).toBeVisible()
+    await expect(page).toHaveURL('http://filament.test/?tab=recent#list')
+})
+
+test('list tabs drop only settings the destination list rejects', async (context) => {
+    const props = {
+        ...table.props,
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'recent', label: 'Recent' },
+        ],
+        appliedFilters: { name: 'Oak', cost: { until: 200 } },
+        sort: 'name',
+    }
+    const page = await schemaPage(context, [{ ...table, props }], () => {
+        throw new Error('No tab requests expected on mount')
+    })
+    const requests = []
+    await page.route('http://filament.test/', (route) => {
+        const selection = route.request().postDataJSON().arguments
+        requests.push(selection)
+        const field = selection.sort
+            ? 'sort'
+            : selection.filters.cost
+              ? 'filters.cost.until'
+              : null
+        if (field)
+            return route.fulfill({
+                status: 422,
+                json: {
+                    errors: { [`arguments.${field}`]: ['Invalid selection'] },
+                },
+            })
+        return route.fulfill({
+            json: {
+                result: {
+                    ...props,
+                    sort: null,
+                    appliedFilters: selection.filters,
+                    activeTab: 'recent',
+                },
+            },
+        })
+    })
+    await page.getByRole('button', { name: 'Recent' }).click()
+    await expect(page).toHaveURL('http://filament.test/?tab=recent')
+    expect(requests).toHaveLength(3)
+    expect(requests.at(-1)).toEqual({
+        tab: 'recent',
+        page: 1,
+        perPage: 1,
+        filters: { name: 'Oak' },
+        sort: null,
+        direction: 'asc',
+    })
+})
+
 test('two embedded tables with the same key and URL page independently', async (context) => {
     const props = { nodes: [table], url: '/_schemas/resources/projects' }
     const page = await schemaPage(context, [

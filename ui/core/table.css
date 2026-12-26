@@ -3,6 +3,10 @@
 
     container: fi-table / inline-size;
 
+    & > .fi-tabs {
+        @apply mb-fi-section;
+    }
+
     & .fi-sr-only {
         @apply sr-only;
     }

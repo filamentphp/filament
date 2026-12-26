@@ -627,14 +627,20 @@ class Resource
      *
      * @internal
      */
-    public function scopedQuery(?RecordList $list = null, PaginationMode $mode = PaginationMode::Default): Builder
+    public function scopedQuery(?RecordList $list = null, PaginationMode $mode = PaginationMode::Default, ?Closure $modifyQueryUsing = null): Builder
     {
         $source = $this->getEloquentQuery();
         $ownership = $this->prepareTenantQuery($source);
         $query = $this->modelQuery($source, $mode);
         $ownership?->scope($query);
 
-        foreach ([...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])] as $modify) {
+        $modifiers = [...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])];
+
+        if ($modifyQueryUsing !== null) {
+            $modifiers[] = $modifyQueryUsing;
+        }
+
+        foreach ($modifiers as $modify) {
             // @phpstan-ignore filament.directQuery (Isolate each modifier so it can only restrict the scoped query.)
             $scope = $query->getModel()->newModelQuery();
 

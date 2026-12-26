@@ -40,6 +40,7 @@ export async function callMethod<Result>(
         'filament:refresh',
         'filament:load',
         'getRecords',
+        'getTabBadges',
         'getTimeline',
         'getDiscussions',
         'readSurface',

@@ -13,8 +13,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::{
-    AttributeName, ListLayers, Record, Resource, Rule, SelectedField, attribute_value, project,
-    request_extension_access, request_user_access,
+    AttributeName, ListLayers, Record, RecordList, Resource, Rule, SelectedField, attribute_value,
+    project, request_extension_access, request_user_access,
 };
 use crate::forms::BoxFuture;
 use crate::infolists::{DisplaySubject, ReadDisplay};
@@ -320,6 +320,8 @@ impl Aggregate {
 pub(crate) struct DisplaySource<'a, M: Model, A> {
     pub(super) resource: &'a Resource<M, A>,
     pub(super) only: Option<&'a [AttributeName]>,
+    pub(crate) named: Option<&'a RecordList<A>>,
+    pub(crate) tab: Option<(&'a str, Option<&'a str>)>,
 }
 
 pub(crate) struct DisplayPlan<'a, M: Model> {

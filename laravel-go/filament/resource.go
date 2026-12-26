@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
@@ -45,6 +46,7 @@ type ResourceReader interface {
 	checkReadIdentifiers(location) []error
 	checkFilters(location) []error
 	embeddedTable() *Table
+	tabBadges(ctx *Context, tabs []*ListTab) (map[string]string, error)
 	hasList(name string) bool
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
 	openAPIRecordProperties(ctx context.Context, api API) (map[string]any, error)
@@ -332,20 +334,71 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 		if err := resource.AuthorizeViewAny(ctx); err != nil {
 			return nil, nil, err
 		}
-		list := resource.listDefinition(name)
+		listName := name
+		if read.tab != nil {
+			listName = read.tab.list
+		}
+		list := resource.listDefinition(listName)
 		if list == nil {
 			return nil, nil, errors.New("filament: unknown resource list")
 		}
 
 		var only []string
-		if resource.list != nil && resource.list.only != nil || resource.lists[name] != nil && resource.lists[name].only != nil {
+		if resource.list != nil && resource.list.only != nil || resource.lists[listName] != nil && resource.lists[listName].only != nil {
 			only = list.only
+		}
+		if read.tab != nil {
+			selected := *read.table
+			selected.defaults = *selected.defaults.withDefaults(list)
+			selected.defaults.conditions = nil
+			read.table = &selected
 		}
 
 		return tablePage(ctx, nil, resource, list, only, read, request)
 	}
 
 	return table
+}
+
+func (r *Resource[T]) tableQuery(ctx *Context, list *RecordList, tab *ListTab, mode PaginationMode) (*model.Builder[T], error) {
+	modifiers := list.modifiers
+	if tab != nil && tab.modify != nil {
+		modifiers = append(slices.Clip(modifiers), tab.modify)
+	}
+	query, err := r.query(ctx, nil, modifiers, mode)
+	if err != nil {
+		return nil, err
+	}
+
+	return applyListConditions(ctx, query, list.conditions)
+}
+
+func (r *Resource[T]) tabBadges(ctx *Context, tabs []*ListTab) (map[string]string, error) {
+	badges := map[string]string{}
+	for _, tab := range tabs {
+		enabled, err := tab.hasBadge.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if !enabled {
+			continue
+		}
+		list := r.listDefinition(tab.list)
+		if list == nil {
+			return nil, errors.New("filament: unknown resource list")
+		}
+		query, err := r.tableQuery(ctx, list, tab, PaginationModeDefault)
+		if err != nil {
+			return nil, err
+		}
+		count, err := query.Count(ctx)
+		if err != nil {
+			return nil, err
+		}
+		badges[tab.key] = strconv.Itoa(count)
+	}
+
+	return badges, nil
 }
 
 func registeredResource[T any](ctx *Context, slug string) (*Resource[T], error) {

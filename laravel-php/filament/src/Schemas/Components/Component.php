@@ -824,14 +824,15 @@ abstract class Component
      * `false` removes the attribute.
      *
      * @param  list<array<string, scalar | null> | Closure(mixed ...): array<string, scalar | null>>  $registrations
+     * @param  array<string, mixed>  $parameters
      * @return array<string, string | true>
      */
-    protected function evaluateAttributes(array $registrations, Context $context): array
+    protected function evaluateAttributes(array $registrations, Context $context, array $parameters = []): array
     {
         $attributes = [];
 
         foreach ($registrations as $registration) {
-            foreach ($this->evaluate($registration, $context) as $name => $value) {
+            foreach ($this->evaluate($registration, $context, $parameters) as $name => $value) {
                 if ($name === 'class' && is_string($value) && isset($attributes['class']) && is_string($attributes['class'])) {
                     $value = "{$attributes['class']} {$value}";
                 }

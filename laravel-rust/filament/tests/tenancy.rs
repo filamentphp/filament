@@ -18,7 +18,7 @@ use filament::persistence::{ModelPersistence, Operation};
 use filament::query_builder::{Operator, TextConstraint};
 use filament::realtime;
 use filament::resources::filters::{Filter, QueryBuilder};
-use filament::resources::pages::ListRecords;
+use filament::resources::pages::{ListRecords, ListTab};
 use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Method, Section, Text, Timeline};
 use filament::tables::{PaginationMode, Table, TextColumn};
@@ -1087,6 +1087,237 @@ async fn resource_pages_authorize_navigation_visits_and_methods_and_scope_the_de
         .acting_as(&member())
         .await
         .assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn resource_page_tabs_scope_records_row_links_and_deferred_counts() -> laravel::Result<()> {
+    let cases: Value =
+        serde_json::from_str(include_str!("../../../conformance/resource-pages.json"))?;
+    let resources = ["projects", "catalogue"].map(|slug| {
+        Resource::<_, User>::new(Project::query)
+            .slug(slug)
+            .scope_to_tenant(slug == "projects")
+            .authorize_resource_using(|user: &User| user.revoked.is_none())
+            .table(|table| {
+                table
+                    .columns([TextColumn::new(Project::sponsor_id).sortable(true)])
+                    .record_url("/project")
+            })
+            .lists([(
+                "latest",
+                RecordList::new().filter(Project::id.gt(12)).paginated([1]),
+            )])
+            .pages([(
+                "filtered",
+                ListRecords::route("/filtered")
+                    .tabs([
+                        ("all", ListTab::new().label("All projects").badge()),
+                        (
+                            "recent",
+                            ListTab::new().list("latest").icon("heroicon-clock").badge(),
+                        ),
+                        (
+                            "first-two",
+                            ListTab::new().filter(Project::id.eq(11) | Project::id.eq(12)),
+                        ),
+                    ])
+                    .default_active_tab("recent"),
+            )])
+    });
+    let app = app([panel().resources(resources).pages([])]);
+    app.scope(seed_projects).await?;
+    let keys = |props: &Value| -> Value {
+        props["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|record| record["key"].clone())
+            .collect()
+    };
+    for case in cases["tabs"].as_array().unwrap() {
+        let path = case["path"].as_str().unwrap();
+        let page = app
+            .get(path)
+            .acting_as(&member())
+            .await
+            .assert_ok()
+            .assert_inertia();
+        let table = page.prop("page.schema.0").unwrap();
+        let props = &table["props"];
+        assert_eq!(props["activeTab"], case["activeTab"]);
+        assert_eq!(keys(props), case["records"]);
+        assert_eq!(
+            props["perPage"],
+            if case["activeTab"] == "recent" { 1 } else { 10 }
+        );
+        assert_eq!(
+            props["tabs"],
+            json!([
+                {"key":"all", "label":"All projects", "hasBadge":true},
+                {"key":"recent", "label":"Recent", "icon":"heroicon-clock", "hasBadge":true},
+                {"key":"first-two", "label":"First two"}
+            ])
+        );
+
+        let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
+        let call = |method, arguments| {
+            common::call(table["key"].as_str().unwrap(), method, arguments, json!({}))
+        };
+        let badges = call("getTabBadges", json!({}));
+        app.post(url)
+            .acting_as(&member())
+            .json(badges.clone())
+            .await
+            .assert_ok()
+            .assert_json_path("result", case["badges"].clone());
+        app.post(url)
+            .acting_as(&User {
+                revoked: Some(3),
+                ..member()
+            })
+            .json(badges)
+            .await
+            .assert_forbidden();
+        let switched = app
+            .post(url)
+            .acting_as(&member())
+            .json(call(
+                "getRecords",
+                json!({"tab":case["switchTo"], "sort":"sponsor_id"}),
+            ))
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(switched["result"]["activeTab"], case["switchTo"]);
+        assert_eq!(keys(&switched["result"]), case["switchedRecords"]);
+        app.post(url)
+            .acting_as(&member())
+            .json(call("getRecords", json!({"tab":"latest"})))
+            .await
+            .assert_not_found();
+    }
+
+    let path = "/app/north/projects/filtered";
+    app.get(format!("{path}?tab=latest"))
+        .acting_as(&member())
+        .await
+        .assert_not_found();
+    let url = methods_url(&app, path).await;
+    let open = |key| {
+        app.post(&url).acting_as(&member()).json(common::call(
+            "projects:latest",
+            "openRecord",
+            json!({"tab":"first-two", "key":key}),
+            json!({}),
+        ))
+    };
+    open("11")
+        .await
+        .assert_ok()
+        .assert_json_path("result", "/project");
+    open("12").await.assert_not_found();
+    open("13").await.assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn resource_page_tabs_count_only_requested_scopes_before_table_filters() -> laravel::Result<()>
+{
+    let queries = Arc::new(AtomicUsize::new(0));
+    let show =
+        |context: Context| async move { Ok(context.request().header("HideCount").is_none()) };
+    let earlier = ListTab::new()
+        .list("earlier")
+        .filter({
+            let queries = Arc::clone(&queries);
+            move |_: Context| {
+                queries.fetch_add(1, Ordering::Relaxed);
+                ready(Ok(Project::id.eq(11) | Project::id.eq(13)))
+            }
+        })
+        .badge_when(show);
+    let projects = Resource::<_, User>::new(Project::query)
+        .modify_query_using(|_, query| query.filter(Project::id.ne(11)))
+        .table(|table| {
+            table
+                .columns([TextColumn::new(Project::name)])
+                .filters([Filter::new("first")
+                    .default(true)
+                    .query(|_, query: Builder<Project>, _| query.filter(Project::id.eq(11)))])
+        })
+        .lists([(
+            "earlier",
+            RecordList::new()
+                .filter(Project::id.lt(13))
+                .pagination_mode(PaginationMode::Cursor),
+        )]);
+    let list = ListRecords::route("/")
+        .tabs([
+            ("all", ListTab::new().badge_when(show)),
+            ("0", earlier),
+            ("other", ListTab::new().badge().badge_when(false)),
+        ])
+        .default_active_tab("0")
+        .without_default_active_tab();
+    let table = list
+        .get_table(&projects)
+        .pagination_mode(PaginationMode::Default);
+    let projects = projects.pages([("index", list.content((Text::new("Projects"), table)))]);
+    let app = app([panel().resources([projects]).pages([])]);
+    app.scope(seed_projects).await?;
+    let page = app
+        .get("/app/north/projects")
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia();
+    page.equals("page.schema.1.props.activeTab", "all")
+        .equals(
+            "page.schema.1.props.tabs.2",
+            json!({"key":"other", "label":"Other"}),
+        )
+        .equals("page.schema.1.props.total", 0);
+    let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
+    let badges = || {
+        app.post(url).acting_as(&member()).json(common::call(
+            "projects",
+            "getTabBadges",
+            json!({}),
+            json!({}),
+        ))
+    };
+    badges()
+        .header("HideCount", "yes")
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!({}));
+    assert_eq!(queries.load(Ordering::Relaxed), 0);
+    badges()
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!({"all":"1", "0":"0"}));
+    assert_eq!(queries.load(Ordering::Relaxed), 1);
+    app.get("/app/north/projects?tab=0")
+        .acting_as(&member())
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("page.schema.1.props.activeTab", "0")
+        .equals("page.schema.1.props.total", 0)
+        .equals("page.schema.1.props.records", json!([]));
+    for tab in [json!(0), Value::Null] {
+        app.post(url)
+            .acting_as(&member())
+            .json(common::call(
+                "projects",
+                "getRecords",
+                json!({"tab":tab}),
+                json!({}),
+            ))
+            .await
+            .assert_not_found();
+    }
     Ok(())
 }
 
@@ -2517,14 +2748,27 @@ async fn serves_data_requests_under_the_tenant_route_without_a_page_continuation
 }
 
 #[laravel::test]
-async fn pagination_modes_reject_another_tenants_cursor_on_api_and_data_routes() {
+async fn pagination_modes_reject_another_tenants_cursor_or_another_tabs_cursor() {
     let projects = Resource::<_, User>::new(Project::query)
         .attributes([Attribute::new(Project::sponsor_id)])
+        .table(|table| table.columns([TextColumn::new(Project::sponsor_id)]))
         .list(
             RecordList::new()
                 .paginated([1])
                 .pagination_mode(PaginationMode::Cursor),
         )
+        .lists([(
+            "simple",
+            RecordList::new().pagination_mode(PaginationMode::Simple),
+        )])
+        .pages([(
+            "index",
+            ListRecords::route("/").tabs([
+                ("all", ListTab::new().badge()),
+                ("another", ListTab::new()),
+                ("simple", ListTab::new().list("simple").badge()),
+            ]),
+        )])
         .data_source(true)
         .api(true);
     let app = app([panel().resources([projects])]);
@@ -2557,6 +2801,38 @@ async fn pagination_modes_reject_another_tenants_cursor_on_api_and_data_routes()
         .await
         .assert_status(422)
         .assert_json_path("parameter", "cursor");
+
+    let page = get("/app/north/projects")
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
+    let cursor = page
+        .prop("page.schema.0.props.nextCursor")
+        .unwrap()
+        .as_str()
+        .unwrap();
+    let call = async |method: &str, arguments| {
+        app.post(url)
+            .acting_as(&member())
+            .json(common::call("projects", method, arguments, json!({})))
+            .await
+    };
+    call("getRecords", json!({"tab":"all", "cursor":cursor}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.records.0.key", "13");
+    call("getRecords", json!({"tab":"another", "cursor":cursor}))
+        .await
+        .assert_status(422);
+    call("getRecords", json!({"tab":"simple"}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.hasMore", true);
+    call("getTabBadges", json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("result", json!({"all":"2", "simple":"2"}));
 }
 
 #[laravel::test]

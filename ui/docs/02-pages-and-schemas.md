@@ -69,6 +69,14 @@ Filament renders `page.headerActions` beside the heading, or below it on narrow 
 
 The `page.header` schema and its optional `page.headerLayout` replace the visible heading, subheading and header actions. Filament keeps `page.heading` as a visually hidden level-one heading. Components in this schema use keys such as `header.export`.
 
+### Rendering list page tabs
+
+On a list page, the table's `tabs` contain the available keys, labels and optional icons. `activeTab` identifies the selected tab. Pass its key as `tab` to `getRecords` and `openRecord`. Unknown keys return a 404 response.
+
+When switching tabs, request the first page with the current filters, sort and page size. Omit the previous tab's cursor. If the new list rejects a setting with a 422 response, retry without the rejected sort, page size or filter. Update `?tab=` after the request succeeds.
+
+If any tab has `hasBadge: true`, call `getTabBadges` separately. The result maps tab keys to counts as strings. Show `"0"` for an empty tab and no badge for a missing key.
+
 ### Rendering an inbox
 
 An `inbox` contains `inbox-item` components. Each item's `InboxItemProps` supplies its `title` and an `assignee`, or `null` for unassigned work. The item's schema contains its actions.

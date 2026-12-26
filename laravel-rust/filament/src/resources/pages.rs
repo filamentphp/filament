@@ -1,7 +1,9 @@
 //! Pages registered under a resource slug.
 
+mod list_tab;
+
 use std::any::Any;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, Weak};
 
 use laravel::auth::{Access, Authenticatable};
@@ -16,12 +18,28 @@ pub use crate::Page;
 use crate::page::{AuthorizePage, ResourcePage};
 use crate::panel::Settings;
 use crate::panel::tenancy::{Verified, segment};
+use crate::tables::{ResolveAccess, Table};
 use crate::{Context, Schema};
+pub use list_tab::ListTab;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Kind {
-    List,
+    List(ListTabs),
     Custom,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ListTabs {
+    pub(crate) items: Arc<[(String, ListTab)]>,
+    default: Option<String>,
+}
+
+impl ListTabs {
+    pub(crate) fn default_key(&self) -> Option<&str> {
+        self.default
+            .as_deref()
+            .or_else(|| self.items.first().map(|(key, _)| key.as_str()))
+    }
 }
 
 /// A resource page displaying the default resource table.
@@ -33,7 +51,7 @@ impl ListRecords {
     #[must_use]
     pub fn route(path: impl Into<String>) -> Page {
         let mut page = Page::new(path);
-        page.route_kind = Some(Kind::List);
+        page.route_kind = Some(Kind::List(ListTabs::default()));
         page
     }
 }
@@ -46,11 +64,109 @@ impl Page {
         page.route_kind = Some(Kind::Custom);
         page
     }
+
+    /// Replaces the tabs above the resource table on a [`ListRecords`] page.
+    ///
+    /// # Panics
+    /// Panics on another kind of page or for blank or duplicate keys.
+    #[must_use]
+    pub fn tabs(mut self, tabs: impl IntoIterator<Item = (impl Into<String>, ListTab)>) -> Self {
+        let mut keys = BTreeSet::new();
+        self.list_tabs().items = tabs
+            .into_iter()
+            .map(|(key, tab)| {
+                let key = key.into();
+                assert!(
+                    !key.trim().is_empty() && keys.insert(key.clone()),
+                    "invalid or duplicate tab key [{key}]"
+                );
+                (key, tab)
+            })
+            .collect();
+        self
+    }
+
+    /// Selects a tab instead of the first one when the URL omits `tab`.
+    ///
+    /// # Panics
+    /// Panics on another kind of page or at registration if the key isn't a tab.
+    #[must_use]
+    pub fn default_active_tab(mut self, key: impl Into<String>) -> Self {
+        self.list_tabs().default = Some(key.into());
+        self
+    }
+
+    /// Restores the first tab as the default.
+    ///
+    /// # Panics
+    /// Panics on another kind of page.
+    #[must_use]
+    pub fn without_default_active_tab(mut self) -> Self {
+        self.list_tabs().default = None;
+        self
+    }
+
+    fn list_tabs(&mut self) -> &mut ListTabs {
+        let Some(Kind::List(settings)) = &mut self.route_kind else {
+            panic!("tabs require a list page");
+        };
+        settings
+    }
+
+    /// Builds the resource table with this list page's tabs for custom content.
+    ///
+    /// # Panics
+    /// Panics on another kind of page, for an unknown default tab or for an unavailable list.
+    #[must_use]
+    pub fn get_table<M: Model + Serialize, A: Authenticatable>(
+        &self,
+        resource: &Resource<M, A>,
+    ) -> Table<A> {
+        self.list_table(resource, request_user_access::<A>)
+    }
+
+    /// Like [`get_table()`](Self::get_table), for pages registered with `pages_from_extension()`.
+    ///
+    /// # Panics
+    /// Panics under the same conditions as [`get_table()`](Self::get_table).
+    #[must_use]
+    pub fn get_table_from_extension<M: Model + Serialize, A: Send + Sync + 'static>(
+        &self,
+        resource: &Resource<M, A>,
+    ) -> Table<A> {
+        self.list_table(resource, request_extension_access::<A>)
+    }
+
+    fn list_table<M: Model + Serialize, A: Send + Sync + 'static>(
+        &self,
+        resource: &Resource<M, A>,
+        access: ResolveAccess<A>,
+    ) -> Table<A> {
+        let Some(Kind::List(tabs)) = &self.route_kind else {
+            panic!("a list table requires a list page");
+        };
+        let Some(default) = tabs.default_key() else {
+            return resource.table_for(None, access);
+        };
+        let (_, tab) = tabs
+            .items
+            .iter()
+            .find(|(key, _)| key == default)
+            .expect("the default tab must be one of the list page tabs");
+        for (_, tab) in tabs.items.iter() {
+            resource
+                .list_layers(tab.list.as_deref())
+                .expect("invalid list for tab");
+        }
+        resource
+            .table_for(tab.list.as_deref(), access)
+            .list_tabs::<M>(resource.slug.clone(), tabs.clone(), access)
+    }
 }
 
 // The panel owns its resources. Keep only a weak reference back to each live panel.
 pub(crate) type Panels = Arc<Mutex<BTreeMap<String, (Weak<Settings>, String)>>>;
-type ListTable<M, A> = fn(&Resource<M, A>) -> Schema;
+type ListTable<M, A> = fn(&Resource<M, A>, &Page) -> Schema;
 
 pub(super) struct Pages<M: Model, A> {
     pub(super) panels: Panels,
@@ -104,7 +220,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
                         .await
                 })
             },
-            |resource| Schema::new([resource.get_table()]),
+            |resource, page| Schema::new([page.get_table(resource)]),
         )
     }
 
@@ -136,7 +252,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
                         .await
                 })
             },
-            |resource| Schema::new([resource.get_table_from_extension()]),
+            |resource, page| Schema::new([page.get_table_from_extension(resource)]),
         )
     }
 
@@ -286,9 +402,10 @@ impl<M: Model, A: 'static> Resource<M, A> {
             .iter()
             .map(|(name, page)| {
                 let mut page = page.clone();
-                let title = if matches!(page.route_kind, Some(Kind::List)) {
+                let title = if matches!(page.route_kind, Some(Kind::List(_))) {
                     if !page.has_content {
-                        page = page.content(self.pages.table.expect("list table")(self));
+                        let schema = self.pages.table.expect("list table")(self, &page);
+                        page = page.content(schema);
                     }
                     label.clone()
                 } else {

@@ -14,6 +14,7 @@ use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Set;
 use Filament\Persistence\EditSnapshot;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Record;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
@@ -798,7 +799,7 @@ class Context
         $objects = [$this, $this->request, $this->state];
 
         foreach ($parameters as $object) {
-            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof EmptyState) || ($object instanceof Schema)) {
+            if (($object instanceof Record) || ($object instanceof Column) || ($object instanceof EmptyState) || ($object instanceof ListTab) || ($object instanceof Schema)) {
                 $objects[] = $object;
             }
         }

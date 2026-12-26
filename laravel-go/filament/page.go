@@ -13,6 +13,7 @@ import (
 // such as /admin/settings.
 type Page struct {
 	pageNavigation
+	listTabs
 	slug          string
 	resource      ResourceReader
 	resourcePage  bool

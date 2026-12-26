@@ -5685,6 +5685,48 @@
                         "extraAttributes": {
                             "$ref": "#/definitions/ExtraAttributes"
                         },
+                        "activeTab": {
+                            "type": "string"
+                        },
+                        "tabs": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "key": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "icon": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "iconPosition": {
+                                        "type": "string",
+                                        "enum": [
+                                            "before",
+                                            "after"
+                                        ]
+                                    },
+                                    "extraAttributes": {
+                                        "$ref": "#/definitions/ExtraAttributes"
+                                    },
+                                    "hasBadge": {
+                                        "type": "boolean",
+                                        "description": "`getTabBadges` returns the requested counts as display text keyed by tab."
+                                    }
+                                },
+                                "required": [
+                                    "key",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -5860,6 +5902,48 @@
                         "extraAttributes": {
                             "$ref": "#/definitions/ExtraAttributes"
                         },
+                        "activeTab": {
+                            "type": "string"
+                        },
+                        "tabs": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "key": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "icon": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "iconPosition": {
+                                        "type": "string",
+                                        "enum": [
+                                            "before",
+                                            "after"
+                                        ]
+                                    },
+                                    "extraAttributes": {
+                                        "$ref": "#/definitions/ExtraAttributes"
+                                    },
+                                    "hasBadge": {
+                                        "type": "boolean",
+                                        "description": "`getTabBadges` returns the requested counts as display text keyed by tab."
+                                    }
+                                },
+                                "required": [
+                                    "key",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -6034,6 +6118,48 @@
                     "properties": {
                         "extraAttributes": {
                             "$ref": "#/definitions/ExtraAttributes"
+                        },
+                        "activeTab": {
+                            "type": "string"
+                        },
+                        "tabs": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "key": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "icon": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "iconPosition": {
+                                        "type": "string",
+                                        "enum": [
+                                            "before",
+                                            "after"
+                                        ]
+                                    },
+                                    "extraAttributes": {
+                                        "$ref": "#/definitions/ExtraAttributes"
+                                    },
+                                    "hasBadge": {
+                                        "type": "boolean",
+                                        "description": "`getTabBadges` returns the requested counts as display text keyed by tab."
+                                    }
+                                },
+                                "required": [
+                                    "key",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
                         },
                         "columns": {
                             "type": "array",

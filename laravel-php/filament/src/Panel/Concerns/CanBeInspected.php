@@ -152,7 +152,9 @@ trait CanBeInspected
             }
 
             if (($component instanceof Table) && (($slug = $component->getResourceSlug()) !== null)) {
-                $placements['reads'][$slug][$component->getListName() ?? ''][$page] = $page;
+                foreach ($component->getListNames() as $list) {
+                    $placements['reads'][$slug][$list ?? ''][$page] = $page;
+                }
             }
 
             foreach ($component->getSurfaces() as $surface) {

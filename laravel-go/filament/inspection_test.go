@@ -89,6 +89,10 @@ func staffPanel(rateLimit int, renameAPI bool) *filament.Panel {
 		}).
 		Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).
 		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList().Only("name")}).
+		Pages(map[string]*filament.Page{"index": filament.NewListRecords("/").Tabs(
+			filament.NewListTab("all"),
+			filament.NewListTab("active").List("active").Badge(),
+		)}).
 		ReadIdentifierUsing(func(_ context.Context, record *project) (string, error) { return record.Name, nil }).
 		AuthorizeDeleteUsing(func(context.Context, *project) error { return nil }).
 		API(func(api *filament.API) { api.Lists("active") }).

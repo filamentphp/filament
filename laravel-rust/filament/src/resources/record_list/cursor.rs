@@ -44,10 +44,11 @@ impl<M: Model, A: Sync> Paginate<'_, M, A> {
                         };
                         json!([channel, resource.slug, self.list])
                     }
-                    ListSource::Query(table, _) => json!([
+                    ListSource::Query { table, tab, .. } => json!([
                         "table",
                         context.request().uri().path(),
-                        table.component.resource_read.as_deref(),
+                        table.component.resource_reads.as_ref(),
+                        tab,
                         context.surface_path.as_ref(),
                         context.component_key.as_deref()
                     ]),

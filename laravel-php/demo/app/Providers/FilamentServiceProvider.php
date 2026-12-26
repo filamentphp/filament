@@ -50,6 +50,7 @@ use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -176,6 +177,11 @@ class FilamentServiceProvider extends ServiceProvider
                         'index' => ListRecords::route('/list')
                             ->title('Project list')
                             ->navigationLabel('Project list')
+                            ->tabs([
+                                'all' => ListTab::make('All projects')->icon(Heroicon::OutlinedFolder)->badge(),
+                                'briefed' => ListTab::make('With brief')->list('briefed')->icon(Heroicon::OutlinedDocumentText)->badge(),
+                                'unbriefed' => ListTab::make('Without brief')->modifyQueryUsing(static fn (Builder $query) => $query->whereDoesntHave('brief'))->badge(),
+                            ])
                             ->headerActions([
                                 $projects->getAction('create')->successRedirectUrl(static fn (): string => $projects->getUrl()),
                                 Action::make('openEditor')->label('Open project editor')

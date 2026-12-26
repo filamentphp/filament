@@ -18,6 +18,8 @@ use Filament\Realtime;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\ListTab;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -80,6 +82,10 @@ function registerStaff(int $rateLimit = 5, bool $renameApi = true): Panel
         ])
         ->table(Table::make()->columns([TextColumn::make('name')]))
         ->lists(['active' => RecordList::make()->only(['name'])])
+        ->pages(['index' => ListRecords::route('/')->tabs([
+            'all' => ListTab::make(),
+            'active' => ListTab::make()->list('active')->badge(),
+        ])])
         ->readIdentifierUsing(static fn (Project $record): string => (string) $record->getAttribute('name'))
         ->authorizeDeleteUsing(static fn (): bool => true)
         ->api(static fn (Api $api) => $api->lists(['active']))

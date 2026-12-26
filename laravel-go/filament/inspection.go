@@ -320,6 +320,9 @@ func (s *inspectionPlacements) walk(resolved *tree, page string) {
 					s.reads[list.slug] = map[string][]string{}
 				}
 				s.reads[list.slug][list.name] = appendPage(s.reads[list.slug][list.name], page)
+				for _, tab := range component.tabs {
+					s.reads[list.slug][tab.list] = appendPage(s.reads[list.slug][tab.list], page)
+				}
 			}
 		}
 

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use filament::actions::{Action, Approval, ApprovalContext, DeleteAction, ResultContext};
 use filament::forms::{Select, TextInput};
 use filament::history::Tracking;
+use filament::resources::pages::{ListRecords, ListTab};
 use filament::resources::{Api, Attribute, AttributeGroup, DataSource, RecordList, Resource};
 use filament::schemas::Section;
 use filament::tables::TextColumn;
@@ -148,6 +149,13 @@ fn staff(rate_limit: u32, rename_api: bool) -> Panel {
             ])
             .table(|table| table.columns([TextColumn::new("name")]))
             .lists([("active", RecordList::new().only(["name"]))])
+            .pages([(
+                "index",
+                ListRecords::route("/").tabs([
+                    ("all", ListTab::new()),
+                    ("active", ListTab::new().list("active").badge()),
+                ]),
+            )])
             .read_identifier_using(|project: &Project| project.name.clone())
             .authorize_delete_using(|_: &User, _: &Project| true)
             .api(|api: Api<User>| api.lists(["active"]))

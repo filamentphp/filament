@@ -48,6 +48,7 @@ import {
 } from './schema'
 import { fieldNames, shownValues } from './schema-values'
 import { flattenOptions, plainLabel, Select } from './select'
+import { ListTabs } from './tabs'
 
 export function TextColumn({ state }: TextColumnProps) {
     return (
@@ -58,11 +59,10 @@ export function TextColumn({ state }: TextColumnProps) {
 }
 
 type Filters = Record<string, FormValue>
-type Selection = Pick<
-    TableProps,
-    'cursor' | 'perPage' | 'sort' | 'direction'
-> & {
+type Selection = Pick<TableProps, 'cursor' | 'sort' | 'direction'> & {
     page?: number
+    perPage?: number
+    tab?: string
     /** Omitted filters ask the server for the table's defaults. */
     filters?: Filters
 }
@@ -546,6 +546,24 @@ export function Table({
         setStale(undefined)
         setStatus('')
 
+        // Inertia can restore the original records under a URL changed by a tab switch.
+        if (!selection && initial.tabs) {
+            const tab = new URLSearchParams(window.location.search).get('tab')
+            if (
+                tab &&
+                tab !== initial.activeTab &&
+                initial.tabs.some((item) => item.key === tab)
+            ) {
+                void requestRecords({
+                    tab,
+                    page: 1,
+                    sort: null,
+                    direction: 'asc',
+                })
+                return
+            }
+        }
+
         if (
             selection &&
             (Object.keys(selection.filters ?? emptyFilters).length ||
@@ -553,6 +571,7 @@ export function Table({
                 selection.page !==
                     ('page' in initial ? initial.page : undefined) ||
                 selection.cursor !== initial.cursor ||
+                selection.tab !== initial.activeTab ||
                 selection.perPage !== initial.perPage ||
                 selection.sort !== initial.sort ||
                 selection.direction !== initial.direction)
@@ -565,7 +584,15 @@ export function Table({
 
     const { cursor, perPage, sort, direction, columns, records } = table
     const page = 'page' in table ? table.page : undefined
-    const selection = { filters, sort, direction, page, cursor, perPage }
+    const selection = {
+        filters,
+        sort,
+        direction,
+        page,
+        cursor,
+        perPage,
+        tab: table.activeTab,
+    }
 
     function showInitial() {
         wanted.current = null
@@ -600,20 +627,57 @@ export function Table({
             )
         setFilterErrors(undefined)
 
+        const switching =
+            key === undefined && next.tab !== table.activeTab && !reloading
+
+        async function readPage() {
+            if (key !== undefined)
+                return read('openRecord', { ...next, key }, signal)
+            const readSignal = refreshing.current
+                ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+                : signal
+
+            // A named list can restrict the selections offered by the previous tab.
+            while (true) {
+                try {
+                    return await read('getRecords', next, readSignal)
+                } catch (error) {
+                    if (
+                        !switching ||
+                        !(error instanceof MethodError) ||
+                        error.status !== 422
+                    )
+                        throw error
+                    const previous = next
+                    for (const field of Object.keys(error.errors ?? {})) {
+                        if (field === 'arguments.sort' && next.sort !== null) {
+                            next = { ...next, sort: null, direction: 'asc' }
+                        } else if (
+                            field === 'arguments.perPage' &&
+                            next.perPage !== undefined
+                        ) {
+                            next = { ...next, perPage: undefined }
+                        } else if (field.startsWith('arguments.filters.')) {
+                            const path = field.slice(
+                                'arguments.filters.'.length,
+                            )
+                            const name = Object.keys(next.filters ?? {}).find(
+                                (key) =>
+                                    key === path || path.startsWith(`${key}.`),
+                            )
+                            if (!name) continue
+                            const filters = { ...next.filters }
+                            delete filters[name]
+                            next = { ...next, filters }
+                        }
+                    }
+                    if (previous === next) throw error
+                }
+            }
+        }
+
         try {
-            const response =
-                key === undefined
-                    ? await read(
-                          'getRecords',
-                          next,
-                          refreshing.current
-                              ? AbortSignal.any([
-                                    signal,
-                                    AbortSignal.timeout(15000),
-                                ])
-                              : signal,
-                      )
-                    : await read('openRecord', { ...next, key }, signal)
+            const response = await readPage()
             if (signal.aborted) return
             const { result } = response
             rejected = Boolean(
@@ -623,6 +687,14 @@ export function Table({
 
             if (key === undefined) {
                 const page = result as TableProps
+                if (
+                    page.activeTab !== undefined &&
+                    page.activeTab !== table.activeTab
+                ) {
+                    const url = new URL(window.location.href)
+                    url.searchParams.set('tab', page.activeTab)
+                    window.history.replaceState(window.history.state, '', url)
+                }
                 slot = page.emptyState?.[0]
                 const applied =
                     page.appliedFilters ?? next.filters ?? emptyFilters
@@ -631,12 +703,14 @@ export function Table({
                         ...next,
                         page: 'page' in page ? page.page : undefined,
                         cursor: page.cursor,
+                        perPage: page.perPage,
                         filters: applied,
                     }
                 setStale(undefined)
                 setLoaded(page)
                 setFilters(applied)
-                if (!next.filters) setFilterResets((count) => count + 1)
+                if (!next.filters || switching)
+                    setFilterResets((count) => count + 1)
             } else {
                 if (typeof result !== 'string' || !isSafeUrl(result))
                     throw new Error()
@@ -707,10 +781,8 @@ export function Table({
 
     function load(change: Partial<Selection>) {
         void requestRecords({
-            filters,
-            sort,
-            direction,
-            perPage,
+            ...selection,
+            cursor: undefined,
             page: page === undefined ? undefined : 1,
             ...change,
         })
@@ -800,6 +872,15 @@ export function Table({
         <div
             {...withAttributes(initial.extraAttributes, { className: 'fi-ta' })}
         >
+            {table.tabs && table.activeTab !== undefined && (
+                <ListTabs
+                    componentKey={componentKey}
+                    tabs={table.tabs}
+                    activeTab={table.activeTab}
+                    loading={loading}
+                    select={(tab) => load({ tab })}
+                />
+            )}
             <div className="fi-ta-ctn">
                 {retryRead && <RefreshNotice retry={retryRead} />}
                 {(table.filters.length > 0 || table.filterForms) && (
