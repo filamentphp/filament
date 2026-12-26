@@ -9,7 +9,7 @@ use std::sync::Arc;
 use laravel::auth::Authenticatable;
 use laravel::axum::http::Extensions;
 use laravel::http::Request;
-use laravel_http::auth::RequestUser;
+use laravel_http::auth::{AuthCache, RequestUser};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -177,6 +177,8 @@ impl Inspector {
             reason = "Laravel doesn't re-export the underlying HTTP request type"
         )]
         let mut request = Request::from_http(Default::default());
+        // Each inspection must use its own caller, not the surrounding request's cached user.
+        request.extensions_mut().insert(AuthCache::default());
         (caller.act_as)(&*caller.user, request.extensions_mut());
         Some(Context::new(request, Arc::clone(&self.panel)).with_state(Arc::clone(&self.state)))
     }

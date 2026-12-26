@@ -42,6 +42,39 @@ Page::new("dashboard")
     .active_navigation_icon(Heroicon::Home)
 ```
 
+## Adding a badge to a navigation item
+
+Use `navigation_badge()` to display text or a count beside a page. Pass `"0"` to show zero, or use `without_navigation_badge()` to remove the badge.
+
+The following query uses Filament's `database` feature:
+
+```rust
+use filament::{Color, Context, Page};
+use laravel::OrAbort;
+
+use crate::models::{Project, User};
+
+async fn outstanding_calls(context: Context) -> laravel::Result<String> {
+    let user = context.request().user::<User>().await?.or_abort(401)?;
+    let count = context.new_query::<Project>()?
+        .filter(Project::organization_id.eq(user.organization_id))
+        .filter(Project::needs_call.eq(true))
+        .count()
+        .await?;
+
+    Ok(count.to_string())
+}
+
+Page::new("projects")
+    .navigation_badge(outstanding_calls)
+    .navigation_badge_color(Color::Warning)
+    .navigation_badge_tooltip("Outstanding calls")
+```
+
+Filament calculates the badge when it builds the navigation. Blank text hides the badge.
+
+<DynamicSetting language="rust" methods="navigation_badge() navigation_badge_color() navigation_badge_tooltip()" expressions="none" />
+
 ## Sorting navigation items
 
 To move a page in the navigation, use `navigation_sort()`. Items sort from the lowest number, and pages without a sort count as `-1`:
@@ -70,7 +103,7 @@ Panel::new("admin")
     ])
 ```
 
-Pages without a group come first. Groups follow the order of their first page, unless you [order them](#ordering-navigation-groups).
+Items without a group come first. Groups follow the order of their first item, unless you [order them](#ordering-navigation-groups). Empty groups don't appear.
 
 ### Customizing navigation groups
 
@@ -104,7 +137,7 @@ Panel::new("admin")
     .navigation_groups(["Shop", "Blog", "Settings"])
 ```
 
-Groups you don't register come after the registered ones, in the order of their first page.
+Groups you don't register come after the registered ones, in the order of their first item.
 
 #### Collapsing navigation groups
 
@@ -209,9 +242,87 @@ Panel::new("app")
 
 <DynamicSetting language="rust" methods="top_navigation()" expressions="none" />
 
+## Registering custom navigation items
+
+Use `navigation_items()` to add relative or HTTP(S) links alongside your pages. Custom links open in the browser and come before pages with the same sort:
+
+```rust
+use filament::navigation::NavigationItem;
+use filament::{Color, Context, Heroicon, Panel};
+
+use crate::models::User;
+
+Panel::new("admin")
+    .navigation_items([
+        NavigationItem::new("Help")
+            .url("https://example.org/help")
+            .open_url_in_new_tab(true)
+            .icon(Heroicon::OutlinedQuestionMarkCircle)
+            .group("Support")
+            .sort(2)
+            .badge("New")
+            .badge_color(Color::Success)
+            .badge_tooltip("Updated help center")
+            .visible(|context: Context| async move {
+                Ok(context.request().user::<User>().await?.is_some_and(|user| user.editor))
+            })
+            .extra_attributes([("data-track", "help")]),
+    ])
+```
+
+Use `hidden()` to hide a link even when `visible()` returns `true`. Use `open_url_in_new_tab(false)` to open the link in the current tab again.
+
+Calling `badge()` again resets the color. Use `without_badge()` to remove the badge. The `badge_color()` and `badge_tooltip()` callbacks may take the badge text as a `String` after the `Context`.
+
+<DynamicSetting language="rust" methods="label() url() open_url_in_new_tab() icon() active_icon() group() sort() badge() badge_color() badge_tooltip() visible() hidden() extra_attributes()" expressions="none" />
+
+### Highlighting a custom navigation item
+
+Use `active_when()` to mark a custom link as current. If the link points to a restricted page, set `visible()` separately to hide it from users who can't open that page:
+
+```rust
+use filament::Context;
+use filament::navigation::NavigationItem;
+
+NavigationItem::new("Reports")
+    .url("/admin/reports")
+    .active_when(|context: Context| async move {
+        let path = context.request().path();
+        Ok(path == "/admin/reports" || path.starts_with("/admin/reports/"))
+    })
+```
+
+## Nesting navigation items
+
+Use `navigation_parent_item()` to place a page under another item in the same group. You may use the parent's label, page slug or custom `key()`:
+
+```rust
+use filament::navigation::NavigationItem;
+use filament::{Page, Panel};
+
+Panel::new("admin")
+    .navigation_items([
+        NavigationItem::new("Sales")
+            .key("sales"),
+        NavigationItem::new("Export")
+            .parent_item("sales")
+            .url("/export"),
+    ])
+    .pages([
+        Page::new("orders")
+            .navigation_parent_item("sales"),
+    ])
+```
+
+You can also pass an array of `NavigationItem` objects to `child_items()` on a parent. Filament sorts both sets of children together and supports one level of nesting.
+
+Opening a child highlights its parent. A parent without a URL opens its children. If the parent is missing or hidden, Filament omits its children from the navigation.
+
+<DynamicSetting language="rust" methods="navigation_parent_item() parent_item() key()" expressions="none" />
+
 ## Disabling page navigation items
 
-To leave a page out of the navigation, use `register_navigation(false)`. It's still served at its URL, so protect it with [middleware](overview#protecting-a-panel) if needed:
+Use `register_navigation(false)` to leave a page out of the navigation. **Hiding a link doesn't restrict access to the page.**
 
 ```rust
 use filament::Page;
@@ -219,3 +330,29 @@ use filament::Page;
 Page::new("audit-log")
     .register_navigation(false)
 ```
+
+<DynamicSetting language="rust" methods="register_navigation()" expressions="none" />
+
+## Authorizing access to a page
+
+Use `authorize_access()` to restrict a page to users who have permission to open it. Filament checks access before showing the generated navigation item and on every page request, component call and form submission:
+
+```rust
+use filament::{Context, Page};
+use laravel::auth::Access;
+
+use crate::models::User;
+
+Page::new("reports")
+    .authorize_access(|context: Context| async move {
+        let user = context.request().user::<User>().await?;
+
+        Ok(Access::from(user.is_some_and(|user| user.can_view_orders)))
+    })
+```
+
+Pass `Access::deny_as_not_found()` to return a 404, or use `without_authorize_access()` to remove the page restriction. [Panel access](overview#protecting-a-panel) and resource access still apply.
+
+Use `page.access_authorization_response(&context).await?` for the full decision or `page.can_access(&context).await?` for a boolean.
+
+<DynamicSetting language="rust" methods="authorize_access()" expressions="none" />

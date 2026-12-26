@@ -634,6 +634,54 @@ fn tenant_pages() -> Panel<User, Organization> {
 }
 
 #[laravel::test]
+async fn navigation_badges_and_page_access_use_the_current_tenant() -> laravel::Result<()> {
+    let app = app([tenant_pages()
+        .authorize_tenant_update_using(|_: &User, _: &Organization| true)
+        .scope_model_to_tenant::<Project>()
+        .pages([Page::new("projects")
+            .authorize_access(|context: Context| async move {
+                let user = context.request().user::<User>().await?.or_abort(401)?;
+                Ok(Access::from(
+                    user.id == 7 || context.tenant::<Organization>()?.id == 1,
+                ))
+            })
+            .navigation_badge(|context: Context| async move {
+                Ok(context.new_query::<Project>()?.count().await?.to_string())
+            })])]);
+    let cases = app.scope(seed_projects).await?;
+    for visit in cases["visits"].as_array().unwrap() {
+        let path = visit["path"].as_str().unwrap();
+        let response = app.get(path).acting_as(&member()).await;
+        if let Some(projects) = visit["projects"].as_array() {
+            response
+                .assert_ok()
+                .assert_inertia()
+                .equals("panel.navigation.0.items.0.url", path)
+                .equals(
+                    "panel.navigation.0.items.0.badge",
+                    projects.len().to_string(),
+                );
+        } else {
+            response.assert_not_found();
+        }
+    }
+    let user = User { id: 8, ..member() };
+    app.get("/app/north")
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/app/north/projects");
+    app.get("/app/south")
+        .acting_as(&user)
+        .await
+        .assert_redirect_to("/app/south/profile");
+    app.get("/app/south/projects")
+        .acting_as(&user)
+        .await
+        .assert_forbidden();
+    Ok(())
+}
+
+#[laravel::test]
 async fn registration_requires_membership_before_commit_and_redirects_to_the_created_tenant() {
     let app = app([tenant_pages()
         .pages([])

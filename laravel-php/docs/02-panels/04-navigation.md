@@ -44,6 +44,29 @@ Page::make('dashboard')
     ->activeNavigationIcon(Heroicon::Home);
 ```
 
+## Adding a badge to a navigation item
+
+Use `navigationBadge()` to display text or a count beside a page. Pass `0` to show zero or `null` to remove the badge:
+
+```php
+use App\Models\Order;
+use App\Models\User;
+use Filament\Context;
+use Filament\Page;
+
+Page::make('orders')
+    ->navigationBadge(static fn (Context $context, User $user): int => $context->newQuery(Order::class)
+        ->where('assigned_to', $user->getAuthIdentifier())
+        ->where('status', 'pending')
+        ->count())
+    ->navigationBadgeColor('warning')
+    ->navigationBadgeTooltip('Outstanding orders');
+```
+
+Filament calculates the badge when it builds the navigation. On a page class, you may override `getNavigationBadge()`, `getNavigationBadgeColor()` and `getNavigationBadgeTooltip()` instead.
+
+<DynamicSetting language="php" methods="navigationBadge() navigationBadgeColor() navigationBadgeTooltip()" expressions="none" />
+
 ## Sorting navigation items
 
 To move a page in the navigation, use `navigationSort()`. Items sort from the lowest number, and pages without a sort count as `-1`:
@@ -74,7 +97,7 @@ Panel::make('admin')
     ->register();
 ```
 
-Pages without a group come first. Groups follow the order of their first page, unless you [order them](#ordering-navigation-groups).
+Items without a group come first. Groups follow the order of their first item, unless you [order them](#ordering-navigation-groups). Filament omits empty groups.
 
 ### Customizing navigation groups
 
@@ -138,7 +161,7 @@ Panel::make('admin')
     ->register();
 ```
 
-Groups you don't register come after the registered ones, in the order of their first page.
+Groups you don't register come after the registered ones, in the order of their first item.
 
 #### Collapsing navigation groups
 
@@ -315,9 +338,83 @@ Panel::make('app')
 
 <DynamicSetting language="php" methods="topNavigation()" expressions="none" />
 
+## Registering custom navigation items
+
+Use `navigationItems()` to add relative or HTTP(S) links alongside your pages. Custom links open in the browser and come before pages with the same sort:
+
+```php
+use App\Models\User;
+use Filament\Heroicon;
+use Filament\Navigation\NavigationItem;
+use Filament\Panel;
+
+Panel::make('admin')
+    ->navigationItems([
+        NavigationItem::make('Help')
+            ->url('https://example.org/help', shouldOpenInNewTab: true)
+            ->icon(Heroicon::OutlinedQuestionMarkCircle)
+            ->group('Support')
+            ->sort(2)
+            ->badge('New', 'success')
+            ->badgeTooltip('Updated help center')
+            ->visible(static fn (User $user): bool => $user->can('view-help'))
+            ->extraAttributes(['data-track' => 'help']),
+    ])
+    ->register();
+```
+
+Use `hidden()` to hide a link even when `visible()` returns `true`. Use `openUrlInNewTab(false)` to open the link in the current tab again.
+
+Calling `badge()` again replaces the badge and resets its color. Pass `null` to remove the badge. The color and `badgeTooltip()` callbacks can request the resolved text as `string $badge`.
+
+<DynamicSetting language="php" methods="label() url() openUrlInNewTab() icon() activeIcon() group() sort() badge() badgeTooltip() visible() hidden() extraAttributes()" expressions="none" />
+
+### Highlighting a custom navigation item
+
+Use `activeWhen()` to mark a custom link as current. If the link points to a restricted page, set `visible()` separately to hide it from users who can't open that page:
+
+```php
+use Filament\Navigation\NavigationItem;
+use Illuminate\Http\Request;
+
+NavigationItem::make('Reports')
+    ->url('/admin/reports')
+    ->activeWhen(static fn (Request $request): bool => $request->is('admin/reports', 'admin/reports/*'));
+```
+
+## Nesting navigation items
+
+Use `navigationParentItem()` to place a page under another item in the same group. You may use the parent's label, page slug, page class or custom `key()`:
+
+```php
+use Filament\Navigation\NavigationItem;
+use Filament\Page;
+use Filament\Panel;
+
+Panel::make('admin')
+    ->navigationItems([
+        NavigationItem::make('Sales')
+            ->key('sales'),
+        NavigationItem::make('Export')
+            ->parentItem('sales')
+            ->url('/export'),
+    ])
+    ->pages([
+        Page::make('orders')
+            ->navigationParentItem('sales'),
+    ])
+    ->register();
+```
+
+You can also pass an array of `NavigationItem` objects to `childItems()` on a parent. Filament sorts both sets of children together and supports one level of nesting.
+
+Opening a child highlights its parent. A parent without a URL opens its children. If the parent is missing or hidden, Filament omits its children from the navigation.
+
+<DynamicSetting language="php" methods="navigationParentItem() parentItem() key()" expressions="none" />
+
 ## Disabling page navigation items
 
-To leave a page out of the navigation, use `registerNavigation(false)`. It's still served at its URL, so protect it with [middleware](overview#protecting-a-panel) if needed:
+Use `registerNavigation(false)` to leave a page out of the navigation. **Hiding a link doesn't restrict access to the page.**
 
 ```php
 use Filament\Page;
@@ -325,3 +422,27 @@ use Filament\Page;
 Page::make('audit-log')
     ->registerNavigation(false);
 ```
+
+On a page class, you may override `shouldRegisterNavigation()` instead.
+
+<DynamicSetting language="php" methods="registerNavigation()" expressions="none" />
+
+## Authorizing access to a page
+
+Use `authorizeAccess()` to restrict a page to users who have permission to open it. Filament checks access before showing the generated navigation item and on every page request, component call and form submission:
+
+```php
+use App\Models\User;
+use Filament\Page;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Support\Facades\Gate;
+
+Page::make('reports')
+    ->authorizeAccess(static fn (User $user): Response => Gate::forUser($user)->inspect('view-reports'));
+```
+
+Pass `Response::denyAsNotFound()` to return a 404, or `null` to remove the page restriction. [Panel access](overview#protecting-a-panel) still applies.
+
+On a page class, you may override `getAccessAuthorizationResponse(): Response`. Use `canAccess()` to check whether the response allows access.
+
+<DynamicSetting language="php" methods="authorizeAccess()" expressions="none" />

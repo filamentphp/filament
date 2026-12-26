@@ -1,4 +1,4 @@
-import { Link, router } from '@inertiajs/react'
+import { router } from '@inertiajs/react'
 import {
     Collapsible,
     CollapsiblePanel,
@@ -12,20 +12,19 @@ import {
     DialogTitle,
     DialogTrigger,
 } from '@ui-sdk/react/dialog'
-import {
-    Menu,
-    MenuContent,
-    MenuGroup,
-    MenuGroupLabel,
-    MenuTrigger,
-} from '@ui-sdk/react/menu'
+import { MenuGroup, MenuGroupLabel } from '@ui-sdk/react/menu'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-import type { NavigationGroup, NavigationItem, Panel } from '../core/contract'
+import type { NavigationGroup, Panel } from '../core/contract'
+import { Dropdown } from './dropdown'
 import { Icon } from './icon'
-import { focusPageContent, NavigationMenuItem } from './navigation-item'
+import {
+    focusPageContent,
+    isNavigationItemActive,
+    NavigationMenuItems,
+    SidebarItem,
+} from './navigation-item'
 import { Avatar } from './panel-menu'
-import { withTooltip } from './tooltip'
 
 export function useSidebarPreference(panel: string, group?: string) {
     const key = `filament:sidebar:${JSON.stringify([panel, group])}`
@@ -56,61 +55,6 @@ export function useSidebarPreference(panel: string, group?: string) {
     return [choice, remember] as const
 }
 
-export function NavigationMenuItems({ items }: { items: NavigationItem[] }) {
-    return items.map((item) => (
-        <NavigationMenuItem key={item.url} item={item} />
-    ))
-}
-
-function SidebarItem({
-    item,
-    collapsed,
-    hideIcon,
-}: {
-    item: NavigationItem
-    collapsed: boolean
-    hideIcon: boolean
-}) {
-    const fallback = collapsed ? (
-        <Avatar name={item.label} className="fi-sidebar-item-icon" />
-    ) : null
-
-    return (
-        <li
-            className={
-                item.active ? 'fi-sidebar-item fi-active' : 'fi-sidebar-item'
-            }
-        >
-            {withTooltip(
-                <Link
-                    href={item.url}
-                    className="fi-sidebar-item-btn"
-                    onSuccess={focusPageContent}
-                    aria-current={item.active ? 'page' : undefined}
-                    aria-label={collapsed ? item.label : undefined}
-                >
-                    {item.icon && !hideIcon ? (
-                        <Icon
-                            name={item.icon}
-                            size="md"
-                            className="fi-sidebar-item-icon"
-                            fallback={fallback}
-                        />
-                    ) : (
-                        fallback
-                    )}
-                    {!collapsed && (
-                        <span className="fi-sidebar-item-label">
-                            {item.label}
-                        </span>
-                    )}
-                </Link>,
-                collapsed ? item.label : undefined,
-            )}
-        </li>
-    )
-}
-
 function SidebarGroup({
     group,
     panelId,
@@ -124,15 +68,19 @@ function SidebarGroup({
         panelId,
         group.key ?? group.label,
     )
-    const active = group.items.some((item) => item.active)
+    const active = group.items.some(isNavigationItemActive)
     const className = active ? 'fi-sidebar-group fi-active' : 'fi-sidebar-group'
 
     if (collapsed && group.icon && group.label) {
         return (
             <li className={className}>
-                <Menu>
-                    {withTooltip(
-                        <MenuTrigger
+                <Dropdown
+                    className="fi-sidebar-group-dropdown"
+                    placement="right-start"
+                    tooltip={group.label}
+                    trigger={
+                        <button
+                            type="button"
                             className="fi-sidebar-group-dropdown-trigger-btn"
                             aria-label={group.label}
                         >
@@ -146,29 +94,23 @@ function SidebarGroup({
                                     />
                                 }
                             />
-                        </MenuTrigger>,
-                        group.label,
-                    )}
-                    <MenuContent
-                        className="fi-dropdown-panel fi-sidebar-group-dropdown"
-                        side="inline-end"
-                        align="start"
-                    >
-                        <MenuGroup>
-                            <MenuGroupLabel className="fi-dropdown-header">
-                                {group.label}
-                            </MenuGroupLabel>
-                            <NavigationMenuItems items={group.items} />
-                        </MenuGroup>
-                    </MenuContent>
-                </Menu>
+                        </button>
+                    }
+                >
+                    <MenuGroup>
+                        <MenuGroupLabel className="fi-dropdown-header">
+                            {group.label}
+                        </MenuGroupLabel>
+                        <NavigationMenuItems items={group.items} />
+                    </MenuGroup>
+                </Dropdown>
             </li>
         )
     }
 
     const items = group.items.map((item) => (
         <SidebarItem
-            key={item.url}
+            key={item.key ?? item.url ?? item.label}
             item={item}
             collapsed={collapsed}
             hideIcon={!!group.icon}
@@ -248,7 +190,7 @@ export function SidebarNavigation({
         const frame = requestAnimationFrame(() => {
             sidebar
                 .querySelector(
-                    '[aria-current="page"], .fi-sidebar-group.fi-active > .fi-sidebar-group-dropdown-trigger-btn',
+                    '[aria-current="page"], .fi-sidebar-group.fi-active > .fi-sidebar-group-dropdown-trigger-btn, .fi-sidebar-item:is(.fi-active, .fi-sidebar-item-has-active-child-items) > [aria-haspopup]',
                 )
                 ?.scrollIntoView({ block: 'nearest' })
         })

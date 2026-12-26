@@ -71,7 +71,7 @@
 }
 
 .fi-topbar-item-btn {
-    @apply rounded-fi px-fi-control-inline py-fi-item flex items-center justify-center no-underline;
+    @apply rounded-fi px-fi-control-inline py-fi-item flex h-full items-center justify-center no-underline;
 
     min-height: var(--fi-control-min-height);
     gap: calc(var(--fi-control-gap) * 3 / 4);

@@ -90,6 +90,12 @@ export type {
 } from '../core/contract'
 export { UploadError } from '../core/upload'
 export {
+    isNavigationItemActive,
+    NavigationMenuItem,
+    SidebarItem,
+    TopbarItem,
+} from './navigation-item'
+export {
     registerTenantMenu,
     TenantMenu,
     type TenantMenuComponentProps,

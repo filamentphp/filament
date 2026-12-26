@@ -56,7 +56,7 @@ use crate::collaboration::audience::{PageSlug, Participant};
 #[cfg(feature = "database")]
 use crate::database_notifications::{self, Mailbox};
 use crate::error_notifications::ErrorNotifications;
-use crate::navigation::{NavigationGroup, navigation_condition};
+use crate::navigation::{GroupProps, Navigation, NavigationGroup, NavigationItem, setting};
 use crate::page::{Page, PageProps, ResourcePage, filled};
 use crate::props::Prop;
 #[cfg(feature = "database")]
@@ -161,6 +161,7 @@ impl Panel {
                 sidebar_fully_collapsible_on_desktop: false.into(),
                 collapsible_navigation_groups: true.into(),
                 navigation_groups: Vec::new(),
+                navigation_items: Vec::new(),
                 profile_action: OnceLock::new(),
                 actions: OnceLock::new(),
                 shared_actions: Actions::default(),
@@ -347,8 +348,8 @@ impl<User, Tenant> Panel<User, Tenant> {
     }
 
     /// Replaces the panel's pages. They appear in the navigation in this order unless they set
-    /// [`Page::navigation_sort`], and the panel's own path redirects to the first navigation
-    /// item. Pages from [plugins](Plugin) stay. Inside [`Plugin::register`], this replaces the
+    /// [`Page::navigation_sort`], and the panel's own path redirects to the first listed page
+    /// the user can access. Pages from [plugins](Plugin) stay. Inside [`Plugin::register`], this replaces the
     /// plugin's pages instead.
     #[must_use]
     pub fn pages(mut self, pages: impl IntoIterator<Item = Page>) -> Self {
@@ -481,7 +482,7 @@ impl<User, Tenant> Panel<User, Tenant> {
     /// Panics for a form expression. Use a fixed flag or a context callback.
     #[must_use]
     pub fn top_navigation(mut self, condition: impl Into<Prop<bool>>) -> Self {
-        self.settings.top_navigation = navigation_condition(condition);
+        self.settings.top_navigation = setting(condition);
         self
     }
 
@@ -491,7 +492,7 @@ impl<User, Tenant> Panel<User, Tenant> {
     /// Panics for a form expression. Use a fixed flag or a context callback.
     #[must_use]
     pub fn sidebar_collapsible_on_desktop(mut self, condition: impl Into<Prop<bool>>) -> Self {
-        self.settings.sidebar_collapsible_on_desktop = navigation_condition(condition);
+        self.settings.sidebar_collapsible_on_desktop = setting(condition);
         self
     }
 
@@ -504,7 +505,7 @@ impl<User, Tenant> Panel<User, Tenant> {
         mut self,
         condition: impl Into<Prop<bool>>,
     ) -> Self {
-        self.settings.sidebar_fully_collapsible_on_desktop = navigation_condition(condition);
+        self.settings.sidebar_fully_collapsible_on_desktop = setting(condition);
         self
     }
 
@@ -514,7 +515,7 @@ impl<User, Tenant> Panel<User, Tenant> {
     /// Panics for a form expression. Use a fixed flag or a context callback.
     #[must_use]
     pub fn collapsible_navigation_groups(mut self, condition: impl Into<Prop<bool>>) -> Self {
-        self.settings.collapsible_navigation_groups = navigation_condition(condition);
+        self.settings.collapsible_navigation_groups = setting(condition);
         self
     }
 
@@ -530,6 +531,13 @@ impl<User, Tenant> Panel<User, Tenant> {
         self.settings
             .navigation_groups
             .extend(groups.into_iter().map(Into::into));
+        self
+    }
+
+    /// Appends custom links and parents. At equal sort positions they precede page links.
+    #[must_use]
+    pub fn navigation_items(mut self, items: impl IntoIterator<Item = NavigationItem>) -> Self {
+        self.settings.navigation_items.extend(items);
         self
     }
 }
@@ -567,7 +575,8 @@ pub(crate) struct Settings {
     sidebar_fully_collapsible_on_desktop: Prop<bool>,
     collapsible_navigation_groups: Prop<bool>,
     navigation_groups: Vec<NavigationGroup>,
-    profile_action: OnceLock<Schema>,
+    navigation_items: Vec<NavigationItem>,
+    profile_action: OnceLock<(Arc<Page>, Schema)>,
     actions: OnceLock<Schema>,
     pub(crate) shared_actions: Actions,
     plugins: Vec<RegisteredPlugin>,
@@ -617,21 +626,18 @@ impl Settings {
     }
 
     fn home(self: &Arc<Self>, route: &mut Router, path: &str) {
-        if !self.pages.is_empty() || self.has_tenancy() {
+        if !self.pages.is_empty() || !self.navigation_items.is_empty() || self.has_tenancy() {
             let panel = Arc::clone(self);
             route.get(path, move |request: Request| async move {
                 let context = Context::new(request, Arc::clone(&panel));
-                let navigation = panel.navigation(&context).await?;
-                let mut first = navigation
-                    .first()
-                    .and_then(|group| group.pages.first().copied());
+                let mut first = panel.navigation(&context).await?.first_page();
                 if first.is_none() {
                     for page in &panel.pages {
                         if page
                             .resource
                             .as_ref()
                             .is_none_or(|resource| resource.name == "index")
-                            && page.access(&context).await?.allowed()
+                            && page.can_access(&context).await?
                         {
                             first = Some(page);
                             break;
@@ -639,11 +645,10 @@ impl Settings {
                     }
                 }
                 #[cfg(feature = "database")]
-                if first.is_none()
-                    && let Some(tenancy) = &panel.tenancy
-                {
-                    first = tenancy.pages.home(&context).await?;
-                }
+                let first = match (first, &panel.tenancy) {
+                    (None, Some(tenancy)) => tenancy.pages.home(&context).await?,
+                    _ => first,
+                };
                 let slug = first.or_abort(403)?.slug();
                 let request = context.request();
                 let origin = request
@@ -683,102 +688,14 @@ impl Settings {
         format!("{}/{slug}", self.path.trim_end_matches('/'))
     }
 
-    /// The pages in the panel's navigation, by group: ungrouped pages first, then the groups
-    /// that [`Panel::navigation_groups`] registers, in its order, then the others in the order
-    /// of their first page. Pages without a sort count as `-1`, and a stable sort keeps pages
-    /// that sort the same in their registration order.
-    async fn navigation(&self, context: &Context) -> laravel::Result<Vec<Navigation<'_>>> {
-        let mut pages = Vec::new();
-        for page in &self.pages {
-            if page.registers_navigation() && page.access(context).await?.allowed() {
-                pages.push(page);
-            }
-        }
-        pages.sort_by_key(|page| page.navigation_sort_value());
-
-        let mut groups: Vec<Navigation<'_>> = Vec::new();
-        for page in pages {
-            let label = page.navigation_group_label();
-            if let Some(group) = groups.iter_mut().find(|group| group.label == label) {
-                group.pages.push(page);
-                continue;
-            }
-
-            // A group matches the first registered group with its label.
-            let registered = label.and_then(|label| {
-                self.navigation_groups
-                    .iter()
-                    .position(|group| group.label() == label)
-            });
-            groups.push(Navigation {
-                label,
-                registered: registered.map(|index| &self.navigation_groups[index]),
-                position: match (label, registered) {
-                    (None, _) => -1,
-                    (Some(_), Some(index)) => index_position(index),
-                    (Some(_), None) => index_position(self.navigation_groups.len()),
-                },
-                pages: vec![page],
-            });
-        }
-        // Stable, so groups in the same position keep the order of their first page.
-        groups.sort_by_key(|group| group.position);
-        Ok(groups)
-    }
-
-    async fn navigation_props(
-        &self,
-        current: &Page,
-        path: &str,
-        context: &Context,
-    ) -> laravel::Result<Vec<NavigationGroupProps>> {
-        let mut navigation = Vec::new();
-        for group in self.navigation(context).await? {
-            let (collapsible, collapsed) = if current.is_simple || group.label.is_none() {
-                (None, false)
-            } else {
-                let collapsible = group
-                    .registered
-                    .and_then(|group| group.collapsible.as_ref())
-                    .unwrap_or(&self.collapsible_navigation_groups)
-                    .resolve(context)
-                    .await?;
-                let collapsed = match group.registered {
-                    Some(group) => group.collapsed.resolve(context).await?,
-                    None => false,
-                };
-                ((!collapsible).then_some(false), collapsed)
-            };
-            navigation.push(NavigationGroupProps {
-                label: group.label.map(str::to_owned),
-                icon: group
-                    .registered
-                    .and_then(NavigationGroup::icon_name)
-                    .map(str::to_owned),
-                collapsible,
-                collapsed,
-                items: group
-                    .pages
-                    .into_iter()
-                    .map(|page| {
-                        let active = page.slug() == current.slug()
-                            || page
-                                .resource
-                                .as_ref()
-                                .zip(current.resource.as_ref())
-                                .is_some_and(|(item, current)| item.slug == current.slug);
-
-                        NavigationItem {
-                            label: page.navigation_label_text(),
-                            url: format!("{}/{}", path.trim_end_matches('/'), page.slug()),
-                            icon: page.navigation_icon_name(active).map(str::to_owned),
-                            active,
-                        }
-                    })
-                    .collect(),
-            });
-        }
-        Ok(navigation)
+    async fn navigation(&self, context: &Context) -> laravel::Result<Navigation<'_>> {
+        Navigation::resolve(
+            context,
+            &self.pages,
+            &self.navigation_items,
+            &self.navigation_groups,
+        )
+        .await
     }
 
     fn brand_name(&self) -> String {
@@ -800,9 +717,15 @@ impl Settings {
             context,
         )
         .await?;
-        let profile = self.profile_action.get().filter(|_| {
-            current.is_some_and(|page| page.slug() != auth::PROFILE || self.has_tenancy())
-        });
+        let profile = if protected
+            && current.is_some_and(|page| page.slug() != auth::PROFILE || self.has_tenancy())
+            && let Some((page, action)) = self.profile_action.get()
+            && page.can_access(context).await?
+        {
+            Some(action)
+        } else {
+            None
+        };
         let mut actions = Vec::new();
         for schema in [profile, self.actions.get()]
             .into_iter()
@@ -830,7 +753,12 @@ impl Settings {
                 None => None,
             },
             navigation: match current {
-                Some(page) => self.navigation_props(page, path, context).await?,
+                Some(page) => {
+                    self.navigation(context)
+                        .await?
+                        .props(page, path, context, &self.collapsible_navigation_groups)
+                        .await?
+                }
                 None => Vec::new(),
             },
             top_navigation: show_navigation && self.top_navigation.resolve(context).await?,
@@ -913,7 +841,10 @@ impl Settings {
             slugs.insert("logout");
         }
         for (name, actions) in [
-            ("profile_action", self.profile_action.get()),
+            (
+                "profile_action",
+                self.profile_action.get().map(|(_, schema)| schema),
+            ),
             ("logout_action", self.actions.get()),
         ] {
             let Some(actions) = actions else { continue };
@@ -1158,10 +1089,18 @@ fn continuation(
 
 impl Context {
     pub(crate) async fn for_page(
-        mut request: Request,
+        request: Request,
         panel: Arc<Settings>,
         page: &Page,
     ) -> laravel::Result<Self> {
+        let context = Self::page_context(request, panel, page);
+        page.access_authorization_response(&context)
+            .await?
+            .authorize()?;
+        Ok(context)
+    }
+
+    fn page_context(mut request: Request, panel: Arc<Settings>, page: &Page) -> Self {
         #[cfg(feature = "database")]
         if request.extension::<Participant>().is_some()
             && panel
@@ -1178,9 +1117,7 @@ impl Context {
         if let Some(resource) = &page.resource {
             request.extensions_mut().insert(resource.clone());
         }
-        let context = Self::new(request, panel);
-        page.access(&context).await?.authorize()?;
-        Ok(context)
+        Self::new(request, panel)
     }
 
     /// The resource slug of the current page, if any.
@@ -1399,21 +1336,6 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
             }
         }
     }
-}
-
-/// A group of pages in a panel's navigation, before it's rendered.
-struct Navigation<'a> {
-    label: Option<&'a str>,
-    registered: Option<&'a NavigationGroup>,
-    /// Where the group sorts: `-1` without a label, then its index among the registered
-    /// groups, then after every registered group.
-    position: i64,
-    pages: Vec<&'a Arc<Page>>,
-}
-
-/// `index` as a group's position.
-fn index_position(index: usize) -> i64 {
-    i64::try_from(index).unwrap_or(i64::MAX)
 }
 
 /// Registered panel IDs and their user and tenant types.
@@ -1655,7 +1577,7 @@ struct PanelProps {
     #[cfg(feature = "database")]
     #[serde(skip_serializing_if = "Option::is_none")]
     database_notifications: Option<Value>,
-    navigation: Vec<NavigationGroupProps>,
+    navigation: Vec<GroupProps>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     top_navigation: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1667,28 +1589,6 @@ struct PanelProps {
     #[cfg(feature = "database")]
     #[serde(skip_serializing_if = "Option::is_none")]
     tenant_menu: Option<tenancy::MenuProps>,
-}
-
-#[derive(Serialize)]
-struct NavigationGroupProps {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    icon: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    collapsible: Option<bool>,
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    collapsed: bool,
-    items: Vec<NavigationItem>,
-}
-
-#[derive(Serialize)]
-struct NavigationItem {
-    label: String,
-    url: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    icon: Option<String>,
-    active: bool,
 }
 
 /// What the root view loads on a panel page, in place of the app's CSS and page file.

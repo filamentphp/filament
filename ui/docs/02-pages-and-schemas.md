@@ -10,7 +10,7 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 Every panel page renders the Inertia page `filament/Page` with these props:
 
-- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and its `items`, each `{ label, url, icon?, active }`.
+- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and a list of `items`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
 
 Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
@@ -24,6 +24,16 @@ On desktop, `panel.topNavigation` replaces the sidebar with topbar links and gro
 `panel.sidebarCollapsibleOnDesktop` lets users collapse the sidebar to icons, while `panel.sidebarFullyCollapsibleOnDesktop` hides it completely when collapsed. The icon setting takes precedence if both are enabled. You can change the widths in your [theme](themes).
 
 Groups with a label can start `collapsed` or stay open with `collapsible: false`. Filament remembers each group's state by `key` or, if omitted, by `label`. The `active` item's link has `aria-current="page"`, and its group stays open in the expanded sidebar and mobile drawer.
+
+### Rendering navigation items
+
+Each `NavigationItem` has a `label` and an `active` flag. Use `isNavigationItemActive(item)` to include active `childItems` when highlighting a parent. Only the current link gets `aria-current="page"`.
+
+Use `TopbarItem`, `SidebarItem` or `NavigationMenuItem` from `@filament-hq/ui/react` to render an item in a custom layout. Use `item.key ?? item.url ?? item.label` as its React key.
+
+For your own renderer, show the optional `icon`, `badge`, `badgeColor` and `badgeTooltip`. A badge of `"0"` is visible. A parent can omit `url`.
+
+Only link to relative or HTTP(S) URLs. Render `custom` links as ordinary anchors with their `extraAttributes`, and use `target="_blank"` and `rel="noopener noreferrer"` when `openUrlInNewTab` is set. Use Inertia for page links.
 
 ### Replacing the tenant menu
 

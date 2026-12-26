@@ -18,11 +18,13 @@ export function withTooltip(
     text: string | null | undefined,
     {
         container,
+        side,
         triggerProps,
         ...options
     }: Omit<TooltipProps, 'children'> & {
         /** Where to render the tooltip, such as outside a menu, whose items can't contain one. */
         container?: HTMLElement | null
+        side?: ComponentProps<typeof TooltipContent>['side']
         /** Props for the trigger part itself, such as a `ref`. */
         triggerProps?: Omit<TriggerProps, 'render'>
     } = {},
@@ -37,6 +39,7 @@ export function withTooltip(
             <TooltipContent
                 className="fi-tooltip"
                 container={container ?? undefined}
+                side={side}
                 render={<span />}
             >
                 {text}

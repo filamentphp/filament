@@ -18,6 +18,20 @@ type AuthPage struct {
 	page    *Page
 }
 
+// AuthorizeAccess adds a [Page.AuthorizeAccess] check to this account page.
+func (a *AuthPage) AuthorizeAccess(authorization any) *AuthPage {
+	a.page.AuthorizeAccess(authorization)
+
+	return a
+}
+
+// WithoutAuthorizeAccess removes only this page's own restriction.
+func (a *AuthPage) WithoutAuthorizeAccess() *AuthPage {
+	a.page.WithoutAuthorizeAccess()
+
+	return a
+}
+
 // Title sets the default heading and, for login and registration, submit label.
 func (a *AuthPage) Title(title string) *AuthPage {
 	a.page.Title(title)

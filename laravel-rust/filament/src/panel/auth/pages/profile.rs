@@ -487,7 +487,7 @@ fn routes<User: Authenticatable + Model>(
             let user = request.user::<User>().await?.or_abort(401)?;
             // The page uses its methods URL to preserve edits across validation redirects.
             let url = continuation(&mut request, &show.panel.id, (PROFILE, user.auth_id()), 403)?;
-            let context = Context::new(request, Arc::clone(&show.panel));
+            let context = Context::for_page(request, Arc::clone(&show.panel), &get_page).await?;
             let props = get_page.props(url, &context).await?;
             let current = (!show.accounts.pages.profile.simple && !show.panel.has_tenancy())
                 .then_some(get_page.as_ref());
@@ -528,7 +528,7 @@ async fn submit_profile<User: Authenticatable + Model>(
         saved: OnceLock::new(),
     });
     request.extensions_mut().insert(Arc::clone(&changes));
-    let context = Context::new(request, Arc::clone(&handler.panel));
+    let context = Context::for_page(request, Arc::clone(&handler.panel), page).await?;
     match dispatch(page, &context, Host::Page(Some("form"))).await {
         Ok(Some(response)) => return Ok(response),
         Ok(None) => (),

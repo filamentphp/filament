@@ -40,6 +40,8 @@ Each restriction has one of four states:
 
 `interfaces.ui` and `interfaces.api` show each interface's path, authentication, panel access check, email verification and middleware. `api` appears only when the panel has a [resource API](../resources/api) or an OpenAPI document.
 
+`interfaces.ui.pageAccess` lists [page access checks](navigation#authorizing-access-to-a-page) by slug for panel, plugin and resource pages. When you inspect as a user, Filament leaves denied pages out of the locations for reads and actions. Hiding a navigation item doesn't remove a location.
+
 ## Finding where a read is exposed
 
 Each resource lists its reads under `reads.record`, `reads.list` and `reads.lists.{name}`, with the pages that show each one under `ui` and its route and readable attributes under `api`. `access` shows the `viewAny`, `view` and query restrictions that apply to every read.

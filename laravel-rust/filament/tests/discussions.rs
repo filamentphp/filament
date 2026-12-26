@@ -165,6 +165,15 @@ async fn rollback_post(request: Request, next: Next) -> laravel::Result<Response
     .await
 }
 
+async fn project_access(context: Context) -> laravel::Result<Access> {
+    let user = context.request().user::<User>().await?.unwrap();
+    match user.membership.as_str() {
+        "restricted" => Ok(Access::deny_with_status(451)),
+        "failed" => Err(laravel::abort(422)),
+        _ => Ok(Access::allow()),
+    }
+}
+
 async fn setup() -> (Application, User, User) {
     let app = user::configure([])
         .with_env("BCRYPT_ROUNDS", "4")
@@ -182,7 +191,9 @@ async fn setup() -> (Application, User, User) {
                     .tenant::<Organization>()
                     .tenant_slug_attribute(Organization::handle)
                     .pages([
-                        page("projects", 11),
+                        page("projects", 11)
+                            .authorize_access(project_access)
+                            .register_navigation(false),
                         page("edit", 11),
                         page("other", 13),
                         form_page(),
@@ -194,6 +205,7 @@ async fn setup() -> (Application, User, User) {
                     page("projects", 11),
                     page("projects/{record}", 11)
                         .title("Project details")
+                        .authorize_access(project_access)
                         .register_navigation(false),
                     Page::new("center").content([CollaborationCenter::new()]),
                 ]),
@@ -360,6 +372,44 @@ async fn the_center_finds_mentions_and_replies_without_notifications_and_recheck
         for_bob("mentions").await,
         json!({"counts":case["revoked"],"items":[]})
     );
+}
+
+#[laravel::test]
+async fn the_center_skips_denied_page_origins_but_propagates_page_access_failures() {
+    let (app, alice, mut bob) = setup().await;
+    let details = "/quiet/projects/11";
+    let scope = sources(&app, &alice, details).await[1]["props"]["scope"].clone();
+    call(
+        &app,
+        &alice,
+        details,
+        "staff:post",
+        json!({"scope":scope,"body":"Update"}),
+    )
+    .await
+    .assert_ok();
+    assert_eq!(
+        center(&app, &bob, "/quiet/center", "unread", 1).await["counts"]["unread"],
+        1
+    );
+
+    bob.membership = "restricted".to_owned();
+    app.get(details).acting_as(&bob).await.assert_status(451);
+    let denied = center(&app, &bob, "/quiet/center", "unread", 1).await;
+    assert_eq!(denied["counts"]["unread"], 0);
+    assert_eq!(denied["items"], json!([]));
+
+    bob.membership = "failed".to_owned();
+    app.post("/quiet/center")
+        .acting_as(&bob)
+        .json(common::call(
+            "collaborationCenter",
+            "getDiscussions",
+            json!({"tab":"unread","page":1}),
+            json!({}),
+        ))
+        .await
+        .assert_status(422);
 }
 
 #[laravel::test]
@@ -757,7 +807,7 @@ async fn a_failing_follower_is_reported_without_failing_the_post_or_skipping_oth
 #[laravel::test]
 async fn page_notifications_require_the_original_page_scope_and_a_surviving_message()
 -> laravel::Result<()> {
-    let (app, alice, bob) = setup().await;
+    let (app, alice, mut bob) = setup().await;
     let url = methods(&app, &alice, "/app/north/projects").await;
     let bob_url = methods(&app, &bob, "/app/north/projects").await;
     let scope = sources(&app, &alice, &url).await[2]["props"]["scope"].clone();
@@ -793,6 +843,15 @@ async fn page_notifications_require_the_original_page_scope_and_a_surviving_mess
     )
     .await
     .assert_ok();
+    let membership = bob.membership.clone();
+    bob.membership = "restricted".to_owned();
+    assert_eq!(inbox(&app, &bob, "/app/north/edit").await["unreadCount"], 0);
+    bob.membership = "failed".to_owned();
+    app.get("/app/north/edit")
+        .acting_as(&bob)
+        .await
+        .assert_status(422);
+    bob.membership = membership;
     let mailbox = async || inbox(&app, &bob, "/app/north/edit").await;
     assert_eq!(mailbox().await["unreadCount"], 1);
     let center_url = methods(&app, &bob, "/app/north/center").await;

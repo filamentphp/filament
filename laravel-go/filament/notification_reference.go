@@ -72,7 +72,7 @@ func (d *databaseNotifications) references(ctx context.Context, query *db.Query)
 		origin, ok := origins[reference.ComponentOrigin]
 		if !ok {
 			origin, err = reference.bind(ctx, d.panel)
-			if err := originError(err); err != nil {
+			if err != nil {
 				return nil, err
 			}
 			// Remember missing and denied origins, never a message's authorization.

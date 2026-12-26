@@ -1,16 +1,20 @@
 import { Head, Link } from '@inertiajs/react'
-import { Menu, MenuContent, MenuTrigger } from '@ui-sdk/react/menu'
 import { type ReactNode, useLayoutEffect, useState } from 'react'
 
 import type { Page, Panel } from '../core/contract'
 import { ButtonScopeContext } from './action'
 import { DatabaseNotifications } from './database-notifications'
+import { Dropdown } from './dropdown'
 import { Icon } from './icon'
-import { ItemContent, TopbarItem } from './navigation-item'
+import {
+    isNavigationItemActive,
+    ItemContent,
+    NavigationMenuItems,
+    TopbarItem,
+} from './navigation-item'
 import { Schema } from './schema'
 import {
     MobileSidebar,
-    NavigationMenuItems,
     SidebarNavigation,
     useSidebarPreference,
 } from './sidebar'
@@ -176,14 +180,19 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                     if (group.label === undefined) {
                                         return group.items.map((item) => (
                                             <TopbarItem
-                                                key={item.url}
+                                                key={
+                                                    item.key ??
+                                                    item.url ??
+                                                    item.label
+                                                }
                                                 item={item}
+                                                container={layout}
                                             />
                                         ))
                                     }
 
                                     const active = group.items.some(
-                                        (item) => item.active,
+                                        isNavigationItemActive,
                                     )
                                     return (
                                         <li
@@ -194,32 +203,30 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                                     : 'fi-topbar-item'
                                             }
                                         >
-                                            <Menu>
-                                                <MenuTrigger
-                                                    className="fi-topbar-item-btn"
-                                                    render={
-                                                        <button type="button" />
-                                                    }
-                                                >
-                                                    <ItemContent
-                                                        icon={group.icon}
-                                                        label={group.label}
-                                                    />
-                                                    <Icon
-                                                        alias="panels::topbar.group.toggle-button"
-                                                        size="sm"
-                                                        className="fi-topbar-group-toggle-icon"
-                                                    />
-                                                </MenuTrigger>
-                                                <MenuContent
-                                                    className="fi-dropdown-panel fi-topbar-group-menu"
-                                                    container={layout}
-                                                >
-                                                    <NavigationMenuItems
-                                                        items={group.items}
-                                                    />
-                                                </MenuContent>
-                                            </Menu>
+                                            <Dropdown
+                                                className="fi-topbar-group-menu"
+                                                container={layout}
+                                                trigger={
+                                                    <button
+                                                        type="button"
+                                                        className="fi-topbar-item-btn"
+                                                    >
+                                                        <ItemContent
+                                                            icon={group.icon}
+                                                            label={group.label}
+                                                        />
+                                                        <Icon
+                                                            alias="panels::topbar.group.toggle-button"
+                                                            size="sm"
+                                                            className="fi-topbar-group-toggle-icon"
+                                                        />
+                                                    </button>
+                                                }
+                                            >
+                                                <NavigationMenuItems
+                                                    items={group.items}
+                                                />
+                                            </Dropdown>
                                         </li>
                                     )
                                 })}

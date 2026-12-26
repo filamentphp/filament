@@ -158,6 +158,24 @@ beforeEach(function (): void {
     app(Realtime::class)->observe(Project::class);
 });
 
+it('resolves page restrictions independently of menu visibility when listing placements', function (): void {
+    $projects = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]));
+    $panel = Panel::make('staff')->resources([$projects])->pages([
+        Page::make('reports')->registerNavigation(false)->content([$projects->getTable()]),
+        Page::make('private')->authorizeAccess(static fn (GenericUser $user): Response => $user->manager ? Response::allow() : Response::deny())->content([$projects->getTable()]),
+    ]);
+    $panel->register();
+
+    assertFacts([
+        'interfaces.ui.pageAccess.private.state' => 'dynamic',
+        'resources.projects.reads.list.ui.pages' => ['reports', 'private'],
+    ], $panel->inspect()->toArray());
+    assertFacts([
+        'interfaces.ui.pageAccess.private.resolved' => false,
+        'resources.projects.reads.list.ui.pages' => ['reports'],
+    ], $panel->inspect()->as(new GenericUser(['id' => 2, 'manager' => false]))->toArray());
+});
+
 it('omits the API interface when no routes are exposed', function (): void {
     $panel = Panel::make('staff')->resources([
         Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]))->api(),

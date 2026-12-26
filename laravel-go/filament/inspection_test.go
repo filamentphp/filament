@@ -230,6 +230,66 @@ func TestInspectionOmitsAPIWhenNoRoutesAreExposed(t *testing.T) {
 	assertFacts(t, map[string]any{"interfaces.api": nil}, facts)
 }
 
+func TestInspectionResolvesPageAccessBeforeListingReadActionAndUnknownPlacements(t *testing.T) {
+	checks := 0
+	manager := func(ctx *filament.Context) error {
+		checks++
+		return auth.Allow(auth.User[projectAccess](ctx).Manager)
+	}
+	projects := filament.NewResource[project]().Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).
+		Pages(map[string]*filament.Page{"view": filament.NewResourcePage("/{record}").AuthorizeAccess(manager)})
+	projects.Actions(actions.NewAction("rename").Handler(renameInspectedProject))
+	rename, err := actions.Lookup(projects, "rename")
+	if err != nil {
+		t.Fatal(err)
+	}
+	panel := filament.NewPanel("staff").Resources(projects).Pages(
+		filament.NewPage("reports").RegisterNavigation(false).Content(filament.NewSchema(projects.GetTable())),
+		filament.NewPage("private").AuthorizeAccess(manager).NavigationBadge(func(*filament.Context) (int, error) {
+			t.Error("inspection resolved a badge")
+			return 0, nil
+		}).Content(filament.NewSchema(rename, projects.GetTable())),
+		filament.NewPage("unknown").AuthorizeAccess(auth.DenyAsNotFound()).Content(filament.NewSchema(
+			schemas.NewSection("Details").Schema(func(*filament.Context) ([]filament.Component, error) { return nil, nil }),
+		)),
+	)
+	ctx := newClient(t, panel).Context()
+	facts, err := panel.Inspect().Facts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checks != 0 {
+		t.Fatalf("got %d access checks during static inspection, want none", checks)
+	}
+	assertFacts(t, map[string]any{
+		"interfaces.ui.pageAccess.reports.state":       "none",
+		"interfaces.ui.pageAccess.private.state":       "dynamic",
+		"interfaces.ui.pageAccess.unknown":             map[string]any{"state": "fixed", "value": false},
+		"resources.projects.reads.list.ui.pages.state": "unknown",
+		"resources.projects.reads.record.ui.pages":     []any{"projects/{record}"},
+	}, facts)
+	facts, err = panel.Inspect().As(&projectAccess{Tenant: 2}).Facts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFacts(t, map[string]any{
+		"interfaces.ui.pageAccess.private.resolved": false,
+		"resources.projects.reads.list.ui.pages":    []any{"reports"},
+		"resources.projects.reads.record.ui":        nil,
+		"resources.projects.actions.rename.ui":      nil,
+	}, facts)
+	facts, err = panel.Inspect().As(&projectAccess{Tenant: 1, Manager: true}).Facts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFacts(t, map[string]any{
+		"interfaces.ui.pageAccess.private.resolved":  true,
+		"resources.projects.reads.list.ui.pages":     []any{"reports", "private"},
+		"resources.projects.reads.record.ui.pages":   []any{"projects/{record}"},
+		"resources.projects.actions.rename.ui.pages": []any{"private"},
+	}, facts)
+}
+
 func TestInspectionShowsWhichInterfacesExposeEachReadAndActionWithoutReadingOrWritingRecords(t *testing.T) {
 	fixture := inspectionExample(t)
 	panel := staffPanel(5, true)

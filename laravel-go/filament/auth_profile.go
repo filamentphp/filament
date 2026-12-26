@@ -189,9 +189,10 @@ type profileSave[U any] struct {
 
 func (a *PanelLogin[U]) registerProfileRoutes(route *routing.Router, screen authScreen, uploadLimit int64) {
 	page := screen.page
+	profile := a.pageRoutes(route, page)
 	path := a.url(page)
 	name := "filament." + a.id + ".auth.profile"
-	route.Get(path, func(r *web.Request) *web.Response {
+	profile.Get(path, func(r *web.Request) *web.Response {
 		scope, err := a.profileScope(r)
 		if err != nil {
 			return web.Fail(err)
@@ -218,7 +219,7 @@ func (a *PanelLogin[U]) registerProfileRoutes(route *routing.Router, screen auth
 
 		return web.Redirect(cmp.Or(redirect, withQuery(r, path)))
 	})
-	route.Post(path, func(r *web.Request) *web.Response {
+	profile.Post(path, func(r *web.Request) *web.Response {
 		if _, err := a.profileScope(r); err != nil {
 			return web.Fail(err)
 		}

@@ -269,17 +269,45 @@ func allowedFact(run *inspectionRun, source string, authorize func(context.Conte
 	return run.dynamic(source, func(ctx context.Context) (any, error) { return resourceAllowed(authorize(ctx)) })
 }
 
+func (p *Page) inspectAccess(run *inspectionRun) map[string]any {
+	if p.authorizeAccess != nil {
+		return allowedFact(run, "AuthorizeAccess() callback", p.AccessAuthorization)
+	}
+	if p.fixedAccess == nil {
+		return noneFact()
+	}
+	allowed, err := p.CanAccess(run.ctx)
+	if err != nil {
+		return unknownFact("The page access check failed.")
+	}
+
+	return fixedFact(allowed)
+}
+
 // inspectionPlacements are the pages that place each registered action and
 // resource list, and the pages that build part of their content in a callback.
 type inspectionPlacements struct {
-	actions map[ActionSource]map[string][]string
-	reads   map[string]map[string][]string
-	unknown []string
+	pageAccess map[string]map[string]any
+	records    map[ResourceReader][]string
+	actions    map[ActionSource]map[string][]string
+	reads      map[string]map[string][]string
+	unknown    []string
 }
 
-func (p *Panel) findPlacements() *inspectionPlacements {
-	placements := &inspectionPlacements{actions: map[ActionSource]map[string][]string{}, reads: map[string]map[string][]string{}}
+func (p *Panel) findPlacements(run *inspectionRun) *inspectionPlacements {
+	placements := &inspectionPlacements{
+		pageAccess: map[string]map[string]any{}, records: map[ResourceReader][]string{},
+		actions: map[ActionSource]map[string][]string{}, reads: map[string]map[string][]string{},
+	}
 	for _, page := range p.pages {
+		fact := page.inspectAccess(run)
+		placements.pageAccess[page.slug] = fact
+		if run.resolved && (fact["resolved"] == false || fact["value"] == false) {
+			continue
+		}
+		if page.resource != nil && strings.Contains(page.slug, "{record}") {
+			placements.records[page.resource] = appendPage(placements.records[page.resource], page.slug)
+		}
 		resolved, err := resolveTree(page.pageSchema(), nil, resolveMode{page: true})
 		if err != nil {
 			placements.markUnknown(page.slug)
@@ -409,7 +437,7 @@ func (s *inspectionPlacements) uiFact(pages []string) map[string]any {
 }
 
 func (p *Panel) inspectionFacts(run *inspectionRun) map[string]any {
-	placements := p.findPlacements()
+	placements := p.findPlacements(run)
 
 	access, authentication := noneFact(), noneFact()
 	if p.auth != nil {
@@ -419,6 +447,7 @@ func (p *Panel) inspectionFacts(run *inspectionRun) map[string]any {
 		"path":           p.path,
 		"authentication": authentication,
 		"access":         access,
+		"pageAccess":     placements.pageAccess,
 		"middleware":     middlewareFact(p.uiMiddleware()),
 	}
 	interfaces := map[string]any{"ui": ui}

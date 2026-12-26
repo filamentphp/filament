@@ -14,20 +14,25 @@ import (
 type Page struct {
 	pageNavigation
 	listTabs
-	slug          string
-	resource      ResourceReader
-	resourcePage  bool
-	name          string
-	listRecords   bool
-	header        *Schema
-	headerActions *Schema
-	title         string
-	simple        bool
-	isLogin       bool
-	heading       string
-	subheading    string
-	content       *Schema
-	embedded      bool
+	authorizeAccess      func(*Context) error
+	fixedAccess          *error
+	registerNavigation   Prop[bool]
+	navigationParentItem Prop[string]
+	navigationBadge      navigationBadge
+	slug                 string
+	resource             ResourceReader
+	resourcePage         bool
+	name                 string
+	listRecords          bool
+	header               *Schema
+	headerActions        *Schema
+	title                string
+	simple               bool
+	isLogin              bool
+	heading              string
+	subheading           string
+	content              *Schema
+	embedded             bool
 
 	errorNotifications errorNotifications
 }
@@ -45,7 +50,7 @@ type pageNavigation struct {
 // NewPage returns a page with this slug. Its title is the slug as a headline,
 // such as "Site Settings" for site-settings, until [Page.Title] sets one.
 func NewPage(slug string) *Page {
-	return &Page{slug: slug, pageNavigation: pageNavigation{navigationSort: -1}}
+	return &Page{slug: slug, pageNavigation: pageNavigation{navigationSort: -1}, registerNavigation: fixed(true)}
 }
 
 // NewSimplePage returns a page without the panel navigation or page header.
@@ -55,6 +60,53 @@ func NewSimplePage(slug string) *Page {
 	page.simple = true
 
 	return page.RegisterNavigation(false)
+}
+
+// AuthorizeAccess sets the page's access decision: an error such as
+// auth.DenyAsNotFound(), or a func(*Context) error. Return nil to allow,
+// an *auth.Denial to deny, or another error to fail the request.
+func (p *Page) AuthorizeAccess(authorization any) *Page {
+	// Go doesn't permit error (an interface with methods) in a union constraint.
+	switch decision := authorization.(type) {
+	case func(*Context) error:
+		if decision == nil {
+			panic("filament: expected a page access callback, not nil")
+		}
+		p.authorizeAccess, p.fixedAccess = decision, nil
+	case error, nil:
+		err, _ := authorization.(error)
+		p.authorizeAccess, p.fixedAccess = nil, &err
+	default:
+		panic("filament: AuthorizeAccess takes an error or a func(*filament.Context) error")
+	}
+
+	return p
+}
+
+// WithoutAuthorizeAccess removes the page's own restriction.
+func (p *Page) WithoutAuthorizeAccess() *Page {
+	p.authorizeAccess, p.fixedAccess = nil, nil
+
+	return p
+}
+
+// AccessAuthorization returns the page's own decision, independently of
+// panel, tenant and resource authorization.
+func (p *Page) AccessAuthorization(ctx context.Context) error {
+	if p.authorizeAccess != nil {
+		return p.authorizeAccess(newContext(ctx, nil))
+	}
+	if p.fixedAccess != nil {
+		return *p.fixedAccess
+	}
+
+	return nil
+}
+
+// CanAccess reports whether the page allows access. Only a failure other
+// than a denial returns an error.
+func (p *Page) CanAccess(ctx context.Context) (bool, error) {
+	return resourceAllowed(p.AccessAuthorization(ctx))
 }
 
 // Title sets the title of the page, which is also its heading and navigation
@@ -146,10 +198,50 @@ func (p *Page) NavigationGroup(group string) *Page {
 	return p
 }
 
+// NavigationParentItem nests this page under a key, label or page slug in the same group.
+func (p *Page) NavigationParentItem[V navigationText](item V) *Page {
+	p.navigationParentItem = NewProp[string](item)
+
+	return p
+}
+
+// WithoutNavigationParentItem restores a top-level item.
+func (p *Page) WithoutNavigationParentItem() *Page { return p.NavigationParentItem("") }
+
+// NavigationBadge displays text or a count. Blank text hides the badge.
+func (p *Page) NavigationBadge[V navigationBadgeValue](badge V) *Page {
+	p.navigationBadge.value = badgeText(badge)
+
+	return p
+}
+
+// WithoutNavigationBadge removes the badge without changing its color or tooltip.
+func (p *Page) WithoutNavigationBadge() *Page { return p.NavigationBadge("") }
+
+// NavigationBadgeColor sets the badge's named color.
+func (p *Page) NavigationBadgeColor[V Color | func(*Context) (Color, error)](color V) *Page {
+	p.navigationBadge.color = badgeDetail[Color](color)
+
+	return p
+}
+
+// WithoutNavigationBadgeColor restores the default badge color.
+func (p *Page) WithoutNavigationBadgeColor() *Page { return p.NavigationBadgeColor(Color("")) }
+
+// NavigationBadgeTooltip sets the text explaining the badge.
+func (p *Page) NavigationBadgeTooltip[V navigationText](tooltip V) *Page {
+	p.navigationBadge.tooltip = badgeDetail[string](tooltip)
+
+	return p
+}
+
+// WithoutNavigationBadgeTooltip removes the badge's tooltip.
+func (p *Page) WithoutNavigationBadgeTooltip() *Page { return p.NavigationBadgeTooltip("") }
+
 // RegisterNavigation sets whether the page appears in the panel's navigation.
 // A page left out with false is still served at its URL.
-func (p *Page) RegisterNavigation(condition bool) *Page {
-	p.hiddenFromNavigation = !condition
+func (p *Page) RegisterNavigation[V bool | func(*Context) (bool, error)](condition V) *Page {
+	p.registerNavigation = NewProp[bool](condition)
 
 	return p
 }
@@ -159,6 +251,16 @@ func (p *Page) Content[V fixedSchemaContent](components V) *Page {
 	p.content = fixedSchema(components)
 
 	return p
+}
+
+func (p *Page) authorize(ctx context.Context) error {
+	if p.resource != nil {
+		if err := p.resource.AuthorizeViewAny(ctx); err != nil {
+			return err
+		}
+	}
+
+	return p.AccessAuthorization(ctx)
 }
 
 func (p *Page) displayTitle() string {

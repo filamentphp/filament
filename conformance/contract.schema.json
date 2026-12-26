@@ -9593,24 +9593,51 @@
                 "label": {
                     "type": "string"
                 },
+                "key": {
+                    "type": "string"
+                },
                 "url": {
                     "type": "string"
+                },
+                "custom": {
+                    "type": "boolean"
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
                 },
                 "icon": {
                     "type": "string",
                     "description": "The page's active icon when it's active, otherwise its icon."
                 },
                 "active": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Only this item, not its children."
+                },
+                "badge": {
+                    "type": "string"
+                },
+                "badgeColor": {
+                    "$ref": "#/definitions/Color"
+                },
+                "badgeTooltip": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "childItems": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NavigationItem"
+                    }
                 }
             },
             "required": [
                 "label",
-                "url",
                 "active"
             ],
             "additionalProperties": false,
-            "description": "A link in the panel's navigation."
+            "description": "A link or a parent in the panel's navigation."
         },
         "UploadFile": {
             "type": "object",

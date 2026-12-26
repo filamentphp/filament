@@ -379,6 +379,28 @@ class Login extends BaseLogin
 }
 ```
 
+### Restricting access to an account page
+
+Use [`authorizeAccess()`](navigation#authorizing-access-to-a-page) to restrict an account page. Filament checks access on every visit and submission, and hides the profile action when the user can't open the profile.
+
+```php
+use App\Models\User;
+use Filament\Auth\Pages\EditProfile;
+use Filament\Panel;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Support\Facades\Gate;
+
+Panel::make('app')
+    ->canAccessPanel(true)
+    ->profile(EditProfile::make()
+        ->authorizeAccess(static fn (User $user): Response => Gate::forUser($user)->inspect('edit-profile')))
+    ->register();
+```
+
+On pages that guests visit, such as login, use `?User $user` if your callback needs the current user. Pass `null` to `authorizeAccess()` to remove the page restriction.
+
+<DynamicSetting language="php" methods="authorizeAccess()" expressions="none" />
+
 ### Customizing the submit action
 
 Override `getFormContentComponent()` and [customize its submit action](../forms/overview#customizing-the-submit-action) to change the button while keeping the login fields, validation and authentication handler:

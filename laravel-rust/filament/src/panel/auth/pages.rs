@@ -9,7 +9,7 @@ mod reset_password;
 use std::fmt;
 use std::sync::Arc;
 
-use laravel::auth::Authenticatable;
+use laravel::auth::{Access, Authenticatable};
 use laravel::axum::http::request::Parts;
 use laravel::hash::Password;
 use laravel::validation::{InvalidInput, Rule};
@@ -38,6 +38,7 @@ type Content<Body> = dyn Fn(SimpleHeader, Body) -> Schema + Send + Sync;
 #[derive(Clone)]
 pub struct AuthPage<Fields, Body = Form> {
     title: String,
+    access_authorization: Option<Prop<Access>>,
     header: Arc<dyn Fn(SimpleHeader) -> SimpleHeader + Send + Sync>,
     form: Arc<dyn Fn(Fields) -> Schema + Send + Sync>,
     submit_action_label: Option<Prop<String>>,
@@ -52,6 +53,7 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
     pub(in crate::panel) fn new(title: &str) -> Self {
         Self {
             title: title.to_owned(),
+            access_authorization: None,
             header: Arc::new(|header| header),
             form: Arc::new(Into::into),
             submit_action_label: None,
@@ -68,6 +70,20 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
     #[must_use]
     pub fn title(mut self, title: impl Into<String>) -> Self {
         self.title = title.into();
+        self
+    }
+
+    /// Restricts visits and submissions in addition to the account page's own checks.
+    #[must_use]
+    pub fn authorize_access(mut self, decision: impl Into<Prop<Access>>) -> Self {
+        self.access_authorization = Some(decision.into());
+        self
+    }
+
+    /// Removes the additional access restriction.
+    #[must_use]
+    pub fn without_authorize_access(mut self) -> Self {
+        self.access_authorization = None;
         self
     }
 
@@ -100,6 +116,8 @@ impl<Fields: Into<Schema> + 'static, Body: Into<Component> + 'static> AuthPage<F
         }
         .title(self.title.clone());
         page.is_login = slug == LOGIN;
+        page.access_authorization
+            .clone_from(&self.access_authorization);
         let title = page.title_text();
         let header = SimpleHeader::new(title.clone())
             .logo(|context: Context| async move { Ok(context.panel.brand_name()) })

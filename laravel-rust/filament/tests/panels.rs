@@ -5,11 +5,14 @@ mod common;
 use filament::actions::{Action, ActionGroup};
 use filament::expression::state;
 use filament::forms::{Form, Select, TextInput};
-use filament::navigation::NavigationGroup;
+use filament::navigation::{NavigationGroup, NavigationItem};
 use filament::notifications::Notification;
 use filament::schemas::{Method, Section, Text};
-use filament::{Context, Heroicon, Page, Panel, Schema, Subject};
+use filament::{Color, Context, Heroicon, Page, Panel, Plugin, Schema, Subject};
+use laravel::OrAbort;
+use laravel::auth::{self, Access};
 use laravel::cookie::EncryptCookies;
+use laravel::hash::PasswordHash;
 use laravel::http::client::Attachment;
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::http::{Middleware, MiddlewareGroup, Next, Request, Response, middleware};
@@ -351,6 +354,243 @@ async fn a_panel_sorts_groups_and_hides_navigation_items_and_sends_page_headings
     app.get("/admin").await.assert_redirect_to("/admin/help");
     app.get("/staff").await.assert_redirect_to("/staff/reports");
     app.get("/hidden").await.assert_redirect_to("/hidden/audit");
+}
+
+#[derive(Clone, Default, auth::Authenticatable)]
+struct Shopper {
+    id: u64,
+    staff: bool,
+    orders: usize,
+    password: Option<PasswordHash>,
+    remember_token: Option<auth::RememberToken>,
+}
+
+async fn is_staff(context: Context) -> laravel::Result<bool> {
+    Ok(context
+        .request()
+        .user::<Shopper>()
+        .await?
+        .or_abort(401)?
+        .staff)
+}
+
+struct Staff;
+
+impl Plugin for Staff {
+    fn register(&self, panel: Panel) -> Panel {
+        panel.pages([Page::new("staff")
+            .authorize_access(|context: Context| async move {
+                Ok(if is_staff(context).await? {
+                    Access::allow()
+                } else {
+                    Access::deny_with_status(451)
+                })
+            })
+            .navigation_group("Staff")
+            .navigation_badge(|context: Context| async move {
+                assert!(is_staff(context).await?);
+                Ok("1".to_owned())
+            })
+            .content((
+                Form::new("details").schema([TextInput::new("name")]),
+                Form::new("direct")
+                    .submit_directly(true)
+                    .schema([TextInput::new("name")]),
+            ))])
+    }
+}
+
+#[laravel::test]
+async fn navigation_and_plugin_access_follow_the_user_on_every_request() {
+    let app = common::app([Panel::new("shop")
+        .plugin(Staff)
+        .pages([
+            Page::new("archive").register_navigation(is_staff),
+            Page::new("orders")
+                .navigation_parent_item("manage")
+                .navigation_badge(|context: Context| async move {
+                    let user = context.request().user::<Shopper>().await?.or_abort(401)?;
+                    Ok(user.orders.to_string())
+                }),
+        ])
+        .navigation_items([
+            NavigationItem::new("Help").url("/help").visible(is_staff),
+            NavigationItem::new("Manage")
+                .key("manage")
+                .child_items([NavigationItem::new("Export").url("/export").sort(2)]),
+        ])]);
+    let mut user = Shopper {
+        id: 1,
+        staff: true,
+        orders: 7,
+        ..Shopper::default()
+    };
+    app.get("/shop/staff")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("panel.navigation.0.items.0.label", "Help")
+        .equals("panel.navigation.0.items.1.childItems.0.badge", "7")
+        .equals("panel.navigation.0.items.2.label", "Archive")
+        .equals("panel.navigation.1.items.0.active", true);
+
+    user.staff = false;
+    app.get("/shop/staff")
+        .acting_as(&user)
+        .await
+        .assert_status(451);
+    for body in [
+        common::submit_to("details", json!({"name":"New"})),
+        common::call("details", "afterStateUpdated", json!({}), json!({})),
+    ] {
+        app.post("/shop/staff")
+            .acting_as(&user)
+            .json(body)
+            .await
+            .assert_status(451);
+    }
+    app.post("/shop/staff")
+        .acting_as(&user)
+        .header("X-Filament-Form", "direct")
+        .form([("name", "New")])
+        .await
+        .assert_status(451);
+
+    let guest = Shopper {
+        id: 2,
+        ..Shopper::default()
+    };
+    app.get("/shop")
+        .acting_as(&guest)
+        .await
+        .assert_redirect_to("/shop/orders");
+    app.get("/shop/archive")
+        .acting_as(&guest)
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("panel.navigation.0.items.0.label", "Manage")
+        .equals("panel.navigation.0.items.0.childItems.0.badge", "0")
+        .equals("panel.navigation.0.items.0.childItems.1.label", "Export")
+        .missing("panel.navigation.0.items.0.childItems.2")
+        .missing("panel.navigation.0.items.1")
+        .missing("panel.navigation.1");
+}
+
+#[laravel::test]
+async fn navigation_home_skips_custom_links_and_denials_but_propagates_policy_failures() {
+    let denied = Page::new("billing").authorize_access(Access::deny_as_not_found());
+    let help = NavigationItem::new("Help").url("/admin");
+    let app = common::app([
+        Panel::new("admin").navigation_items([help.clone()]).pages([
+            denied.clone(),
+            Page::new("archive")
+                .authorize_access(Access::deny_as_not_found())
+                .without_authorize_access()
+                .register_navigation(false),
+        ]),
+        Panel::new("staff").navigation_items([help]).pages([denied]),
+        Panel::new("news").pages([
+            Page::new("reports")
+                .register_navigation(false)
+                .authorize_access(|_: Context| async { Err(laravel::Error::msg("policy failed")) }),
+            Page::new("latest"),
+        ]),
+        Panel::new("broken").pages([Page::new("reports")
+            .authorize_access(|_: Context| async { Err(laravel::Error::msg("policy failed")) })]),
+    ]);
+    app.get("/news").await.assert_redirect_to("/news/latest");
+    app.get("/news/latest").await.assert_ok();
+    app.get("/admin").await.assert_redirect_to("/admin/archive");
+    app.get("/staff").await.assert_forbidden();
+    app.get("/staff/billing").await.assert_not_found();
+    app.get("/broken").await.assert_server_error();
+    app.get("/broken/reports").await.assert_server_error();
+}
+
+#[laravel::test]
+async fn navigation_resolves_badges_attributes_and_activity_only_on_their_own_items() {
+    let app = common::app([Panel::new("shop")
+        .pages([
+            Page::new("orders")
+                .navigation_label("Purchases")
+                .navigation_badge("  ")
+                .navigation_badge_color(Color::Danger),
+            Page::new("archive")
+                .navigation_parent_item("Purchases")
+                .navigation_badge("Old")
+                .without_navigation_badge(),
+        ])
+        .navigation_items([
+            NavigationItem::new("Invoices")
+                .url("/invoices")
+                .parent_item("orders")
+                .icon("inactive")
+                .active_icon("current")
+                .active_when(|context: Context| async move {
+                    Ok(context.request().path() == "/shop/archive")
+                })
+                .badge("0")
+                .badge_color(|_: Context, badge: String| async move {
+                    Ok(if badge == "0" {
+                        Color::Success
+                    } else {
+                        Color::Danger
+                    })
+                })
+                .badge_tooltip(
+                    |_: Context, badge: String| async move { Ok(format!("{badge} due")) },
+                )
+                .extra_attributes([("id", "old")])
+                .extra_attributes(json!({"class":"one", "title":"old"}))
+                .merge_extra_attributes(json!({"class":"two", "title":false, "data-open":true})),
+            NavigationItem::new("Hidden")
+                .visible(true)
+                .hidden(true)
+                .url("/hidden"),
+            NavigationItem::new("Empty").group("Empty"),
+        ])
+        .navigation_items([
+            NavigationItem::new("Help")
+                .key("old")
+                .without_key()
+                .url("/help")
+                .badge("Old")
+                .badge_color(Color::Info)
+                .badge("New"),
+            NavigationItem::new("News")
+                .url("/news")
+                .badge("Old")
+                .without_badge(),
+        ])]);
+    app.get("/shop/archive")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals(
+            "panel.navigation",
+            json!([{ "items": [
+                { "label": "Help", "key": "Help", "custom": true, "url": "/help", "active": false, "badge": "New" },
+                { "label": "News", "key": "News", "custom": true, "url": "/news", "active": false },
+                { "label": "Purchases", "url": "/shop/orders", "active": false, "childItems": [
+                    {
+                        "label": "Invoices", "key": "Invoices", "custom": true, "url": "/invoices",
+                        "active": true, "icon": "current", "badge": "0", "badgeColor": "success",
+                        "badgeTooltip": "0 due", "extraAttributes": { "class": "one two", "data-open": true },
+                    },
+                    { "label": "Archive", "url": "/shop/archive", "active": true }
+                ] }
+            ] }]),
+        );
+    app.get("/shop/orders")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("panel.navigation.0.items.2.active", true)
+        .equals("panel.navigation.0.items.2.childItems.0.active", false)
+        .equals("panel.navigation.0.items.2.childItems.0.icon", "inactive")
+        .equals("panel.navigation.0.items.2.childItems.1.active", false);
 }
 
 #[laravel::test]

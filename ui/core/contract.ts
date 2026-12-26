@@ -81,13 +81,22 @@ export interface NavigationGroup {
     items: NavigationItem[]
 }
 
-/** A link in the panel's navigation. */
+/** A link or a parent in the panel's navigation. */
 export interface NavigationItem {
     label: string
-    url: string
+    key?: string
+    url?: string
+    custom?: boolean
+    openUrlInNewTab?: boolean
     /** The page's active icon when it's active, otherwise its icon. */
     icon?: string
+    /** Only this item, not its children. */
     active: boolean
+    badge?: string
+    badgeColor?: Color
+    badgeTooltip?: string
+    extraAttributes?: ExtraAttributes
+    childItems?: NavigationItem[]
 }
 
 /** Authorized metadata returned by an upload endpoint, never a storage path. */

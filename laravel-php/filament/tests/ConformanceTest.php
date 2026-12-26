@@ -47,6 +47,7 @@ use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
+use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
@@ -89,6 +90,7 @@ use Filament\Tables\Table;
 use Filament\TextSize;
 use Filament\Upload;
 use Filament\Width;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\UploadedFile;
@@ -176,6 +178,17 @@ it('passes the shared HTTP contract', function (string $name): void {
         ])
         ->register();
     Panel::make('top')->brandName('Support')->errorNotifications(false)->topNavigation()->register();
+    Panel::make('shop')->errorNotifications(false)->pages([
+        Page::make('archive')->registerNavigation(false),
+        Page::make('orders')->navigationGroup('Sales')->navigationParentItem('manage')->navigationBadge(static fn (): int => 0)->navigationBadgeColor('warning')->navigationBadgeTooltip('Outstanding orders'),
+        Page::make('returns')->navigationGroup('Sales')->navigationSort(4),
+        Page::make('orphan')->navigationGroup('Other')->navigationParentItem('manage'),
+    ])->navigationItems([
+        NavigationItem::make('Help')->url('https://example.org/help', shouldOpenInNewTab: true)->icon('heroicon-o-question-mark-circle')->extraAttributes(['data-track' => 'help']),
+        NavigationItem::make('Manage')->key('manage')->group('Sales')->childItems([NavigationItem::make('Export')->url('/export')->sort(2)]),
+        NavigationItem::make('Support')->url('/support')->group('Sales')->sort(5)->badge('New', 'success'),
+        NavigationItem::make('Hidden')->url('/hidden')->group('Empty')->hidden(),
+    ])->register();
     Schema::make('directory')->inputs(['team' => ['required', 'in:north,south']])->components([
         Form::make('filters')->submitAction(false)->schema([
             TextInput::make('country'),
@@ -353,6 +366,7 @@ class ConformancePlugin implements Plugin
             Page::make('revenue')->content([
                 Text::make(static fn (): string => 'Revenue in ' . ConformancePlugin::get()->getCurrency()),
             ]),
+            Page::make('private')->authorizeAccess(Response::deny())->content([Form::make('details')->schema([TextInput::make('name')])]),
         ]);
     }
 
