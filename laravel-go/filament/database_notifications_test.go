@@ -202,7 +202,7 @@ func (*notificationSource) Methods() map[string]filament.Method {
 func (s *notificationSource) ResolveDatabaseNotification(ctx *filament.Context, componentKey, sourceKey string, reference json.RawMessage) (*filament.Notification, error) {
 	s.resolutions++
 	project, err := ctx.Subject[string]()
-	if err != nil || project == nil || *project != "51" || ctx.Request().RequestURI != "/admin/projects/51/history" || ctx.Request().Method != "GET" || len(ctx.State.All()) != 0 || auth.ID(ctx) != "1" {
+	if err != nil || project == nil || *project != "51" || ctx.Request().RequestURI != "/admin/projects/51/history" || ctx.Request().Method != "GET" || ctx.String("draft") != "fresh" || auth.ID(ctx) != "1" {
 		return nil, errors.New("missing fresh origin request, recipient or subject")
 	}
 	if sourceKey == "private" && string(reference) == `{"id":"32"}` {
@@ -248,7 +248,7 @@ func TestDatabaseNotificationsReauthorizeReferencesOnCountsReadsAndWrites(t *tes
 		return new(ctx.Request().PathValue("record")), nil
 	})
 	details := schemas.NewSection("Details").Key("details").Subject(subject).Schema([]filament.Component{source.Key("timeline")})
-	form := forms.NewForm("edit").Schema([]filament.Component{forms.NewTextInput("draft"), details})
+	form := forms.NewForm("edit").Schema([]filament.Component{forms.NewTextInput("draft").Default("fresh"), details})
 	projects := filament.NewResource[tenantProject]().Slug("projects").Pages(map[string]*filament.Page{
 		"history": filament.NewResourcePage("/{record}/history").Content([]filament.Component{form}),
 	})

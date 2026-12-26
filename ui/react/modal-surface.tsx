@@ -24,8 +24,6 @@ export function ModalSurface({
     definition = {},
     content,
     contentClassName,
-    feedback,
-    completed,
     submitBlocked,
     children,
     trigger,
@@ -42,8 +40,6 @@ export function ModalSurface({
     definition?: Pick<ModalSurfaceDefinition, 'action' | 'defaultFooter'>
     content: SurfaceContent | null
     contentClassName?: string
-    feedback?: string
-    completed?: boolean
     submitBlocked?: boolean
     children?: ReactNode
     trigger?: ReactElement
@@ -125,18 +121,6 @@ export function ModalSurface({
                                 layout={content.schemaLayout}
                             />
                         </fieldset>
-                    )}
-                    {feedback && (
-                        <p
-                            className={
-                                completed
-                                    ? 'fi-fo-actions-message'
-                                    : 'fi-modal-error'
-                            }
-                            role={completed ? 'status' : 'alert'}
-                        >
-                            {completed ? <bdi>{feedback}</bdi> : feedback}
-                        </p>
                     )}
                     <OperationScopeContext.Provider value={{ busy: pending }}>
                         <div className="fi-modal-footer">

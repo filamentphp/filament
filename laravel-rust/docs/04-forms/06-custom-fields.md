@@ -100,6 +100,18 @@ For a fallback, use `self.note.clone().or_if_blank("No note")`, which applies it
 
 When `props()` already worked out a value from a setting, such as options it loaded, add it with `Props::resolved(name, value, &setting, context)`. The browser then still follows the setting's expression.
 
+### Building the field from an attribute
+
+To build the field from a [record attribute](../resources/attributes), add a `from_attribute()` constructor that passes your `new()` to `filament::forms::from_attribute()`. The field gets the attribute's label and rules, and `base().attribute_case()` returns the attribute:
+
+```rust
+impl Rating {
+    pub fn from_attribute(case: impl filament::Attributes) -> Self {
+        filament::forms::from_attribute(case, Self::new)
+    }
+}
+```
+
 ### Validating the value
 
 Override `validate_state()` in the `Field` implementation to return a validation message, or `None` for a valid value. This replaces the default required check, so call `field.required_error()` yourself. Check the value's type as well as its contents, since it comes from the browser:
@@ -227,4 +239,4 @@ If each item holds one field, return its name from `simple_item()`, and the coll
 
 ## Shipping a custom field in a package
 
-You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option.
+You may ship a custom field in its own crate, for other apps to use. Put its React half in a `ui` directory beside the crate's `Cargo.toml`, as the [UI documentation](../../../ui/docs/03-custom-components.md#shipping-components-in-a-package) explains. An app then lists the crate's name in its Vite plugin's `packages` option. To add the field with resources and pages to chosen panels, bundle them in a [plugin](../panels/plugins).

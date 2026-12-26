@@ -1,13 +1,13 @@
 use std::future::ready;
 
 use laravel::validation::{Field as RuleField, InputValue, Rule, RuleError, ValidationRule};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::field::FieldRules;
 use super::rule_shortcut::{RuleShortcut, sibling_repeater_item_states};
 use super::{AfterStateUpdated, BoxFuture, Field, FieldBase, ResolvedField};
-use crate::Context;
 use crate::props::{Prop, Props};
+use crate::{Attributes, Context};
 
 /// A checkbox for a `true` or `false` value, such as agreeing to terms.
 #[derive(Clone, Debug)]
@@ -32,6 +32,14 @@ impl Checkbox {
             inline: Prop::fixed(true),
             fix_indistinct_state: None,
         }
+    }
+
+    /// Creates a checkbox for the form value that `case` describes, with the attribute's label and
+    /// rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     /// Sets whether the box starts checked when the form has no value: a `bool`, a closure that
@@ -133,6 +141,15 @@ impl Field for Checkbox {
     fn submitted_state<'a>(&'a self, _: &'a Context, value: Value) -> BoxFuture<'a, Value> {
         Box::pin(async move { Ok(submitted_boolean(&value).map_or(value, Value::Bool)) })
     }
+
+    /// A missing value is unchecked.
+    fn has_default(&self) -> bool {
+        true
+    }
+
+    fn json_schema(&self, _: bool) -> Value {
+        json!({"type": "boolean"})
+    }
 }
 
 pub(super) struct Boolean;
@@ -148,13 +165,15 @@ impl ValidationRule for Boolean {
 }
 
 /// Whether a loaded value checks the box: anything but a blank value, `false`, `0` or `"0"`,
-/// as PHP's `boolval()` reads it.
+/// as PHP's `boolval()` reads it, or the text `"false"` in any case, as query strings spell it.
 pub(super) fn loaded_boolean(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::Bool(checked) => *checked,
         Value::Number(number) => number.as_f64().is_some_and(|number| number != 0.0),
-        Value::String(text) => !text.trim().is_empty() && text != "0",
+        Value::String(text) => {
+            !text.trim().is_empty() && text != "0" && !text.eq_ignore_ascii_case("false")
+        }
         Value::Array(items) => !items.is_empty(),
         Value::Object(entries) => !entries.is_empty(),
     }

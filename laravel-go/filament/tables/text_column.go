@@ -16,3 +16,9 @@ func NewTextColumn(name string) *TextColumn {
 
 	return column
 }
+
+// NewTextColumnFromAttribute binds the cell to the case's attribute, with the
+// attribute's label and sortability.
+func NewTextColumnFromAttribute(attributeCase filament.HasAttribute) *TextColumn {
+	return filament.FromAttribute(attributeCase, NewTextColumn)
+}

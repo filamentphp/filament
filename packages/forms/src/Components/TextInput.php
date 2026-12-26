@@ -360,7 +360,7 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
             && (! ($this->isRequired() && (! $this->isDisabled()) && (! $this->isReadOnly()) && (
                 $this->isPasswordRevealable()
                 || filled($this->getMask())
-                || (! in_array(strtolower($this->getType()), ['hidden', 'range', 'color', 'button', 'submit', 'reset', 'image']))
+                || (! in_array(strtolower($this->getType()), ['hidden', 'range', 'color', 'button', 'submit', 'reset', 'image'], true))
             )));
     }
 
@@ -376,11 +376,9 @@ class TextInput extends Field implements CanHaveNumericState, Contracts\CanBeLen
         $mask = $this->getMask();
         $prefixActions = $this->getPrefixActions();
         $prefixIcon = $this->getPrefixIcon();
-        $prefixIconColor = $this->getPrefixIconColor();
         $prefixLabel = $this->getPrefixLabel();
         $suffixActions = $this->getSuffixActions();
         $suffixIcon = $this->getSuffixIcon();
-        $suffixIconColor = $this->getSuffixIconColor();
         $suffixLabel = $this->getSuffixLabel();
         $statePath = $this->getStatePath();
         $placeholder = $this->getPlaceholder();

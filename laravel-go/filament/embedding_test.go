@@ -23,7 +23,7 @@ import (
 func TestEmbeddingTheDefaultTableWithoutAPageRechecksAuthenticationResourceAndTableAccess(t *testing.T) {
 	allowed, embeddable := true, true
 	table := tables.NewTable().Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("status")).
-		Filters([]filament.ListFilter{filters.NewFilter("status")}).Paginated(2, 5).
+		Filters([]filament.ListFilter{filters.NewTextFilter("status")}).Paginated(2, 5).
 		Embeddable(false).Embeddable(func(*filament.Context) (bool, error) { return embeddable, nil })
 	projects := filament.NewResource[project]().Table(table).
 		Lists(map[string]*filament.RecordList{"active": filament.NewRecordList()}).

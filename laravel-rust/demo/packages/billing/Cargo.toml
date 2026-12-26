@@ -1,0 +1,14 @@
+[package]
+name = "acme-billing"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+description = "An example Filament plugin that adds invoices to a panel."
+license = "MIT"
+publish = false
+include = ["src/**", "database/**", "ui/**", "build.rs", "Cargo.toml"]
+
+[dependencies]
+filament-laravel = { path = "../../../filament", features = ["database"] }
+laravel-rust = { version = "0.5", default-features = false, features = ["database"] }
+serde_json = "1"

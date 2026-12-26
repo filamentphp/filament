@@ -462,7 +462,16 @@ impl Form {
             },
             None => Map::new(),
         };
+        self.state_from(context, key, filled).await
+    }
 
+    /// The initial state for `filled` values, with defaults for the fields they lack.
+    pub(crate) async fn state_from(
+        &self,
+        context: &Context,
+        key: &str,
+        filled: Map<String, Value>,
+    ) -> laravel::Result<FormState> {
         let mut values = Map::new();
         let tree = self
             .fill_missing(

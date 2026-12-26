@@ -14,7 +14,12 @@ use ReflectionFunction;
 
 trait EvaluatesResourceCallbacks
 {
-    /** @param array<string, mixed> $context */
+    /**
+     * @template TResult = mixed
+     * @param Closure(mixed ...): TResult $callback
+     * @param array<string, mixed> $context
+     * @return TResult
+     */
     protected function evaluate(Closure $callback, array $context = []): mixed
     {
         $arguments = [];
@@ -22,7 +27,7 @@ trait EvaluatesResourceCallbacks
         foreach (new ReflectionFunction($callback)->getParameters() as $parameter) {
             $name = $parameter->getName();
 
-            if (isset($context[$name])) {
+            if (array_key_exists($name, $context)) {
                 $arguments[$name] = $context[$name];
 
                 continue;

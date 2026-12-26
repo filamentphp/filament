@@ -18,9 +18,11 @@ use serde_json::{Map, Value, json};
 
 use super::column::Cell;
 use super::{Column, Direction, IntoColumns};
-use crate::forms::{BoxFuture, CallbackFuture};
+use crate::forms::{BoxFuture, CallbackFuture, Form};
+#[cfg(feature = "database")]
+use crate::inspection;
 use crate::props::Prop;
-use crate::resources::filters::Filters;
+use crate::resources::filters::{BaseFilter, Filters, SelectFilter};
 #[cfg(feature = "database")]
 use crate::resources::{Attribute, Attributes, DisplayPlan, DisplaySource, ListSource, Paginate};
 use crate::resources::{
@@ -28,7 +30,7 @@ use crate::resources::{
     ResolvedList, Rule, invalid_selection,
 };
 use crate::schemas::{Component, CustomComponent, EmptyState};
-use crate::{Color, Context, Schema, tree};
+use crate::{Color, Context};
 
 /// The effective filters, ordering and page to load from a standalone source.
 #[derive(Debug)]
@@ -48,8 +50,8 @@ pub struct ListOptions {
 /// All records or a length-aware page returned by [`Table::records`].
 #[derive(Debug)]
 pub struct Records {
-    rows: Vec<Record<String>>,
-    total: Option<u64>,
+    pub(crate) rows: Vec<Record<String>>,
+    pub(crate) total: Option<u64>,
 }
 
 impl From<Vec<Record<String>>> for Records {
@@ -245,6 +247,23 @@ impl<A> Table<A> {
         self
     }
 
+    /// The `when` fact of the embedded table, or `None` when it has no columns or embedding is
+    /// off.
+    #[cfg(feature = "database")]
+    pub(crate) fn inspect_embeddable(&self) -> Option<Value> {
+        if self.columns.is_empty() {
+            return None;
+        }
+        match self.is_embeddable.value() {
+            Some(true) => Some(inspection::none()),
+            Some(false) => None,
+            None if self.is_embeddable.is_expression() => {
+                Some(inspection::dynamic("embeddable() expression", None))
+            }
+            None => Some(inspection::dynamic("embeddable() callback", None)),
+        }
+    }
+
     #[cfg(feature = "database")]
     pub(crate) async fn is_embeddable(&self, context: &Context) -> laravel::Result<bool> {
         Ok(!self.columns.is_empty() && self.is_embeddable.resolve(context).await?)
@@ -279,6 +298,7 @@ impl<A> Table<A> {
                 .map(|column| {
                     let mut attribute = Attribute::new(column.cell.name);
                     attribute.sortable.clone_from(&column.sortable);
+                    attribute.case.clone_from(&column.attribute_case);
                     attribute
                 })
                 .collect::<Vec<_>>()
@@ -391,7 +411,7 @@ impl<A> Table<A> {
     pub(crate) fn layers(&self) -> ListLayers<'_, A> {
         let default = self.default_list.as_deref();
         ListLayers {
-            api: None,
+            narrowed: None,
             page: Some(&self.defaults),
             named: self.named.as_deref(),
             default,
@@ -436,6 +456,7 @@ impl<A> Table<A> {
     where
         A: Send + Sync + 'static,
     {
+        self.component.resource_read = Some(Arc::new((slug.clone(), list.clone())));
         self.query = Some(Box::new(move |table, context, access, arguments| {
             let (slug, list) = (slug.clone(), list.clone());
             Box::pin(async move {
@@ -487,7 +508,7 @@ impl<A> Table<A> {
             return Ok(component.clone());
         }
 
-        let default = match &self.empty_state.heading {
+        let default = default_empty_state(match &self.empty_state.heading {
             None => EmptyState::new("No records"),
             Some(heading) => {
                 let heading = heading.clone();
@@ -498,15 +519,69 @@ impl<A> Table<A> {
                     async move { heading.resolve(&context).await }
                 })
             }
-        }
-        .icon("tables::empty-state")
-        .icon_color(Color::Gray)
-        .contained(false);
+        });
 
         if let Some(Content::Using(configure)) = empty_state {
             return configure(context.clone(), default).await;
         }
         Ok(default.into())
+    }
+
+    /// The empty state when it needs no callback, so the slot's schema is fixed.
+    fn fixed_empty_state(&self) -> Option<Component> {
+        match (&self.empty_state.content, &self.empty_state.heading) {
+            (Some(Content::Fixed(component)), _) => Some(component.clone()),
+            (None, None) => Some(default_empty_state(EmptyState::new("No records")).into()),
+            (None, Some(heading)) => Some(
+                default_empty_state(if let Some(heading) = heading.value() {
+                    EmptyState::new(heading.clone())
+                } else {
+                    let heading = heading.clone();
+                    // The slot nests its content under its name, and the heading reads the
+                    // table's container, as the table's own callbacks do.
+                    EmptyState::new(move |context: Context| {
+                        let heading = heading.clone();
+                        let context = context.in_parent_container();
+                        async move { heading.resolve(&context).await }
+                    })
+                })
+                .into(),
+            ),
+            (Some(Content::Using(_)), _) => None,
+        }
+    }
+
+    async fn retain_standalone_filters(
+        &self,
+        list: &mut ResolvedList<A>,
+        access: &A,
+        mut fields: BTreeSet<&'static str>,
+    ) -> laravel::Result<()> {
+        list.filters.retain(|filter| {
+            filter
+                .comparison()
+                .is_none_or(|filter| fields.contains(filter.attribute_name()))
+        });
+        // Comparisons authorize their own attribute case. Rules can target a column by
+        // name alone, so also check the column's case before offering it as a target.
+        if list
+            .filters
+            .iter()
+            .any(|filter| matches!(filter, BaseFilter::QueryBuilder(_)))
+        {
+            for column in &self.columns {
+                if let Some(case) = column.attribute_case()
+                    && !case
+                        .view_authorization_response(None::<&()>)
+                        .await?
+                        .allowed()
+                {
+                    fields.remove(column.cell.name.name);
+                }
+            }
+        }
+        list.retain_viewable_filters(access, |target| Ok(fields.contains(target.name)))
+            .await
     }
 
     async fn read(&self, context: &Context, mut arguments: Arguments) -> laravel::Result<Value>
@@ -560,17 +635,18 @@ impl<A> Table<A> {
         {
             return Err(invalid_selection("sort"));
         }
-        list.filters
-            .retain(|filter| fields.contains(filter.attribute_name()));
-        let mut filters = Map::new();
-        for (name, value) in &arguments.filters {
-            let filter = list
-                .filters
-                .iter_mut()
-                .find(|filter| filter.name() == name)
-                .ok_or_else(|| invalid_selection(format!("filters.{name}")))?;
-            filters.insert(name.clone(), filter.value(access, value)?.clone());
-        }
+        self.retain_standalone_filters(&mut list, access, fields)
+            .await?;
+        let defaults = arguments.filters.is_none();
+        list.resolve_filters(
+            access,
+            arguments.filters.take().unwrap_or_default(),
+            context,
+            true,
+            defaults,
+        )
+        .await?;
+        let filters = list.values.clone();
         let sort = arguments
             .sort
             .clone()
@@ -628,9 +704,11 @@ impl<A> Table<A> {
             arguments.key.is_some(),
         )
         .await?;
+        let defaults = arguments.filters.is_none();
         let paginate = |page| -> laravel::Result<_> {
             let mut query =
                 Paginate::new(ListSource::Query(self, Box::new(source.clone())), access)
+                    .with_context(context, defaults)
                     .page(page)
                     .direction(arguments.direction()?);
             if let Some(size) = arguments.per_page {
@@ -639,7 +717,7 @@ impl<A> Table<A> {
             if let Some(sort) = &arguments.sort {
                 query = query.sort(sort);
             }
-            for (name, value) in &arguments.filters {
+            for (name, value) in arguments.filters.iter().flatten() {
                 query = query.filter(name, value.clone());
             }
             Ok(query)
@@ -711,8 +789,8 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                 .then_some("emptyState")
         });
         let table = Arc::new(table);
-        component = if let Some(Content::Fixed(content)) = &table.empty_state.content {
-            component.slot("emptyState", [content.clone()])
+        component = if let Some(content) = table.fixed_empty_state() {
+            component.slot("emptyState", [content])
         } else {
             let table = Arc::clone(&table);
             component.slot("emptyState", move |context: Context| {
@@ -738,9 +816,9 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
                         } else {
                             arguments.key = None;
                         }
-                        arguments
-                            .filters
-                            .retain(|_, value| !value.is_null() && value != "");
+                        if let Some(filters) = &mut arguments.filters {
+                            filters.retain(|_, value| !value.is_null() && value != "");
+                        }
                         let result = async {
                             arguments.direction()?;
                             table.read(&context, arguments).await
@@ -766,10 +844,17 @@ impl<A: Send + Sync + 'static> From<Table<A>> for Component {
     }
 }
 
+fn default_empty_state(empty_state: EmptyState) -> EmptyState {
+    empty_state
+        .icon("tables::empty-state")
+        .icon_color(Color::Gray)
+        .contained(false)
+}
+
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Arguments {
-    filters: Map<String, Value>,
+    filters: Option<Map<String, Value>>,
     sort: Option<String>,
     direction: String,
     page: u64,
@@ -816,7 +901,7 @@ impl Arguments {
 impl Default for Arguments {
     fn default() -> Self {
         Self {
-            filters: Map::new(),
+            filters: None,
             sort: None,
             direction: "asc".to_owned(),
             page: 1,
@@ -896,21 +981,59 @@ impl<'a> Display<'a> {
             }
             rows.push(json!({"key": record.key, "cells": cells}));
         }
-        let fields = list
-            .filters
-            .iter_mut()
-            .map(|filter| filter.field(access))
-            .collect::<laravel::Result<Vec<_>>>()?;
-        let filters = context.with_state(arguments.filters).at(&[]);
-        let tree = tree::root(&Schema::from(fields), &filters).await?;
+        let mut fields = Vec::new();
+        let mut indicators = Vec::new();
+        for filter in &mut list.filters {
+            match filter {
+                BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
+                    fields.push(filter.field(access)?);
+                }
+                BaseFilter::QueryBuilder(filter) => {
+                    filter
+                        .render(
+                            context,
+                            access,
+                            list.values.get(filter.name()),
+                            &mut fields,
+                            &mut indicators,
+                        )
+                        .await?;
+                }
+                BaseFilter::Filter(filter) => {
+                    filter
+                        .render(
+                            context,
+                            access,
+                            list.values.get(filter.name()),
+                            &mut fields,
+                            &mut indicators,
+                        )
+                        .await?;
+                }
+            }
+        }
+        let filters = context.for_filters().with_state(list.applied.clone());
+        let form = Form::new("filters").schema(fields).submit_directly(true);
+        let tree = form.tree(&filters, "filters", filters.state()).await?;
         let controls = tree
             .render_all(&tree.roots, &filters, filters.state())
             .await?;
-        Ok(json!({
+        let mut result = json!({
             "columns": columns, "records": rows, "filters": controls,
+            "appliedFilters": list.applied,
             "sort": arguments.sort, "direction": arguments.direction,
             "page": arguments.page, "perPage": list.size, "paginationPageOptions": list.sizes.as_ref(),
             "total": total, "hasRecordUrl": !matches!(self.url, RecordUrl::Disabled),
-        }))
+        });
+        if !list.forms.is_empty() {
+            result["filterForms"] = Value::Object(list.forms);
+        }
+        if !list.filter_drafts.is_empty() {
+            result["filterDrafts"] = Value::Object(list.filter_drafts);
+        }
+        if !indicators.is_empty() {
+            result["filterIndicators"] = Value::Array(indicators);
+        }
+        Ok(result)
     }
 }

@@ -1,10 +1,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(feature = "database")]
+use std::sync::Weak;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use laravel::http::Request;
+#[cfg(feature = "database")]
+use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
 use serde_json::{Map, Value, json};
 
+use crate::Panel;
 #[cfg(feature = "database")]
 use crate::actions::Pending;
 use crate::forms::{CallbackFuture, FormState, get_path, item_keys, relative};
@@ -25,6 +30,19 @@ pub(crate) struct ReceiptState {
     pub(crate) data: Map<String, Value>,
 }
 
+/// The request and panel of the first context a panel request creates. The reference is weak
+/// so that request-local state never keeps the request alive.
+#[cfg(feature = "database")]
+#[derive(Default)]
+struct CurrentRequest(OnceLock<(Weak<Request>, Arc<Settings>)>);
+
+#[cfg(feature = "database")]
+impl CurrentRequest {
+    fn slot() -> Option<Arc<Self>> {
+        LaravelContext::current().and_then(|context| context.request().map(RequestState::local))
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct ActionState {
     pub(crate) replacement: Option<Value>,
@@ -42,7 +60,7 @@ pub(crate) enum ActionStop {
     /// Accepted work whose enclosing transaction hasn't committed yet.
     #[cfg(feature = "database")]
     Uncommitted(String),
-    Halt,
+    Halt(String),
     Cancel,
     Failure(String),
     PartialSuccess(String),
@@ -51,7 +69,7 @@ pub(crate) enum ActionStop {
 
 impl ActionStop {
     pub(crate) fn is_terminal(&self) -> bool {
-        !matches!(self, Self::Halt | Self::Cancel | Self::Failure(_))
+        !matches!(self, Self::Halt(_) | Self::Cancel | Self::Failure(_))
     }
 
     pub(crate) fn feedback(&self) -> (&'static str, &str) {
@@ -60,7 +78,7 @@ impl ActionStop {
             Self::Accepted(_) => ("accepted", ""),
             #[cfg(feature = "database")]
             Self::Uncommitted(_) => ("unknown", UNCOMMITTED),
-            Self::Halt => ("halt", ""),
+            Self::Halt(message) => ("halt", message),
             Self::Cancel => ("cancel", ""),
             Self::Failure(message) => ("failure", message),
             Self::PartialSuccess(message) => ("partialSuccess", message),
@@ -259,8 +277,46 @@ pub struct Context {
     pub(crate) in_menu: bool,
 }
 
+/// The panel settings of a context outside any panel request.
+static DEFAULT_PANEL: LazyLock<Arc<Settings>> =
+    LazyLock::new(|| Arc::new(Panel::new("filament").settings));
+
 impl Context {
+    pub(crate) fn for_filters(&self) -> Self {
+        // Filter forms have their own state and memo, even inside another form or table.
+        Self::detached(Arc::clone(&self.request), Arc::clone(&self.panel))
+    }
+
     pub(crate) fn new(request: impl Into<Arc<Request>>, panel: Arc<Settings>) -> Self {
+        let context = Self::detached(request.into(), panel);
+        #[cfg(feature = "database")]
+        if let Some(current) = CurrentRequest::slot() {
+            current
+                .0
+                .get_or_init(|| (Arc::downgrade(&context.request), Arc::clone(&context.panel)));
+        }
+        context
+    }
+
+    /// The first panel context of the current HTTP request, otherwise one with an empty
+    /// request and default panel settings, for reads from application code.
+    pub(crate) fn current() -> Self {
+        #[cfg(feature = "database")]
+        if let Some(current) = CurrentRequest::slot()
+            && let Some((request, panel)) = current.0.get()
+            && let Some(request) = request.upgrade()
+        {
+            return Self::detached(request, Arc::clone(panel));
+        }
+        #[expect(
+            clippy::default_trait_access,
+            reason = "Laravel doesn't re-export the underlying HTTP request type"
+        )]
+        let request = Request::from_http(Default::default());
+        Self::detached(Arc::new(request), Arc::clone(&DEFAULT_PANEL))
+    }
+
+    fn detached(request: Arc<Request>, panel: Arc<Settings>) -> Self {
         Self {
             panel,
             #[cfg(feature = "database")]
@@ -281,7 +337,7 @@ impl Context {
             entry_state: None,
             requires_read_only: false,
             upload_scope: None,
-            request: request.into(),
+            request,
             arguments: Arc::default(),
             submit_result: None,
             surface_owner_key: None,
@@ -308,6 +364,13 @@ impl Context {
         }
     }
 
+    /// The ID of the panel handling the request, such as `admin`, or `None` outside a panel
+    /// request, such as in a background job.
+    #[must_use]
+    pub fn panel_id(&self) -> Option<&str> {
+        (!Arc::ptr_eq(&self.panel, &DEFAULT_PANEL)).then_some(self.panel.id.as_str())
+    }
+
     /// The untrusted arguments of the current action or surface.
     #[must_use]
     pub fn arguments(&self) -> &Map<String, Value> {
@@ -316,7 +379,12 @@ impl Context {
 
     /// Returns an error that stops this action without closing its dialog.
     pub fn halt(&self) -> laravel::Error {
-        ActionStop::Halt.into()
+        self.halt_with_message("")
+    }
+
+    /// Stops the action and keeps its draft open with a message.
+    pub fn halt_with_message(&self, message: impl Into<String>) -> laravel::Error {
+        ActionStop::Halt(message.into()).into()
     }
 
     /// Returns an error that stops this action and dismisses its dialog.
@@ -699,6 +767,16 @@ impl Context {
     pub(crate) fn sharing(&self, state: &FormState) -> Self {
         Self {
             state: state.clone(),
+            ..self.clone()
+        }
+    }
+
+    /// The same context in the container around this one, such as a slot's owner for the
+    /// content that the slot nests under its name.
+    pub(crate) fn in_parent_container(&self) -> Self {
+        let levels = self.container.len().saturating_sub(1);
+        Self {
+            container: Arc::from(&self.container[..levels]),
             ..self.clone()
         }
     }

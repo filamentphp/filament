@@ -5,6 +5,7 @@ namespace Filament\Auth;
 use Filament\Auth\Events\EmailChangeVerified;
 use Filament\Auth\Notifications\NoticeOfEmailChangeRequest;
 use Filament\Auth\Notifications\VerifyEmailChange;
+use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Panel;
 use Filament\Persistence\SaveRejectedException;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -129,7 +130,7 @@ class EmailChange
         $signature = $request->query($block ? 'verificationSignature' : 'signature');
         $key = $this->cacheKey($user);
 
-        $result = Cache::lock("{$key}:lock", 60)->get(function () use ($key, $signature, $panel, $user, $newEmail, $block): EmailChangeVerified | string | null {
+        $result = Cache::lock("{$key}:lock", 60)->get(function () use ($key, $signature, $panel, $user, $newEmail, $block): EmailChangeVerified | FilamentNotification | null {
             $pending = Cache::get($key);
 
             if (! is_array($pending) || ($pending['panel'] ?? null) !== $panel->getId() || $pending['signature'] !== $signature) {
@@ -146,17 +147,21 @@ class EmailChange
         if ($result instanceof EmailChangeVerified) {
             Auth::setUser($result->getUser());
             $user->getConnection()->afterCommit(static fn () => event($result));
-            $result = 'Email address changed.';
+            $result = FilamentNotification::make()
+                ->title('Email address changed')
+                ->body("Your email address has been successfully changed to {$newEmail}.")
+                ->success();
         }
 
-        return redirect((string) $panel->getProfileUrl())
-            ->with("filament.{$panel->getId()}.status", $result ?: 'This email change is no longer pending.');
+        ($result instanceof FilamentNotification ? $result : $this->getStaleNotification())->send();
+
+        return redirect((string) $panel->getProfileUrl());
     }
 
-    private function fulfill(Panel $panel, Model & Authenticatable $user, string $previousEmail, string $newEmail, bool $block): EmailChangeVerified | string
+    private function fulfill(Panel $panel, Model & Authenticatable $user, string $previousEmail, string $newEmail, bool $block): EmailChangeVerified | FilamentNotification
     {
         try {
-            return $user->getConnection()->transaction(function () use ($panel, $user, $previousEmail, $newEmail, $block): EmailChangeVerified | string {
+            return $user->getConnection()->transaction(function () use ($panel, $user, $previousEmail, $newEmail, $block): EmailChangeVerified | FilamentNotification {
                 // @phpstan-ignore filament.directQuery (Lock the authenticated account on its own connection outside tenant routes.)
                 $query = $user->newQuery()->whereKey($user->getKey());
                 $query->lockForUpdate();
@@ -168,15 +173,19 @@ class EmailChange
                 abort_if($panel->isEmailVerificationRequired($account) && (! $account instanceof MustVerifyEmail || ! $account->hasVerifiedEmail()), 403);
 
                 if ($account->getOriginal('email') !== $previousEmail || $previousEmail === $newEmail) {
-                    return 'This email change is no longer pending.';
+                    return $this->getStaleNotification();
                 }
 
                 if ($block) {
-                    return 'Email address change blocked.';
+                    return FilamentNotification::make()
+                        ->title('Email address change blocked')
+                        ->body("You have successfully blocked an email address change attempt to {$newEmail}. If you did not make the original request, please contact us immediately.")
+                        ->success()
+                        ->persistent();
                 }
 
                 if ($this->isEmailTaken($account, $newEmail)) {
-                    return 'That email address is no longer available.';
+                    return $this->getUnavailableNotification();
                 }
 
                 // A veto must not leave the authenticated user holding unsaved attributes.
@@ -203,14 +212,30 @@ class EmailChange
                 return new EmailChangeVerified($updated, $previousEmail);
             });
         } catch (SaveRejectedException) {
-            return 'Email address could not be changed.';
+            return FilamentNotification::make()
+                ->title('Email address could not be changed')
+                ->body('The email change could not be completed. Please try changing your email address again.')
+                ->danger();
         } catch (UniqueConstraintViolationException $exception) {
             if (! $this->isEmailTaken($user, $newEmail)) {
                 throw $exception;
             }
 
-            return 'That email address is no longer available.';
+            return $this->getUnavailableNotification();
         }
+    }
+
+    private function getStaleNotification(): FilamentNotification
+    {
+        return FilamentNotification::make()->title('This email change is no longer pending.')->danger();
+    }
+
+    private function getUnavailableNotification(): FilamentNotification
+    {
+        return FilamentNotification::make()
+            ->title('That email address is no longer available.')
+            ->body('It was claimed by another account while your verification link was outstanding.')
+            ->danger();
     }
 
     private function isEmailTaken(Model $user, string $email): bool

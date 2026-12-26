@@ -45,6 +45,7 @@ func TestFreshDemoSeedsASecondDiscussionParticipant(t *testing.T) {
 	client.AssertDatabaseCount("users", 2)
 	client.Post("/admin/login", url.Values{"email": {"colleague@example.com"}, "password": {"password"}}).AssertAuthenticated()
 	client.Get("/admin/discussions").AssertOK()
+	client.Get("/admin/collaboration-center").AssertOK().AssertProp("page.schema.0.type", "collaboration-center")
 }
 
 func TestSeedingAnExistingDemoDoesNotPromoteAColleague(t *testing.T) {
@@ -189,7 +190,8 @@ func TestAccountLinksKeepThePanelWhenTheAppDefinesItsOwnMailRoutes(t *testing.T)
 	client.Get(link.RequestURI()).AssertRedirect("/account")
 	client.Post("/account/logout", nil).AssertGuest()
 	client.Post("/account/password-reset/request", url.Values{"email": {"asha@example.com"}}).AssertRedirect("/account/password-reset/request")
-	client.Get("/account/password-reset/request").AssertProp("page.schema.0.schema.0.schema.2.props.extraAttributes.role", "status")
+	client.Get("/account/password-reset/request").AssertFlash("filamentNotifications.0.title", "We have emailed your password reset link.").
+		AssertFlash("filamentNotifications.0.status", "success")
 	emails.AssertQueuedTimes[auth.ResetPasswordEmail](1)
 	link, err = url.Parse(emails.Queued[auth.ResetPasswordEmail]()[0].Mailable.URL)
 	if err != nil {

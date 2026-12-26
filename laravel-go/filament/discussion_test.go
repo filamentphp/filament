@@ -89,8 +89,9 @@ func discussionClient(t *testing.T, discussion *collaboration.Discussion[panelUs
 			schemas.NewTimeline().Subject(subject).Sources([]filament.TimelineSource{discussion, collaboration.ForPage[panelUser]().Name("planning").AuthorizeUsing(check)}),
 		})
 	}
+	center := filament.NewPage("center").Content([]filament.Component{schemas.NewCollaborationCenter()})
 	panel := loginPanel("admin").EmailVerification[panelUser]().CanAccessPanel(func(user *panelUser) bool { return user.Membership != "blocked" }).
-		Tenant[organization]().TenantSlugAttribute("slug").Pages(page("projects"), page("edit"))
+		Tenant[organization]().TenantSlugAttribute("slug").Pages(page("projects"), page("edit"), center)
 	client := newClient(t, panel)
 	seedTenants(t, client)
 	seedDiscussion(t, client)
@@ -98,11 +99,13 @@ func discussionClient(t *testing.T, discussion *collaboration.Discussion[panelUs
 	return client
 }
 
+// discussionMigration creates the discussion tables before each test's transaction starts, since MySQL commits a
+// transaction that creates a table.
+var discussionMigration = db.Migration{Name: "2026_12_23_000001_create_discussion_tables", Run: collaboration.CreateTables}
+var discussionOriginsMigration = db.Migration{Name: "2026_12_26_000000_create_filament_discussion_origins", Run: collaboration.AddOrigins}
+
 func seedDiscussion(t *testing.T, client *laraveltest.Client) {
 	t.Helper()
-	if err := collaboration.CreateTables(client.Context()); err != nil {
-		t.Fatal(err)
-	}
 	for index, name := range []string{"Alice", "Bob"} {
 		if err := db.Table("panel_users").Insert(client.Context(), db.Values{"id": index + 1, "name": name, "email": name + "@example.com", "password": "unused", "email_verified_at": time.Now()}); err != nil {
 			t.Fatal(err)

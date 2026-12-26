@@ -15,6 +15,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -1267,11 +1268,11 @@ func TestTenantPersistenceRollsBackACustomSaveOutsideTheTenant(t *testing.T) {
 	client.AssertDatabaseCount("tenant_projects", 0)
 }
 
-func TestTenantResourceTablesScopeRecordsUnlessTheResourceOptsOut(t *testing.T) {
+func TestTenantResourceTablesAndDataSourcesScopeRecordsUnlessTheResourceOptsOut(t *testing.T) {
 	table := tables.NewTable().Columns(tables.NewTextColumn("id")).RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
 		return fmt.Sprint("/projects/", record.Key), nil
 	})
-	projects := filament.NewResource[tenantProject]().Slug("projects").Table(table)
+	projects := filament.NewResource[tenantProject]().Slug("projects").Table(table).DataSource(true)
 	sponsored := filament.NewResource[tenantProject]().Slug("sponsored").TenantOwnershipRelationshipName("Sponsor").Table(table)
 	shared := filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Table(table)
 	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).
@@ -1290,9 +1291,24 @@ func TestTenantResourceTablesScopeRecordsUnlessTheResourceOptsOut(t *testing.T) 
 		} `json:"result"`
 	}
 	for _, visit := range cases.Visits {
+		data := strings.TrimSuffix(visit.Path, "/projects") + "/_data/projects"
+		response := client.PostJSON(data, map[string]any{}).AssertStatus(visit.Status)
 		if visit.Status != 200 {
 			continue
 		}
+		var got []string
+		for _, record := range response.JSON[struct {
+			Records []struct {
+				Key string `json:"key"`
+			} `json:"records"`
+		}]().Records {
+			got = append(got, record.Key)
+		}
+		if diff := gocmp.Diff(tenantKeys(visit.Projects), got); diff != "" {
+			t.Errorf("%s data source (-want +got):\n%s", data, diff)
+		}
+		client.PostJSON(data, map[string]any{"key": fmt.Sprint(visit.Sponsored[0])}).AssertNotFound()
+
 		methods := client.Get(visit.Path).AssertOK().Prop[string]("page.methodsUrl")
 		keys := func(component string) []string {
 			page := client.PostJSON(methods, call(component, "getRecords", map[string]any{"page": 1}, nil)).AssertOK().JSON[read]()
@@ -1338,12 +1354,57 @@ func TestTenantResourceTablesScopeRecordsUnlessTheResourceOptsOut(t *testing.T) 
 	}
 }
 
+func TestTenantAndResourceRestrictionsStayOutsideFilterBaseQueryAndQuery(t *testing.T) {
+	// A new builder drops every condition on the one the callback receives.
+	escape := func(_ context.Context, _ *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+		return model.Query[tenantProject]().WhereEq("id", 11).OrWhere("id", ">", 11)
+	}
+	published := func(_ context.Context, query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+		return query.Where("id", "!=", 13)
+	}
+	for method, filter := range map[string]*filters.Filter{
+		"BaseQuery": filters.NewFilter("all").BaseQuery[tenantProject](escape),
+		"Query":     filters.NewFilter("all").Query[tenantProject](escape),
+	} {
+		t.Run(method, func(t *testing.T) {
+			list := filament.NewRecordList().Filters([]filament.ListFilter{filter})
+			projects := filament.NewResource[tenantProject]().Slug("projects").List(list).ModifyQueryUsing(published)
+			shared := filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).List(list).ModifyQueryUsing(published)
+			keys := func(resource filament.ResourceReader) filament.Component {
+				return schemas.NewText(func(ctx *filament.Context) (string, error) {
+					page, err := resource.Paginate(ctx, filament.ListOptions{Filters: map[string]any{"all": true}})
+					if err != nil {
+						return "", err
+					}
+					var keys []any
+					for _, item := range page.Items() {
+						keys = append(keys, item.Key)
+					}
+
+					return fmt.Sprint(keys), nil
+				})
+			}
+			panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).
+				Resources(projects, shared).Tenant[organization]().TenantSlugAttribute("slug").
+				Pages(filament.NewPage("projects").Content([]filament.Component{keys(projects), keys(shared)}))
+			client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+			cases := seedTenants(t, client)
+			if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+				t.Fatal(err)
+			}
+			client.Get("/app/north/projects").AssertOK().
+				AssertProp("page.schema.0.props.content", "[11]").
+				AssertProp("page.schema.1.props.content", "[11 12]")
+		})
+	}
+}
+
 func TestTenantResourceAPIAndOpenAPIDocumentUseTheTenantRoute(t *testing.T) {
-	table := tables.NewTable().Columns(tables.NewTextColumn("sponsor_id"))
+	attributes := []filament.ResourceAttribute{filament.NewAttribute("sponsor_id")}
 	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").OpenAPI(true).
 		Resources(
-			filament.NewResource[tenantProject]().Slug("projects").Table(table).API(true),
-			filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Table(table).API(true),
+			filament.NewResource[tenantProject]().Slug("projects").Attributes(attributes).API(true),
+			filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Attributes(attributes).API(true),
 		)
 	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}}).WithHeader("Accept", apiMediaType)
 	cases := seedTenants(t, client)

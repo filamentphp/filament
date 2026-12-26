@@ -144,7 +144,7 @@ export async function renderRepeater(
                       key: 'settings',
                       props: {
                           submitActionLabel: 'Save',
-                          successMessage: 'Saved.',
+                          successNotification: { title: 'Saved' },
                           state,
                           localItems,
                       },

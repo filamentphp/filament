@@ -197,7 +197,7 @@ actions.NewAction("validateDraft").
 
 ### Rate limiting actions
 
-Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per user or guest IP address, shared by all its repeater items.
+Pass Laravel rate limits to `RateLimit()`. Each action has a separate limit per user or guest IP address, shared by all its repeater items. An IPv6 `/64` network counts as one address, as in Laravel's own rate limits.
 
 ### Running code before or after an action
 
@@ -285,7 +285,7 @@ Report outcomes in the action handler or its `Before()` or `After()` hook. Calli
 
 Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `Before()`, the handler and `After()`. Call `ctx.Success()` to clear an earlier report.
 
-If a callback returns an error, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
+If a callback returns an error, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message in a [notification](../notifications/overview) and skips draft changes, configured notifications, redirects and action replacements.
 
 If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 
@@ -607,7 +607,7 @@ var archive = actions.NewAction("archive").
 var projects = filament.NewResource[Project]().
 	Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
 	List(filament.NewRecordList().
-		Filters([]filament.ListFilter{filters.NewFilter("status")})).
+		Filters([]filament.ListFilter{filters.NewTextFilter("status")})).
 	Actions(archive)
 
 func ArchiveProjects(ctx context.Context) ([]filament.BulkActionResult, error) {

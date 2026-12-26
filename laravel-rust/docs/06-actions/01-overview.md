@@ -194,7 +194,7 @@ Action::new("preview")
 
 ### Rate limiting actions
 
-Pass a trusted cache key and a Laravel `Limit` to `rate_limit()`. Include the authenticated user's ID in the key for a per-user limit.
+Pass a trusted cache key and a Laravel `Limit` to `rate_limit()`. Include the authenticated user's ID in the key for a per-user limit. For guests, include `context.request().ip_network()`, which counts an IPv6 `/64` network as one address, as in Laravel's own rate limits.
 
 ### Running code before or after an action
 
@@ -264,7 +264,7 @@ where
 
 Reporting an outcome doesn't stop the action or roll back its transaction. Filament uses the last outcome reported across `before()`, the handler and `after()`. Call `context.success()` to clear an earlier report.
 
-If a callback returns `Err`, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message and skips draft changes, configured notifications, redirects and action replacements.
+If a callback returns `Err`, Filament handles the error instead. Otherwise, a final failure, partial success or unknown outcome shows the message in a [notification](../notifications/overview) and skips draft changes, configured notifications, redirects and action replacements.
 
 If an outer transaction is still open, Filament replaces partial or uncertain feedback with a warning that the transaction hasn't committed yet.
 
@@ -649,7 +649,7 @@ Use `select_records()` to choose records by key across pages. To select every ma
 
 ```rust
 use filament::actions::Action;
-use filament::resources::filters::Filter;
+use filament::resources::filters::TextFilter;
 use filament::resources::{Attribute, RecordList, Resource};
 
 use crate::models::{Project, User};
@@ -670,7 +670,7 @@ let projects = Resource::new(Project::query)
     })
     .attributes([Attribute::new(Project::status)])
     .list(RecordList::new()
-        .filters([Filter::new(Project::status)]))
+        .filters([TextFilter::new(Project::status)]))
     .actions([&archive]);
 
 let archive_projects = async |user: &User| {

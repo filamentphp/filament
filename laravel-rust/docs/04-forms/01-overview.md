@@ -646,23 +646,41 @@ Form::new("project")
 
 To move Publish to the header, use `.header(Action::new("publish").submit_form("project"))` instead of putting the action in `schema()`. The form key keeps it targeting `project` even if you move the action outside the form.
 
-### Customizing submission messages
+### Customizing submission notifications
 
-Use `success_message()` to customize the default "Saved." feedback and `failure_message()` to add feedback when validation fails or a failure has no reason. Field errors stay visible:
+A form shows a "Saved" [notification](../notifications/overview) after a successful submission. Use `success_notification_title()` to change its title and `failure_notification_title()` to add a notification when validation fails or a failure has no reason. Field errors stay beside their fields:
 
 ```rust
 use filament::forms::Form;
 
 Form::new("profile")
-    .success_message("Profile saved.")
-    .failure_message("Could not save your profile.")
+    .success_notification_title("Profile saved")
+    .failure_notification_title("Could not save your profile")
 ```
 
-<DynamicSetting language="rust" methods="success_message() failure_message()" expressions="server" />
+<DynamicSetting language="rust" methods="success_notification_title() failure_notification_title()" expressions="server" />
 
-Pass blank text to omit a message. Forms that submit directly have no success message by default.
+To add a body or change its appearance, pass a notification to `success_notification()` or `failure_notification()` without calling `send()`. The form supplies the success or danger status unless you set one. The last notification or title setting for each outcome wins:
 
-Callbacks and expressions read the initial form state. Messages appear only while the form stays on the page. An explicit reason passed to [`context.failure()`](../actions/overview#reporting-the-outcome-of-an-action) takes precedence over `failure_message()`.
+```rust
+use filament::forms::Form;
+use filament::notifications::Notification;
+
+Form::new("profile")
+    .success_notification(
+        Notification::new()
+            .title("Profile saved")
+            .body("Your changes are live."),
+    )
+```
+
+<DynamicSetting language="rust" methods="success_notification() failure_notification()" expressions="none" />
+
+Use `without_success_notification()` to show no notification. A blank title from `success_notification_title()` shows none either. Forms that submit directly have no success notification by default.
+
+Callbacks and expressions read the initial form state. To describe the submitted data, [send a notification](../notifications/overview#sending-a-notification) from the submit handler and call `without_success_notification()`.
+
+A reason passed to [`context.failure()`](../actions/overview#reporting-the-outcome-of-an-action) replaces `failure_notification()`. In an [action's modal](../actions/modals), the action's [notifications](../actions/overview#sending-notifications-and-redirecting) report the outcome of a submission instead.
 
 ## Changing a field's submitted value
 

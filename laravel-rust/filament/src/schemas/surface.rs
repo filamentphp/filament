@@ -30,7 +30,11 @@ impl Surfaces {
     }
 
     pub(crate) fn has_modal(&self) -> bool {
-        self.0.contains_key("modal")
+        self.contains("modal")
+    }
+
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
     }
 
     pub(crate) fn take_modal(&mut self) -> Option<Modal> {
@@ -45,6 +49,11 @@ impl Surfaces {
 
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn modals(&self) -> impl Iterator<Item = &Modal> {
+        self.0.values()
     }
 
     pub(crate) async fn validate(
@@ -198,6 +207,24 @@ pub(crate) struct Surface {
 }
 
 impl Surface {
+    /// The content and footer components, or `None` when a callback builds the content.
+    #[cfg(feature = "database")]
+    pub(crate) fn fixed_components(&self) -> Option<Vec<Component>> {
+        let content = self.schema.value()?;
+        Some(
+            content
+                .components
+                .iter()
+                .chain(
+                    self.footer
+                        .iter()
+                        .flat_map(|footer| footer.components.iter()),
+                )
+                .cloned()
+                .collect(),
+        )
+    }
+
     pub(crate) fn has_body(&self) -> bool {
         self.schema
             .value()

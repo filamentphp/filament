@@ -4,9 +4,13 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
+
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
@@ -14,10 +18,12 @@ import (
 
 // ActionAPI configures the HTTP representation of a shared record handler.
 type ActionAPI struct {
-	input       map[string]string
-	inputUsing  any
-	resultType  reflect.Type
-	resultUsing func(*Context, any) (any, error)
+	input        map[string]string
+	inputUsing   any
+	inputSchema  map[string]any
+	resultType   reflect.Type
+	resultUsing  func(*Context, any) (any, error)
+	resultSchema map[string]any
 }
 
 // API replaces the HTTP settings. The resource must also enable its API.
@@ -93,6 +99,144 @@ func (a *ActionAPI) WithoutResultUsing() *ActionAPI {
 	return a
 }
 
+// InputSchema describes `meta.input` in OpenAPI as this JSON Schema object,
+// such as input that InputUsing validates, without validating or mapping it.
+func (a *ActionAPI) InputSchema(schema map[string]any) *ActionAPI {
+	a.inputSchema = actionSchemaSnapshot(schema, "input", "WithoutInputSchema")
+
+	return a
+}
+
+// WithoutInputSchema restores the description inferred from the action's
+// fields, or any object for InputUsing.
+func (a *ActionAPI) WithoutInputSchema() *ActionAPI {
+	a.inputSchema = nil
+
+	return a
+}
+
+// ResultSchema describes what ResultUsing returns as `meta.result` in OpenAPI,
+// without checking it, on an action that isn't retryable. A retryable action
+// and a results route describe the readable values the receipt stores.
+func (a *ActionAPI) ResultSchema(schema map[string]any) *ActionAPI {
+	a.resultSchema = actionSchemaSnapshot(schema, "result", "WithoutResultSchema")
+
+	return a
+}
+
+// WithoutResultSchema describes the result of ResultUsing as any value.
+func (a *ActionAPI) WithoutResultSchema() *ActionAPI {
+	a.resultSchema = nil
+
+	return a
+}
+
+func actionSchemaSnapshot(schema map[string]any, part, restore string) map[string]any {
+	if schema == nil {
+		panic("filament: use " + restore + " to restore the default " + part + " description")
+	}
+	snapshot, err := wire.Object(schema)
+	if err != nil {
+		panic(fmt.Errorf("filament: invalid action %s schema: %w", part, err))
+	}
+
+	return snapshot
+}
+
+// inputJSONSchema describes `meta.input` as InputSchema sets it, as any object
+// for InputUsing, or as the fields under their public names.
+func (a *ActionAPI) inputJSONSchema(action *Action) map[string]any {
+	if a.inputSchema != nil {
+		return cloneValue(a.inputSchema).(map[string]any)
+	}
+	var inferred map[string]any
+	if a.inputUsing == nil {
+		inferred = action.inputJSONSchema()
+	}
+	if inferred == nil {
+		return map[string]any{"type": "object"}
+	}
+
+	public := make(map[string]string, len(a.input))
+	for name, field := range a.input {
+		public[field] = name
+	}
+	properties := map[string]any{}
+	for field, schema := range inferred["properties"].(map[string]any) {
+		properties[cmp.Or(public[field], field)] = schema
+	}
+	schema := map[string]any{"type": "object", "properties": properties, "additionalProperties": false}
+	if fields := inferred["required"].([]string); len(fields) > 0 {
+		required := make([]string, len(fields))
+		for index, field := range fields {
+			required[index] = cmp.Or(public[field], field)
+		}
+		schema["required"] = required
+	}
+
+	return schema
+}
+
+// inputJSONSchema describes the input inferred from the fixed settings of the
+// action's fields, keyed by field name, or returns nil unless they're a fixed,
+// flat list. Every interface maps it to its own names and validates input
+// separately.
+func (a *Action) inputJSONSchema() map[string]any {
+	if a.actionSchema != nil && a.actionSchema.dynamic() {
+		return nil
+	}
+
+	properties := map[string]any{}
+	required := []string{}
+	if a.actionSchema != nil {
+		for _, component := range a.actionSchema.value.components {
+			field, ok := component.(Field)
+			if !ok || field.base().kind == "hidden" || field.ItemSchema() != nil || strings.Contains(field.base().name, ".") {
+				return nil
+			}
+			settings := field.base()
+			// The API accepts and ignores values that the field doesn't submit.
+			input, described := settings.describeInput()
+			if !described {
+				continue
+			}
+			schema := input.schema
+			if input.required {
+				required = append(required, settings.name)
+			}
+			if kind, typed := schema["type"]; typed && input.nullable {
+				schema["type"] = nullable(kind)
+				if enum, ok := schema["enum"].([]any); ok {
+					schema["enum"] = append(slices.Clone(enum), nil)
+				}
+			}
+			properties[settings.name] = schema
+		}
+	}
+
+	return map[string]any{"type": "object", "properties": properties, "required": required}
+}
+
+// nullable adds "null" to a JSON Schema type, which may already be a list.
+func nullable(kind any) []any {
+	var kinds []any
+	switch kind := kind.(type) {
+	case []any:
+		kinds = slices.Clone(kind)
+	case []string:
+		for _, name := range kind {
+			kinds = append(kinds, name)
+		}
+	default:
+		kinds = []any{kind}
+	}
+	if slices.Contains(kinds, any("null")) {
+		return kinds
+	}
+
+	return append(kinds, "null")
+}
+
 func (r *Resource[T]) apiActions() actionRegistry {
 	actions := actionRegistry{}
 	for name, action := range r.actionRegistry {
@@ -105,6 +249,9 @@ func (r *Resource[T]) apiActions() actionRegistry {
 }
 
 func (a *Action) checkAPI() error {
+	if a.api.resultSchema != nil && (a.retryable || a.api.resultUsing == nil) {
+		return errors.New("use `ResultSchema()` to describe `ResultUsing()` on an action that isn't retryable")
+	}
 	if a.api.inputUsing != nil {
 		return nil
 	}

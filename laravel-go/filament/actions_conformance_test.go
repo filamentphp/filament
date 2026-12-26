@@ -199,6 +199,7 @@ func notificationsConformancePage() *filament.Page {
 				if err := filament.NewNotification().ID("first").Title("Saved").Success().Send(ctx.Request()); err != nil {
 					return false, err
 				}
+
 				return true, filament.NewNotification().ID("second").Title("Check").Warning().Icon("heroicon-bell").IconColor(filament.ColorPrimary).Color(filament.ColorInfo).Send(ctx.Request())
 			})),
 	})

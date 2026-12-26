@@ -430,6 +430,19 @@ pub(crate) struct Tree {
 }
 
 impl Tree {
+    pub(crate) fn definition_key(&self, index: usize) -> Option<String> {
+        let mut key = self.entries[index].key.clone()?;
+        // Browser item keys don't distinguish definitions. Replace them from the
+        // inside out so earlier offsets stay valid.
+        for ancestor in self.ancestors(index) {
+            let ancestor = &self.entries[ancestor];
+            if let (Some(item), Some(path)) = (&ancestor.item, &ancestor.key) {
+                key.replace_range(path.len() - item.len()..path.len(), "*");
+            }
+        }
+        Some(key)
+    }
+
     /// The context for the component at `index`, inside its container, which reads the values
     /// of fields with items, and those the browser doesn't get, as expressions do.
     pub(crate) fn at(&self, context: &Context, index: usize) -> Context {
@@ -440,7 +453,7 @@ impl Tree {
             // A later request cannot reconstruct a mounted surface or browser item keys.
             context.component_key = match entry.component.as_ref().map(|component| &*component.0) {
                 Some(Inner::Node(node))
-                    if node.database_notification.is_some()
+                    if node.timeline_sources.is_some()
                         && !context.is_mounted()
                         && entry.item_scope.is_none() =>
                 {
@@ -456,16 +469,8 @@ impl Tree {
         if entry
             .surfaces()
             .is_some_and(|surfaces| !surfaces.is_empty())
-            && let Some(mut key) = entry.key.clone()
+            && let Some(key) = self.definition_key(index)
         {
-            // Browser item keys don't distinguish surface definitions. Replace them
-            // from the inside out so earlier offsets stay valid.
-            for ancestor in self.ancestors(index) {
-                let ancestor = &self.entries[ancestor];
-                if let (Some(item), Some(path)) = (&ancestor.item, &ancestor.key) {
-                    key.replace_range(path.len() - item.len()..path.len(), "*");
-                }
-            }
             context.surface_owner_key = Some(Arc::from(key));
         }
         if entry.upload_policy().is_some()
@@ -904,11 +909,20 @@ impl Tree {
             None => return Ok(OwnFlags::default()),
         };
 
-        let authorized = match entry.component.as_ref().map(|component| &*component.0) {
-            Some(Inner::Node(node)) => node.authorized.as_ref(),
-            _ => None,
+        let (authorized, attribute) = match entry.component.as_ref().map(|component| &*component.0)
+        {
+            Some(Inner::Node(node)) => (node.authorized.as_ref(), None),
+            Some(Inner::Field(field)) => (
+                None,
+                field
+                    .base()
+                    .attribute_case()
+                    .filter(|attribute| attribute.restricts_access()),
+            ),
+            _ => (None, None),
         };
         if authorized.is_none()
+            && attribute.is_none()
             && let (Some(hidden), Some(disabled)) = (hidden.value(), disabled.value())
         {
             return Ok(OwnFlags {
@@ -933,7 +947,7 @@ impl Tree {
                 ..OwnFlags::default()
             }
         } else {
-            OwnFlags {
+            let mut flags = OwnFlags {
                 hidden: match self.hidden_by_closure.get(&index) {
                     Some(hidden) if remembered => *hidden,
                     // A closure runs without the withheld paths, as `browser_paths()` runs it, since
@@ -947,7 +961,19 @@ impl Tree {
                 disabled: disabled.resolve_in(&context, state).await?,
                 hidden_when: hidden.expression_at(&entry.container),
                 disabled_when: disabled.expression_at(&entry.container),
+            };
+            // The attribute's decisions apply on the server, so an expression can't lift them.
+            if let Some(attribute) = attribute {
+                if !attribute.view_access(&context).await?.allowed() {
+                    flags.hidden = true;
+                    flags.hidden_when = None;
+                }
+                if !attribute.update_access(&context).await?.allowed() {
+                    flags.disabled = true;
+                    flags.disabled_when = None;
+                }
             }
+            flags
         };
 
         if remembered {
@@ -1439,7 +1465,7 @@ impl Tree {
                     match panic::catch(self.refresh_node(component, context, state)).await {
                         Ok(node) => (200, json!(node)),
                         Err(error) => {
-                            // Laravel 0.4 exposes status mappings, but not its configured response renderer.
+                            // Laravel exposes status mappings, but not its configured response renderer.
                             let status = handler.reporter().status_of(&error).0;
                             laravel::report(error);
                             (status.as_u16(), Value::Null)
@@ -1666,6 +1692,17 @@ impl Tree {
                     props = props.insert("extraAttributes", attributes);
                 }
 
+                #[cfg(feature = "database")]
+                if let Some(presence) = &node.presence
+                    && !own.hidden
+                    && !inherited.hidden
+                    && let Some(key) = self.definition_key(index)
+                    && let Some(subscription) =
+                        presence.subscription(&at.sharing(state), &key).await?
+                {
+                    props = props.insert("subscription", subscription);
+                }
+
                 if node.renders_disabled_state {
                     props = props.insert("disabled", own.disabled || inherited.disabled);
                     if let Some(expression) = inherited.disabled_expression(&own) {
@@ -1683,24 +1720,33 @@ impl Tree {
                     ..result
                 })
             }),
-            Inner::Form(form) => Box::pin(async move {
-                let own = self.own(index, context, state).await?;
-                let inherited = self.inherited(index, context, state).await?;
-                if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
-                    return Ok(entry.hidden_node());
-                }
-                let mut node = form
-                    .render(
-                        &context.disabled_around(inherited.disabled || own.disabled),
-                        entry.key.as_deref().unwrap_or_default(),
-                    )
-                    .await?;
-                node.hidden_when = own.hidden_when;
-                node.with_growth(form.grow.as_ref(), &self.at(context, index), state)
-                    .await
-            }),
+            Inner::Form(form) => Box::pin(self.render_form(index, form, context, state)),
             Inner::Field(field) => Box::pin(self.render_field(index, &**field, context, state)),
         }
+    }
+
+    async fn render_form(
+        &self,
+        index: usize,
+        form: &Form,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Node> {
+        let entry = &self.entries[index];
+        let own = self.own(index, context, state).await?;
+        let inherited = self.inherited(index, context, state).await?;
+        if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
+            return Ok(entry.hidden_node());
+        }
+        let mut node = form
+            .render(
+                &context.disabled_around(inherited.disabled || own.disabled),
+                entry.key.as_deref().unwrap_or_default(),
+            )
+            .await?;
+        node.hidden_when = own.hidden_when;
+        node.with_growth(form.grow.as_ref(), &self.at(context, index), state)
+            .await
     }
 
     async fn render_field(
@@ -2077,6 +2123,18 @@ async fn browser_paths(
             }
             None => false,
         };
+        // The browser gets no value for a field built from an attribute the user may not view.
+        let own = own
+            || match entry
+                .field()
+                .and_then(|field| field.base().attribute_case())
+            {
+                Some(attribute) if attribute.restricts_view() => !attribute
+                    .view_access(&entry.context(context))
+                    .await?
+                    .allowed(),
+                _ => false,
+            };
 
         hidden[index] = own || entry.parent.is_some_and(|parent| hidden[parent]);
 

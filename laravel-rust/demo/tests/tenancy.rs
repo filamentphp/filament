@@ -226,11 +226,51 @@ async fn the_demo_admin_shares_templates_but_keeps_projects_and_briefs_private(
             .await
             .assert_ok()
             .assert_inertia()
-            .equals("page.headerActions.0.props.url", editor)
+            .equals("page.headerActions.0.props.label", "New project")
+            .equals("page.headerActions.1.props.url", editor)
             .equals("page.schema.0.props.total", 1)
             .equals("page.schema.0.props.records.0.cells.0.props.state", name);
     }
     let member = User::factory().create().await?;
     app.get(north).acting_as(&member).await.assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn the_project_list_creates_a_private_project_and_its_brief(
+    app: Application,
+) -> laravel::Result<()> {
+    app.seed(seeders::admin).await;
+    let user = User::query().first_or_fail().await?;
+    let path = "/workspace/north/projects/list";
+    let page = app
+        .get(path)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_inertia();
+    let url = page.prop("page.methodsUrl").unwrap().as_str().unwrap();
+    app.post(url).acting_as(&user).json(json!({
+        "component":"headerActions.create", "method":"applySurface",
+        "arguments":{"surface":"modal", "key":"modal", "request":{
+            "component":"form", "method":"submit", "arguments":{},
+            "state":{"name":"Harbour", "brief.summary":"Build a pier", "organization_id":2, "owner":"other"}
+        }}
+    })).await.assert_ok().assert_json_path("result.actionSuccess.redirectUrl", path);
+    let project = Project::query().first_or_fail().await?;
+    assert_eq!(project.owner, user.id.to_string());
+    let brief = ProjectBrief::query().first_or_fail().await?;
+    assert_eq!(brief.project_id, project.id);
+    assert_eq!(brief.summary, "Build a pier");
+    app.get(path)
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_see("Harbour");
+    app.get("/workspace/south/projects/list")
+        .acting_as(&user)
+        .await
+        .assert_ok()
+        .assert_dont_see("Harbour");
     Ok(())
 }

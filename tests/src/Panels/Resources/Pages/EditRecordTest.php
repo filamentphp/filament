@@ -897,7 +897,7 @@ class EditPostWithOwnRolledBackTransaction extends EditPost
 {
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        DB::transaction(function () use ($record, $data): void {
+        DB::transaction(function () use ($record, $data): never {
             $record->update($data);
 
             throw ValidationException::withMessages(['data.title' => 'Rejected.']);

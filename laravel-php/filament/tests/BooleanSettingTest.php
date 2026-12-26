@@ -2,6 +2,7 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionTrigger;
+use Filament\Actions\CreateAction;
 use Filament\Actions\ResourceAction;
 use Filament\Context;
 use Filament\Expression;
@@ -41,8 +42,8 @@ function booleanSettingOwners(): array
             continue;
         }
 
-        // Internal classes without `make()`, such as a repeater's items, are never configured by apps.
-        if (! $reflection->hasMethod('make') || ! $reflection->getMethod('make')->isPublic()) {
+        // Internal classes, such as a repeater's items or a query builder's rules, are never configured by apps.
+        if (! $reflection->hasMethod('make') || ! $reflection->getMethod('make')->isPublic() || str_contains((string) $reflection->getDocComment(), '@internal')) {
             continue;
         }
 
@@ -102,6 +103,11 @@ function booleanSettings(): array
     foreach (booleanSettingOwners() as $class) {
         foreach (new ReflectionClass($class)->getMethods(ReflectionMethod::IS_PUBLIC) as $method) {
             if ($method->isStatic()) {
+                continue;
+            }
+
+            // A create action always opens its form, so it rejects `requiresConfirmation()`.
+            if ($method->getName() === 'requiresConfirmation' && is_a($class, CreateAction::class, true)) {
                 continue;
             }
 

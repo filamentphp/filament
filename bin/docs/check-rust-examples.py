@@ -27,7 +27,7 @@ edition = "2024"
 
 [dependencies]
 filament-laravel = {{ path = "{repository / "laravel-rust/filament"}", features = ["database"] }}
-laravel = {{ version = "0.4", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite"] }}
+laravel = {{ version = "0.5", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite"] }}
 serde = {{ version = "1", features = ["derive"] }}
 serde_json = "1"
 ''')
@@ -52,8 +52,15 @@ for filename, declaration in {
     example = named_example(quickstart, "rust", declaration)
     write(filename, example, example.source)
 
+attributes = named_example("laravel-rust/docs/08-resources/03-attributes.md", "rust", "pub enum OrderAttribute")
+write("attributes.rs", attributes, attributes.source)
 shutil.copy(fixtures / "models.rs", directory / "src")
+shutil.copy(fixtures / "rust-billing.rs", directory / "src")
 modules = ['''#![allow(unused)]
+// The plugin crate of the plugins guide, which its app examples import as `acme_billing`.
+extern crate self as acme_billing;
+include!("rust-billing.rs");
+mod attributes;
 mod models;
 mod settings;
 mod filament {

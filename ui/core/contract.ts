@@ -173,7 +173,21 @@ export interface Page {
      * key and current state. They don't submit changes or run update hooks.
      */
     methodsUrl: string
+    /**
+     * What to show when a request fails, by HTTP status code, with `''` for
+     * any other status and for network failures. Absent in debug mode or
+     * when the page turns error notifications off.
+     */
+    errorNotifications?: Record<string, ErrorNotification>
 }
+
+/**
+ * A `hidden` failure shows nothing. A `disabled` one falls back to the
+ * frontend's own handling: Inertia's error page for a visit, or the
+ * component's own notification.
+ */
+export type ErrorNotification =
+    { title: string; body?: string } | { hidden: true } | { disabled: true }
 
 /** A server-defined schema with its own read-only component methods. */
 export interface EmbeddedSchema {
@@ -181,6 +195,83 @@ export interface EmbeddedSchema {
     schemaLayout?: SchemaLayout
     /** POST component reads to this same-origin path, including its query string. */
     methodsUrl: string
+}
+
+/**
+ * A read that a view built in the browser POSTs as JSON to an approved data
+ * source, such as `/admin/_data/projects`: one record by `key`, a page of a
+ * list, a page of picker `options` or the labels of chosen `optionLabels`.
+ * Unsupported or unoffered inputs return `422` with the invalid `parameter`.
+ */
+export type DataRequest =
+    | DataRecordRequest
+    | DataListRequest
+    | DataOptionsRequest
+    | DataOptionLabelsRequest
+
+export interface DataRecordRequest {
+    key: string
+    /** Omit for every value the source offers the caller. */
+    attributes?: string[]
+}
+
+export interface DataListRequest {
+    /** A named list the source publishes, or its default list. */
+    list?: string
+    attributes?: string[]
+    /** A filter's value, or its form's fields, as a table sends them. */
+    filters?: Record<string, FormValue>
+    sort?: string
+    /** Only with `sort`. */
+    direction?: 'asc' | 'desc'
+    /** @asType integer */
+    page?: number
+    /** @asType integer */
+    perPage?: number
+}
+
+/** A page of choices, labelled by the record title. `null` search browses. */
+export interface DataOptionsRequest {
+    list?: string
+    options: {
+        search: string | null
+        /** @asType integer */
+        page: number
+    }
+}
+
+export interface DataOptionLabelsRequest {
+    list?: string
+    /** Keys to label. Keys outside the list are left out. */
+    optionLabels: string[]
+}
+
+export interface DataRecord {
+    key: string
+    attributes: Record<string, unknown>
+}
+
+export interface DataRecordResponse {
+    record: DataRecord
+}
+
+export interface DataListResponse {
+    records: DataRecord[]
+    /** @asType integer */
+    page: number
+    /** @asType integer */
+    perPage: number
+    /** @asType integer */
+    total: number
+}
+
+export interface DataOptionsResponse {
+    options: { value: string; label: string }[]
+    hasMore: boolean
+}
+
+export interface DataOptionLabelsResponse {
+    optionLabels: Record<string, string>
 }
 
 /**
@@ -195,6 +286,7 @@ export interface SchemaComponentProps {
     section: SectionProps
     inbox: InboxProps
     'inbox-item': InboxItemProps
+    'collaboration-center': CollaborationCenterProps
     'simple-header': SimpleHeaderProps
     callout: CalloutProps
     'empty-state': EmptyStateProps
@@ -205,6 +297,7 @@ export interface SchemaComponentProps {
     }
     text: TextProps
     timeline: TimelineProps
+    presence: { subscription?: RealtimeSubscription }
     icon: SchemaIconProps
     image: ImageProps
     button: ActionProps
@@ -226,6 +319,7 @@ export interface SchemaComponentProps {
     radio: RadioFieldProps
     'file-upload': FileUploadFieldProps
     select: SelectFieldProps
+    'rule-builder': RuleBuilderProps
     'collection-item': CollectionItemProps
     repeater: RepeaterFieldProps
     'repeater-item': RepeaterItemProps
@@ -406,11 +500,22 @@ export interface ActionReplacement {
 export interface MethodResponse<Result = unknown> {
     result: Result
     notifications?: Notification[]
-    outcome?: 'halt' | 'cancel' | 'failure' | 'partialSuccess' | 'unknown' | 'accepted'
+    outcome?:
+        | 'halt'
+        | 'cancel'
+        | 'failure'
+        | 'partialSuccess'
+        | 'unknown'
+        | 'accepted'
     /** The reference for checking work accepted by the action. */
     requestId?: string
     /** The action's plain-text feedback for a failure, partial success or unknown outcome. */
     message?: string
+    /** The redirect and repeat values resolved after a successful form submission. */
+    actionSuccess?: {
+        redirectUrl?: string
+        preserve?: Record<string, unknown>
+    }
     replacement?: ActionReplacement
     /** The values the hooks changed in the form. */
     state?: Record<string, FormValue>
@@ -942,6 +1047,16 @@ export interface TableProps {
     /** Each record keeps its exact key and one cell per column, in column order. */
     records: { key: string; cells: SchemaComponent[] }[]
     filters: SchemaComponent[]
+    filterForms?: Record<string, SchemaComponent[]>
+    filterDrafts?: Record<string, FormValue>
+    appliedFilters?: Record<string, FormValue>
+    filterIndicators?: {
+        filter: string
+        label: string
+        removable: boolean
+        removeField: string | null
+        color: string | null
+    }[]
     /** The requested column, or `null` to use the server's default order. */
     sort: string | null
     direction: 'asc' | 'desc'
@@ -974,6 +1089,26 @@ export interface InboxItemProps {
     extraAttributes?: ExtraAttributes
 }
 
+/** The first page of Joined, or the page returned by `getDiscussions`. */
+export interface CollaborationCenterProps {
+    extraAttributes?: ExtraAttributes
+    counts: {
+        joined: number
+        following: number
+        unread: number
+        mentions: number
+    }
+    items: {
+        title: string
+        /** The original timeline URL, including the message fragment when available. */
+        url: string
+        /** A plain-text excerpt, or `null` for a discussion without messages. */
+        preview: string | null
+        occurredAt: string | null
+        read: boolean
+    }[]
+}
+
 /** The `props` of an `unordered-list`. Each component in its `schema` is one item. */
 export interface UnorderedListProps {
     extraAttributes?: ExtraAttributes
@@ -988,13 +1123,15 @@ export interface FormProps {
     state: Record<string, FormValue>
     /** Opaque proof of the state loaded for editing. Sent on queued writes and draft refreshes. */
     editBaseline?: string
+    /** The values `editBaseline` holds, when the form opens with a different draft in `state`. */
+    baselineState?: Record<string, FormValue>
     /** The form owns its subscription so a refresh cannot replace the editor. */
     realtime?: RealtimeSubscription
     submitActionLabel: string | null
-    /** Inline success feedback, independent of the submit action. Absent means no success text. */
-    successMessage?: string
-    /** Validation feedback and the fallback for a failure without a reason. Absent means no custom text. */
-    failureMessage?: string
+    /** The popup after a successful submission, with the success status unless it sets one. Absent means none. */
+    successNotification?: Notification
+    /** The popup when validation fails or a failure has no reason, with the danger status unless it sets one. */
+    failureNotification?: Notification
     /** Send named controls only on submit, with the encoded form key in `X-Filament-Form`. */
     submitDirectly?: true
     /** Absent when structural edits need a server render. */
@@ -1395,6 +1532,27 @@ export type SelectOptionsLimit = number
  */
 export type SelectItemCount = number
 
+/** A table filter holding a nested group of rules, or `null` when inactive. */
+export interface RuleBuilderProps extends FieldProps {
+    /** Counts individual rules across all groups. */
+    maxRules: number
+    /** The outer group has depth one. */
+    maxNestingDepth: number
+    constraints: {
+        name: string
+        label: string
+        group: string | null
+        icon: string | null
+        operators: {
+            name: string
+            label: string
+            inverseLabel: string
+            schema: SchemaComponent[]
+            defaults: Record<string, FormValue>
+        }[]
+    }[]
+}
+
 /**
  * The `props` of a `repeater` component. Its value is its item keys in order,
  * and its `schema` holds a `repeater-item` for each, whose fields' state paths
@@ -1466,6 +1624,25 @@ export interface RepeaterItemProps extends CollectionItemProps {
     cloneable?: boolean
     /** The item's label from `itemLabel()`, or null when it has none. */
     label?: string | null
+}
+
+/** A stored suggestion after checking which fields the viewer can read. */
+export type ProposalEntry = {
+    proposer: string | null
+    status: 'open' | 'applied' | 'dismissed'
+    /** Each suggested change, with the value the proposer saw and the saved value now. */
+    fields: {
+        name: string
+        label: string
+        original: FormValue
+        suggested: FormValue
+        current: FormValue
+    }[]
+    /** Changes to fields the viewer can't read. */
+    hiddenFields: number
+    decidedBy?: string | null
+    canApply: boolean
+    canDismiss: boolean
 }
 
 /** Settings and viewer state for a discussion, including one with no messages. */

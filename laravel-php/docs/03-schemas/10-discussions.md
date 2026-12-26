@@ -8,6 +8,8 @@ Add `Discussion::forPage()` as a source of a [timeline](09-timeline.md) to give 
 
 Each participant marks messages as read independently. Your own messages start as read.
 
+Add a [collaboration center](11-collaboration-center.md) to let participants find conversations across pages.
+
 Keep the panel ID and page slug stable. Changing either starts a new page discussion.
 
 ```php
@@ -22,10 +24,17 @@ Timeline::make()
     ]);
 ```
 
-Publish and run the migrations before opening the page:
+For a new installation, publish and run the discussion migrations before opening the page:
 
 ```bash
 php artisan vendor:publish --tag=filament-discussions-migrations
+php artisan migrate
+```
+
+If you already have the discussion tables, publish only the migration that adds discussion origins. Run it even if you don't use the collaboration center:
+
+```bash
+php artisan vendor:publish --tag=filament-discussion-origins-migration
 php artisan migrate
 ```
 

@@ -13,7 +13,7 @@ This guide installs Filament into an existing [Laravel Rust](https://laravel.com
 
 Filament for Laravel Rust needs:
 
-- Laravel Rust 0.4 with the `inertia` feature
+- Laravel Rust 0.5 with the `inertia` feature
 - Rust 1.99+
 - An Inertia 3 frontend with React 19 and TypeScript, using `@inertiajs/react` 3.8+
 - Node.js 22+

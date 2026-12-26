@@ -52,6 +52,12 @@ trait RunsActions
 
     public function isAuthorized(Context $context): bool
     {
+        return $this->allowsAuthorization($context);
+    }
+
+    /** Evaluates `authorize()` alone, without the checks an action type adds. */
+    protected function allowsAuthorization(Context $context): bool
+    {
         if (is_string($this->authorization)) {
             return Gate::forUser(Context::currentUser())->allows($this->authorization, $context->getSubject() ?? $context->getSubjectType() ?? []);
         }
@@ -109,7 +115,10 @@ trait RunsActions
 
     public function halt(bool $shouldRollBackDatabaseTransaction = true): never
     {
-        throw new ActionInterrupted('halt', $shouldRollBackDatabaseTransaction);
+        // A halt shows a reported failure's message, such as one from a create action's `before()`.
+        $message = $this->feedback?->outcome === 'failure' ? $this->feedback->getMessage() : '';
+
+        throw new ActionInterrupted('halt', $shouldRollBackDatabaseTransaction, $message);
     }
 
     public function cancel(bool $shouldRollBackDatabaseTransaction = true): never
@@ -329,7 +338,7 @@ trait RunsActions
         return $result;
     }
 
-    private function runInTransaction(Closure $run, ?ConnectionInterface $connection = null): mixed
+    protected function runInTransaction(Closure $run, ?ConnectionInterface $connection = null): mixed
     {
         $result = null;
 

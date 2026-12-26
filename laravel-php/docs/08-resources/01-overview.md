@@ -31,9 +31,11 @@ class ProjectResource extends Resource
 
 Filament infers the model `App\Models\Project` from `ProjectResource` and the slug `projects` from the model. To change these defaults, set `protected ?string $model` or override `getModel()` or `getSlug()`.
 
-This example lists every project in the model's query for users who can access the resource. Without explicit attributes, Filament uses the resource's [table columns](../tables/overview#inferring-resource-attributes-and-lists). Without either, callers receive just the key.
+This example lists every project in the model's query for users who can access the resource. Without explicit attributes, `find()` and `paginate()` use the resource's [table columns](../tables/overview#inferring-resource-attributes-and-lists). Without either, callers receive just the key. The [HTTP API](api) requires explicit attributes.
 
 To share an operation such as renaming a project between a modal and an import, define it in [`getActions()`](../actions/overview#sharing-an-action-across-interfaces).
+
+To let users [create records](../actions/create), define the resource form in `configureForm()` and register `CreateAction` in `getActions()`.
 
 ## Registering a resource on a panel
 
@@ -128,6 +130,23 @@ Resource::make(Project::class)
 
 ## Restricting attributes
 
+To use every case of a [record attributes enum](attributes#using-attributes-on-a-resource), set `$attributes` on the resource class instead of overriding `getAttributes()`:
+
+```php
+namespace App\Filament\Resources\Orders;
+
+use App\Enums\OrderAttribute;
+use Closure;
+use Filament\Resources\Resource;
+
+class OrderResource extends Resource
+{
+    protected string | array | Closure | null $attributes = OrderAttribute::class;
+}
+```
+
+You may also call `OrderResource::make()->attributes(OrderAttribute::class)` when registering the resource. An override of `getAttributes()` takes precedence over both settings.
+
 Use `readable()` on an attribute or on a group of attributes that share a rule. For example, add this group to `getAttributes()` if your model has `budget` and `spent` columns:
 
 ```php
@@ -150,16 +169,16 @@ Both the group and the attribute must allow access. The group keeps its attribut
 
 You may include Eloquent accessors and aggregate attributes. For example, call `withCount('tasks')` in `getEloquentQuery()` and add `Attribute::make('tasks_count')` to `getAttributes()`.
 
-If an accessor needs a relationship, eager load it in `getEloquentQuery()` with `with('organization')`, for example. Only use database columns for filtering and sorting.
+If an accessor needs a relationship, eager load it in `getEloquentQuery()` with `with('organization')`, for example. Only use database columns for filtering, sorting and searching.
 
 Filament omits hidden model attributes. Hiding a form field doesn't restrict a resource attribute.
 
 ## Filtering and sorting a list
 
-Filament passes the resource's default list to `configureList()`. Use `Filter` to match a scalar value or `SelectFilter` to accept only keys from a set of options:
+Filament passes the resource's default list to `configureList()`. Use `TextFilter` to match a scalar value or `SelectFilter` to accept only keys from a set of options:
 
 ```php
-use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\RecordList;
 
@@ -169,14 +188,14 @@ public function configureList(RecordList $list): RecordList
         ->filters([
             SelectFilter::make('status')
                 ->options(['open' => 'Open', 'closed' => 'Closed']),
-            Filter::make('cost')
+            TextFilter::make('cost')
                 ->attribute('budget'),
         ])
         ->defaultSort('name');
 }
 ```
 
-By default, a filter uses the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter.
+By default, `TextFilter` and `SelectFilter` use the attribute of the same name. In this example, `cost` filters `budget`. A record must match every supplied filter. For a named condition or several fields, use [a custom filter](../tables/filters).
 
 For free-form filters on numeric columns, tables and the API check the value against the database column type. For example, if `budget` is an integer, `filter[cost]=abc` returns `400` from the API. Use a `SelectFilter` for a fixed set of choices to avoid a column lookup.
 
@@ -261,7 +280,9 @@ Use `authorizeResourceUsing()` to further restrict resource access or `authorize
 
 Return a boolean or a Laravel authorization response. Name the parameters `$user` and `$record` when both have the same type.
 
-Callbacks for `attributes()`, `readable()` and `sortable()` can request the current `$user` and services from Laravel's container.
+Use `attributes(null)` to remove the declaration and restore table inference for direct reads. This also removes the resource's HTTP read routes. Pass `attributes([])` to keep the routes and return keys alone.
+
+Callbacks for `attributes()`, `readable()`, `searchable()` and `sortable()` can request the current `$user` and services from Laravel's container.
 
 ## Finding a record and listing records
 

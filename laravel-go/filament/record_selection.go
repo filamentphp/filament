@@ -3,7 +3,6 @@ package filament
 import (
 	"context"
 	"database/sql"
-	"maps"
 	"reflect"
 	"slices"
 
@@ -82,7 +81,7 @@ func (r *Resource[T]) selectRecords[K any](ctx context.Context, requested []K, a
 	}
 	s := &RecordSelection[T]{resource: r, owner: owner, targets: map[string]string{}}
 	if len(options) == 1 {
-		s.request = ListOptions{List: options[0].List, Filters: maps.Clone(options[0].Filters)}
+		s.request = ListOptions{List: options[0].List, Filters: cloneValue(options[0].Filters).(map[string]any)}
 	}
 	s.filters = map[string]listCondition{}
 	list, err := r.selectionList(ctx, s.request, s.filters)
@@ -174,7 +173,7 @@ func (s *RecordSelection[T]) validate(ctx context.Context, resource *Resource[T]
 	if err != nil {
 		return nil, err
 	}
-	if !maps.Equal(s.filters, filters) {
+	if !reflect.DeepEqual(s.filters, filters) {
 		return nil, InvalidSelection("filters")
 	}
 
@@ -189,9 +188,13 @@ func (r *Resource[T]) selectionList(ctx context.Context, request ListOptions, fi
 	if err != nil {
 		return nil, err
 	}
-	// Both the original filter inputs and their validated values must be immutable.
+	// Attribute comparisons are scalar. Custom form inputs and validated data
+	// are detached snapshots, compared by value when the selection is reused.
 	for _, values := range []map[string]any{request.Filters, list.options.Filters} {
 		for name, value := range values {
+			if _, ok := value.(map[string]any); ok && filters[name].column == "" {
+				continue
+			}
 			kind := reflect.ValueOf(value).Kind()
 			if !keys.IsScalar(kind) && kind != reflect.Bool && kind != reflect.Float32 && kind != reflect.Float64 {
 				return nil, InvalidSelection("filters." + name)
@@ -208,5 +211,5 @@ func (r *Resource[T]) selectionQuery(ctx context.Context, list *resolvedList) (*
 		return nil, err
 	}
 
-	return list.filteredQuery(ctx, query)
+	return list.filteredQuery(ctx, query, r.key.Column)
 }

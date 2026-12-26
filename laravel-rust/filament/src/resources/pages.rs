@@ -180,6 +180,19 @@ impl<M: Model, A: 'static> Resource<M, A> {
         &self.pages.label
     }
 
+    pub(crate) fn title_case_label(&self) -> String {
+        if self.pages.title_case {
+            self.pages
+                .label
+                .split(' ')
+                .map(Str::upper_first)
+                .collect::<Vec<_>>()
+                .join(" ")
+        } else {
+            self.pages.label.clone()
+        }
+    }
+
     /// Overrides the singular label inferred from the model name.
     #[must_use]
     pub fn model_label(mut self, label: impl Into<String>) -> Self {

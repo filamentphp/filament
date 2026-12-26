@@ -60,7 +60,7 @@ filament.NewPanel("admin").
 
 ## Customizing action feedback
 
-Pass a notification to `SuccessNotification()` or `FailureNotification()` without calling `Send()`. The action supplies the success or danger status unless you set one. The last notification or title setting for each outcome wins.
+Pass a notification to `SuccessNotification()` or `FailureNotification()` without calling `Send()`. The action supplies the success or danger status unless you set one. The last notification or title setting for each outcome wins. Forms take the same settings to [report their submission result](../forms/overview#customizing-submission-notifications).
 
 <DynamicSetting language="go" methods="SuccessNotification() FailureNotification()" expressions="none" />
 

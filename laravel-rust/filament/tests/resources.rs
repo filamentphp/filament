@@ -7,6 +7,10 @@ mod api;
 #[path = "resources/bulk.rs"]
 mod bulk;
 mod common;
+#[path = "resources/create.rs"]
+mod create;
+#[path = "resources/data_sources.rs"]
+mod data_sources;
 #[path = "resources/display.rs"]
 mod display;
 #[path = "resources/receipts.rs"]
@@ -16,19 +20,24 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::actions::{Action, ActionApi, StaleRecord};
-use filament::forms::TextInput;
-use filament::resources::filters::{Filter, SelectFilter};
+use filament::actions::{
+    Action, ActionApi, ActionReceipt, ActionReceipts, ResultContext, StaleRecord,
+};
+use filament::forms::{Checkbox, Radio, Repeater, Select, SelectOption, TextInput, Toggle};
+use filament::query_builder::{Constraint, Operator, TextConstraint};
+use filament::resources::filters::{
+    BaseFilter, Filter, Indicator, QueryBuilder, SelectFilter, TextFilter,
+};
 use filament::resources::{
     Attribute, AttributeGroup, AttributeName, Record, RecordList, RegisteredResource, Resource,
 };
-use filament::schemas::{EmptyState, Method, Modal, Text};
+use filament::schemas::{Component, EmptyState, Method, Modal, Text};
 use filament::tables::{Column, Table, TextColumn};
-use filament::{Context, Page, Panel, Subject};
+use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::OrAbort;
 use laravel::auth;
 use laravel::config::database::ConnectionConfig;
-use laravel::db::{self, Decode, Direction, Row, values};
+use laravel::db::{self, Builder, Decode, Direction, Row, values};
 use laravel::hash::PasswordHash;
 use laravel::http::{Next, Request, Response, middleware};
 use laravel::model::{Users, model};
@@ -104,14 +113,10 @@ fn panels() -> BTreeMap<&'static str, Panel> {
                 .readable(|access: &Access| access.manager)
                 .attributes([Attribute::new("budget").sortable(true)]),
         ])
-        .list(
-            RecordList::new().filters([
-                Filter::new("budget"),
-                SelectFilter::new("status")
-                    .options([("open", "Open"), ("closed", "Closed")])
-                    .into(),
-            ]),
-        )
+        .list(RecordList::new().filters((
+            TextFilter::new("budget"),
+            SelectFilter::new("status").options([("open", "Open"), ("closed", "Closed")]),
+        )))
         .lists([
             (
                 "summary",
@@ -132,7 +137,7 @@ fn panels() -> BTreeMap<&'static str, Panel> {
                 RecordList::new()
                     .filter(Project::status.eq("open"))
                     .filters(|_: &Access, mut filters: Vec<_>| {
-                        filters.push(Filter::new("cost").attribute("budget"));
+                        filters.push(TextFilter::new("cost").attribute("budget").into());
                         filters
                     }),
             ),
@@ -363,7 +368,7 @@ async fn checked_actions_lock_and_write_on_the_scoped_query_connection() {
 async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
     let action = |name: &str| {
         Action::new(name)
-            .schema([TextInput::new("name").required(true).max_length(40)])
+            .schema([TextInput::new("name").required(true).max_length(80)])
             .handler(rename_project)
     };
     let private = action("private").api(true).api(false);
@@ -391,7 +396,12 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
     let rename = action("rename").requires_read_identifier(true).api(
         ActionApi::new()
             .input([("display_name", "name")])
-            .result_using(|_, project: &Project| Ok(json!({"name":project.name}))),
+            .result_using(|_, project: &Project| Ok(json!({"name":project.name})))
+            .result_schema(json!({
+                "type": "object",
+                "properties": {"name": {"type": "string"}},
+                "required": ["name"],
+            })),
     );
     let calls = Arc::new(AtomicUsize::new(0));
     let projections = Arc::clone(&calls);
@@ -428,6 +438,7 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
         .handler(rename_project);
     let projects = Arc::new(
         scoped_projects()
+            .attributes(Vec::<Attribute<_>>::new())
             .api(true)
             .read_identifier_using(|project| project.name.clone())
             .actions([
@@ -449,7 +460,8 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
         .after(|context| async move { context.partial_success("Saved. Receipt not sent.") });
     let panel = Panel::new("studio")
         .resources([Arc::clone(&projects)])
-        .pages([Page::new("edit").content([button])]);
+        .pages([Page::new("edit").content([button])])
+        .open_api(true);
     let staff = Panel::new("staff").resources([Arc::clone(&projects)]);
     let app = common::configure([])
         .with_providers(|providers| {
@@ -548,6 +560,27 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
         assert_eq!(rejected["meta"]["outcome"], "rejected");
         assert!(rejected["errors"][0].get("source").is_none());
         let mut saved = json!("Oak");
+        let document = app
+            .get("/api/studio/openapi.json")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        let descriptions: Map<String, Value> = serde_json::from_str(include_str!(
+            "../../../conformance/action-descriptions.json"
+        ))?;
+        for (path, expected) in descriptions {
+            let operation = &document["paths"][&path]["post"];
+            let meta = &request_schema(operation)["properties"]["meta"];
+            assert_eq!(meta["required"], expected["meta"], "{path}");
+            assert_eq!(meta["properties"]["input"], expected["input"], "{path}");
+            let result = &response_schema(operation, 200)["properties"]["meta"]["properties"];
+            assert_eq!(
+                result.get("result").unwrap_or(&Value::Null),
+                &expected["result"],
+                "{path}"
+            );
+        }
         let cases: Vec<Value> =
             serde_json::from_str(include_str!("../../../conformance/api-actions.json"))?;
         for case in cases {
@@ -559,8 +592,22 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
                     _ => json!(identifier),
                 };
             }
-            let response = post(&user, case["action"].as_str().unwrap(), meta).await;
-            response.assert_status(u16::try_from(case["status"].as_u64().unwrap()).unwrap());
+            let action = case["action"].as_str().unwrap();
+            let status = u16::try_from(case["status"].as_u64().unwrap()).unwrap();
+            let response = post(&user, action, meta.clone()).await;
+            response.assert_status(status);
+            let operation = &document["paths"]
+                [format!("/api/studio/projects/{{key}}/actions/{action}")]["post"];
+            if !operation.is_null() {
+                assert_eq!(
+                    is_valid(&document, request_schema(operation), &json!({"meta": meta})),
+                    case.get("described")
+                        .is_none_or(|described| described == true),
+                    "{case}"
+                );
+                let schema = response_schema(operation, status);
+                assert!(is_valid(&document, schema, &response.json()), "{case}");
+            }
             if case.get("outcome").is_some() {
                 let body = response.json();
                 assert_eq!(body["meta"]["outcome"], case["outcome"]);
@@ -666,6 +713,463 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
     })
     .await
     .unwrap();
+}
+
+async fn echo_input(_: &User, _: Project, input: Value) -> laravel::Result<Value> {
+    Ok(input)
+}
+
+fn studio_api(projects: Resource<Project, User>) -> Application {
+    common::configure([])
+        .with_providers(|providers| {
+            providers.add(Panel::new("studio").resources([projects]).open_api(true));
+        })
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_migrations(migrations())
+        .create()
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "the shared case declares every kind of field the document describes"
+)]
+async fn inferred_input_describes_the_fixed_settings_of_each_kind_of_field() {
+    let configure = Action::new("configure")
+        .schema([
+            Component::from(
+                TextInput::new("seats")
+                    .integer()
+                    .min_value(1)
+                    .max_value(50)
+                    .required(true),
+            ),
+            TextInput::new("rate").numeric().min_value(0).into(),
+            TextInput::new("contact").email().max_length(120).into(),
+            TextInput::new("website").url().into(),
+            TextInput::new("code").length(4).required(true).into(),
+            TextInput::new("title")
+                .required(true)
+                .default("Untitled")
+                .into(),
+            Select::new("status")
+                .options([
+                    ("open", "Open"),
+                    ("closed", "Closed"),
+                    ("archived", "Archived"),
+                ])
+                .disable_option_when(async |_, value, _| Ok(value == "archived"))
+                .required(true)
+                .into(),
+            Select::new("region")
+                .options(|_: Context| async {
+                    Ok(vec![
+                        SelectOption::new("north", "North"),
+                        SelectOption::new("south", "South"),
+                    ])
+                })
+                .into(),
+            Select::new("layout")
+                .options([("grid", "Grid"), ("list", "List")])
+                .multiple(|_: Context| async { Ok(false) })
+                .into(),
+            Select::new("tags")
+                .options([("design", "Design"), ("build", "Build")])
+                .multiple(true)
+                .into(),
+            Select::new("reviewers")
+                .options([("ana", "Ana"), ("ben", "Ben"), ("cy", "Cy")])
+                .multiple(true)
+                .max_items(2)
+                .required(true)
+                .into(),
+            Select::new("pair")
+                .options([("x", "X"), ("y", "Y"), ("z", "Z")])
+                .multiple(true)
+                .min_items(2)
+                .into(),
+            Radio::new("priority")
+                .options([("low", "Low"), ("high", "High")])
+                .into(),
+            Toggle::new("billable").into(),
+            Checkbox::new("notify").required(true).into(),
+            TextInput::new("nickname")
+                .required(|_: Context| async { Ok(true) })
+                .into(),
+            TextInput::new("owner").disabled(true).into(),
+            TextInput::new("notes").submitted(false).into(),
+            TextInput::new("alias").hidden(true).required(true).into(),
+            TextInput::new("budget")
+                .numeric()
+                .max_value(|context: Context| async move {
+                    let project = context.subject::<Project>()?.expect("the record");
+                    Ok(Some(f64::from(u32::try_from(project.id)?)))
+                })
+                .into(),
+        ])
+        .handler(echo_input)
+        .api(ActionApi::new().result_using(|_, result: &Value| Ok(result.clone())));
+    let app = studio_api(scoped_projects().api(true).actions([&configure]));
+    app.scope(async || {
+        seed().await?;
+        let user = editor();
+        let case: Value = serde_json::from_str(include_str!(
+            "../../../conformance/action-field-descriptions.json"
+        ))?;
+        let document = app
+            .get("/api/studio/openapi.json")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        let request = request_schema(
+            &document["paths"]["/api/studio/projects/{key}/actions/configure"]["post"],
+        );
+        assert_eq!(
+            request["properties"]["meta"]["properties"]["input"],
+            case["input"]
+        );
+        assert_eq!(request["properties"]["meta"]["required"], json!(["input"]));
+
+        let post = async |input: &Value| {
+            app.post("/api/studio/projects/1/actions/configure")
+                .acting_as(&user)
+                .header("Content-Type", "application/vnd.api+json")
+                .header("Accept", "application/vnd.api+json")
+                .body(json!({"meta": {"input": input}}).to_string())
+                .await
+        };
+        let describes =
+            |input: &Value| is_valid(&document, request, &json!({"meta": {"input": input}}));
+        for input in case["valid"].as_array().unwrap() {
+            let body = post(input).await.assert_ok().json();
+            assert_eq!(body["meta"]["outcome"], "success", "{input}");
+            assert_eq!(body["meta"]["result"]["seats"], input["seats"], "{input}");
+            assert!(describes(input), "{input}");
+        }
+        for input in case["invalid"].as_array().unwrap() {
+            let body = post(input).await.assert_status(422).json();
+            assert_eq!(body["meta"]["outcome"], "rejected", "{input}");
+            assert!(!describes(input), "{input}");
+        }
+        for input in case["unrestricted"].as_array().unwrap() {
+            post(input).await.assert_status(422);
+            assert!(describes(input), "{input}");
+        }
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each kind of description shares the document and its receipts"
+)]
+async fn api_input_and_results_can_be_described_independently_of_the_form() {
+    let refund = Action::new("refund")
+        .schema([
+            Component::from(TextInput::new("amount").required(true).prefix("$")),
+            Repeater::new("items")
+                .schema([TextInput::new("sku")])
+                .into(),
+        ])
+        .handler(echo_input)
+        .api(
+            ActionApi::new()
+                .input_using(|_, input| async move {
+                    let invalid = |field: &str| InvalidInput::new().with(field, "Invalid.");
+                    let cents = input
+                        .get("amount_cents")
+                        .and_then(Value::as_i64)
+                        .filter(|cents| *cents >= 1)
+                        .ok_or_else(|| invalid("amount_cents"))?;
+                    let items = input.get("items").cloned().unwrap_or_else(|| json!([]));
+                    let valid = items
+                        .as_array()
+                        .ok_or_else(|| invalid("items"))?
+                        .iter()
+                        .all(|item| {
+                            item["sku"].is_string()
+                                && item["quantity"]
+                                    .as_i64()
+                                    .is_some_and(|quantity| quantity >= 1)
+                        });
+                    if !valid {
+                        return Err(invalid("items").into());
+                    }
+                    Ok(json!({"amount": format!("{}.{:02}", cents / 100, cents % 100)}))
+                })
+                .input_schema(json!({
+                    "type": "object",
+                    "properties": {
+                        "amount_cents": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "The refund in cents.",
+                        },
+                        "items": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "sku": {"type": "string"},
+                                    "quantity": {"type": "integer", "minimum": 1},
+                                },
+                                "required": ["sku", "quantity"],
+                            },
+                        },
+                    },
+                    "required": ["amount_cents"],
+                }))
+                .result_using(|_, result: &Value| Ok(json!({"amount": result["amount"]})))
+                .result_schema(json!({
+                    "type": "object",
+                    "properties": {"amount": {"type": "string"}},
+                    "required": ["amount"],
+                })),
+        );
+    let notify = Action::new("notify")
+        .schema(|_: Context| async { Ok(Schema::new([TextInput::new("message")])) })
+        .handler(echo_input)
+        .api(ActionApi::new().input_using(|_, input| async move { Ok(Value::Object(input)) }));
+    let touch = Action::new("touch").handler(echo_input).api(true);
+    let sync = Action::new("sync")
+        .record_handler(async |_: &User, _: Project| Action::accept().await)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .api(
+            ActionApi::new()
+                .result_using(|_, _: &ActionReceipt| Ok(json!({"queued": true})))
+                .result_schema(json!({
+                    "type": "object",
+                    "properties": {"queued": {"type": "boolean"}},
+                })),
+        );
+    let rename = Action::new("rename")
+        .schema([TextInput::new("name").required(true)])
+        .retryable(true)
+        .handler(rename_project)
+        .api(true)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .result_data_using(|project| Map::from_iter([("name".to_owned(), json!(project.name))]));
+    let projects = scoped_projects()
+        .attributes([Attribute::new(Project::name), Attribute::new(Project::id)])
+        .actions([&refund, &notify, &touch, &sync, &rename])
+        .api(true);
+    let table_only = scoped_projects()
+        .slug("table-only")
+        .table(|table| table.columns([TextColumn::new(Project::name)]))
+        .actions([&rename])
+        .api(true);
+    let app = common::without_test_transaction([])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_providers(|providers| {
+            providers.add(
+                Panel::new("studio")
+                    .resources([projects, table_only])
+                    .open_api(true),
+            );
+        })
+        .with_auth(|auth, _| {
+            auth.session::<Users<User>>();
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        db::migrate().await?;
+        seed().await?;
+        db::default_connection()?
+            .transaction(ActionReceipts::migrate)
+            .await?;
+        let user = editor();
+        let document = app
+            .get("/api/studio/openapi.json")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        let paths = &document["paths"];
+        let post = |name: &str| &paths[format!("/api/studio/projects/{{key}}/actions/{name}")]["post"];
+        let input = |operation: &Value| request_schema(operation)["properties"]["meta"]["properties"]["input"].clone();
+        let result = |operation: &Value| {
+            response_schema(operation, 200)["properties"]["meta"]["properties"]["result"].clone()
+        };
+        assert_eq!(
+            input(post("refund")),
+            json!({
+                "type": "object",
+                "properties": {
+                    "amount_cents": {"type": "integer", "minimum": 1, "description": "The refund in cents."},
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "sku": {"type": "string"},
+                                "quantity": {"type": "integer", "minimum": 1},
+                            },
+                            "required": ["sku", "quantity"],
+                        },
+                    },
+                },
+                "required": ["amount_cents"],
+            })
+        );
+        assert_eq!(
+            result(post("refund")),
+            json!({
+                "type": "object",
+                "properties": {"amount": {"type": "string"}},
+                "required": ["amount"],
+            })
+        );
+        let send = async |action: &str, body: &Value| {
+            app.post(format!("/api/studio/projects/1/actions/{action}"))
+                .acting_as(&user)
+                .header("Content-Type", "application/vnd.api+json")
+                .header("Accept", "application/vnd.api+json")
+                .body(body.to_string())
+                .await
+        };
+        let invalid =
+            json!({"meta": {"input": {"amount_cents": 2500, "items": [{"sku": "mug", "quantity": 0}]}}});
+        send("refund", &invalid).await.assert_status(422);
+        assert!(!is_valid(&document, request_schema(post("refund")), &invalid));
+        let body =
+            json!({"meta": {"input": {"amount_cents": 2500, "items": [{"sku": "mug", "quantity": 2}]}}});
+        let response = send("refund", &body).await.assert_ok().json();
+        assert_eq!(response["meta"]["result"], json!({"amount": "25.00"}));
+        assert!(is_valid(&document, request_schema(post("refund")), &body));
+        assert!(is_valid(&document, response_schema(post("refund"), 200), &response));
+
+        assert_eq!(input(post("notify")), json!({"type": "object"}));
+        assert_eq!(result(post("notify")), Value::Null);
+        assert_eq!(
+            input(post("touch")),
+            json!({"type": "object", "properties": {}, "additionalProperties": false})
+        );
+
+        let results = &paths["/api/studio/projects/actions/rename/results/{requestId}"]["get"];
+        let stored = json!({
+            "type": "object",
+            "properties": {"name": {"type": "string"}},
+            "additionalProperties": false,
+        });
+        assert_eq!(
+            request_schema(post("rename"))["properties"]["meta"]["required"],
+            json!(["input", "requestId"])
+        );
+        assert_eq!(result(post("rename")), stored);
+        assert_eq!(result(results), stored);
+        assert_eq!(
+            results["parameters"],
+            json!([{
+                "name": "requestId", "in": "path", "required": true,
+                "schema": {
+                    "type": "string", "pattern": "^[A-Za-z0-9._:-]{1,255}$",
+                    "not": {"enum": [".", ".."]},
+                },
+            }])
+        );
+        let body = json!({"meta": {"input": {"name": "Autumn"}, "requestId": "rename-7"}});
+        let response = send("rename", &body).await.assert_ok().json();
+        assert_eq!(response["meta"]["result"], json!({"name": "Autumn"}));
+        assert!(is_valid(&document, request_schema(post("rename")), &body));
+        assert!(is_valid(&document, response_schema(post("rename"), 200), &response));
+        let stored = app
+            .get("/api/studio/projects/actions/rename/results/rename-7")
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        assert!(is_valid(&document, response_schema(results, 200), &stored));
+
+        let sync_results = &paths["/api/studio/projects/actions/sync/results/{requestId}"]["get"];
+        assert_eq!(
+            result(post("sync")),
+            json!({"type": "object", "properties": {"queued": {"type": "boolean"}}})
+        );
+        assert_eq!(result(sync_results), result(results));
+        assert!(post("refund")["responses"].get("202").is_none());
+        let accepted = send("sync", &json!({"meta": {"input": {}}}))
+            .await
+            .assert_status(202)
+            .json();
+        assert_eq!(accepted["meta"]["outcome"], "accepted");
+        assert!(is_valid(&document, response_schema(post("sync"), 202), &accepted));
+        let id = accepted["meta"]["requestId"].as_str().unwrap();
+        let checked = app
+            .get(format!("/api/studio/projects/actions/sync/results/{id}"))
+            .acting_as(&user)
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(checked["meta"]["outcome"], "accepted");
+        assert!(is_valid(&document, response_schema(sync_results, 200), &checked));
+
+        assert!(paths.get("/api/studio/table-only").is_none());
+        assert!(paths.get("/api/studio/table-only/{key}").is_none());
+        let rename = &paths["/api/studio/table-only/{key}/actions/rename"]["post"];
+        assert_eq!(result(rename)["properties"], json!({}));
+        let body = json!({"meta": {"input": {"name": "Winter"}, "requestId": "rename-8"}});
+        let response = app
+            .post("/api/studio/table-only/1/actions/rename")
+            .acting_as(&user)
+            .header("Content-Type", "application/vnd.api+json")
+            .body(body.to_string())
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(response["meta"]["outcome"], "success");
+        assert!(response["meta"].get("result").is_none());
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+#[should_panic(expected = "`result_schema()`")]
+fn a_result_schema_describes_only_a_result_projection() {
+    let _ = Action::new("report")
+        .handler(echo_input)
+        .api(ActionApi::new().result_schema(json!({"type": "object"})));
+}
+
+#[test]
+#[should_panic(expected = "`result_schema()`")]
+fn a_result_schema_cannot_describe_a_retryable_result() {
+    let _ = Action::new("report")
+        .retryable(true)
+        .handler(echo_input)
+        .authorize_result_using(|_: &User, _: ResultContext<'_, Project>| true)
+        .api(
+            ActionApi::new()
+                .result_using(|_, result: &Value| Ok(result.clone()))
+                .result_schema(json!({"type": "object"})),
+        );
+}
+
+fn request_schema(operation: &Value) -> &Value {
+    &operation["requestBody"]["content"]["application/vnd.api+json"]["schema"]
+}
+
+fn response_schema(operation: &Value, status: u16) -> &Value {
+    &operation["responses"][status.to_string()]["content"]["application/vnd.api+json"]["schema"]
+}
+
+/// Whether `instance` matches `schema`, resolving references to the document's components.
+fn is_valid(document: &Value, schema: &Value, instance: &Value) -> bool {
+    let mut schema = schema.clone();
+    schema["components"] = document["components"].clone();
+    jsonschema::options()
+        .should_validate_formats(true)
+        .build(&schema)
+        .expect("the schema compiles")
+        .is_valid(instance)
 }
 
 #[laravel::test]
@@ -1114,6 +1618,57 @@ async fn a_panel_scopes_lookups_and_lists_to_the_user_authenticated_on_each_requ
     .expect("authenticated resource reads");
 }
 
+#[laravel::test]
+async fn filter_forms_read_from_application_code_resolve_with_the_current_panel_request() {
+    let cost = Filter::new("cost")
+        .form(|context: Context| async move {
+            if context.request().uri().path() != "/staff/summary" {
+                return Err(laravel::Error::msg("missing the panel request"));
+            }
+            Ok([TextInput::new("from").integer()])
+        })
+        .query(|_, query: Builder<Project>, data| {
+            query.filter(Project::budget.ge(data["from"].as_i64().unwrap()))
+        });
+    let panel =
+        Panel::new("staff").resources([scoped_projects().list(RecordList::new().filters([cost]))]);
+    let staff = panel.clone();
+    let summary = Text::new(move |context: Context| {
+        let staff = staff.clone();
+        async move {
+            let user = context.request().user::<User>().await?.or_abort(401)?;
+            let projects = staff.resource::<Project, User>("projects")?;
+            let from = json!({"from": "60"});
+            let page = projects
+                .paginate(&user)
+                .filter("cost", from.clone())
+                .await?;
+            projects
+                .select_all_records(&user)
+                .filter("cost", from)
+                .await?;
+            Ok(page.total().to_string())
+        }
+    });
+    let app = common::configure([])
+        .with_providers(|providers| {
+            providers.add(panel.pages([Page::new("summary").content([summary])]));
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        seed().await?;
+        app.get("/staff/summary")
+            .acting_as(&editor())
+            .await
+            .assert_inertia()
+            .equals("page.schema.0.props.content", "2");
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("filter form reads");
+}
+
 fn member(id: i64, organization_id: i64) -> User {
     User {
         id,
@@ -1152,26 +1707,209 @@ async fn membership(mut request: Request, next: Next) -> laravel::Result<Respons
     Ok(next.run(request).await)
 }
 
+fn project_table(table: Table) -> Table {
+    table
+        .columns([
+            TextColumn::new(Project::name).sortable(true),
+            TextColumn::new("status"),
+        ])
+        .filters((
+            TextFilter::new(Project::status),
+            Filter::new("activeOnly")
+                .label("Active only")
+                .toggle()
+                .base_query(|_, query: Builder<Project>, _| query.filter(Project::active.eq(true))),
+            Filter::new("cost")
+                .form([
+                    TextInput::new("from").integer(),
+                    TextInput::new("until").integer(),
+                ])
+                .query(|_, query: Builder<Project>, data| {
+                    query
+                        .filter(data["from"].as_i64().map(|from| Project::budget.ge(from)))
+                        .filter(
+                            data["until"]
+                                .as_i64()
+                                .map(|until| Project::budget.le(until)),
+                        )
+                })
+                .indicate_using(|_, data| {
+                    [
+                        data["from"].as_i64().map(|from| {
+                            Indicator::new(format!("From {from}")).remove_field("from")
+                        }),
+                        data["until"]
+                            .as_i64()
+                            .map(|until| Indicator::new(format!("Until {until}")).removable(false)),
+                    ]
+                    .into_iter()
+                    .flatten()
+                }),
+            QueryBuilder::new()
+                .max_rules(3)
+                .max_nesting_depth(2)
+                .constraints([
+                    TextConstraint::new(Project::name).nullable(true),
+                    TextConstraint::new("status"),
+                ]),
+        ))
+        .default_sort(Project::name)
+        .paginated([2, 5])
+        .record_url(|_, record: Record<String>| async move {
+            assert_eq!(record.attributes.len(), 2);
+            Ok(format!("/projects/{}", record.key))
+        })
+}
+
+#[laravel::test]
+async fn query_builder_filter_query_replaces_only_the_validated_comparisons() -> laravel::Result<()>
+{
+    let filter = QueryBuilder::new()
+        .constraints([TextConstraint::new("title").attribute(Project::name)])
+        .base_query(|(), query: Builder<Project>, group| {
+            assert_eq!(group["rules"][0]["attribute"], "name");
+            query.filter(Project::active.eq(true))
+        })
+        .query(|(), _: Builder<Project>, group| {
+            assert_eq!(group["rules"][0]["settings"]["text"], "open");
+            Project::query().filter(Project::status.eq("open"))
+        });
+    let resource = |filter| {
+        Resource::new(Project::query)
+            .modify_query_using(|(), query| query.filter(Project::organization_id.eq(7)))
+            .attributes([Attribute::new(Project::name)])
+            .list(RecordList::new().filters([filter]))
+    };
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let group = |text| {
+            json!({"boolean":"and","rules":[
+                {"constraint":"title","operator":"equals","settings":{"text":text}}
+            ]})
+        };
+        let projects = resource(filter.clone());
+        assert!(
+            projects
+                .paginate(&())
+                .filter("queryBuilder", group(" "))
+                .await
+                .is_err()
+        );
+        let page = projects
+            .paginate(&())
+            .filter("queryBuilder", group(" open "))
+            .await?;
+        let keys = page
+            .items()
+            .iter()
+            .map(|record| record.key)
+            .collect::<Vec<_>>();
+        assert_eq!(keys, [1, 5, 6, 8]);
+
+        let projects = resource(filter.without_query().without_base_query());
+        let page = projects
+            .paginate(&())
+            .filter("queryBuilder", group("Elm"))
+            .await?;
+        assert_eq!(page.total(), 1);
+        assert_eq!(page.items()[0].key, 3);
+        Ok(())
+    })
+    .await
+}
+
+#[laravel::test]
+async fn query_builder_custom_operators_match_only_in_their_branch_and_scoped_list()
+-> laravel::Result<()> {
+    let matches = Operator::new("matches")
+        .form([TextInput::new("value").required(true).trim(true)])
+        .query(|_, column, rule| {
+            let matches = column.eq(rule.settings["value"].as_str().unwrap());
+            if rule.is_inverse { !matches } else { matches }
+        });
+    let projects = Resource::new(Project::query)
+        .modify_query_using(|access: &Access, query| {
+            query.filter(Project::organization_id.eq(access.tenant))
+        })
+        .attributes([
+            Attribute::new(Project::name),
+            Attribute::new(Project::status),
+        ])
+        .list(
+            RecordList::new().filters([QueryBuilder::new().constraints([
+                TextConstraint::new("title")
+                    .attribute(|_: &Access| Project::name)
+                    .operators([matches.clone()]),
+                Constraint::new("state").attribute("status").operators([
+                    matches,
+                    Operator::new("inactive")
+                        .query(|_, _, _| panic!("base_query replaces query"))
+                        .base_query(|_, query: Builder<Project>, _| {
+                            query.filter(Project::active.eq(false))
+                        }),
+                ]),
+            ])]),
+        )
+        .lists([("titles", RecordList::new().only([Project::name]))]);
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let access = Access {
+            tenant: 7,
+            manager: false,
+            blocked: false,
+        };
+        let group = json!({"boolean":"or","rules":[
+            {"constraint":"title","operator":"matches","settings":{"value":" Ash "}},
+            {"constraint":"state","operator":"matches.inverse","settings":{"value":"open"}},
+            {"constraint":"state","operator":"inactive"}
+        ]});
+        let page = projects
+            .paginate(&access)
+            .filter("queryBuilder", group.clone())
+            .await?;
+        assert_eq!(
+            page.items()
+                .iter()
+                .map(|record| record.key)
+                .collect::<Vec<_>>(),
+            [3, 4, 6]
+        );
+        assert!(
+            projects
+                .paginate(&access)
+                .list("titles")
+                .filter("queryBuilder", group.clone())
+                .await
+                .is_err()
+        );
+        let access = Access {
+            tenant: 9,
+            ..access
+        };
+        let page = projects
+            .paginate(&access)
+            .filter("queryBuilder", group)
+            .await?;
+        assert_eq!(
+            page.items()
+                .iter()
+                .map(|record| record.key)
+                .collect::<Vec<_>>(),
+            [2]
+        );
+        Ok(())
+    })
+    .await
+}
+
 #[laravel::test]
 async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
     let projects = |tenant| {
         Project::query()
             .filter(Project::organization_id.eq(tenant))
             .order_by(Project::budget)
-    };
-    let configure = |table: Table| {
-        table
-            .columns([
-                TextColumn::new(Project::name).sortable(true),
-                TextColumn::new("status"),
-            ])
-            .filters([Filter::new(Project::status)])
-            .default_sort(Project::name)
-            .paginated([2, 5])
-            .record_url(|_, record: Record<String>| async move {
-                assert_eq!(record.attributes.len(), 2);
-                Ok(format!("/projects/{}", record.key))
-            })
     };
     let fixed = Table::new()
         .key("fixed")
@@ -1183,7 +1921,7 @@ async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
             Ok(projects(user.organization_id))
         },
     );
-    let page = Page::new("settings").content([configure(fixed), configure(contextual)]);
+    let page = Page::new("settings").content([project_table(fixed), project_table(contextual)]);
     let app = table_app(Panel::new("admin").pages([page]));
     app.scope(async || {
         seed().await?;
@@ -1203,11 +1941,27 @@ async fn standalone_tables_filter_sort_and_page_fixed_and_contextual_queries() {
                     ))
                     .await;
                 if let Some(status) = case["status"].as_u64() {
-                    response.assert_status(u16::try_from(status)?);
+                    let response = response.assert_status(u16::try_from(status)?);
+                    if let Some(field) = case["errorField"].as_str() {
+                        response.assert_invalid(&[field]);
+                    }
                     continue;
                 }
                 let result = &response.assert_ok().json()["result"];
                 assert_eq!(result["total"], case["total"]);
+                if let Some(labels) = case["indicators"].as_array() {
+                    let actual = result["filterIndicators"].as_array().expect("indicators");
+                    assert!(
+                        actual
+                            .iter()
+                            .map(|indicator| &indicator["label"])
+                            .eq(labels)
+                    );
+                    if case["arguments"]["filters"]["cost"].get("from").is_some() {
+                        assert_eq!(actual[1]["removeField"], "from");
+                        assert_eq!(actual[2]["removable"], false);
+                    }
+                }
                 let keys = result["records"]
                     .as_array()
                     .expect("records")
@@ -1384,7 +2138,7 @@ async fn embedded_tables_require_login_and_recheck_the_resource_and_table_withou
                     TextColumn::new(Project::name).sortable(true),
                     TextColumn::new(Project::status),
                 ])
-                .filters([Filter::new(Project::status)])
+                .filters([TextFilter::new(Project::status)])
                 .paginated([2, 5])
                 .embeddable(false)
                 .embeddable(|context: Context| async move {
@@ -1607,12 +2361,12 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_the_page_when_o
                     TextColumn::new(Project::name).sortable(true),
                     Column::custom(Project::status, "status-column"),
                 ))
-                .filters([SelectFilter::new(Project::status)
-                    .options(move |_: &Access| {
+                .filters([
+                    SelectFilter::new(Project::status).options(move |_: &Access| {
                         counter.fetch_add(1, Ordering::Relaxed);
                         [("open", "Open"), ("closed", "Closed")]
-                    })
-                    .into()])
+                    }),
+                ])
                 .default_sort(Project::name)
                 .paginated([5, 2])
                 .record_url(|_, record: Record<String>| async move {
@@ -1757,7 +2511,7 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
                         Column::custom("status", "status-column"),
                         TextColumn::new(Project::budget).state("private"),
                     ))
-                    .filters([Filter::new(Project::status)])
+                    .filters([TextFilter::new(Project::status)])
                     .default_sort("name")
                     .paginated([2])
             })
@@ -1770,7 +2524,7 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
                 RecordList::new()
                     .without_default_sort()
                     .only(["status"])
-                    .filters([]),
+                    .filters(Vec::new()),
             )]);
         let record = projects.find(&(), 1).await?.expect("project");
         assert_eq!(
@@ -1809,6 +2563,15 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
                 .attributes
                 .is_empty()
         );
+        let projects = projects.without_attributes();
+        assert_eq!(
+            projects.find(&(), 1).await?.unwrap().attributes["name"],
+            "Oak"
+        );
+        assert_eq!(
+            projects.paginate(&()).list("plain").await?.items()[0].attributes["status"],
+            "open"
+        );
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -1833,9 +2596,9 @@ async fn a_resource_table_reads_its_bound_columns_and_text_filters_keep_the_colu
                     TextColumn::new(Project::status).sortable(true),
                 ))
                 .filters([
-                    Filter::new(Project::budget),
-                    Filter::new(Project::active),
-                    Filter::new("stage").attribute("status"),
+                    TextFilter::new(Project::budget),
+                    TextFilter::new(Project::active),
+                    TextFilter::new("stage").attribute("status"),
                 ])
         });
     let content = [
@@ -2141,7 +2904,7 @@ async fn a_panel_uses_the_model_name_key_and_mapped_columns_and_keeps_earlier_re
                 .list(
                     RecordList::new()
                         .only([SalesRegion::name])
-                        .filters([Filter::new("name")])
+                        .filters([TextFilter::new("name")])
                         .sorts([SalesRegion::name])
                         .default_sort(SalesRegion::name)
                         .default_sort_direction(Direction::Desc),
@@ -2212,7 +2975,7 @@ async fn columns_from_a_different_model_cannot_stand_in_for_a_field_of_the_same_
         let projects = || {
             Resource::new(Project::query)
                 .attributes([Attribute::new(Project::name).sortable(true)])
-                .list(RecordList::new().filters([Filter::new(Project::name)]))
+                .list(RecordList::new().filters([TextFilter::new(Project::name)]))
         };
         let foreign = SalesRegion::name;
         assert!(projects().find(&(), 1).only([foreign]).await.is_err());
@@ -2289,18 +3052,17 @@ async fn filters_bind_uuid_keys_and_typed_columns_without_converting_text() {
                 Attribute::new("reference"),
             ])
             .list(RecordList::new().filters([
-                Filter::new("invoice").attribute("code"),
-                Filter::new(Invoice::organization_id),
-                Filter::new("organization").attribute(Invoice::organization_id),
-                Filter::new("reference"),
+                TextFilter::new("invoice").attribute("code"),
+                TextFilter::new(Invoice::organization_id),
+                TextFilter::new("organization").attribute(Invoice::organization_id),
+                TextFilter::new("reference"),
             ]))
             .lists([(
                 "selected",
                 RecordList::new().filters([SelectFilter::new(Invoice::organization_id)
                     .attribute(Invoice::reference)
                     .without_attribute()
-                    .options([(reference.as_str(), "Office")])
-                    .into()]),
+                    .options([(reference.as_str(), "Office")])]),
             )]);
         for name in ["organization_id", "organization"] {
             let page = invoices
@@ -2352,7 +3114,7 @@ async fn filters_bind_uuid_keys_and_typed_columns_without_converting_text() {
 
         let invoices = invoices.list(
             RecordList::new()
-                .filters([Filter::new(Invoice::organization_id).attribute("reference")]),
+                .filters([TextFilter::new(Invoice::organization_id).attribute("reference")]),
         );
         let page = invoices
             .paginate(&())
@@ -2377,7 +3139,7 @@ struct AliasedProject {
 #[test]
 #[should_panic(expected = "column [status] maps to multiple model fields")]
 fn a_typed_filter_requires_a_unique_field_for_its_column() {
-    let _ = Filter::<()>::new(AliasedProject::state);
+    let _ = TextFilter::<()>::new(AliasedProject::state);
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, db::Embed)]
@@ -2399,7 +3161,7 @@ async fn a_filter_cannot_target_an_attribute_spanning_multiple_columns() {
     app.scope(async || {
         let projects = Resource::new(EmbeddedProject::query)
             .attributes([Attribute::new("details")])
-            .list(RecordList::new().filters([Filter::new(EmbeddedProject::details.status)]));
+            .list(RecordList::new().filters([TextFilter::new(EmbeddedProject::details.status)]));
         assert!(
             projects
                 .paginate(&())
@@ -2468,7 +3230,7 @@ async fn named_lists_and_lookups_work_independently_of_the_default_list() {
             .list(
                 RecordList::new()
                     .only(vec![Project::active])
-                    .filters([Filter::new("active"), Filter::new("name")])
+                    .filters(["active", "name"].map(TextFilter::new))
                     .sorts([Project::name, Project::status].into_iter().take(1)),
             );
         let mut selection: Vec<AttributeName> = vec![Project::name.into()];
@@ -2544,8 +3306,7 @@ async fn named_lists_resolve_inherited_sizes_sorts_and_options_for_each_caller()
                     } else {
                         [("open", "Open")]
                     }
-                })
-                .into()]);
+                })]);
         let projects = Resource::new(Project::query)
             .attributes([
                 Attribute::new(Project::status),
@@ -2685,7 +3446,7 @@ async fn a_list_rejects_excluded_options_before_querying_and_can_replace_its_set
         };
         let list = || {
             RecordList::new()
-                .filters([Filter::new("budget")])
+                .filters([TextFilter::new("budget")])
                 .sorts((Project::name, Project::budget))
                 .paginated([2, 10])
                 .default_sort("name")
@@ -2752,6 +3513,59 @@ async fn a_list_rejects_excluded_options_before_querying_and_can_replace_its_set
 }
 
 #[laravel::test]
+async fn a_replacement_query_keeps_other_conditions_and_shared_joins_match_one_joined_row() {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        seed().await?;
+        let projects = Resource::new(Project::query).list(
+            RecordList::new().filters([
+                Filter::new("cost")
+                    .form([TextInput::new("from").integer()])
+                    .query(|(), query: Builder<Project>, data| {
+                        query.filter(Project::budget.ge(data["from"].as_i64().unwrap()))
+                    }),
+                Filter::new("twins").base_query(|(), query: Builder<Project>, _| {
+                    query.join(
+                        "projects as twins",
+                        db::col("twins.name").eq(db::col("projects.name")),
+                    )
+                }),
+                Filter::new("atLeast").query(|(), query: Builder<Project>, _| {
+                    query.filter(db::col("twins.budget").ge(60))
+                }),
+                Filter::new("atMost").query(|(), query: Builder<Project>, _| {
+                    query.filter(db::col("twins.budget").le(60))
+                }),
+                Filter::new("everything").query(|(), _, _| Project::query()),
+            ]),
+        );
+        let keys = async |filters: &[&str]| -> laravel::Result<Vec<u64>> {
+            let mut read = projects.paginate(&());
+            for &name in filters {
+                read = if name == "cost" {
+                    read.filter(name, json!({"from": "60"}))
+                } else {
+                    read.filter(name, true)
+                };
+            }
+            Ok(read
+                .await?
+                .items()
+                .iter()
+                .map(|record| record.key)
+                .collect())
+        };
+        assert_eq!(keys(&["cost"]).await?, [1, 2, 8]);
+        assert_eq!(keys(&["cost", "everything"]).await?, [1, 2, 8]);
+        // Only Oak has a single project with a budget of both at least and at most 60.
+        assert_eq!(keys(&["twins", "atLeast", "atMost"]).await?, [1, 5, 8]);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .expect("composed filter queries");
+}
+
+#[laravel::test]
 async fn select_filters_match_only_the_last_options_on_the_mapped_attribute() {
     let app = common::configure([]).with_migrations(migrations()).create();
     app.scope(async || {
@@ -2762,8 +3576,7 @@ async fn select_filters_match_only_the_last_options_on_the_mapped_attribute() {
                 RecordList::new().filters([SelectFilter::new("cost")
                     .attribute(Project::budget)
                     .options([(10, "Ten")])
-                    .options([(0, "Free")])
-                    .into()]),
+                    .options([(0, "Free")])]),
             )
             .lists([(
                 "paid",
@@ -2810,10 +3623,7 @@ async fn select_filters_match_only_the_last_options_on_the_mapped_attribute() {
             .await?;
         let regions = Resource::new(SalesRegion::query)
             .attributes([Attribute::new("name")])
-            .list(
-                RecordList::new()
-                    .filters([SelectFilter::new("name").options([("10", "Ten")]).into()]),
-            );
+            .list(RecordList::new().filters([SelectFilter::new("name").options([("10", "Ten")])]));
         for value in [json!(10), json!("10")] {
             let page = regions.paginate(&()).filter("name", value).await?;
             assert_eq!(page.total(), 1);
@@ -2848,28 +3658,31 @@ async fn named_lists_inherit_restrictions_and_can_amend_or_replace_filters_indep
                     "featured",
                     RecordList::new()
                         .filter(Project::id.is_in([3, 4]) | Project::name.eq("Ash"))
-                        .filters(|_: &Access, mut filters: Vec<Filter<Access>>| {
-                            [filters.remove(0).attribute("name")]
+                        .filters(|_: &Access, mut filters: Vec<BaseFilter<Access>>| {
+                            let BaseFilter::Text(filter) = filters.remove(0) else {
+                                panic!("expected a comparison")
+                            };
+                            [filter.attribute("name").into()]
                         }),
                 ),
                 (
                     "plain",
                     RecordList::new()
                         .without_default_sort()
-                        .filters([])
+                        .filters(Vec::new())
                         .sorts([]),
                 ),
-                ("by_name", RecordList::new().filters([Filter::new("name")])),
+                (
+                    "by_name",
+                    RecordList::new().filters([TextFilter::new("name")]),
+                ),
             ])
             .list(
                 RecordList::new()
                     .filter(Project::active.eq(true))
                     .filters(|access: &Access, _: Vec<_>| {
-                        [Filter::new("match").attribute(if access.manager {
-                            "name"
-                        } else {
-                            "status"
-                        })]
+                        let target = if access.manager { "name" } else { "status" };
+                        [TextFilter::new("match").attribute(target).into()]
                     })
                     .default_sort("name")
                     .paginated([2]),
@@ -3054,7 +3867,7 @@ async fn group_and_member_rules_apply_together_and_duplicate_definitions_are_inv
         let page = projects.paginate(&manager).sort("name").await?;
         assert_eq!(json!(page.items()[0].attributes), json!({"name": "Ash"}));
         assert!(projects.paginate(&member).sort("name").await.is_err());
-        let projects = projects.list(RecordList::new().filters([Filter::new(Project::budget)]));
+        let projects = projects.list(RecordList::new().filters([TextFilter::new(Project::budget)]));
         assert!(
             projects
                 .paginate(&manager)
@@ -3063,16 +3876,17 @@ async fn group_and_member_rules_apply_together_and_duplicate_definitions_are_inv
                 .is_err()
         );
         for filter in [
-            Filter::new(SalesRegion::name),
-            Filter::new("region").attribute(SalesRegion::name),
+            TextFilter::new(SalesRegion::name),
+            TextFilter::new("region").attribute(SalesRegion::name),
         ] {
             let other = Resource::new(Project::query)
                 .attributes([Attribute::new("name")])
                 .list(RecordList::new().filters([filter]));
             assert!(other.paginate(&manager).await.is_err());
         }
-        let projects = projects
-            .list(RecordList::new().filters([Filter::new("name"), Filter::new(Project::name)]));
+        let projects = projects.list(
+            RecordList::new().filters([TextFilter::new("name"), TextFilter::new(Project::name)]),
+        );
         assert!(projects.paginate(&manager).await.is_err());
         let projects = projects.attributes([
             AttributeGroup::new("details")
@@ -3113,7 +3927,9 @@ async fn skipped_fields_and_values_that_differ_from_the_model_are_unavailable() 
                 Attribute::new("name").sortable(true),
                 Attribute::new("organization_id"),
             ])
-            .list(RecordList::new().filters([Filter::new("tenant").attribute("organization_id")]));
+            .list(
+                RecordList::new().filters([TextFilter::new("tenant").attribute("organization_id")]),
+            );
         let record = projects.find(&access, 1).await?.expect("project");
         assert!(record.attributes.is_empty());
         assert!(projects.paginate(&access).sort("name").await.is_err());
@@ -3215,7 +4031,7 @@ async fn a_page_over_ten_thousand_tied_records_counts_once_and_loads_only_that_p
                 Attribute::new("name").sortable(true),
                 Attribute::new("status"),
             ])
-            .list(RecordList::new().filters([Filter::new("status")]))
+            .list(RecordList::new().filters([TextFilter::new("status")]))
             .lists([(
                 "active",
                 RecordList::new().filter(MeasuredProject::active.eq(true)),

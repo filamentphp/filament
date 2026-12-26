@@ -24,8 +24,13 @@ use super::{
     get_path, item_keys, join, relative, set_path,
 };
 use crate::actions::Action;
+#[cfg(feature = "database")]
+use crate::actions::ActionForm;
+#[cfg(feature = "database")]
+use crate::context::ActionStop;
 use crate::context::{FilledState, ItemStateResolver, PersistenceMode};
 use crate::infolists::EntryScope;
+use crate::notifications::Notification;
 use crate::panel::MethodRequest;
 #[cfg(feature = "database")]
 use crate::persistence::ModelPersistence;
@@ -64,6 +69,19 @@ const AFTER_STATE_UPDATED: &str = "afterStateUpdated";
 /// The name of a form's method that sends the user's changes and submits it.
 const SUBMIT: &str = "submit";
 
+/// The popup a form shows for one submission outcome.
+#[derive(Clone, Debug)]
+enum Feedback {
+    /// "Saved" after a successful submission of an ordinary form, otherwise none.
+    Default,
+    Without,
+    Title(Prop<String>),
+    Message(Box<Prop<Notification>>),
+}
+
+/// The original values a protected edit compares with, then the draft it opens with.
+type Opening = (Map<String, Value>, Map<String, Value>);
+
 /// A form in a page's schema. Its `submit` method, which the browser calls when the user saves,
 /// runs the hooks of the changes not yet sent, validates the fields' values and passes them to
 /// [`Form::submit_using`].
@@ -71,27 +89,30 @@ const SUBMIT: &str = "submit";
 pub struct Form {
     pub(crate) key: String,
     pub(crate) schema: Schema,
-    header: Option<Component>,
-    footer: Option<Component>,
+    pub(crate) header: Option<Component>,
+    pub(crate) footer: Option<Component>,
     pub(crate) surfaces: Surfaces,
     columns: Option<Responsive<usize>>,
     spacing: crate::schemas::Spacing,
     column_span: Responsive<Span>,
     submit_action_label: Prop<String>,
     submit_action: DefaultAction,
-    success_message: Option<Prop<String>>,
-    failure_message: Option<Prop<String>>,
+    success_notification: Feedback,
+    failure_notification: Feedback,
     pub(crate) submits_directly: bool,
     pub(crate) max_items_for_processing: Limit,
-    fill_using: Option<FillUsingFn>,
+    pub(crate) fill_using: Option<FillUsingFn>,
     submit_using: Option<SubmitUsingFn>,
     subject: Option<Subject>,
     subject_key: Option<Arc<Prop<String>>>,
     realtime: Option<Arc<Prop<bool>>>,
-    pub(crate) persistence: Option<PersistentForm>,
+    pub(crate) persistence: Option<Box<PersistentForm>>,
     #[cfg(feature = "database")]
     pub(crate) action_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
+    #[cfg(feature = "database")]
+    pub(crate) action: Option<Arc<ActionForm>>,
     pub(crate) protects_against_conflicts: bool,
+    opened_from: Option<Arc<Opening>>,
     pub(crate) hidden: Prop<bool>,
     pub(crate) grow: Option<Prop<bool>>,
     pub(crate) disabled: Prop<bool>,
@@ -116,8 +137,8 @@ impl Form {
             column_span: Responsive::default(),
             submit_action_label: Prop::fixed("Save".to_owned()),
             submit_action: DefaultAction::Default,
-            success_message: None,
-            failure_message: None,
+            success_notification: Feedback::Default,
+            failure_notification: Feedback::Default,
             submits_directly: false,
             max_items_for_processing: Limit::from(DEFAULT_FORM_MAX_ITEMS_FOR_PROCESSING),
             fill_using: None,
@@ -128,7 +149,10 @@ impl Form {
             persistence: None,
             #[cfg(feature = "database")]
             action_persistence: None,
+            #[cfg(feature = "database")]
+            action: None,
             protects_against_conflicts: false,
+            opened_from: None,
             hidden: Prop::fixed(false),
             grow: None,
             disabled: Prop::fixed(false),
@@ -292,7 +316,7 @@ impl Form {
         mut self,
         persistence: ModelPersistence<M>,
     ) -> Self {
-        self.persistence = Some(persistence.into_form());
+        self.persistence = Some(Box::new(persistence.into_form()));
         self
     }
 
@@ -302,6 +326,18 @@ impl Form {
     #[must_use]
     pub fn protect_against_conflicts(mut self, condition: bool) -> Self {
         self.protects_against_conflicts = condition;
+        self
+    }
+
+    /// Opens a protected edit with `draft` as its values, compared with `original` instead of
+    /// the values the subject fills. After a save, the form shows what it fills again.
+    #[cfg(feature = "database")]
+    pub(crate) fn open_from(
+        mut self,
+        original: Map<String, Value>,
+        draft: Map<String, Value>,
+    ) -> Self {
+        self.opened_from = Some(Arc::new((original, draft)));
         self
     }
 
@@ -422,7 +458,7 @@ impl Form {
             .then_some("persistence cannot be combined with a form's fill or submit handler")
     }
 
-    async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
+    pub(crate) async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
         let mut context = context
             .with_subject(None)
             .with_entry_scope(&EntryScope::default());
@@ -436,6 +472,11 @@ impl Form {
             }
 
             (persistence.check)()?;
+            #[cfg(feature = "database")]
+            if self.action.is_some() {
+                context.persistence = PersistenceMode::Bound;
+                return Ok(context.for_instance(persistence.model, None));
+            }
             let subject = self.subject.as_ref().unwrap_or(&persistence.subject);
             let mut bound = subject.context(&context, key).await?;
             if bound.subject_type() != Some(persistence.model) {
@@ -570,21 +611,43 @@ impl Form {
         self
     }
 
-    /// Sets the message shown after a successful submission. A closure or expression reads
-    /// the form's initial state. Unset messages default to "Saved." for ordinary forms and
-    /// no message for direct submissions. Blank text leaves the message out in either case.
+    /// Shows a popup after a successful submission, replacing any title-only setting. A
+    /// closure reads the form's initial state.
     #[must_use]
-    pub fn success_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.success_message = Some(message.into());
+    pub fn success_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
+        self.success_notification = Feedback::Message(Box::new(notification.into()));
         self
     }
 
-    /// Sets validation feedback or the message for a submission that reports failure without
-    /// a reason. An explicit reason from [`Context::failure`] takes precedence. A closure or
-    /// expression reads the form's initial state. Blank text leaves the message out.
+    /// Shows just this title after a successful submission, replacing the default "Saved" of
+    /// ordinary forms. A closure or expression reads the form's initial state. Blank text
+    /// shows no popup.
     #[must_use]
-    pub fn failure_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.failure_message = Some(message.into());
+    pub fn success_notification_title(mut self, title: impl Into<Prop<String>>) -> Self {
+        self.success_notification = Feedback::Title(title.into());
+        self
+    }
+
+    /// Shows no popup after a successful submission.
+    #[must_use]
+    pub fn without_success_notification(mut self) -> Self {
+        self.success_notification = Feedback::Without;
+        self
+    }
+
+    /// Shows a popup when validation fails or a failure has no reason, replacing any
+    /// title-only setting. An explicit reason from [`Context::failure`] takes precedence.
+    #[must_use]
+    pub fn failure_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
+        self.failure_notification = Feedback::Message(Box::new(notification.into()));
+        self
+    }
+
+    /// Shows just this title when validation fails or a failure has no reason. Blank text
+    /// shows no popup.
+    #[must_use]
+    pub fn failure_notification_title(mut self, title: impl Into<Prop<String>>) -> Self {
+        self.failure_notification = Feedback::Title(title.into());
         self
     }
 
@@ -714,6 +777,7 @@ impl Form {
         &self,
         context: &Context,
         key: &str,
+        opening: bool,
     ) -> laravel::Result<(FormState, Arc<Tree>, Map<String, Value>, Option<String>)> {
         let context = &{
             let mut filling = context.clone();
@@ -734,7 +798,30 @@ impl Form {
             }
             filling
         };
-        let state = self.initial_state(context, key).await?;
+        #[cfg(feature = "database")]
+        if let Some(hook) = self
+            .action
+            .as_ref()
+            .and_then(|action| action.before_fill.as_ref())
+        {
+            hook(context.clone()).await?;
+        }
+        let state = match self
+            .opened_from
+            .as_deref()
+            .filter(|_| opening && context.edit.is_some())
+        {
+            Some((original, _)) => self.state_from(context, key, original.clone()).await?,
+            None => self.initial_state(context, key).await?,
+        };
+        #[cfg(feature = "database")]
+        if let Some(hook) = self
+            .action
+            .as_ref()
+            .and_then(|action| action.after_fill.as_ref())
+        {
+            hook(context.sharing(&state)).await?;
+        }
         let tree = self.tree(context, key, &state).await?;
         let displayed = Self::browser_flat(&tree, context, &state).await?;
         if let Some(snapshot) = &context.edit {
@@ -744,10 +831,32 @@ impl Form {
         Ok((state, tree, displayed, None))
     }
 
+    /// Shows the draft a `protected` edit opened from, returning the displayed values it
+    /// replaces as the edit's `baselineState` prop.
+    async fn show_opened_draft(
+        &self,
+        context: &Context,
+        key: &str,
+        protected: bool,
+        displayed: &mut Map<String, Value>,
+    ) -> laravel::Result<Option<(String, Value)>> {
+        let Some((_, draft)) = self.opened_from.as_deref().filter(|_| protected) else {
+            return Ok(None);
+        };
+        let draft = self.state_from(context, key, draft.clone()).await?;
+        let tree = self.tree(context, key, &draft).await?;
+        let shown = Self::browser_flat(&tree, context, &draft).await?;
+        let baseline = mem::replace(displayed, shown);
+        Ok(Some(("baselineState".to_owned(), Value::Object(baseline))))
+    }
+
     /// The form as the frontend receives it, with its initial values.
     pub(crate) async fn render(&self, context: &Context, key: &str) -> laravel::Result<Node> {
         let mut bound = self.bound(context, key).await?;
-        let (state, tree, displayed, proof) = self.refill(&bound, key).await?;
+        let (state, tree, mut displayed, proof) = self.refill(&bound, key, true).await?;
+        let baseline = self
+            .show_opened_draft(&bound, key, proof.is_some(), &mut displayed)
+            .await?;
 
         if let Some(paths) = context.fill_paths.get(key) {
             for path in paths {
@@ -780,26 +889,36 @@ impl Form {
                 non_empty(self.submit_action_label.resolve(&root).await?).into(),
             ),
         ]);
-        for (name, message) in [
-            ("successMessage", &self.success_message),
-            ("failureMessage", &self.failure_message),
+        for (name, notification, default) in [
+            (
+                "successNotification",
+                &self.success_notification,
+                (!self.submits_directly).then_some("Saved"),
+            ),
+            ("failureNotification", &self.failure_notification, None),
         ] {
-            let Some(message) = message else { continue };
-            let text = message.resolve(&root).await?;
-            if !text.trim().is_empty() {
-                props.insert(name.to_owned(), text.into());
+            let title = match notification {
+                Feedback::Default => default.map(str::to_owned),
+                Feedback::Without => None,
+                Feedback::Title(title) => Some(title.resolve(&root).await?),
+                Feedback::Message(message) => {
+                    props.insert(name.to_owned(), message.resolve(&root).await?.popup()?);
+                    continue;
+                }
+            };
+            if let Some(title) = title.filter(|title| !title.trim().is_empty()) {
+                props.insert(name.to_owned(), json!({ "title": title }));
             }
         }
         if let Some(proof) = proof {
             props.insert("editBaseline".to_owned(), proof.into());
+            props.extend(baseline);
             if let Some(subscription) = self.subscription(context, key).await? {
                 props.insert("realtime".to_owned(), json!(subscription));
             }
         }
         if self.submits_directly {
             props.insert("submitDirectly".to_owned(), Value::Bool(true));
-        } else if self.success_message.is_none() {
-            props.insert("successMessage".to_owned(), "Saved.".into());
         }
         let attributes =
             attributes(&self.extra_attributes, self.id.as_deref(), &root, &state).await?;
@@ -847,8 +966,51 @@ impl Form {
             .await?
             .with_subject(context.subject.clone());
         let (bound, state, _) = self.resolve_bound(form, "input", input).await?;
+        self.validated_input(&bound, "input", &state, input).await
+    }
+
+    pub(crate) async fn filter_input(
+        &self,
+        context: &Context,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<Value> {
+        let key = &self.key;
+        let (bound, state, tree) = self.resolve_request(context, key, input).await?;
+        if input
+            .keys()
+            .any(|name| tree.fields_at(name).next().is_none())
+        {
+            return Err(crate::resources::invalid_selection(format!(
+                "filters.{key}"
+            )));
+        }
+        for (index, field, path) in tree.state_fields() {
+            // A removed bound must not reappear from its initial default.
+            if !input.contains_key(path) && !tree.path_from_server(path, &bound, &state).await? {
+                state.set(path, Value::Null);
+                continue;
+            }
+            // Query parameters arrive as text, so convert them as the field converts its state
+            // for the browser. Never coerce malformed arrays or objects into a valid scalar.
+            let value = state.get(path);
+            if value.is_string() {
+                let at = tree.at(&bound.sharing(&state), index);
+                let converted = field.browser_state(&at, value).await?;
+                state.set(path, converted);
+            }
+        }
+        self.validated_input(&bound, key, &state, input).await
+    }
+
+    async fn validated_input(
+        &self,
+        context: &Context,
+        key: &str,
+        state: &FormState,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<Value> {
         match self
-            .handle_submit(&bound, "input", &state, input, None, None)
+            .handle_submit(context, key, state, input, None, None)
             .await?
         {
             Submission::Accepted(data) => Ok(data.result),
@@ -863,13 +1025,13 @@ impl Form {
         context: &Context,
         key: &str,
         input: &Map<String, Value>,
-    ) -> laravel::Result<()> {
+    ) -> laravel::Result<Context> {
         let (bound, state, _) = self.resolve_request(context, key, input).await?;
         match self
             .handle_submit(&bound, key, &state, input, Some(Submit::Direct), None)
             .await?
         {
-            Submission::Accepted(_) => Ok(()),
+            Submission::Accepted(_) => Ok(bound),
             Submission::Conflict(_) | Submission::Rejected => {
                 unreachable!("direct submissions cannot use conflict protection")
             }
@@ -968,6 +1130,15 @@ impl Form {
         mut submit: Option<Submit<'_>>,
         only: Option<(&str, bool)>,
     ) -> laravel::Result<Submission> {
+        #[cfg(feature = "database")]
+        if submit.is_some()
+            && let Some(hook) = self
+                .action
+                .as_ref()
+                .and_then(|action| action.before_validate.as_ref())
+        {
+            hook(context.sharing(state)).await?;
+        }
         let tree = self.tree(context, key, state).await?;
         let should_validate = only.is_none_or(|(_, validate)| validate);
         let mut invalid = SubmissionErrors::default();
@@ -1013,6 +1184,24 @@ impl Form {
                     skipped.insert(index);
                     continue;
                 }
+            }
+
+            // The form keeps the stored value, but a request that changes it is refused rather
+            // than ignored. The browser holds a collection as its item keys.
+            if let Some(attribute) = field.base().attribute_case()
+                && input.get(path).is_some_and(|sent| {
+                    !crate::expression::same(sent, &field.flat(state.get(path)))
+                })
+                && let Err(denial) = attribute
+                    .update_access(&tree.at(context, index))
+                    .await?
+                    .authorize()
+            {
+                invalid
+                    .fields
+                    .insert(path.to_owned(), Value::String(denial.to_string()));
+                skipped.insert(index);
+                continue;
             }
 
             let resolved = &tree.resolve_field(index, context, state).await?.field;
@@ -1276,14 +1465,61 @@ impl Form {
         let result = async {
             let result = match (&self.persistence, &self.submit_using) {
                 (Some(persistence), _) => {
-                    if let Some(error) = (persistence.save)(
+                    #[cfg(feature = "database")]
+                    let writing = if let Some(action) = &self.action {
+                        // The next draft must not inherit the newly created subject.
+                        let writing = if direct {
+                            writing.clone()
+                        } else {
+                            writing.with_arguments(arguments).writing()
+                        };
+                        action.authorize_submit(&writing).await?;
+                        if let Some(hook) = &action.after_validate {
+                            hook(writing.clone()).await?;
+                        }
+                        writing
+                    } else {
+                        writing.clone()
+                    };
+                    let outcome = (persistence.save)(
                         writing.clone(),
                         Arc::clone(&tree),
                         submitted,
                         conditions,
                     )
-                    .await?
+                    .await;
+                    #[cfg(feature = "database")]
+                    if let Some(action) = &self.action
+                        && !direct
                     {
+                        match outcome {
+                            Ok(None) => {
+                                context.mark_saved(key, true);
+                                let record = writing
+                                    .for_instance(persistence.model, writing.subject_instance());
+                                let success =
+                                    Box::pin(action.success(record, context, &tree, state)).await;
+                                return Ok(match success {
+                                    Ok(success) => Submission::Accepted(success.into()),
+                                    Err(error) => Submission::AfterCommitFailed(error),
+                                });
+                            }
+                            Ok(Some(error)) => return Ok(Submission::AfterCommitFailed(error)),
+                            Err(error)
+                                if !error.status().is_client_error()
+                                    && !error.is::<ActionStop>()
+                                    && !error.is::<InvalidInput>() =>
+                            {
+                                laravel::report(error);
+                                return Err(ActionStop::Failure(
+                                    "The record could not be created.".to_owned(),
+                                )
+                                .into());
+                            }
+                            Err(error) => return Err(error),
+                        }
+                    }
+                    if let Some(error) = outcome? {
                         return Ok(Submission::AfterCommitFailed(error));
                     }
                     // The owner handoff runs only after the edit transaction has committed.
@@ -2439,15 +2675,22 @@ impl Form {
     ) -> laravel::Result<bool> {
         let dispatch = submit.dispatch;
         let mut moves = Vec::new();
-        let result = self
-            .submit_request(context, key, after, input, submit, &mut moves)
-            .await;
+        let result =
+            Box::pin(self.submit_request(context, key, after, input, submit, &mut moves)).await;
         let saved = matches!(
             result,
             Ok(Submission::Accepted(_) | Submission::AfterCommitFailed(_))
         );
         for pending in moves {
             pending.finish(saved).await;
+        }
+        #[cfg(feature = "database")]
+        if self.action.is_some()
+            && let Err(error) = &result
+            && let Some(stop) = context.action_stop(error)
+        {
+            stop.write_to(response);
+            return Ok(true);
         }
         match result? {
             Submission::Rejected => unreachable!("a rejected write is compared again"),
@@ -2473,6 +2716,10 @@ impl Form {
                 return Err(error);
             }
             Submission::Accepted(mut result) => {
+                #[cfg(feature = "database")]
+                if self.action.is_some() {
+                    response["actionSuccess"] = mem::replace(&mut result.result, json!({}));
+                }
                 if self.persistence.is_some() {
                     context.mark_saved(key, true);
                     let Value::Object(values) = result.result else {
@@ -2507,7 +2754,7 @@ impl Form {
                         .refresh(context)
                         .await?;
                 }
-                self.refill(context, key).await?
+                self.refill(context, key, false).await?
             };
         self.render_surfaces(response, &tree, context, &reloaded)
             .await?;
@@ -2715,8 +2962,8 @@ impl fmt::Debug for Form {
             .field("column_span", &self.column_span)
             .field("submit_action_label", &self.submit_action_label)
             .field("submit_action", &self.submit_action)
-            .field("success_message", &self.success_message)
-            .field("failure_message", &self.failure_message)
+            .field("success_notification", &self.success_notification)
+            .field("failure_notification", &self.failure_notification)
             .field("submits_directly", &self.submits_directly)
             .field(
                 "protects_against_conflicts",

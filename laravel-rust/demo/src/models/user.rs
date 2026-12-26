@@ -16,6 +16,8 @@ pub struct User {
     pub email_verified_at: Option<Timestamp>,
     #[default]
     pub is_admin: bool,
+    #[default]
+    pub manages_prices: bool,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]

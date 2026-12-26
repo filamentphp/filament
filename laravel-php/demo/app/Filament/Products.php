@@ -1,0 +1,38 @@
+<?php
+
+namespace App\Filament;
+
+use App\Models\Product;
+use Filament\Context;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Page;
+use Filament\Proposals\Proposals;
+use Filament\Resources\Resource;
+use Filament\Schema;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Timeline;
+
+class Products extends Page
+{
+    public function __construct(
+        private readonly Resource $products,
+    ) {
+        parent::__construct('products');
+    }
+
+    public function configureContent(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make(static fn (Product $subject): string => $subject->name)
+                ->key('product')
+                ->subject(static fn (Context $context): Product => $context->newQuery(Product::class)->where('name', 'Oak desk lamp')->firstOrFail())
+                ->description('Anyone can suggest a correction. Only price managers can apply it.')
+                ->schema([
+                    TextEntry::make('price')->prefix('£'),
+                    TextEntry::make('stock')->label('In stock'),
+                    $this->products->getAction('correct')->suggest(),
+                    Timeline::make()->sources([Proposals::forRecord($this->products)]),
+                ]),
+        ]);
+    }
+}

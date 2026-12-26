@@ -31,6 +31,7 @@ func NewCheckbox(name string) *Checkbox {
 	checkbox := &Checkbox{inline: fixed(true)}
 	checkbox.FieldBase = NewFieldBase(checkbox, "checkbox", name)
 	checkbox.typeRule = booleanTypeRule
+	checkbox.input = booleanInput
 
 	return checkbox
 }
@@ -97,8 +98,8 @@ func (c *Checkbox) DefaultState(ctx *Context) (any, error) {
 	return c.value.Resolve(ctx)
 }
 
-// BrowserState checks the box for a loaded value unless it's blank, false, 0
-// or "0", as PHP's boolval reads it.
+// BrowserState checks the box for a loaded value unless it's blank, false, 0,
+// "0" or the text "false" in any case, otherwise as PHP's boolval reads it.
 func (c *Checkbox) BrowserState(_ *Context, value any) (any, error) {
 	return loadedBoolean(value), nil
 }
@@ -128,6 +129,12 @@ var booleanTypeRule = rule.Func(func(_ context.Context, field validation.Field) 
 	return nil
 })
 
+// booleanInput describes a checkbox or toggle, whose missing value is off.
+var booleanInput = inputHooks{
+	schema: func(bool) map[string]any { return map[string]any{"type": "boolean"} },
+	fills:  func() bool { return true },
+}
+
 // loadedBoolean reports whether a loaded value checks the box.
 func loadedBoolean(value any) bool {
 	switch value := value.(type) {
@@ -136,7 +143,8 @@ func loadedBoolean(value any) bool {
 	case bool:
 		return value
 	case string:
-		return strings.TrimSpace(value) != "" && value != "0"
+		// Query strings spell false as text.
+		return strings.TrimSpace(value) != "" && value != "0" && !strings.EqualFold(value, "false")
 	case json.Number:
 		number, err := value.Float64()
 		return err != nil || number != 0

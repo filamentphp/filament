@@ -5,8 +5,11 @@ namespace Filament;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Contracts\HasAttribute;
+use Filament\Forms\SelectOption;
+use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Support\Arrayable;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -19,6 +22,8 @@ use UnitEnum;
 
 class Attribute
 {
+    use EvaluatesResourceCallbacks;
+
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $label = null;
 
@@ -29,7 +34,7 @@ class Attribute
 
     protected Response | Closure | null $updateAuthorization = null;
 
-    /** @var array<array-key, mixed> | class-string<UnitEnum> | Expression<mixed> | Closure | null */
+    /** @var array<array-key, string | Htmlable | UnitEnum | SelectOption | array<array-key, string | Htmlable | UnitEnum | SelectOption>> | class-string<UnitEnum> | Expression<mixed> | Closure | null */
     protected array | string | Expression | Closure | null $options = null;
 
     /** @var list<string> */
@@ -104,23 +109,42 @@ class Attribute
         return $this;
     }
 
-    public function getViewAuthorizationResponse(Context $context): Response
+    /**
+     * Whether the view decision is a callback, which may depend on the record.
+     *
+     * @internal
+     */
+    public function hasViewAuthorizationCallback(): bool
     {
-        return $this->authorizationResponse($this->viewAuthorization, $context);
+        return $this->viewAuthorization instanceof Closure;
     }
 
-    public function getUpdateAuthorizationResponse(Context $context): Response
+    /** @param object | array<array-key, mixed> | null $record */
+    public function getViewAuthorizationResponse(object | array | null $record = null): Response
     {
-        return $this->authorizationResponse($this->updateAuthorization, $context);
+        return $this->authorizationResponse($this->viewAuthorization, $record);
     }
 
-    private function authorizationResponse(Response | Closure | null $authorization, Context $context): Response
+    /** @param object | array<array-key, mixed> | null $record */
+    public function getUpdateAuthorizationResponse(object | array | null $record = null): Response
+    {
+        return $this->authorizationResponse($this->updateAuthorization, $record);
+    }
+
+    /** @param object | array<array-key, mixed> | null $record */
+    private function authorizationResponse(Response | Closure | null $authorization, object | array | null $record): Response
     {
         if (! $authorization instanceof Closure) {
             return $authorization ?? Response::allow();
         }
 
-        $response = $context->inside('')->evaluate($authorization, parameters: ['user' => Context::currentUser()]);
+        // Outside a panel request, such as in a queued import, there's no panel.
+        $parameters = [
+            'record' => $record,
+            'panel' => (app()->bound('request') && (request()->route('filamentPanel') !== null)) ? Panel::fromRequest(request()) : null,
+        ];
+
+        $response = $this->evaluate($authorization, $parameters);
 
         if (! $response instanceof Response) {
             throw new LogicException('An attribute authorization callback must return a Laravel access response.');
@@ -129,17 +153,17 @@ class Attribute
         return $response;
     }
 
-    /** @param array<array-key, mixed> | Arrayable<*, *> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
+    /** @param array<array-key, string | Htmlable | UnitEnum | SelectOption | array<array-key, string | Htmlable | UnitEnum | SelectOption>> | Arrayable<array-key, string | Htmlable | UnitEnum | SelectOption | array<array-key, string | Htmlable | UnitEnum | SelectOption>> | class-string<UnitEnum> | Expression<mixed> | Closure | null $options */
     public function options(array | Arrayable | string | Expression | Closure | null $options): static
     {
-        $this->options = $options instanceof Arrayable ? $options->toArray() : $options;
+        $this->options = (($options instanceof Arrayable) && (! $options instanceof Expression)) ? $options->toArray() : $options;
 
         return $this;
     }
 
     /**
      * @param  object | class-string | null  $record
-     * @return array<array-key, mixed> | class-string<UnitEnum> | Expression<mixed> | Closure | null
+     * @return array<array-key, string | Htmlable | UnitEnum | SelectOption | array<array-key, string | Htmlable | UnitEnum | SelectOption>> | class-string<UnitEnum> | Expression<mixed> | Closure | null
      */
     public function getOptions(object | string | null $record = null): array | string | Expression | Closure | null
     {
@@ -170,6 +194,12 @@ class Attribute
         $this->isSortable = $condition;
 
         return $this;
+    }
+
+    /** @internal */
+    public function getSortableCondition(): bool | Closure
+    {
+        return $this->isSortable;
     }
 
     public function isSortable(Context $context): bool

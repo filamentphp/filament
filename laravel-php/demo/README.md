@@ -21,6 +21,8 @@ On first use, sign in at `/admin` with `admin@example.com` and `password`. The o
 
 To try discussions, open `/admin/discussions` in two browser profiles. In a freshly seeded demo, sign in to the second profile with `colleague@example.com` and `password`. Reload to see the other participant's messages.
 
+Mention the other participant in a message. In their profile, open `/admin/collaboration-center`, select **Mentions**, then open the message.
+
 All panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `auth` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
 
 Open `/admin/profile` to edit your name or request an email change. The mail log in `storage/logs/laravel.log` contains the confirmation and block links. Open `/account/profile` to try the full panel layout.
@@ -36,6 +38,10 @@ Open `/app/project-templates` and click **Name** to sort the shared templates. A
 Select **north** or **south** to open that workspace’s project list. Click **Open project editor**, save a project and brief, then choose **Project list** in the sidebar. Switch workspaces to see the other organization’s list.
 
 ## Trying real-time updates
+
+In a separate browser session, register a second account at `/account/register` and set `is_admin` to `true` for that user in the demo database.
+
+Open `/admin/settings` as each administrator to try [presence and field focus](../docs/03-schemas/09-presence.md). Focus **Site name** in one session. The other shows the administrator's name beside the field without showing what they type.
 
 Save a test project at `/admin/projects` and open it in two tabs of the same session. Edit the brief in one tab, rename the project and save in the other, then click **Refresh** in the first tab. The name changes without replacing your draft.
 

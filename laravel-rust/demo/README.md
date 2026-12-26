@@ -21,6 +21,8 @@ On first use, sign in at `/admin` with `admin@example.com` and `password`. The o
 
 To try discussions, open `/admin/discussions` in two browser profiles. In a freshly seeded demo, sign in to the second profile with `colleague@example.com` and `password`. Reload to see the other participant's messages.
 
+Mention the other participant in a message. In their profile, open `/admin/collaboration-center`, select **Mentions**, then open the message.
+
 All four panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `Authenticate` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
 
 Open `/admin/profile` to try the simple profile page or `/account/profile` to see the same account in the panel layout. An email change on the admin profile sends a confirmation link to the new address and a link to block the change to the old one.
@@ -46,6 +48,8 @@ Configure `BROADCAST_CONNECTION=reverb`, `REVERB_APP_ID`, `REVERB_APP_KEY`, `REV
 Rebuild the frontend and restart the demo. Reopen `/admin/projects` in two side-by-side windows of the same session. Repeat the edit with both windows visible. The name should update without clicking **Refresh** or switching tabs.
 
 In a separate browser session, register a second account at `/account/register` and set `is_admin` to `true` for that user in the demo database.
+
+Open `/admin/settings` as each administrator to try [presence and field focus](../docs/03-schemas/09-presence.md). Focus **Site name** in one session. The other shows the administrator's name beside the field without showing what they type.
 
 Open `/admin/projects` as each administrator, keeping both windows visible. Rename the project and click **Save project** in the owner's original session. **Shared project** should update in the other window without reloading. Remove `FILAMENT_DEMO_SHARED_PROJECT_ID` and restart to stop sharing.
 

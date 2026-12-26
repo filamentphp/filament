@@ -32,6 +32,7 @@ import { EmbeddedSchemaContext, MethodsUrlContext } from './call-method'
 import { Callout } from './callout'
 import { Center } from './center'
 import { CheckboxField } from './checkbox'
+import { CollaborationCenter } from './collaboration-center'
 import { useComponentTransport } from './component-methods'
 import {
     type ComponentRenderer,
@@ -48,6 +49,7 @@ import { Image } from './image'
 import { Inbox, InboxItem } from './inbox'
 import { Flex } from './flex'
 import { Form, FormContext, LocalFieldContext, useFieldState } from './form'
+import type { SchemaMethods } from './data'
 import { FooterAction } from './footer-action'
 import { FormTargets, FormTargetsContext } from './form-targets'
 import { HiddenField } from './hidden'
@@ -63,7 +65,9 @@ import { RadioField } from './radio'
 import { denied, subscribeToSubject } from './realtime'
 import { RepeatableItem } from './repeatable-table'
 import { RepeaterField, RepeaterItem } from './repeater'
+import { RuleBuilder } from './rule-builder'
 import { SchemaIcon } from './schema-icon'
+import { Presence, PresenceScope } from './presence'
 import { componentProps, renderKeys } from './schema-values'
 import { Section } from './section'
 import { convertSelectValue, SelectField } from './select'
@@ -148,6 +152,10 @@ export const builtInRenderers: {
     timeline: (props: SchemaComponentProps['timeline'], { key }) => (
         <Timeline {...props} component={key} />
     ),
+    presence: (
+        props: SchemaComponentProps['presence'],
+        { key }: ComponentRendererContext,
+    ) => <Presence {...props} componentKey={key} />,
     icon: (props: SchemaComponentProps['icon']) => <SchemaIcon {...props} />,
     image: (props: SchemaComponentProps['image']) => <Image {...props} />,
     'footer-action': (props: SchemaComponentProps['footer-action']) => (
@@ -204,6 +212,9 @@ export const builtInRenderers: {
     ),
     'inbox-item': (props, { children }) => (
         <InboxItem {...props}>{children}</InboxItem>
+    ),
+    'collaboration-center': (props, { key }) => (
+        <CollaborationCenter {...props} component={key} />
     ),
     'unordered-list': Object.assign(
         (
@@ -282,6 +293,9 @@ export const builtInRenderers: {
             <SelectField {...props} componentKey={key} slots={slots} />
         )) satisfies ComponentRenderer<SchemaComponentProps['select']>,
         { convertValue: convertSelectValue },
+    ),
+    'rule-builder': (props, { slots }) => (
+        <RuleBuilder {...props} slots={slots} />
     ),
     'collection-item': Object.assign(
         (
@@ -388,7 +402,7 @@ const targets = [
     'extraDropdownAttributes',
 ] as const
 
-function ItemIds({
+export function ItemIds({
     schema,
     children,
 }: {
@@ -587,6 +601,11 @@ interface SchemaProps {
     schema: SchemaComponent[]
     /** The server-provided URL for reads outside a Filament page. */
     methodsUrl?: string
+    /**
+     * Answers the component reads of a schema built in the browser, such as
+     * {@link dataMethods}, instead of a server-defined `methodsUrl`.
+     */
+    methods?: SchemaMethods
     /** Controls the owner places after the components in the same layout. */
     children?: ReactNode
     layout?: SchemaLayout
@@ -608,6 +627,9 @@ export function Schema(props: SchemaProps) {
     if (props.methodsUrl !== undefined) {
         return <EmbeddedSchema key={props.methodsUrl} {...props} />
     }
+    if (props.methods) {
+        return <BrowserSchema {...props} methods={props.methods} />
+    }
     if (targets)
         return scope === (form?.componentKey ?? '') ? (
             <SchemaContent {...props} />
@@ -616,10 +638,40 @@ export function Schema(props: SchemaProps) {
         )
     return (
         <FormTargets schema={props.schema}>
-            <PageSchema {...props} />
+            <PresenceScope>
+                <PageSchema {...props} />
+            </PresenceScope>
         </FormTargets>
     )
 }
+
+function BrowserSchema({
+    methods,
+    ...props
+}: SchemaProps & { methods: SchemaMethods }) {
+    const instance = useId()
+
+    return (
+        <EmbeddedSchemaContext.Provider value={instance}>
+            <MethodsUrlContext.Provider value={null}>
+                <MethodTransportContext.Provider value={methods}>
+                    <FormContext.Provider value={null}>
+                        <FormTargets schema={props.schema}>
+                            <ItemIds schema={props.schema}>
+                                <BrowserMethodsContext.Provider value>
+                                    <PageSchema {...props} />
+                                </BrowserMethodsContext.Provider>
+                            </ItemIds>
+                        </FormTargets>
+                    </FormContext.Provider>
+                </MethodTransportContext.Provider>
+            </MethodsUrlContext.Provider>
+        </EmbeddedSchemaContext.Provider>
+    )
+}
+
+// Nested schemas, such as a form's, resolve lazy nodes through the browser's methods too.
+const BrowserMethodsContext = createContext(false)
 
 function EmbeddedSchema({ methodsUrl, ...props }: SchemaProps) {
     const instance = useId()
@@ -651,6 +703,7 @@ function EmbeddedSchema({ methodsUrl, ...props }: SchemaProps) {
 // An empty list may disappear from the layout, but still needs its first update.
 function PageSchema(props: SchemaProps) {
     const url = useContext(MethodsUrlContext)
+    const browser = useContext(BrowserMethodsContext)
     const form = useContext(FormContext)
     const values = form?.shownValues ?? noValues
     const [anchors] = useState(() => new Map<string, Set<HTMLElement>>())
@@ -671,7 +724,7 @@ function PageSchema(props: SchemaProps) {
         if (views.size) props.schema.forEach(retain)
         setViews(retained)
     }
-    if (!url) return <SchemaContent {...props} />
+    if (!url && !browser) return <SchemaContent {...props} />
 
     const subscriptions: ReactNode[] = []
     function resolve(

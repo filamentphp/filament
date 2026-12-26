@@ -53,7 +53,7 @@ class RepeaterBrowserTest extends Page
                     ['name' => 'Beta', 'children' => []],
                     ['name' => 'Gamma', 'children' => []],
                 ])
-                ->partiallyRenderAfterActionsCalled(! in_array($reorderingView, ['full', 'ancestor']))
+                ->partiallyRenderAfterActionsCalled(! in_array($reorderingView, ['full', 'ancestor'], true))
                 ->extraAttributes(['data-testid' => 'repeater']);
 
             if ($reorderingView === 'simple') {

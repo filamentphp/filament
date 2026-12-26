@@ -119,12 +119,13 @@ jobs:
         working-directory: laravel-rust
         run: |
           cargo fmt --manifest-path filament/Cargo.toml
-          cargo fmt --manifest-path demo/Cargo.toml
+          cargo fmt --all --manifest-path demo/Cargo.toml
       - name: Format Neo Laravel Go
         working-directory: laravel-go
         run: |
-          for module in filament demo; do
-            (cd "$module" && go tool -modfile=../tools/go.mod golangci-lint fmt && go tool -modfile=../tools/go.mod golangci-lint run --fix)
+          tools="$PWD/tools/go.mod"
+          for module in filament demo demo/packages/billing; do
+            (cd "$module" && go tool -modfile="$tools" golangci-lint fmt && go tool -modfile="$tools" golangci-lint run --fix)
           done
       - name: Format the Neo demo frontends
         run: |

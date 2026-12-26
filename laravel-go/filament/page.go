@@ -26,6 +26,8 @@ type Page struct {
 	subheading    string
 	content       *Schema
 	embedded      bool
+
+	errorNotifications errorNotifications
 }
 
 type pageNavigation struct {
@@ -183,6 +185,8 @@ type pageProps struct {
 	MethodsURL    string       `json:"methodsUrl"`
 	Schema        []wireNode   `json:"schema"`
 	SchemaLayout  schemaLayout `json:"schemaLayout,omitzero"`
+
+	ErrorNotifications map[string]errorNotification `json:"errorNotifications,omitempty"`
 }
 
 func (p *Page) pageSchema() *Schema {
@@ -273,6 +277,7 @@ type methodResponse struct {
 	Outcome            string                     `json:"outcome,omitempty"`
 	RequestID          string                     `json:"requestId,omitempty"`
 	Message            string                     `json:"message,omitempty"`
+	ActionSuccess      *actionSuccess             `json:"actionSuccess,omitempty"`
 	Replacement        *actionReplacement         `json:"replacement,omitempty"`
 	Surfaces           map[string]modalDefinition `json:"surfaces,omitempty"`
 	Completion         *completion                `json:"completion,omitempty"`
@@ -374,6 +379,9 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 		return response, true, err
 	}
 
+	if request.Method == "filament:presence" {
+		return resolved.callPresence(ctx, request)
+	}
 	if request.Method == "filament:authorizeRealtime" || request.Method == "filament:refreshSubject" {
 		return resolved.callRealtime(ctx, request)
 	}

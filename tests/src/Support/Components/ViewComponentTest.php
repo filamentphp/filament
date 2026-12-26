@@ -54,7 +54,7 @@ describe('view', function (): void {
     it('throws `LogicException` from `getView()` when no view is defined', function (): void {
         $component = new ViewComponentWithoutView;
 
-        expect(static fn () => $component->getView())
+        expect(static fn (): string => $component->getView())
             ->toThrow(LogicException::class);
     });
 

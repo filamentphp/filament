@@ -4,14 +4,12 @@ namespace Filament\Auth\Pages;
 
 use Filament\Actions\Action;
 use Filament\Auth\Notifications\VerifyEmail;
-use Filament\Context;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Center;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\SimpleHeader;
-use Filament\Schemas\Components\Text;
 use Filament\SimplePage;
 use Filament\Width;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -52,7 +50,6 @@ abstract class AuthPage extends SimplePage
                     ->schema([
                         $this->getHeaderComponent(),
                         $body,
-                        $this->getStatusComponent(),
                     ]),
             ]);
     }
@@ -112,19 +109,5 @@ abstract class AuthPage extends SimplePage
     protected function sendEmailVerificationNotification(MustVerifyEmail $user): void
     {
         Notification::send($user, app(VerifyEmail::class, ['panel' => $this->panel->getId()]));
-    }
-
-    protected function flashStatus(string $message): void
-    {
-        session()->flash("filament.{$this->panel->getId()}.status", $message);
-    }
-
-    public function getStatusComponent(): Text
-    {
-        $status = fn (Context $context): mixed => $context->request->session()->get("filament.{$this->panel->getId()}.status");
-
-        return Text::make($status)
-            ->visible(static fn (Context $context): bool => filled($status($context)))
-            ->extraAttributes(['role' => 'status']);
     }
 }

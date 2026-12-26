@@ -68,11 +68,11 @@ const server: Server = ({ method, state }) => {
 const meta = {
     title: 'Layout/Form',
     args: {
-        successMessage: 'Project created.',
-        failureMessage: 'Could not create the project.',
+        successNotification: { title: 'Project created' },
+        failureNotification: { title: 'Could not create the project' },
     },
     parameters: { server },
-    render: (messages) => (
+    render: (notifications) => (
         <SchemaStory
             schema={[
                 component(
@@ -80,24 +80,72 @@ const meta = {
                     {
                         state: { name: '', 'footer.notify': true },
                         submitActionLabel: null,
-                        ...messages,
+                        ...notifications,
                     },
                     { key: 'project', schema },
                 ),
             ]}
         />
     ),
-} satisfies Meta<Pick<FormProps, 'successMessage' | 'failureMessage'>>
+} satisfies Meta<Pick<FormProps, 'successNotification' | 'failureNotification'>>
 
 export default meta
 type Story = StoryObj<typeof meta>
 
-/** Submit with and without a project name to try both messages. */
+/** Submit with and without a project name to try both notifications. */
 export const Playground: Story = {}
 
-/** Omitted feedback keeps field errors without adding success text. */
-export const WithoutMessages: Story = {
-    args: { successMessage: undefined, failureMessage: undefined },
+/** Omitted notifications keep field errors without a popup. */
+export const WithoutNotifications: Story = {
+    args: { successNotification: undefined, failureNotification: undefined },
+}
+
+const projectFields = [
+    textInput('name', 'Project name', { required: true }),
+    textInput('team', 'Team'),
+    {
+        ...slot('footer', [
+            button('Create & create another', {
+                color: 'gray',
+                submit: true,
+                arguments: { another: true },
+                resetFormAfterSubmit: [],
+            }),
+        ]),
+        schemaLayout: { alignment: 'start' as const },
+    },
+]
+
+/** Create another project for the same team. */
+export const CreateAnother: Story = {
+    parameters: {
+        server: ((request) => {
+            if (request.method !== 'submit' || !request.state.name)
+                return server(request)
+
+            return {
+                result: null,
+                notifications: [{ title: 'Created', status: 'success' }],
+                submitted: { state: { name: '', team: '' }, schema: projectFields },
+                actionSuccess: {
+                    preserve: request.arguments.another
+                        ? { team: request.state.team }
+                        : undefined,
+                },
+            }
+        }) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            schema={[
+                component(
+                    'form',
+                    { state: { name: '', team: '' }, submitActionLabel: 'Create' },
+                    { key: 'project', schema: projectFields },
+                ),
+            ]}
+        />
+    ),
 }
 
 const headerActionForms = ['Profile', 'Workspace'].map((title) => {
@@ -109,8 +157,8 @@ const headerActionForms = ['Profile', 'Workspace'].map((title) => {
         props: {
             state: { name: '' },
             submitActionLabel: null,
-            successMessage: `${title} saved.`,
-            failureMessage: `Could not save ${key}.`,
+            successNotification: { title: `${title} saved` },
+            failureNotification: { title: `Could not save ${key}` },
         },
         schema: [
             component(

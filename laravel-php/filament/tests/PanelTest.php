@@ -79,6 +79,10 @@ it('registers the default dashboard and panel redirect', function (): void {
             'heading' => 'Dashboard',
             'methodsUrl' => '/admin/dashboard',
             'schema' => [],
+            'errorNotifications' => [
+                419 => ['title' => 'This page has expired', 'body' => 'Reload the page to continue.'],
+                '' => ['title' => 'Error while loading page', 'body' => 'There was an error while attempting to load this page. Please try again later.'],
+            ],
         ]);
 
     expect(route('filament.admin.home', absolute: false))->toBe('/admin');
@@ -860,3 +864,55 @@ enum PanelTestNavigationGroup implements HasIcon, HasLabel
         return $this === self::Settings ? Heroicon::OutlinedCog6Tooth : null;
     }
 }
+
+it('sends the page its error notifications by HTTP status code outside debug mode', function (): void {
+    config(['app.debug' => false]);
+
+    $reports = new class('reports') extends Page
+    {
+        protected function setUpErrorNotifications(): void
+        {
+            $this->registerErrorNotification(title: 'Report missing', statusCode: 404);
+            $this->disabledErrorNotification(403);
+        }
+    };
+
+    Panel::make('admin')
+        ->registerErrorNotification(
+            title: 'An error occurred',
+            body: static fn (): string => 'Please try again.',
+        )
+        ->registerErrorNotification(title: 'Record not found', body: 'It may have been deleted.', statusCode: 404)
+        ->hiddenErrorNotification(403)
+        ->disabledErrorNotification(503)
+        ->pages([
+            Page::make('dashboard'),
+            $reports,
+            Page::make('audit')->errorNotifications(false),
+        ])
+        ->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])
+        ->assertJsonPath('props.page.errorNotifications', [
+            '' => ['title' => 'An error occurred', 'body' => 'Please try again.'],
+            404 => ['title' => 'Record not found', 'body' => 'It may have been deleted.'],
+            403 => ['hidden' => true],
+            503 => ['disabled' => true],
+            419 => ['title' => 'This page has expired', 'body' => 'Reload the page to continue.'],
+        ]);
+    $this->get('/admin/reports', ['X-Inertia' => 'true'])
+        ->assertJsonPath('props.page.errorNotifications.404', ['title' => 'Report missing'])
+        ->assertJsonPath('props.page.errorNotifications.403', ['disabled' => true])
+        ->assertJsonPath('props.page.errorNotifications.503', ['disabled' => true]);
+    $this->get('/admin/audit', ['X-Inertia' => 'true'])->assertJsonMissingPath('props.page.errorNotifications');
+
+    config(['app.debug' => true]);
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertJsonMissingPath('props.page.errorNotifications');
+});
+
+it('leaves out error notifications when the panel turns them off', function (): void {
+    Panel::make('admin')->errorNotifications(static fn (): bool => false)->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])->assertJsonMissingPath('props.page.errorNotifications');
+});

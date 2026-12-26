@@ -72,9 +72,9 @@ The returned table is an ordinary table, so a page may change any of its setting
 
 Unless you declare [attributes](../resources/overview#restricting-attributes), the resource's bound columns supply the readable attributes for both `find()` and `paginate()`. An explicit declaration, even an empty array or a callback, replaces that inference.
 
-The bound column names also supply the list's default `only()` selection. If you declare `budget` for individual lookups but leave it out of the table, add it to `only()` to include it in a list.
+The bound column names also supply the default `only()` selection for `paginate()`. If you declare `budget` for individual lookups but leave it out of the table, add it to `only()` to include it in a list. The [HTTP API](../resources/api) uses the resource's declared attributes independently of the table.
 
-On a resource instance, `table()` supplies the table that `configureTable()` receives. `configureList()` receives a fresh list with the table defaults and any explicit `list()` settings applied. Named lists inherit the result.
+On a resource instance, `table()` supplies the table that `configureTable()` receives. `configureList()` receives a fresh copy of the explicit `list()` settings, with table defaults applied only for table and direct reads. Named lists inherit the result.
 
 ### Displaying data from relationships
 
@@ -101,6 +101,8 @@ Declare each relationship's return type (`BelongsTo`, `HasOne` or `HasMany`) and
 
 If you set `attributes()` explicitly, include `owner.name` and `tasks_count` in the allowed attributes. These display values don't appear in `find()` or `paginate()`.
 
+The HTTP API reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `only()`](../resources/api#choosing-attributes-and-lists).
+
 <DynamicSetting language="php" methods="relationships()" expressions="none" />
 
 #### Counting relationships
@@ -126,13 +128,15 @@ TextColumn::make('tasks_sum_hours')
 
 ### Filtering and sorting records
 
-`filters()` displays a select for `SelectFilter` and a text input for `Filter`. The controls keep their state separate from a surrounding form. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
+`filters()` displays a select for `SelectFilter` and a text input for `TextFilter`. Use [a custom filter](filters) for a checkbox, toggle or form. The controls keep their state separate from a surrounding form.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()`. Changing them on a page's table affects only that table.
+
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
 When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or page 1 if the list is empty. If the server rejects the table settings, Filament restores the initial settings.
 
-`sortable()` makes the column sortable in the table. For `find()`, `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+`sortable()` makes the column sortable in the table. When you declare resource attributes, their `sortable()` settings decide sorting for `paginate()` and the API. Use `sortable(false)` on the column to hide sorting in the table.
 
 ## Refreshing live lists
 
@@ -202,7 +206,9 @@ Table::make()
     ->emptyStateHeading('No projects found');
 ```
 
-<DynamicSetting language="php" methods="label() emptyStateHeading()" expressions="none" />
+<DynamicSetting language="php" methods="label()" expressions="server" />
+
+<DynamicSetting language="php" methods="emptyStateHeading()" expressions="none" />
 
 ## Customizing the empty state
 
@@ -297,7 +303,7 @@ Pass an Eloquent builder to `query()` to display records without registering a r
 
 ```php
 use App\Models\Task;
-use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 
@@ -307,7 +313,7 @@ Table::make()
         TextColumn::make('name')->sortable(),
         TextColumn::make('status'),
     ])
-    ->filters([Filter::make('status')])
+    ->filters([TextFilter::make('status')])
     ->defaultSort('name')
     ->paginated([10, 25]);
 ```
@@ -392,4 +398,4 @@ class StatusColumn extends Column
 }
 ```
 
-Custom columns support the same bindings, labels, sorting, calculated state and formatting as text columns. To send extra props alongside `state`, override `getProps(Context $context, mixed $state): array` using `Filament\Context`.
+Custom columns support the same bindings, labels, sorting, calculated state and formatting as text columns. `StatusColumn::fromAttribute()` builds one from an [attribute](../resources/attributes#building-components-from-attributes). To send extra props alongside `state`, override `getProps(Context $context, mixed $state): array` using `Filament\Context`.

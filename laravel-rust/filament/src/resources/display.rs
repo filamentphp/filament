@@ -1,8 +1,8 @@
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
@@ -19,6 +19,7 @@ use super::{
 use crate::forms::BoxFuture;
 use crate::infolists::{DisplaySubject, ReadDisplay};
 use crate::props::Prop;
+use crate::subject::Instance;
 use crate::tables::{Cell, ResolveAccess};
 use crate::tree::lock;
 use crate::{Context, Subject};
@@ -204,6 +205,19 @@ impl<M: Model + Serialize> Relationships<M> {
     }
 }
 
+impl<M> Relationships<M> {
+    /// Whether a value such as `organization.name` names a field of an allowed relationship.
+    pub(super) fn allows_path(&self, path: &str) -> bool {
+        path.split_once('.').is_some_and(|(relationship, column)| {
+            !column.contains('.')
+                && self
+                    .0
+                    .get(relationship)
+                    .is_some_and(|relation| (relation.has_field)(column))
+        })
+    }
+}
+
 impl<M> fmt::Debug for Relationships<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.debug_list().entries(self.0.keys()).finish()
@@ -222,13 +236,16 @@ where
 {
     fn into_relationships(self) -> Rule<A, Relationships<M>> {
         let relations: Vec<_> = self.into_iter().collect();
-        Rule(Box::new(move |_| {
+        let build = move || {
             let mut result = Relationships(BTreeMap::new());
             for relation in &relations {
                 result.insert(*relation);
             }
             result
-        }))
+        };
+        // The fixed set lets inspection check related values without a caller.
+        let fixed = build();
+        Rule(Box::new(move |_| build()), Some(fixed))
     }
 }
 
@@ -238,9 +255,13 @@ where
     I: IntoRelationships<M, A, Kind>,
 {
     fn into_relationships(self) -> Rule<A, Relationships<M>> {
-        Rule(Box::new(move |access| {
-            (self(access).into_relationships().0)(access)
-        }))
+        Rule(
+            Box::new(move |access| {
+                let rule = self(access).into_relationships();
+                rule.1.unwrap_or_else(|| (rule.0)(access))
+            }),
+            None,
+        )
     }
 }
 
@@ -248,11 +269,12 @@ macro_rules! relationships {
     ($($item:ident $index:tt),+) => {
         impl<M: Model + Serialize, Access, $($item: Relation<M>),+> IntoRelationships<M, Access, Self> for ($($item,)+) {
             fn into_relationships(self) -> Rule<Access, Relationships<M>> {
-                Rule(Box::new(move |_| {
+                let build = move || {
                     let mut result = Relationships(BTreeMap::new());
                     $(result.insert(self.$index);)+
                     result
-                }))
+                };
+                Rule(Box::new(move |_| build()), Some(build()))
             }
         }
     };
@@ -307,6 +329,8 @@ pub(crate) struct DisplayPlan<'a, M: Model> {
     pub(super) private: Vec<SelectedField<M>>,
     relationships: Relationships<M>,
     paths: Vec<(&'static str, &'static str, &'static str)>,
+    /// The definitions of related paths, checked against the root record.
+    cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
     aggregates: Vec<(&'static str, &'a Aggregate)>,
 }
 
@@ -327,6 +351,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             private: Vec::new(),
             relationships: Relationships(BTreeMap::new()),
             paths: Vec::new(),
+            cases: BTreeMap::new(),
             aggregates: Vec::new(),
         };
         let mut requested = BTreeMap::new();
@@ -363,7 +388,18 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         }
         let names: Vec<_> = requested.into_values().collect();
         let names = match resource.and_then(|resource| resource.attributes.as_ref()) {
-            Some(attributes) => attributes.names::<M>(access, Some(&names))?,
+            Some(attributes) => attributes
+                .names::<M>(access, Some(&names))?
+                .into_iter()
+                .map(|(name, case)| {
+                    if let Some(case) = case
+                        && name.name.contains('.')
+                    {
+                        plan.cases.insert(name.name, case);
+                    }
+                    name
+                })
+                .collect(),
             None => names,
         };
         if let Some(resource) = resource
@@ -399,6 +435,55 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         Ok(plan)
     }
 
+    /// Keeps the `visible` fields and loads the related values that `load` accepts. Each path
+    /// must name one field of a relationship the resource allows.
+    pub(super) fn data<A>(
+        context: &'a Context,
+        resource: &Resource<M, A>,
+        access: &A,
+        visible: BTreeSet<&'static str>,
+        paths: &[&'static str],
+        cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
+        load: impl Fn(&str) -> bool,
+    ) -> laravel::Result<Self> {
+        let relationships = if paths.is_empty() {
+            Relationships(BTreeMap::new())
+        } else {
+            resource.allowed_relationships(access)
+        };
+        let mut plan = Self {
+            context,
+            visible,
+            inputs: BTreeMap::new(),
+            private: Vec::new(),
+            relationships,
+            paths: Vec::new(),
+            cases,
+            aggregates: Vec::new(),
+        };
+        for &path in paths {
+            let (relationship, column) = path
+                .split_once('.')
+                .filter(|(relationship, column)| {
+                    !column.contains('.')
+                        && plan
+                            .relationships
+                            .0
+                            .get(relationship)
+                            .is_some_and(|relation| (relation.has_field)(column))
+                })
+                .ok_or_else(|| {
+                    laravel::Error::msg(format!(
+                        "data source value [{path}] needs a relationship listed in `relationships()`"
+                    ))
+                })?;
+            if load(path) {
+                plan.paths.push((path, relationship, column));
+            }
+        }
+        Ok(plan)
+    }
+
     pub(super) fn apply(&self, mut query: Builder<M>) -> laravel::Result<Builder<M>> {
         let mut summaries = BTreeSet::new();
         for (_, aggregate) in &self.aggregates {
@@ -419,6 +504,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         &self,
         models: &[M],
         records: &mut [Record<M::Key>],
+        null_if_missing: bool,
     ) -> laravel::Result<()> {
         let mut loaded = BTreeMap::new();
         for &(path, relationship, column) in &self.paths {
@@ -427,9 +513,19 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 Entry::Vacant(entry) => entry
                     .insert((self.relationships.0[relationship].load)(self.context, models).await?),
             };
-            for (record, model) in records.iter_mut().zip(related) {
+            for ((record, model), root) in records.iter_mut().zip(related).zip(models) {
+                if let Some(case) = self.cases.get(path)
+                    && !case
+                        .view_authorization_response(Some(root))
+                        .await?
+                        .allowed()
+                {
+                    continue;
+                }
                 if let Some(value) = model.get(column) {
                     record.attributes.insert(path.to_owned(), value.clone());
+                } else if null_if_missing {
+                    record.attributes.insert(path.to_owned(), Value::Null);
                 }
             }
         }
@@ -534,8 +630,27 @@ struct RecordSubject<M: Model, A> {
     slug: String,
     key: Prop<M::Key>,
     caller: ResolveAccess<A>,
-    root: OnceLock<M>,
+    root: OnceLock<Arc<M>>,
     related: Mutex<BTreeMap<&'static str, Value>>,
+}
+
+impl<M: Model + Serialize, A: Send + Sync + 'static> RecordSubject<M, A> {
+    /// Finds the record once, as the caller may view it.
+    async fn root(
+        &self,
+        context: &Context,
+        resource: &Resource<M, A>,
+        access: &A,
+    ) -> laravel::Result<&Arc<M>> {
+        if self.root.get().is_none() {
+            let record = resource
+                .find_viewable(access, self.key.resolve(context).await?, false)
+                .await?
+                .or_abort(404)?;
+            let _ = self.root.set(Arc::new(record));
+        }
+        self.root.get().or_abort(404)
+    }
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubject<M, A> {
@@ -547,14 +662,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
         Box::pin(async move {
             let resource = context.panel.resource::<M, A>(&self.slug)?;
             let access = (self.caller)(context).await?;
-            if self.root.get().is_none() {
-                let record = resource
-                    .find_viewable(&access, self.key.resolve(context).await?, false)
-                    .await?
-                    .or_abort(404)?;
-                let _ = self.root.set(record);
-            }
-            let model = self.root.get().or_abort(404)?;
+            let model = &**self.root(context, resource, &access).await?;
             let (Some(attributes), table) = resource.readable_attributes() else {
                 return Ok(Value::Object(Map::new()));
             };
@@ -562,7 +670,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
             let relationships = resource.allowed_relationships(&access);
             let mut fields = Vec::new();
             let mut values = Map::new();
-            for field in names {
+            for (field, case) in names {
                 if let Some((name, column)) = field.name.split_once('.') {
                     let Some(relation) = relationships
                         .0
@@ -571,6 +679,15 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
                     else {
                         continue;
                     };
+                    // The root record decides, as the related record is never loaded for checks.
+                    if let Some(case) = &case
+                        && !case
+                            .view_authorization_response(Some(model))
+                            .await?
+                            .allowed()
+                    {
+                        continue;
+                    }
                     if !lock(&self.related).contains_key(name) {
                         let mut related =
                             (relation.load)(context, std::slice::from_ref(model)).await?;
@@ -583,11 +700,22 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
                         branch[column] = value.clone();
                     }
                 } else if !table.is_some_and(|table| table.has_aggregate(field.name)) {
-                    fields.push(SelectedField::new(field)?);
+                    fields.push(SelectedField::new(field)?.with_case(case));
                 }
             }
-            values.extend(project(model, &fields)?.attributes);
+            let mut record = project(model, &fields)?;
+            SelectedField::hide_denied(&fields, model, &mut record.attributes).await?;
+            values.extend(record.attributes);
             Ok(Value::Object(values))
+        })
+    }
+
+    fn record<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, (TypeId, Instance)> {
+        Box::pin(async move {
+            let resource = context.panel.resource::<M, A>(&self.slug)?;
+            let access = (self.caller)(context).await?;
+            let record: Instance = self.root(context, resource, &access).await?.clone();
+            Ok((TypeId::of::<M>(), record))
         })
     }
 }

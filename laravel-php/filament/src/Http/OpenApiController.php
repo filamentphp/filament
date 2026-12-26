@@ -3,9 +3,17 @@
 namespace Filament\Http;
 
 use ArrayObject;
+use BackedEnum;
+use DateTimeInterface;
+use Filament\Actions\Action;
+use Filament\Actions\ActionReceipts;
+use Filament\Context;
+use Filament\Forms\SelectOption;
 use Filament\Panel;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\ListSelection;
 use Illuminate\Database\Eloquent\Model;
@@ -14,6 +22,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
+use UnitEnum;
 
 class OpenApiController
 {
@@ -22,13 +31,15 @@ class OpenApiController
         $panel = Panel::fromRequest($request);
         $prefix = Str::beforeLast((string) $request->route()?->getName(), 'openapi');
         $paths = [];
+        $hasActions = false;
 
         foreach ($panel->getOpenApiResourceSlugs() as $slug) {
             $resource = $panel->getResource($slug);
             $api = $panel->getResourceApi($slug);
             $operations = $api->getRoutes();
+            $actions = $panel->getApiActionNames($slug);
 
-            if (($operations === []) || ! $resource->canViewAny()) {
+            if ((($operations === []) && ($actions === [])) || ! $resource->canViewAny()) {
                 continue;
             }
 
@@ -51,6 +62,38 @@ class OpenApiController
                     'responses' => $this->responses($slug, $properties, $selection !== null),
                 ];
             }
+
+            foreach ($actions as $name) {
+                $action = $panel->getApiAction($slug, $name);
+                $route = Route::getRoutes()->getByName("{$prefix}{$slug}.actions.{$name}");
+
+                if ($route === null) {
+                    continue;
+                }
+
+                $hasActions = true;
+                $stored = fn (): array => $this->storedResult($this->properties($resource->apiRecordAttributes($model, $api), $model, $api));
+                $results = Route::getRoutes()->getByName("{$prefix}{$slug}.results.{$name}");
+                $path = '/' . $route->uri();
+                $paths[$path]['post'] = [
+                    'operationId' => "{$panel->getId()}.{$slug}.actions.{$name}",
+                    'parameters' => $this->parameters($path, $slug, [], null),
+                    'requestBody' => ['required' => true, 'content' => [JsonApi::MEDIA_TYPE => ['schema' => $this->actionRequest($action, $resource->hasReadIdentifier())]]],
+                    'responses' => $this->actionResponses($action->isRetryable() ? $stored() : $this->actionResult($action), [409, 422], accepts: $results !== null),
+                ];
+
+                // Accepted work and retryable actions report the readable values they stored.
+                if ($results !== null) {
+                    $path = '/' . $results->uri();
+                    $parameters = $this->parameters($path, $slug, [], null);
+                    $parameters[array_key_last($parameters)]['schema'] = $this->requestId();
+                    $paths[$path]['get'] = [
+                        'operationId' => "{$panel->getId()}.{$slug}.results.{$name}",
+                        'parameters' => $parameters,
+                        'responses' => $this->actionResponses($stored(), []),
+                    ];
+                }
+            }
         }
 
         $document = [
@@ -61,7 +104,7 @@ class OpenApiController
                 'description' => 'Requires an authenticated panel user. Send Accept: application/vnd.api+json.',
             ],
             'paths' => $paths ?: new ArrayObject,
-            'components' => ['schemas' => ['Errors' => $this->errors()]],
+            'components' => ['schemas' => ['Errors' => $this->errors(), ...($hasActions ? ['RejectedAction' => $this->rejectedAction()] : [])]],
         ];
 
         $domain = $request->route()?->getDomain();
@@ -99,6 +142,41 @@ class OpenApiController
             }
 
             $schema = $api->getAttributeSchema($name);
+            $definition = $attribute->getAttributeCase()?->getAttribute();
+
+            if (($schema === null) && ($definition !== null)) {
+                $type = $definition->getType($model);
+                $nullable = $definition->isNullable($model) ?? true;
+                $options = $definition->getOptions($model);
+                $values = match (true) {
+                    is_string($options) && enum_exists($options) => $this->optionValues($options::cases()),
+                    is_array($options) => $this->optionValues($options),
+                    default => [],
+                };
+                // PHP converts numeric string keys to integers. Use the type the record returns.
+                $values = match ($type) {
+                    'string' => array_map(strval(...), $values),
+                    'int' => array_map(intval(...), $values),
+                    'float' => array_map(floatval(...), $values),
+                    'bool' => array_map(boolval(...), $values),
+                    default => $values,
+                };
+                $type = match (true) {
+                    $type === 'bool' => 'boolean',
+                    $type === 'int' => 'integer',
+                    $type === 'float' => 'number',
+                    $type === 'string', ($type !== null) && is_a($type, DateTimeInterface::class, true) => 'string',
+                    ($values !== []) && array_all($values, static fn (mixed $value): bool => is_string($value)) => 'string',
+                    ($values !== []) && array_all($values, static fn (mixed $value): bool => is_int($value)) => 'integer',
+                    default => null,
+                };
+                $description = $definition->getDescription(app(Context::class));
+                $schema = new ArrayObject([
+                    ...($type === null ? [] : ['type' => $nullable ? [$type, 'null'] : $type]),
+                    ...($values === [] ? [] : ['enum' => $nullable ? [...$values, null] : $values]),
+                    ...($description === null ? [] : ['description' => $description]),
+                ]);
+            }
 
             if ($schema === null) {
                 $type = match ($model->hasAnyGetMutator($name) ? null : ($casts[$name] ?? null)) {
@@ -115,6 +193,35 @@ class OpenApiController
         }
 
         return $properties;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $options
+     * @return list<scalar>
+     */
+    private function optionValues(array $options): array
+    {
+        $values = [];
+
+        foreach ($options as $key => $option) {
+            $group = $option instanceof SelectOption ? $option->getOptions() : $option;
+
+            if (is_array($group)) {
+                array_push($values, ...$this->optionValues($group));
+
+                continue;
+            }
+
+            $value = $option instanceof SelectOption ? $option->getValue() : $option;
+            $values[] = match (true) {
+                $value instanceof BackedEnum => $value->value,
+                $value instanceof UnitEnum => $value->name,
+                $option instanceof SelectOption => $value,
+                default => $key,
+            };
+        }
+
+        return $values;
     }
 
     /**
@@ -146,7 +253,33 @@ class OpenApiController
                 continue;
             }
 
-            $schema = ['type' => 'string'];
+            if ($filter instanceof QueryBuilder) {
+                $parameters[] = [
+                    'name' => "filter[{$filter->getName()}]", 'in' => 'query',
+                    'content' => ['application/json' => ['schema' => ['type' => 'object']]],
+                    'x-constraints' => (object) array_map(array_keys(...), $filter->getAvailableOperators()),
+                ];
+
+                continue;
+            }
+
+            if ($filter instanceof Filter && $filter->hasForm()) {
+                $form = $filter->getForm()->render(app(Context::class), 'filters.' . $filter->getName());
+
+                foreach ((array) $form['props']['state'] as $field => $initial) {
+                    if (JsonApi::isMember((string) $field)) {
+                        $parameters[] = [
+                            'name' => "filter[{$filter->getName()}][{$field}]" . (is_array($initial) ? '[]' : ''),
+                            'in' => 'query',
+                            'schema' => is_array($initial) ? ['type' => 'array', 'items' => ['type' => 'string']] : ['type' => 'string'],
+                        ];
+                    }
+                }
+
+                continue;
+            }
+
+            $schema = ['type' => $filter instanceof Filter ? 'boolean' : 'string'];
             $source = $selection->sourceFilters[$filter->getName()] ?? null;
             $options = null;
 
@@ -180,6 +313,10 @@ class OpenApiController
             }
 
             $parameters[] = ['name' => "filter[{$filter->getName()}]", 'in' => 'query', 'schema' => $schema];
+        }
+
+        if ($selection->getSearchableAttributes() !== []) {
+            $parameters[] = ['name' => 'searchTerm', 'in' => 'query', 'schema' => ['type' => 'string', 'maxLength' => 1000]];
         }
 
         $sorts = [];
@@ -257,6 +394,124 @@ class OpenApiController
         }
 
         return $responses;
+    }
+
+    /**
+     * Describes the `meta.result` of `resultUsing()`, or `null` without one.
+     *
+     * @return array<array-key, mixed> | ArrayObject<string, mixed> | null
+     */
+    private function actionResult(Action $action): array | ArrayObject | null
+    {
+        $api = $action->getApi();
+
+        if (! $api?->hasResultUsing()) {
+            return null;
+        }
+
+        return $api->getResultSchema() ?? new ArrayObject;
+    }
+
+    /**
+     * Describes the values a receipt stores, which the caller can still read.
+     *
+     * @param  array<array-key, mixed>  $properties
+     * @return array<string, mixed>
+     */
+    private function storedResult(array $properties): array
+    {
+        return ['type' => 'object', 'properties' => $properties === [] ? new ArrayObject : $properties, 'additionalProperties' => false];
+    }
+
+    /** @return array<string, mixed> */
+    private function requestId(): array
+    {
+        return ['type' => 'string', 'pattern' => ActionReceipts::REQUEST_ID_PATTERN, 'not' => ['enum' => ['.', '..']]];
+    }
+
+    /** @return array<string, mixed> */
+    private function actionRequest(Action $action, bool $hasReadIdentifier): array
+    {
+        $properties = ['input' => $action->getApi()?->getInputSchema($action) ?? ['type' => 'object']];
+        $required = ['input'];
+
+        if ($hasReadIdentifier) {
+            $properties['readIdentifier'] = ['type' => 'string'];
+
+            if ($action->isReadIdentifierRequired()) {
+                $required[] = 'readIdentifier';
+            }
+        }
+
+        if ($action->isRetryable()) {
+            $properties['requestId'] = $this->requestId();
+            $required[] = 'requestId';
+        }
+
+        return [
+            'type' => 'object', 'required' => ['meta'], 'additionalProperties' => false,
+            'properties' => ['meta' => ['type' => 'object', 'required' => $required, 'additionalProperties' => false, 'properties' => $properties]],
+        ];
+    }
+
+    /**
+     * @param  array<array-key, mixed> | ArrayObject<string, mixed> | null  $result
+     * @param  list<int>  $rejections
+     * @return array<int | string, mixed>
+     */
+    private function actionResponses(array | ArrayObject | null $result, array $rejections, bool $accepts = false): array
+    {
+        $meta = ['outcome' => ['type' => 'string'], 'message' => ['type' => 'string']];
+
+        if ($result !== null) {
+            $meta['result'] = $result;
+        }
+
+        $schema = ['type' => 'object', 'required' => ['meta'], 'properties' => ['meta' => ['type' => 'object', 'required' => ['outcome'], 'properties' => $meta]]];
+        $responses = [200 => ['description' => 'Read meta.outcome before meta.result.', 'content' => [JsonApi::MEDIA_TYPE => ['schema' => $schema]]]];
+
+        if ($accepts) {
+            $accepted = ['type' => 'object', 'required' => ['outcome', 'requestId'], 'properties' => [
+                'outcome' => ['type' => 'string', 'const' => 'accepted'],
+                'requestId' => $this->requestId(),
+            ]];
+            $responses[202] = ['description' => 'Check the request ID for the outcome of background work.', 'content' => [JsonApi::MEDIA_TYPE => ['schema' => [
+                'type' => 'object', 'required' => ['meta'], 'properties' => ['meta' => $accepted],
+            ]]]];
+        }
+
+        foreach ([400, 401, 403, 404, 406, ...$rejections, 415, 500, 'default'] as $status) {
+            $responses[$status] = [
+                'description' => Response::$statusTexts[$status] ?? 'Error',
+                'content' => [JsonApi::MEDIA_TYPE => ['schema' => ['$ref' => '#/components/schemas/' . (in_array($status, [...$rejections, 500], true) ? 'RejectedAction' : 'Errors')]]],
+            ];
+        }
+
+        return $responses;
+    }
+
+    /** @return array<string, mixed> */
+    private function rejectedAction(): array
+    {
+        return [
+            'type' => 'object', 'required' => ['errors'],
+            'properties' => [
+                'meta' => ['type' => 'object', 'required' => ['outcome'], 'properties' => ['outcome' => ['type' => 'string']]],
+                'errors' => [
+                    'type' => 'array', 'minItems' => 1,
+                    'items' => [
+                        'type' => 'object', 'required' => ['status'],
+                        'properties' => [
+                            'status' => ['type' => 'string'],
+                            'code' => ['type' => 'string'],
+                            'title' => ['type' => 'string'],
+                            'detail' => ['type' => 'string'],
+                            'source' => ['type' => 'object', 'properties' => ['pointer' => ['type' => 'string']]],
+                        ],
+                    ],
+                ],
+            ],
+        ];
     }
 
     /** @return array<string, mixed> */

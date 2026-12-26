@@ -852,7 +852,7 @@ test('a submit consumes pending live timers without sending later edits before b
                 key: 'order',
                 props: {
                     submitActionLabel: 'Save',
-                    successMessage: 'Saved.',
+                    successNotification: { title: 'Saved' },
                     state: { title: '', notes: '' },
                 },
                 schema: [title, notes],
@@ -876,7 +876,11 @@ test('a submit consumes pending live timers without sending later edits before b
     await page.getByLabel('Title').fill('Invoice')
     const save = page.getByRole('button', { name: 'Save' })
     await save.click()
-    await expect(page.getByRole('status')).toHaveText('Saved.')
+    await expect(
+        page
+            .getByRole('region', { name: 'Notifications' })
+            .getByRole('listitem'),
+    ).toHaveText(['Saved'])
     const editor = page.getByLabel('Notes')
     await editor.fill('Incomplete')
     await page.clock.runFor(1100)

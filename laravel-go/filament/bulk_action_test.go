@@ -101,7 +101,7 @@ func TestBulkActionsFreezePermittedKeysAndCommitOnlySuccessfulWrites(t *testing.
 			})
 			projects := filament.NewResource[project]().Actions(archive).
 				Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
-				List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewFilter("status")}).Paginated(cases.PageSize)).
+				List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTextFilter("status")}).Paginated(cases.PageSize)).
 				AuthorizeRecordUsing(func(_ context.Context, record *project) error {
 					if record.ID == 2 {
 						t.Error("checked an excluded record")
@@ -263,7 +263,7 @@ func TestBulkActionsRejectAFilterRemappedToAnotherAttributeWithTheSameValue(t *t
 	projects := filament.NewResource[project]().Actions(archive).
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("status"), filament.NewAttribute("name")}).
 		List(filament.NewRecordList().Filters(func(context.Context, []filament.ListFilter) ([]filament.ListFilter, error) {
-			return []filament.ListFilter{filters.NewFilter("match").Attribute(column)}, nil
+			return []filament.ListFilter{filters.NewTextFilter("match").Attribute(column)}, nil
 		}))
 	selection, err := projects.SelectAllRecords(ctx, filament.ListOptions{Filters: map[string]any{"match": "open"}})
 	if err != nil {
@@ -287,7 +287,7 @@ func TestBulkActionsRejectChangedScopeRegistrationAndOuterTransactionsBeforeWrit
 	})
 	projects := filament.NewResource[project]().Actions(archive).
 		Attributes([]filament.ResourceAttribute{filament.NewAttribute("status")}).
-		List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewFilter("status")}))
+		List(filament.NewRecordList().Filters([]filament.ListFilter{filters.NewTextFilter("status")}))
 	if _, err := projects.SelectRecords(guest, []int{1}); !errors.Is(err, auth.ErrUnauthenticated) {
 		t.Fatalf("got %v, want unauthenticated", err)
 	}

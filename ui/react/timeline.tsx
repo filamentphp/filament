@@ -9,6 +9,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { TimelineProps, TimelineSourcePage } from '../core/contract'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
+import { focusFragment } from './follow-fragment'
+import { HistoryEntry } from './history-entry'
 import { MethodError } from './method-error'
 import {
     timelineEntryUrl,
@@ -31,6 +33,7 @@ function TextEntry({ entry }: TimelineEntryProps) {
 }
 
 timelineRenderers.set('text', { Entry: TextEntry })
+timelineRenderers.set('history', { Entry: HistoryEntry })
 
 function compare(left: string, right: string) {
     return left < right ? -1 : left > right ? 1 : 0
@@ -173,7 +176,7 @@ export function Timeline({
     }, [component, sources])
 
     useEffect(() => {
-        if (current?.focus) target.current?.focus()
+        if (current?.focus) void focusFragment(target.current)
     }, [current])
 
     const renderers = pages.map((page) => {

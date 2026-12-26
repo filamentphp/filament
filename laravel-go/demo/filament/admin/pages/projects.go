@@ -7,6 +7,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/history"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
@@ -16,7 +17,7 @@ import (
 	"app/models"
 )
 
-func Projects(shared int) []filament.Component {
+func Projects(shared int, projectResource *filament.Resource[models.Project]) []filament.Component {
 	var content []filament.Component
 	if shared > 0 {
 		content = append(content, schemas.NewSection("Shared project").Key("summary").
@@ -48,11 +49,11 @@ func Projects(shared int) []filament.Component {
 	return append(content, schemas.NewSection("Your project").
 		Description("Create a project and its tasks. Changes are saved to the database for this browser session.").
 		Schema(func(ctx *filament.Context) ([]filament.Component, error) {
-			return projectForm(ctx, shared)
+			return projectForm(ctx, shared, projectResource)
 		}))
 }
 
-func projectForm(ctx *filament.Context, shared int) ([]filament.Component, error) {
+func projectForm(ctx *filament.Context, shared int, projectResource *filament.Resource[models.Project]) ([]filament.Component, error) {
 	session := ctx.Request().Session()
 	owner, ok := session.Get("project-owner").(string)
 	if !ok {
@@ -150,6 +151,7 @@ func projectForm(ctx *filament.Context, shared int) ([]filament.Component, error
 						return project == nil, err
 					}).Refresh(),
 			}),
+			schemas.NewTimeline().Sources([]filament.TimelineSource{history.Record(projectResource)}),
 		}),
 	}, nil
 }

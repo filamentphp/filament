@@ -11,6 +11,7 @@ use Filament\Http\OpenApiController;
 use Filament\Http\RequireApiUser;
 use Filament\Http\RequireJson;
 use Filament\Http\ResourceController;
+use Filament\Http\SetUpPanel;
 use Filament\Page;
 use Filament\Resources\Api;
 use Filament\Resources\Resource;
@@ -123,11 +124,15 @@ trait HasResourceApi
             $names[$name] = true;
         }
 
-        if ($api->hasDefaultList() && ($resource->getList() === null)) {
+        if (! $resource->hasDeclaredAttributes()) {
+            $api->record(false)->defaultList(false)->lists([])->only([]);
+        } elseif ($api->hasDefaultList() && ($resource->withoutTableDefaults($resource->getList(...)) === null)) {
             $api->defaultList(false);
         }
 
-        $this->resourceApis[$slug] = $api;
+        if (($api->getRoutes() !== []) || isset($this->apiActions[$slug])) {
+            $this->resourceApis[$slug] = $api;
+        }
     }
 
     /** @param array<string, bool> $slugs */
@@ -231,6 +236,16 @@ trait HasResourceApi
         return clone ($this->resourceApis[$slug] ?? abort(404));
     }
 
+    /**
+     * @return list<string>
+     *
+     * @internal
+     */
+    public function getApiActionNames(string $slug): array
+    {
+        return array_map(strval(...), array_keys($this->apiActions[$slug] ?? []));
+    }
+
     /** @internal */
     public function getApiAction(string $slug, string $name): Action
     {
@@ -239,7 +254,7 @@ trait HasResourceApi
 
     private function registerResourceApiRoutes(): void
     {
-        $middleware = ['api', ...$this->apiMiddleware, RequireApiUser::class, ...$this->middleware];
+        $middleware = ['api', ...($this->plugins === [] ? [] : [SetUpPanel::class]), ...$this->apiMiddleware, RequireApiUser::class, ...$this->middleware];
 
         if ($this->canAccessPanel !== null) {
             $middleware[] = AuthenticatePanel::class . ':api';

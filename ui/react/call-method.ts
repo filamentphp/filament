@@ -41,10 +41,12 @@ export async function callMethod<Result>(
         'filament:load',
         'getRecords',
         'getTimeline',
+        'getDiscussions',
         'readSurface',
     ].includes(body.method)
         ? 'manual'
         : 'follow',
+    { keepalive = false }: Pick<RequestInit, 'keepalive'> = {},
 ): Promise<MethodResponse<Result>> {
     if (methodsUrl === null) {
         throw new Error('Filament components with methods must be on a page.')
@@ -56,6 +58,7 @@ export async function callMethod<Result>(
     const token = xsrfToken()
     const response = await fetch(methodsUrl, {
         method: 'POST',
+        keepalive,
         signal,
         redirect,
         headers: {
@@ -69,10 +72,15 @@ export async function callMethod<Result>(
     })
 
     if (!response.ok) {
+        const validation =
+            response.status === 422
+                ? await response.json().catch(() => null)
+                : null
         throw new MethodError(
             `Filament couldn't run the method \`${body.method}\`: ${response.status}`,
             response.status,
             {
+                errors: validation?.errors,
                 csrfTokenMismatch:
                     response.status === 403 &&
                     response.headers.get('X-CSRF-Error') === 'token-mismatch',

@@ -133,12 +133,11 @@ func (p *Panel) TenantRegistrationURL() string {
 func (p *Panel) TenantProfile[T any](configure func(*EditTenantProfile[T])) *Panel {
 	profile := EditTenantProfile[T]{newTenantFormPage[T](p, "profile", "Tenant profile")}
 	profile.page.simple = false
-	profile.Section = NewSection("").Schema(NewSchema(profile.Form, profile.Status))
+	profile.Section = NewSection("").Schema(NewSchema(profile.Form))
 	profile.Content(NewSchema(profile.Section))
 	profile.Form.SubmitActionLabel("Save changes").SubmitAction(func(action *Action) *Action { return action.KeyBindings("mod+s") })
 	profile.Persistence.AfterSave(func(ctx *Context) error {
-		ctx.Request().Session().Flash(p.sessionKey("status"), "Saved")
-		return nil
+		return NewNotification().Title("Saved").Success().Send(ctx.Request())
 	})
 	configure(&profile)
 	p.tenancy.profile = profile.screen(p, false)

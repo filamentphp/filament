@@ -33,6 +33,8 @@ pub(super) use self::verification::VerificationPanels;
 pub use self::verification::verify_email;
 use super::{Host, Panel, Settings, dispatch, is_json, method_middleware, validation_redirect};
 use crate::actions::Action;
+#[cfg(feature = "database")]
+use crate::collaboration::audience::{self, Participant};
 use crate::forms::Form;
 use crate::props::Prop;
 use crate::{Color, Context, Page, Schema};
@@ -53,6 +55,12 @@ pub trait PanelAccess<User>: Send + Sync + 'static {
     fn disabled(&self) -> bool {
         false
     }
+
+    /// The fixed decision, or `None` for a predicate.
+    #[doc(hidden)]
+    fn fixed(&self) -> Option<bool> {
+        None
+    }
 }
 
 impl<User> PanelAccess<User> for bool {
@@ -62,6 +70,10 @@ impl<User> PanelAccess<User> for bool {
 
     fn disabled(&self) -> bool {
         !self
+    }
+
+    fn fixed(&self) -> Option<bool> {
+        Some(*self)
     }
 }
 
@@ -161,7 +173,9 @@ pub(super) struct Accounts<User> {
     pub(super) verification: Option<Verification<User>>,
     pub(super) revealable_passwords: Prop<bool>,
     logout_action: Arc<dyn Fn(Action) -> Action + Send + Sync>,
-    requires_verification: Arc<dyn PanelAccess<User>>,
+    pub(super) requires_verification: Arc<dyn PanelAccess<User>>,
+    #[cfg(feature = "database")]
+    pub(super) find_user: super::inspection::FindUser,
     registration: Option<Arc<dyn Fn(Form) -> Form + Send + Sync>>,
     profile: Option<Profile<User>>,
     profile_action: Option<Arc<dyn Fn(Action) -> Action + Send + Sync>>,
@@ -189,6 +203,8 @@ impl<User> Accounts<User> {
             },
             verification: None,
             requires_verification: Arc::new(false),
+            #[cfg(feature = "database")]
+            find_user: |id| Box::pin(super::inspection::find_user::<User>(id)),
             revealable_passwords: true.into(),
             logout_action: Arc::new(|action| action),
             registration: None,
@@ -400,6 +416,12 @@ impl<User: Authenticatable> Middleware for PanelAuth<User> {
         }
         #[cfg(feature = "database")]
         crate::database_notifications::identify(&mut request, &user, &self.panel)?;
+        #[cfg(feature = "database")]
+        request
+            .extensions_mut()
+            .insert(Participant(audience::identify(&user)?));
+        #[cfg(feature = "database")]
+        crate::history::identify(&mut request, &user);
         request.extensions_mut().insert(PanelUser(user));
         request.extensions_mut().insert(Arc::clone(&self.accounts));
         Ok(next.run(request).await)
@@ -492,7 +514,7 @@ pub(crate) fn digest(value: impl AsRef<[u8]>) -> String {
 
 impl<User: Authenticatable> Middleware for AccountPost<User> {
     async fn handle(&self, mut request: Request, next: Next) -> laravel::Result<Response> {
-        let mut key = format!("filament:auth:{}:{}", self.slug, request.ip());
+        let mut key = format!("filament:auth:{}:{}", self.slug, request.ip_network());
         if self.slug == LOGIN {
             request.load_input().await?;
             if let Ok(input) = request.parse::<EmailInput>() {

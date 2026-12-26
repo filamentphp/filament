@@ -386,7 +386,7 @@ func collect(resolved *tree, from *FormState, except string) *FormState {
 func (f *formSettings) initialState(ctx context.Context, key string) (*FormState, error) {
 	var source fieldSource
 	var loaded map[relatedKey]any
-	if f.persistence != nil {
+	if f.persistence != nil && f.createAction == nil {
 		if err := f.persistence.read(newContext(ctx, nil)); err != nil {
 			return nil, err
 		}
@@ -419,6 +419,14 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 	filled.loaded = loaded
 
 	return filled, nil
+}
+
+// initialStateFrom fills the form from stored values instead of its FillUsing callback.
+func (f *formSettings) initialStateFrom(ctx context.Context, key string, values map[string]any) (*FormState, error) {
+	stored := *f
+	stored.fillUsing = func(*Context) (any, error) { return values, nil }
+
+	return stored.initialState(ctx, key)
 }
 
 // keyedItems returns a repeater's filled value, or one a callback set, as
@@ -992,6 +1000,12 @@ func flat(ctx context.Context, resolved *tree, state *FormState) (map[string]any
 // numbers as `json.Number`, so large IDs keep their digits.
 func (f *formSettings) filledValues(ctx context.Context, key string) (map[string]any, error) {
 	fillUsing := f.fillUsing
+	if f.createAction != nil {
+		fillUsing = f.createAction.fillUsing
+		if fillUsing == nil {
+			return f.createAction.fill, nil
+		}
+	}
 	if fillUsing == nil {
 		return nil, nil
 	}

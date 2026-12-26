@@ -88,6 +88,11 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		names = nil
 		for _, attribute := range allowed {
 			names = append(names, attribute.name)
+			if attribute.options != nil && requested[attribute.name].options == nil {
+				column := *requested[attribute.name]
+				column.options = attribute.options
+				requested[attribute.name] = &column
+			}
 		}
 	}
 	var attributes []*Attribute
@@ -99,12 +104,18 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			attributes = append(attributes, requested[name])
 		}
 	}
+	attributes, denied, err := viewableWithoutRecord(ctx, attributes)
+	if err != nil {
+		return nil, nil, err
+	}
+	read.denied = denied
 	fields, err := resource.modelFields(ctx, attributes)
 	if err != nil {
 		return nil, nil, err
 	}
 	public := maps.Clone(fields)
 	maps.DeleteFunc(public, func(name string, _ resourceField) bool { return !bound[name] })
+	read.checkModel = checkFilterModels[T]
 	selection, err := table.defaults.resolve(ctx, request, public, read)
 	if err != nil {
 		return nil, nil, err
@@ -166,6 +177,14 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 	}
 	columns := readColumns(key.Column, fields)
+	if checksRecords(fields) {
+		// An attribute's view decision gets the whole record.
+		for _, field := range db.Fields(reflect.TypeFor[T]()) {
+			if !slices.Contains(columns, field.Column) {
+				columns = append(columns, field.Column)
+			}
+		}
+	}
 	page := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
 	results, err := query.Select(columns...).PaginateFunc(ctx, page, func(_ context.Context, bounded *db.Query) ([]Record, error) {
 		models, values, err := tableModels[T](ctx, bounded, columns, summaries)
@@ -174,7 +193,9 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 		rows := make([]Record, len(models))
 		for index, record := range models {
-			rows[index] = projectModel(record, key, fields)
+			if rows[index], err = projectModel(ctx, record, key, fields); err != nil {
+				return nil, err
+			}
 			if values != nil {
 				maps.Copy(rows[index].Attributes, values[index])
 			}
@@ -191,6 +212,14 @@ type tableSummary struct {
 	name, operation, column string
 }
 
+func modelTable[T any]() string {
+	if named, ok := any(new(T)).(interface{ TableName() string }); ok {
+		return named.TableName()
+	}
+
+	return db.TableName(reflect.TypeFor[T]().Name())
+}
+
 // Scan summaries alongside the page, without requiring synthetic attributes
 // or aggregate fields on the application's model.
 func tableModels[T any](ctx *Context, query *db.Query, columns []string, summaries []tableSummary) ([]T, []map[string]any, error) {
@@ -200,10 +229,7 @@ func tableModels[T any](ctx *Context, query *db.Query, columns []string, summari
 		return models, nil, err
 	}
 	parent := reflect.TypeFor[T]()
-	table := db.TableName(parent.Name())
-	if named, ok := any(new(T)).(interface{ TableName() string }); ok {
-		table = named.TableName()
-	}
+	table := modelTable[T]()
 	var fields []db.Field
 	var scan []reflect.StructField
 	for _, field := range db.Fields(parent) {

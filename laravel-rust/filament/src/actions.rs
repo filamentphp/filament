@@ -6,6 +6,7 @@ mod action_group;
 mod api;
 #[cfg(feature = "database")]
 mod bulk;
+mod create_action;
 #[cfg(feature = "database")]
 mod delete_action;
 mod handle;
@@ -15,19 +16,30 @@ mod receipts;
 mod resource_action;
 
 pub use action::{Action, FormFill, ParentActions, ParentForm};
+#[cfg(feature = "database")]
+pub(crate) use action::{ActionExposure, HandlerKind, ResourceAbility};
 pub use action_group::{ActionGroup, ActionGroupItem};
 #[cfg(feature = "database")]
 pub use api::{ActionApi, StaleRecord};
 #[cfg(feature = "database")]
-pub(crate) use api::{ActionResponse, Endpoint};
+pub(crate) use api::{ActionResponse, Description, Exposed};
 #[cfg(feature = "database")]
 pub use bulk::{ActionFailed, BulkResult, BulkStatus, RunBulk};
+pub(crate) use create_action::ActionForm;
+#[cfg(feature = "database")]
+pub use create_action::{CreateAction, CreateData, PreservedData};
 #[cfg(feature = "database")]
 pub use delete_action::DeleteAction;
 pub(crate) use handle::Actions;
+#[cfg(feature = "database")]
+pub(crate) use handle::Placement;
+#[cfg(feature = "database")]
+pub(crate) use handle::UiHandler;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
 #[cfg(feature = "database")]
 pub(crate) use receipts::Pending;
+#[cfg(feature = "database")]
+pub(crate) use receipts::REQUEST_ID_PATTERN;
 #[cfg(feature = "database")]
 pub use receipts::{ActionReceipt, ActionReceiptIdentity, ActionReceipts, ResultContext};
 

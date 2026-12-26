@@ -6,6 +6,8 @@ title: Timeline
 
 Add a `Timeline` to a page or modal schema. Pass one or more sources to `sources()`. Filament shows the newest entries first, breaking ties by source key and then entry ID.
 
+To show changes to a saved record, use the [record history](record-history) source. Its source key for [links to entries](../../../ui/docs/02-pages-and-schemas.md#rendering-a-timeline) is `history`.
+
 The default component key is `timeline`. Use `key("projectActivity")` to distinguish two timelines in the same schema.
 
 ## Defining a source

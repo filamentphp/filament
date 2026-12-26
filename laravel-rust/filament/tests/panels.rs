@@ -701,3 +701,67 @@ async fn each_navigation_groups_call_adds_to_the_registered_groups() {
         ]),
     );
 }
+
+#[laravel::test]
+async fn pages_get_their_error_notifications_by_status_code_outside_debug_mode() {
+    let app = common::configure([
+        Panel::new("admin")
+            .register_error_notification("An error occurred", |_: Context| async {
+                Ok("Please try again.".to_owned())
+            })
+            .register_error_notification_for(404, "Record not found", "It may have been deleted.")
+            .hidden_error_notification(403)
+            .disabled_error_notification(503)
+            .pages([
+                Page::new("dashboard"),
+                Page::new("reports")
+                    .register_error_notification_for(404, "Report missing", "")
+                    .disabled_error_notification(403),
+                Page::new("audit").error_notifications(false),
+            ]),
+        Panel::new("office").error_notifications(false),
+    ])
+    .with_env("APP_DEBUG", "false")
+    .create();
+    let visit = async |url: &str| app.get(url).header("x-inertia", "true").await;
+
+    visit("/admin/dashboard").await.assert_json_path(
+        "props.page.errorNotifications",
+        json!({
+            "": {"title": "An error occurred", "body": "Please try again."},
+            "403": {"hidden": true},
+            "404": {"title": "Record not found", "body": "It may have been deleted."},
+            "419": {"title": "This page has expired", "body": "Reload the page to continue."},
+            "503": {"disabled": true},
+        }),
+    );
+    visit("/admin/reports")
+        .await
+        .assert_json_path(
+            "props.page.errorNotifications.404",
+            json!({"title": "Report missing"}),
+        )
+        .assert_json_path(
+            "props.page.errorNotifications.403",
+            json!({"disabled": true}),
+        )
+        .assert_json_path(
+            "props.page.errorNotifications.503",
+            json!({"disabled": true}),
+        );
+    visit("/admin/audit")
+        .await
+        .assert_json_missing_path("props.page.errorNotifications");
+    visit("/office/dashboard")
+        .await
+        .assert_json_missing_path("props.page.errorNotifications");
+}
+
+#[laravel::test]
+async fn debug_mode_leaves_out_error_notifications() {
+    common::app([Panel::new("admin")])
+        .get("/admin/dashboard")
+        .header("x-inertia", "true")
+        .await
+        .assert_json_missing_path("props.page.errorNotifications");
+}

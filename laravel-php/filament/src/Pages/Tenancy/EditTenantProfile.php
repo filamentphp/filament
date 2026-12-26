@@ -4,6 +4,7 @@ namespace Filament\Pages\Tenancy;
 
 use Filament\Actions\Action;
 use Filament\Forms\Components\Form;
+use Filament\Notifications\Notification;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
 use Filament\Schema;
@@ -59,7 +60,7 @@ class EditTenantProfile extends TenantFormPage
         }
 
         return $schema->components([
-            Section::make()->schema([$this->getFormContentComponent(), $this->getStatusComponent()]),
+            Section::make()->schema([$this->getFormContentComponent()]),
         ]);
     }
 
@@ -67,7 +68,7 @@ class EditTenantProfile extends TenantFormPage
     {
         $persistence = ModelPersistence::make()
             ->authorizeUsing(fn (Operation $operation, Model $subject): bool => in_array($operation, [Operation::Read, Operation::Update], true) && $subject->is($this->getTenant()))
-            ->afterSave(fn () => $this->flashStatus('Saved'));
+            ->afterSave(static fn () => Notification::make()->title('Saved')->success()->send());
 
         return parent::getFormContentComponent()
             ->subject($this->getTenant(...))

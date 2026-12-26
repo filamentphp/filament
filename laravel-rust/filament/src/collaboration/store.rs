@@ -2,6 +2,8 @@ use std::collections::HashSet;
 
 use laravel::db::{self, Builder, Transaction, col, values};
 
+use super::directory;
+use crate::Context;
 use crate::panel::auth::digest;
 
 /// Creates the discussion tables in an application migration.
@@ -44,6 +46,28 @@ pub async fn migrate_discussions(transaction: &mut Transaction<'_>) -> laravel::
             table.foreign_id("message_id");
             table.char("participant").length(64);
             table.primary(["message_id", "participant"]);
+        })
+        .await
+}
+
+/// Adds timeline destinations to existing discussion tables in a subsequent migration.
+///
+/// # Errors
+/// Returns any schema creation or alteration error.
+pub async fn migrate_discussion_origins(transaction: &mut Transaction<'_>) -> laravel::Result<()> {
+    transaction
+        .schema()
+        .create("filament_discussion_origins", |table| {
+            table.char("id").length(64).primary();
+            table.char("directory").length(64).index();
+            table.char("scope").length(64);
+            table.text("location");
+        })
+        .await?;
+    transaction
+        .schema()
+        .alter("filament_discussion_messages", |table| {
+            table.char("origin").length(64).nullable();
         })
         .await
 }
@@ -131,8 +155,14 @@ impl Store {
         self.followers().exists().await
     }
 
-    pub async fn follow(&self, following: bool) -> laravel::Result<()> {
+    pub async fn follow(
+        &self,
+        context: &Context,
+        source: &str,
+        following: bool,
+    ) -> laravel::Result<()> {
         if following {
+            directory::save_origin(context, source, &self.scope).await?;
             self.followers()
                 .insert_or_ignore(values! {
                     scope: &self.scope, participant: &self.participant, identity: &self.identity
@@ -146,6 +176,8 @@ impl Store {
 
     pub async fn post(
         &self,
+        context: &Context,
+        source: &str,
         body: &str,
         reply: Option<i64>,
         mentions: &[String],
@@ -160,8 +192,9 @@ impl Store {
                 return Err(laravel::abort(404));
             }
 
+            let origin = directory::save_origin(context, source, &self.scope).await?;
             let id = self.messages().insert_get_id(values! {
-                scope: &self.scope, author: &self.identity, body: body, reply_to: reply,
+                scope: &self.scope, origin: origin, author: &self.identity, body: body, reply_to: reply,
                 mentions: serde_json::to_string(mentions)?, created_at: format!("{:.6}", laravel::now().timestamp())
             }, "id").await?;
             self.reads().insert(values! { message_id: id, participant: &self.participant }).await?;

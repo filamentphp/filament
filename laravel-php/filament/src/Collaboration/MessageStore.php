@@ -2,6 +2,9 @@
 
 namespace Filament\Collaboration;
 
+use Filament\Context;
+use Filament\Panel;
+use Filament\Schemas\ComponentOrigin;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -13,6 +16,8 @@ class MessageStore
     public function __construct(
         protected string $scope,
         protected string $identity,
+        protected Context $context,
+        protected string $sourceKey,
     ) {
         $this->participant = hash('sha256', $identity);
     }
@@ -21,6 +26,28 @@ class MessageStore
     {
         // @phpstan-ignore filament.directQuery (The scope includes the verified panel, tenant and target.)
         return DB::table('filament_discussions')->where('scope', $this->scope);
+    }
+
+    public static function directory(Context $context): string
+    {
+        return hash('sha256', json_encode([Panel::fromRequest($context->request)->getId(), $context->getTenantIdentity()], JSON_THROW_ON_ERROR));
+    }
+
+    protected function saveOrigin(): string
+    {
+        $component = ComponentOrigin::key($this->context);
+
+        if ($component === null) {
+            // Reserve `null` for messages that predate origin tracking.
+            return '';
+        }
+
+        $location = json_encode(ComponentOrigin::capture($this->context, $component, $this->sourceKey), JSON_THROW_ON_ERROR);
+        $id = hash('sha256', $this->scope . $location);
+        // @phpstan-ignore filament.directQuery (Only the verified panel, tenant and authorized discussion.)
+        DB::table('filament_discussion_origins')->insertOrIgnore(['id' => $id, 'directory' => self::directory($this->context), 'scope' => $this->scope, 'location' => $location]);
+
+        return $id;
     }
 
     protected function messages(): Builder
@@ -64,6 +91,7 @@ class MessageStore
             return;
         }
 
+        $this->saveOrigin();
         $this->followers()->insertOrIgnore(['scope' => $this->scope, 'participant' => $this->participant, 'identity' => $this->identity]);
     }
 
@@ -91,6 +119,7 @@ class MessageStore
 
             $id = $this->messages()->insertGetId([
                 'scope' => $this->scope,
+                'origin' => $this->saveOrigin(),
                 'author' => $this->identity,
                 'body' => $body,
                 'reply_to' => $replyTo,

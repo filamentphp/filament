@@ -71,7 +71,9 @@ The returned table is an ordinary table, so a page may change any of its setting
 
 By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty, and limits what the resource table may read.
 
-The default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
+For `Paginate()`, the default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
+
+The [HTTP API](../resources/api) uses the resource's declared attributes and list settings independently of the table.
 
 ### Displaying data from relationships
 
@@ -117,7 +119,9 @@ func Projects() *filament.Resource[Project] {
 
 Scope each direct relationship to the records the caller may see, including [tenant ownership](../panels/tenancy) for tenant-specific models. Standalone queries and relationships the resource doesn't allow leave related columns blank.
 
-If you set `Attributes()` explicitly, include `owner.name` and `tasks_count` in the allowed attributes. These names authorize display only: `Find()`, `Paginate()` and the API omit them and don't load the relationships.
+If you set `Attributes()` explicitly, include `owner.name` and `tasks_count` to display them in the table. `Find()` and `Paginate()` omit both.
+
+The HTTP API ignores dotted names and reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `Only()`](../resources/api#choosing-attributes-and-lists).
 
 `Relationships()` also accepts a `func(context.Context) ([]filament.Relationship, error)`. Use `WithoutRelationships()` to remove all declarations.
 
@@ -146,17 +150,17 @@ Each column displays one aggregate. The last aggregate replaces the previous one
 
 ### Filtering and sorting records
 
-`Filters()` displays a select for `NewSelectFilter()` and a text input for `NewFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()` and the API. Changing them on a page's table affects only that table.
+Use [filters](filters) to display a checkbox or custom form with `NewFilter()`, a select with `NewSelectFilter()` or a text input with `NewTextFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()`. Changing them on a page's table affects only that table.
 
-Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to clear all filters.
+Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
 When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or page 1 if the list is empty. If the server rejects the table settings, Filament restores the initial settings.
 
-If you embed `filters.Filter` or `filters.SelectFilter`, override `ResolveValue()` to validate or convert the caller's value. Whenever a default or named list amends inherited filters, implement `Clone() filament.ListFilter` on your custom filter to return a copy of the same concrete type, not the embedded filter.
+If you embed `filters.TextFilter` or `filters.SelectFilter`, override `ResolveValue()` to validate or convert the caller's value. Whenever a default or named list amends inherited filters, implement `Clone() filament.ListFilter` on your custom filter to return a copy of the same concrete type, not the embedded filter.
 
 Pass `ctx` through to `SelectFilter.ResolveValue()` to reuse the choices displayed by the select. Opening a record loads choices only for selected filters.
 
-`Sortable(true)` makes the column sortable in the table. For `Find()`, `Paginate()` and the API, explicitly declared attributes decide sorting instead. `Sortable(false)` on the column hides sorting in the table.
+`Sortable(true)` makes the column sortable in the table. When you declare resource attributes, their `Sortable()` settings decide sorting for `Paginate()` and the API. `Sortable(false)` on the column hides sorting in the table.
 
 ## Refreshing live lists
 
@@ -225,7 +229,9 @@ tables.NewTable().
 	EmptyStateHeading("No matching projects")
 ```
 
-<DynamicSetting language="go" methods="Label() EmptyStateHeading()" expressions="none" />
+<DynamicSetting language="go" methods="Label()" expressions="server" />
+
+<DynamicSetting language="go" methods="EmptyStateHeading()" expressions="none" />
 
 ## Customizing the empty state
 
@@ -382,7 +388,7 @@ tables.NewTable().
 			Sortable(true),
 		tables.NewTextColumn("status"),
 	).
-	Filters([]filament.ListFilter{filters.NewFilter("status")}).
+	Filters([]filament.ListFilter{filters.NewTextFilter("status")}).
 	DefaultSort("name").
 	Paginated(10, 25)
 ```
@@ -459,6 +465,12 @@ func NewStatusColumn(name string) *StatusColumn {
 
 	return column
 }
+
+func NewStatusColumnFromAttribute(attributeCase filament.HasAttribute) *StatusColumn {
+	return filament.FromAttribute(attributeCase, NewStatusColumn)
+}
 ```
+
+`filament.FromAttribute()` builds the column from a [record attribute](../resources/attributes#building-components-from-attributes) with its label and `Sortable()` setting, as `tables.NewTextColumnFromAttribute()` does.
 
 To supply extra props, implement `Props(ctx *filament.Context, state any) (map[string]any, error)` on your column. `Props()` receives the formatted Go value. For example, `uint64(9007199254740993)` stays a `uint64` in `Props()`, while the React renderer receives `state` as the exact string `"9007199254740993"`.

@@ -15,9 +15,18 @@ import (
 // Action is the builder shared by actions.NewAction and account page links.
 type Action struct {
 	ActionBase[*Action]
-	registered bool
-	sort       Prop[int]
-	tenantPage func(*Panel) *tenantScreen
+	registered      bool
+	sort            Prop[int]
+	tenantPage      func(*Panel) *tenantScreen
+	proposals       *Proposals
+	proposalBinding *proposalBinding
+	// lookup is the registration a placement from LookupAction comes from.
+	lookup *actionLookup
+}
+
+type actionLookup struct {
+	source ActionSource
+	name   string
 }
 
 // Retryable enables durable attempts for a registered handler with result authorization.
@@ -122,6 +131,7 @@ type ActionBase[Self any] struct {
 	hiddenTrigger                                   bool
 	requiresConfirmation                            *Prop[bool]
 	actionSchema                                    *Prop[*Schema]
+	create                                          *createSettings
 	fill                                            map[string]any
 	fillUsing                                       func(*Context) (any, error)
 }
@@ -302,15 +312,19 @@ func (a *ActionBase[Self]) OpenFromURL[V flagSetting](open V) Self {
 	return a.self
 }
 
+// SuccessNotification displays this notification after successful execution, replacing the success notification title.
 func (a *ActionBase[Self]) SuccessNotification[V notificationSetting](notification V) Self {
 	delete(a.options, "successNotificationTitle")
 	a.options.set("successNotification", notificationProp(notification))
+
 	return a.self
 }
 
+// FailureNotification displays this notification after failed execution, replacing the failure notification title.
 func (a *ActionBase[Self]) FailureNotification[V notificationSetting](notification V) Self {
 	delete(a.options, "failureNotificationTitle")
 	a.options.set("failureNotification", notificationProp(notification))
+
 	return a.self
 }
 
@@ -318,6 +332,7 @@ func (a *ActionBase[Self]) FailureNotification[V notificationSetting](notificati
 func (a *ActionBase[Self]) SuccessNotificationTitle[V textSetting](title V) Self {
 	delete(a.options, "successNotification")
 	a.options.set("successNotificationTitle", MapProp(NewProp[string](title), wire.TextOrNull))
+
 	return a.self
 }
 
@@ -333,6 +348,7 @@ func (a *ActionBase[Self]) WithoutSuccessNotificationTitle() Self {
 func (a *ActionBase[Self]) FailureNotificationTitle[V textSetting](title V) Self {
 	delete(a.options, "failureNotification")
 	a.options.set("failureNotificationTitle", MapProp(NewProp[string](title), wire.TextOrNull))
+
 	return a.self
 }
 
@@ -430,6 +446,9 @@ func (a *ActionBase[Self]) ParentForm[V bool | string](target V) Self {
 // RequiresConfirmation controls whether a simple operation opens its modal.
 // It never bypasses a schema or removes presentation settings.
 func (a *ActionBase[Self]) RequiresConfirmation[V bool | func(ctx *Context) (bool, error) | Expression[bool]](required V) Self {
+	if action, ok := any(a.self).(*Action); ok && action.create != nil {
+		panic("filament: a create action always opens its form, so it cannot require confirmation")
+	}
 	condition := NewProp[bool](required)
 	a.requiresConfirmation = &condition
 
@@ -750,11 +769,17 @@ func (a *ActionBase[Self]) configuredSurfaces() (surfaceSet, error) {
 			modal.persistsForm = a.handler.persistsForm
 			modal.fillUsing = a.fillUsing
 			modal.applyForm = "form"
-			modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
-				return a.execute(ctx, data.All())
-			}
 			if len(a.fill) > 0 {
 				modal.fill = map[string]map[string]any{"form": a.fill}
+			}
+			if a.create != nil {
+				if err := a.createModal(&modal); err != nil {
+					return nil, err
+				}
+			} else {
+				modal.apply = func(ctx *Context, data *FormState, _ any) (any, error) {
+					return a.execute(ctx, data.All())
+				}
 			}
 		}
 	} else {

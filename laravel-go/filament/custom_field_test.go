@@ -161,6 +161,18 @@ func TestACustomFieldRendersWithEveryFieldsPropsAndItsOwn(t *testing.T) {
 	assertJSONEqual(t, response.JSON[map[string]any]()["schema"].([]any)[1].(map[string]any)["props"].(map[string]any)["stars"], 10)
 }
 
+func TestACustomFieldBuiltFromAnAttributeKeepsTheCaseAndGetsItsLabel(t *testing.T) {
+	field := filament.FromAttribute(invoiceTotal, newRating)
+	if got := field.AttributeCase(); got != invoiceTotal {
+		t.Fatalf("got %v, want invoiceTotal", got)
+	}
+	newPage(t, forms.NewForm("form").Schema([]filament.Component{field})).
+		Get(editPage).AssertOK().
+		AssertProp("page.schema.0.schema.0.type", "rating").
+		AssertProp("page.schema.0.schema.0.props.name", "total").
+		AssertProp("page.schema.0.schema.0.props.label", "Invoice total")
+}
+
 func TestACustomFieldValidatesAndConvertsItsValue(t *testing.T) {
 	var submitted map[string]any
 

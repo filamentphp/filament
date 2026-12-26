@@ -13,7 +13,7 @@ require (
 	github.com/gabriel-vasile/mimetype v1.4.16
 	github.com/google/go-cmp v0.7.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
-	go.laravel.com v0.4.0
+	go.laravel.com v0.5.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 )

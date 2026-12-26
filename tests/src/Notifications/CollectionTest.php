@@ -114,7 +114,7 @@ describe('serialization', function (): void {
 
 describe('validation and HTTP updates', function (): void {
     it('rejects non-array values via `fromLivewire()` with HTTP 419', function (mixed $value): void {
-        expect(fn () => Collection::fromLivewire($value))
+        expect(fn (): Collection => Collection::fromLivewire($value))
             ->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(419));
     })->with([5, 'not-a-list', null, false]);
 
@@ -168,7 +168,7 @@ describe('validation and HTTP updates', function (): void {
             range(1, 100),
         );
 
-        expect(fn () => Collection::fromLivewire([[
+        expect(fn (): Collection => Collection::fromLivewire([[
             'id' => 'over-limit',
             'actions' => $actions,
         ]]))->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(419));
@@ -194,7 +194,7 @@ describe('validation and HTTP updates', function (): void {
             $actions = [['actions' => $actions]];
         }
 
-        expect(fn () => Collection::fromLivewire([[
+        expect(fn (): Collection => Collection::fromLivewire([[
             'id' => 'over-depth-limit',
             'actions' => $actions,
         ]]))->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(419));
@@ -209,7 +209,7 @@ describe('validation and HTTP updates', function (): void {
     it('rejects color palettes beyond the maximum number of shades', function (array $notification, string $colorPath): void {
         data_set($notification, $colorPath, array_fill(0, 101, 'rgb(0, 0, 0)'));
 
-        expect(fn () => Collection::fromLivewire([$notification]))
+        expect(fn (): Collection => Collection::fromLivewire([$notification]))
             ->toThrow(fn (HttpException $exception) => expect($exception->getStatusCode())->toBe(419));
     })->with('notification color palettes');
 
@@ -252,10 +252,10 @@ describe('validation and HTTP updates', function (): void {
     });
 
     it('does not suppress unrelated deserialization `TypeError`s via `fromLivewire()`', function (): void {
-        expect(fn () => Collection::fromLivewire([['title' => []]]))->toThrow(TypeError::class);
+        expect(fn (): Collection => Collection::fromLivewire([['title' => []]]))->toThrow(TypeError::class);
     });
 
     it('does not filter malformed actions in shared `Notification::fromArray()` deserialization', function (): void {
-        expect(fn () => Notification::fromArray(['actions' => [1]]))->toThrow(TypeError::class);
+        expect(fn (): Notification => Notification::fromArray(['actions' => [1]]))->toThrow(TypeError::class);
     });
 });

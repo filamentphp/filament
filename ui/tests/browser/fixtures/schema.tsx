@@ -2,15 +2,18 @@ import {
     Badge,
     builtInRenderers,
     type ComponentRenderer,
+    type DataBinding,
+    dataMethods,
     registerComponents,
     Schema,
     type SchemaComponent,
     type TextColumnProps,
+    Notifications,
     UnorderedList,
     useSchemaVisibility,
 } from '@filament-hq/ui/react'
 import '@filament-hq/ui/theme.css'
-import type { ReactNode } from 'react'
+import { type ReactNode, useMemo } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import {
@@ -69,6 +72,20 @@ function Summary({ schema }: { schema: SchemaComponent[] }) {
     )
 }
 
+function BrowserBuilt({
+    nodes,
+    bindings,
+}: {
+    nodes: SchemaComponent[]
+    bindings: Record<string, DataBinding>
+}) {
+    const methods = useMemo(
+        () => dataMethods(nodes, bindings),
+        [nodes, bindings],
+    )
+    return <Schema schema={nodes} methods={methods} />
+}
+
 const summary: ComponentRenderer = (_props, { schema }) => (
     <Summary schema={schema} />
 )
@@ -105,19 +122,22 @@ registerComponents({
     embedded: ({ nodes, url }: { nodes: SchemaComponent[]; url: string }) => (
         <Schema schema={nodes} methodsUrl={url} />
     ),
+    'browser-built': BrowserBuilt,
     raw: (_props, { schema, layout }) => (
         <Schema schema={schema} layout={layout} />
     ),
 })
 
 createRoot(document.getElementById('root')!).render(
-    <MethodsUrlContext.Provider value="/">
-        <main>
-            <h1>Workspace settings</h1>
-            <Schema
-                schema={window.exampleSchema}
-                layout={{ columns: { lg: 2 } }}
-            />
-        </main>
-    </MethodsUrlContext.Provider>,
+    <Notifications>
+        <MethodsUrlContext.Provider value="/">
+            <main>
+                <h1>Workspace settings</h1>
+                <Schema
+                    schema={window.exampleSchema}
+                    layout={{ columns: { lg: 2 } }}
+                />
+            </main>
+        </MethodsUrlContext.Provider>
+    </Notifications>,
 )

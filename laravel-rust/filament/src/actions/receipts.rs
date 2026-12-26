@@ -38,12 +38,17 @@ type Scope = Box<dyn Fn() -> laravel::Result<Value> + Send + Sync>;
 pub(crate) struct Pending {
     id: OnceLock<String>,
     request_id: Option<String>,
-    fresh: Option<(Identity, Scope)>,
+    freshness: Option<(Identity, Scope)>,
     accepted: AtomicBool,
 }
 
 impl Pending {
-    pub(super) fn fresh(resource: &str, action: &str, target: &Value, scope: Scope) -> Arc<Self> {
+    pub(super) fn checking_freshness(
+        resource: &str,
+        action: &str,
+        target: &Value,
+        scope: Scope,
+    ) -> Arc<Self> {
         let identity = Identity {
             resource: resource.to_owned(),
             action: action.to_owned(),
@@ -51,7 +56,7 @@ impl Pending {
         };
         Arc::new(Self {
             request_id: None,
-            fresh: Some((identity, scope)),
+            freshness: Some((identity, scope)),
             id: OnceLock::new(),
             accepted: AtomicBool::new(false),
         })
@@ -80,7 +85,7 @@ impl Pending {
             state.pending.clone()
         });
         let result = Self::run(pending.as_ref(), handler).await?;
-        if pending.is_some_and(|pending| pending.fresh.is_none() && !pending.accepted()) {
+        if pending.is_some_and(|pending| pending.freshness.is_none() && !pending.accepted()) {
             project(context, &result);
         }
         Ok(())
@@ -151,7 +156,7 @@ impl ActionReceipt {
             .try_with(|pending| {
                 pending
                     .as_ref()
-                    .filter(|pending| pending.fresh.is_none() || pending.accepted())
+                    .filter(|pending| pending.freshness.is_none() || pending.accepted())
                     .map(|pending| pending.id().to_owned())
             })
             .ok()
@@ -162,7 +167,7 @@ impl ActionReceipt {
         Err(match self.outcome.as_str() {
             "success" => return Ok(()),
             "accepted" => ActionStop::Accepted(self.id.clone()),
-            "halt" => ActionStop::Halt,
+            "halt" => ActionStop::Halt(String::new()),
             "cancel" => ActionStop::Cancel,
             "failure" => ActionStop::Failure("The action did not complete.".to_owned()),
             "partialSuccess" => {
@@ -550,7 +555,7 @@ impl Action {
                 })
             })?;
         let id = pending.id();
-        let accepted = if let Some((identity, scope)) = &pending.fresh {
+        let accepted = if let Some((identity, scope)) = &pending.freshness {
             let scope = scope()?;
             let key = request_key(&scope, id)?;
             let mut stored = serde_json::to_value(identity)?;
@@ -608,7 +613,7 @@ impl<F, S: Signature> ActionHandle<F, S> {
             && let Some((resource, verify)) = owner.receipt_resource()
         {
             let scope = (self.guard()?.deferred_scope)(access);
-            Some(Pending::fresh(
+            Some(Pending::checking_freshness(
                 resource,
                 self.action.name(),
                 &serde_json::to_value(target)?,
@@ -762,6 +767,10 @@ pub(super) struct Attempt<'a, A, M: Model> {
     pub(super) api: bool,
 }
 
+/// The JSON Schema pattern of a request ID that [`valid_id`] accepts, which also can't be `.`
+/// or `..`.
+pub(crate) const REQUEST_ID_PATTERN: &str = "^[A-Za-z0-9._:-]{1,255}$";
+
 pub(super) fn valid_id(request_id: &str) -> bool {
     !matches!(request_id, "." | "..")
         && (1..=255).contains(&request_id.len())
@@ -861,7 +870,7 @@ impl<'a, A: Sync, M: Model + Serialize> Attempt<'a, A, M> {
                 return Ok(Claim::New(Arc::new(Pending {
                     id: OnceLock::from(id),
                     request_id: Some(request_id),
-                    fresh: None,
+                    freshness: None,
                     accepted: AtomicBool::new(false),
                 })));
             }
@@ -897,12 +906,15 @@ impl<'a, A: Sync, M: Model + Serialize> Attempt<'a, A, M> {
             let key = M::META.key.get(&record).clone();
             data = serde_json::from_str(&saved)?;
             if !data.is_empty() {
-                let visible = self
+                let mut lookup = self
                     .resource
                     .find(self.user, key)
                     .use_write_connection()
-                    .only(data.keys().map(String::as_str))
-                    .await?;
+                    .only(data.keys().map(String::as_str));
+                if self.api {
+                    lookup = lookup.for_api();
+                }
+                let visible = lookup.await?;
                 data.retain(|name, _| {
                     visible
                         .as_ref()
@@ -1232,7 +1244,7 @@ impl BoundReceipts {
                     Ok(_) => "success",
                     Err(error) if !started && error.is::<InvalidInput>() => "failure",
                     Err(error) => match error.downcast_ref::<ActionStop>() {
-                        Some(ActionStop::Halt | ActionStop::Cancel) if started => {
+                        Some(ActionStop::Halt(_) | ActionStop::Cancel) if started => {
                             return result.map_err(uncertain);
                         }
                         Some(stop) => stop.feedback().0,
@@ -1290,7 +1302,7 @@ impl BoundReceipts {
                 };
                 if !retryable {
                     let owner = Arc::clone(&binding);
-                    return Ok(Claim::New(Pending::fresh(
+                    return Ok(Claim::New(Pending::checking_freshness(
                         &binding.0.slug,
                         &binding.2,
                         &serde_json::to_value(key)?,

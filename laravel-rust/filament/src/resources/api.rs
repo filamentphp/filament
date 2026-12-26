@@ -16,153 +16,48 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use url::form_urlencoded;
 
+use super::reads::{Reads, read_builders};
 use super::{
-    AttributeName, IntoAttributeNames, InvalidSelection, Paginate, Record, RecordList, Resource,
+    AttributeName, Attributes, InvalidSelection, Paginate, Record, Resource, SelectedField,
     request_extension, request_user,
 };
-use crate::actions::Endpoint as ActionEndpoint;
+use crate::actions::Exposed;
 use crate::forms::BoxFuture;
+use crate::inspection::Inspector;
 use crate::panel::Settings;
+use crate::panel::inspection::ResourceExposure;
 use crate::tables::ResolveAccess;
 use crate::{Context, Schema};
 
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
-
-type ListModifier<A> = Arc<dyn Fn(&A, RecordList<A>) -> RecordList<A> + Send + Sync>;
+const MAX_SEARCH_LENGTH: usize = 1000;
 
 /// The record and list reads a resource exposes over HTTP.
 #[derive(Clone)]
 pub struct Api<A> {
-    enabled: bool,
-    record: bool,
-    record_only: Option<Vec<AttributeName>>,
-    default_list: DefaultList<A>,
-    lists: Vec<&'static str>,
-    list_modifiers: BTreeMap<&'static str, ListModifier<A>>,
-    pub(super) only: Option<Vec<AttributeName>>,
+    pub(super) reads: Reads<A>,
     attribute_schemas: BTreeMap<&'static str, (AttributeName, Value)>,
 }
+
+read_builders!(Api);
 
 impl<A> Api<A> {
     /// Enables record lookups and the default list, if present. Named lists are opt-in.
     #[must_use]
     pub fn new() -> Self {
         Self {
-            enabled: true,
-            record: true,
-            record_only: None,
-            default_list: DefaultList::Enabled(true),
-            lists: Vec::new(),
-            list_modifiers: BTreeMap::new(),
-            only: None,
+            reads: Reads::new(),
             attribute_schemas: BTreeMap::new(),
         }
     }
 
-    /// Enables or disables all routes without changing their settings.
-    #[must_use]
-    pub fn enabled(mut self, condition: bool) -> Self {
-        self.enabled = condition;
-        self
-    }
-
-    /// Enables or disables lookup by primary key.
-    #[must_use]
-    pub fn record(mut self, condition: bool) -> Self {
-        self.record = condition;
-        self
-    }
-
-    /// Further limits lookups by primary key without affecting lists.
-    #[must_use]
-    pub fn record_only<Kind>(mut self, names: impl IntoAttributeNames<'static, Kind>) -> Self {
-        self.record_only = Some(names.into_attribute_names());
-        self
-    }
-
-    /// Restores the attributes allowed by the resource and API for lookups.
-    #[must_use]
-    pub fn without_record_only(mut self) -> Self {
-        self.record_only = None;
-        self
-    }
-
-    fn record_fields<M: Model>(&self) -> laravel::Result<Option<Vec<AttributeName>>> {
-        let (Some(only), Some(record)) = (&self.only, &self.record_only) else {
-            return Ok(self.record_only.as_ref().or(self.only.as_ref()).cloned());
-        };
-        for field in only.iter().chain(record) {
-            field.resolve::<M>()?;
+    pub(super) fn record_fields<M: Model>(&self) -> laravel::Result<Option<Vec<AttributeName>>> {
+        if let (Some(only), Some(record)) = (&self.reads.only, &self.reads.record_only) {
+            for field in only.iter().chain(record) {
+                field.resolve::<M>()?;
+            }
         }
-        Ok(Some(
-            only.iter()
-                .copied()
-                .filter(|field| record.iter().any(|requested| requested.name == field.name))
-                .collect(),
-        ))
-    }
-
-    /// Customizes the default list with fixed settings or a callback receiving the caller
-    /// and a fresh list. A boolean clears the override and enables or disables the route.
-    #[must_use]
-    pub fn default_list(mut self, list: impl Into<DefaultList<A>>) -> Self {
-        self.default_list = list.into();
-        self
-    }
-
-    /// Replaces the named lists available over HTTP.
-    #[must_use]
-    pub fn lists(mut self, lists: impl IntoIterator<Item = &'static str>) -> Self {
-        self.lists = lists.into_iter().collect();
-        self
-    }
-
-    /// Configures a named list each time its route is read or described, without publishing it.
-    #[must_use]
-    pub fn modify_list_using(
-        mut self,
-        name: &'static str,
-        modify: impl Fn(&A, RecordList<A>) -> RecordList<A> + Send + Sync + 'static,
-    ) -> Self {
-        self.list_modifiers.insert(name, Arc::new(modify));
-        self
-    }
-
-    /// Restores a named list's settings without changing its route.
-    #[must_use]
-    pub fn without_modify_list_using(mut self, name: &str) -> Self {
-        self.list_modifiers.remove(name);
-        self
-    }
-
-    pub(super) fn list_settings(
-        &self,
-        access: &A,
-        name: Option<&str>,
-    ) -> Option<Arc<RecordList<A>>> {
-        let modify = match name {
-            Some(name) => self.list_modifiers.get(name)?,
-            None => match &self.default_list {
-                DefaultList::Enabled(_) => return None,
-                DefaultList::Custom(list) => return Some(Arc::clone(list)),
-                DefaultList::Using(modify) => modify,
-            },
-        };
-        Some(Arc::new(modify(access, RecordList::new())))
-    }
-
-    /// Limits both lookups and lists to these readable fields or model columns.
-    #[must_use]
-    pub fn only<Kind>(mut self, names: impl IntoAttributeNames<'static, Kind>) -> Self {
-        self.only = Some(names.into_attribute_names());
-        self
-    }
-
-    /// Restores the attributes allowed by the resource and list.
-    #[must_use]
-    pub fn without_only(mut self) -> Self {
-        self.only = None;
-        self
+        Ok(self.reads.record_fields())
     }
 
     /// Describes a response attribute in `OpenAPI` without exposing or validating it.
@@ -187,15 +82,22 @@ impl<A> Api<A> {
         self
     }
 
-    fn routes(&self, base: &str, has_list: bool) -> Vec<(String, Endpoint)> {
+    pub(super) fn routes<M: Model>(
+        &self,
+        base: &str,
+        resource: &Resource<M, A>,
+    ) -> Vec<(String, Endpoint)> {
         let mut routes = Vec::new();
-        if has_list && !matches!(self.default_list, DefaultList::Enabled(false)) {
+        if resource.attributes.is_none() {
+            return routes;
+        }
+        if resource.list.is_some() && self.reads.has_default_list() {
             routes.push((base.to_owned(), Endpoint::List(None)));
         }
-        if self.record {
+        if self.reads.record {
             routes.push((format!("{base}/{{key}}"), Endpoint::Record));
         }
-        for &name in &self.lists {
+        for &name in &self.reads.lists {
             routes.push((format!("{base}/lists/{name}"), Endpoint::List(Some(name))));
         }
         routes
@@ -212,47 +114,10 @@ impl<A> fmt::Debug for Api<A> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter
             .debug_struct("Api")
-            .field("enabled", &self.enabled)
-            .field("record", &self.record)
-            .field("lists", &self.lists)
+            .field("enabled", &self.reads.enabled)
+            .field("record", &self.reads.record)
+            .field("lists", &self.reads.lists)
             .finish_non_exhaustive()
-    }
-}
-
-#[derive(Clone)]
-pub enum DefaultList<A> {
-    Enabled(bool),
-    Custom(Arc<RecordList<A>>),
-    Using(ListModifier<A>),
-}
-
-impl<A: fmt::Debug> fmt::Debug for DefaultList<A> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Enabled(enabled) => formatter.debug_tuple("Enabled").field(enabled).finish(),
-            Self::Custom(list) => formatter.debug_tuple("Custom").field(list).finish(),
-            Self::Using(_) => formatter.write_str("Using(..)"),
-        }
-    }
-}
-
-impl<A> From<bool> for DefaultList<A> {
-    fn from(enabled: bool) -> Self {
-        Self::Enabled(enabled)
-    }
-}
-
-impl<A> From<RecordList<A>> for DefaultList<A> {
-    fn from(list: RecordList<A>) -> Self {
-        Self::Custom(Arc::new(list))
-    }
-}
-
-impl<A, F: Fn(&A, RecordList<A>) -> RecordList<A> + Send + Sync + 'static> From<F>
-    for DefaultList<A>
-{
-    fn from(modify: F) -> Self {
-        Self::Using(Arc::new(modify))
     }
 }
 
@@ -278,17 +143,18 @@ impl<A, F: FnOnce(Api<A>) -> Api<A>> ApiConfiguration<A> for F {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Endpoint {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Endpoint {
     Record,
     List(Option<&'static str>),
 }
 
-type Read<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Request, Endpoint) -> BoxFuture<'a, Response>;
+type Read<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Context, Endpoint) -> BoxFuture<'a, Response>;
 type Describe<M, A> = for<'a> fn(
     &'a Resource<M, A>,
-    &'a Request,
+    &'a Context,
     &'a str,
+    String,
     Vec<(String, Endpoint)>,
 ) -> BoxFuture<'a, Map<String, Value>>;
 
@@ -299,6 +165,27 @@ pub(super) struct Exposure<M: Model, A> {
     access: ResolveAccess<A>,
     read: Read<M, A>,
     describe: Describe<M, A>,
+}
+
+impl<M: Model, A> Resource<M, A> {
+    pub(super) async fn api_record_fields(
+        &self,
+        access: &A,
+        only: Option<&[AttributeName<&str>]>,
+    ) -> laravel::Result<Vec<SelectedField<M>>> {
+        let mut fields = Attributes::record_fields((self.attributes.as_ref(), None), access, only)?;
+        let denied = SelectedField::denied(&fields, None).await?;
+        fields.retain(|field| !denied.contains(field.column.field));
+        Ok(fields)
+    }
+
+    /// The API settings, while the API is enabled.
+    pub(super) fn enabled_api(&self) -> Option<&Api<A>> {
+        self.api
+            .as_ref()
+            .map(|api| &api.settings)
+            .filter(|api| api.reads.enabled)
+    }
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
@@ -324,16 +211,16 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         self.with_api(
             api,
             super::request_user_access,
-            |resource, request, endpoint| {
+            |resource, context, endpoint| {
                 Box::pin(async move {
-                    let user = request_user(request).await?;
-                    resource.read(&user, request, endpoint).await
+                    let user = request_user(context.request()).await?;
+                    resource.read(&user, context, endpoint).await
                 })
             },
-            |resource, request, panel, routes| {
+            |resource, context, panel, base, routes| {
                 Box::pin(async move {
-                    let user = request_user(request).await?;
-                    open_api::paths(resource, &user, panel, routes).await
+                    let user = request_user(context.request()).await?;
+                    open_api::paths(resource, &user, context, panel, &base, routes).await
                 })
             },
         )
@@ -346,16 +233,16 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         self.with_api(
             api,
             super::request_extension_access,
-            |resource, request, endpoint| {
+            |resource, context, endpoint| {
                 Box::pin(async move {
-                    let access = request_extension(request)?;
-                    resource.read(access, request, endpoint).await
+                    let access = request_extension(context.request())?;
+                    resource.read(access, context, endpoint).await
                 })
             },
-            |resource, request, panel, routes| {
+            |resource, context, panel, base, routes| {
                 Box::pin(async move {
-                    let access = request_extension(request)?;
-                    open_api::paths(resource, access, panel, routes).await
+                    let access = request_extension(context.request())?;
+                    open_api::paths(resource, access, context, panel, &base, routes).await
                 })
             },
         )
@@ -381,9 +268,10 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
     async fn read(
         &self,
         access: &A,
-        request: &Request,
+        context: &Context,
         endpoint: Endpoint,
     ) -> laravel::Result<Response> {
+        let request = context.request();
         let api = &self.api.as_ref().expect("registered API").settings;
         let query = request.uri().query().unwrap_or_default();
         let list = match endpoint {
@@ -409,7 +297,8 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         };
         if let Some(list) = list {
             let page = list
-                .for_api(api)
+                .with_context(context, false)
+                .narrowed_by(&api.reads)
                 .await
                 .map_err(selection_error)?
                 .map(object);
@@ -424,7 +313,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             .into_response());
         }
 
-        let mut lookup = self.find(access, request.route_as("key")?);
+        let mut lookup = self.find(access, request.route_as("key")?).for_api();
         if let Some(only) = api.record_fields::<M>()? {
             lookup = lookup.only(only);
         }
@@ -464,11 +353,18 @@ pub(crate) trait Definition: Any + fmt::Debug + Send + Sync {
     fn embedded_table<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, Schema>;
     fn validate_api(&self, panel: &str);
     fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>);
+    fn data_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>);
     fn open_api_paths<'a>(
         &'a self,
-        request: &'a Request,
+        context: &'a Context,
         panel: &'a str,
         prefix: &str,
+    ) -> BoxFuture<'a, Map<String, Value>>;
+    fn exposes_api(&self) -> bool;
+    fn inspect<'a>(
+        &'a self,
+        inspector: &'a Inspector,
+        exposure: &'a ResourceExposure<'a>,
     ) -> BoxFuture<'a, Map<String, Value>>;
 }
 
@@ -491,7 +387,8 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
                 "invalid API action name [{name}]"
             );
         }
-        let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) else {
+        self.validate_data_source();
+        let Some(api) = self.api.as_ref().filter(|api| api.settings.reads.enabled) else {
             return;
         };
         assert!(valid_segment(panel), "invalid API panel ID [{panel}]");
@@ -506,15 +403,19 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
                 .unwrap_or_else(|error| panic!("{error}"));
         }
         let mut seen = BTreeSet::new();
-        for &name in &api.settings.lists {
+        for &name in &api.settings.reads.lists {
             assert!(valid_segment(name), "invalid API list name [{name}]");
             assert!(seen.insert(name), "duplicate API list [{name}]");
             assert!(self.lists.contains_key(name), "unknown API list [{name}]");
         }
     }
 
+    fn data_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>) {
+        Resource::data_routes(self, route, prefix, panel);
+    }
+
     fn api_routes(self: Arc<Self>, route: &mut Router, prefix: &str, panel: &Arc<Settings>) {
-        let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) else {
+        let Some(api) = self.api.as_ref().filter(|api| api.settings.reads.enabled) else {
             return;
         };
         let read = api.read;
@@ -523,8 +424,8 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
             let Some(endpoint) = &action.api else {
                 continue;
             };
-            let endpoint = Arc::clone(endpoint)
-                .downcast::<ActionEndpoint<M, A>>()
+            let exposed = Arc::clone(endpoint)
+                .downcast::<Exposed<M, A>>()
                 .expect("registered resource handler");
             let resource = Arc::clone(&self);
             let panel = Arc::clone(panel);
@@ -533,39 +434,62 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
             let access = api.access;
             let handle = move |request: Request| async move {
                 let context = Context::new(request, panel);
-                endpoint(&resource, &context, access, &action).await
+                (exposed.endpoint)(&resource, &context, access, &action).await
             };
             if has_results {
-                route.get(
-                    &format!("{base}/actions/{name}/results/{{requestId}}"),
-                    handle.clone(),
-                );
+                route.get(&action_results_path(&base, name), handle.clone());
             }
-            route.post(&format!("{base}/{{key}}/actions/{name}"), handle);
+            route.post(&action_path(&base, name), handle);
         }
-        for (path, endpoint) in api.settings.routes(&base, self.list.is_some()) {
+        for (path, endpoint) in api.settings.routes(&base, &self) {
             let resource = Arc::clone(&self);
+            let panel = Arc::clone(panel);
             route.get(&path, move |request: Request| async move {
-                read(&resource, &request, endpoint).await
+                read(&resource, &Context::new(request, panel), endpoint).await
             });
         }
     }
 
     fn open_api_paths<'a>(
         &'a self,
-        request: &'a Request,
+        context: &'a Context,
         panel: &'a str,
         prefix: &str,
     ) -> BoxFuture<'a, Map<String, Value>> {
-        if let Some(api) = self.api.as_ref().filter(|api| api.settings.enabled) {
+        if let Some(api) = self.api.as_ref().filter(|api| api.settings.reads.enabled) {
             let base = format!("{prefix}/{}", self.slug);
-            let routes = api.settings.routes(&base, self.list.is_some());
-            if !routes.is_empty() {
-                return (api.describe)(self, request, panel, routes);
+            let routes = api.settings.routes(&base, self);
+            if !routes.is_empty() || self.actions.iter().any(|(_, action)| action.api.is_some()) {
+                return (api.describe)(self, context, panel, base, routes);
             }
         }
         Box::pin(async { Ok(Map::new()) })
     }
+
+    fn exposes_api(&self) -> bool {
+        self.enabled_api().is_some_and(|api| {
+            !api.routes("", self).is_empty()
+                || self.actions.iter().any(|(_, action)| action.api.is_some())
+        })
+    }
+
+    fn inspect<'a>(
+        &'a self,
+        inspector: &'a Inspector,
+        exposure: &'a ResourceExposure<'a>,
+    ) -> BoxFuture<'a, Map<String, Value>> {
+        Box::pin(self.inspection_facts(inspector, exposure))
+    }
+}
+
+/// The route template that runs the action `name` on a record.
+pub(super) fn action_path(base: &str, name: &str) -> String {
+    format!("{base}/{{key}}/actions/{name}")
+}
+
+/// The route template that reads a stored result of the action `name`.
+pub(super) fn action_results_path(base: &str, name: &str) -> String {
+    format!("{base}/actions/{name}/results/{{requestId}}")
 }
 
 pub(crate) fn valid_segment(part: &str) -> bool {
@@ -605,13 +529,14 @@ fn selection<'a, M: Model, A>(
 
     let fieldset = format!("fields[{slug}]");
     let mut fields = None;
+    let mut filters = Map::new();
     let mut seen = BTreeSet::new();
     for (name, value) in form_urlencoded::parse(query.as_bytes()) {
         if name.is_empty() {
             return Err(invalid_parameter("query"));
         }
         let invalid = || invalid_parameter(name.as_ref());
-        if !seen.insert(name.clone()) {
+        if !name.ends_with("[]") && !seen.insert(name.clone()) {
             return Err(invalid());
         }
         if name == fieldset {
@@ -629,15 +554,18 @@ fn selection<'a, M: Model, A>(
         }
 
         let current = list.take().ok_or_else(invalid)?;
-        if let Some(filter) = name
-            .strip_prefix("filter[")
-            .and_then(|name| name.strip_suffix(']'))
-            .filter(|name| is_json_api_member(name))
-        {
-            list = Some(current.filter(filter, value.into_owned()));
+        if name.starts_with("filter[") {
+            filter_parameter(&mut filters, &name, value.into_owned())?;
+            list = Some(current);
             continue;
         }
         list = Some(match name.as_ref() {
+            "searchTerm" => {
+                if value.contains('\0') || value.chars().count() > MAX_SEARCH_LENGTH {
+                    return Err(invalid());
+                }
+                current.search_term(value.into_owned())
+            }
             "sort" => {
                 let (field, direction) = match value.strip_prefix('-') {
                     Some(field) => (field, Direction::Desc),
@@ -663,7 +591,52 @@ fn selection<'a, M: Model, A>(
             _ => return Err(invalid()),
         });
     }
+    let list = list.map(|list| {
+        filters
+            .into_iter()
+            .fold(list, |list, (name, value)| list.filter(name, value))
+    });
     Ok(Selection { list, fields })
+}
+
+fn filter_parameter(
+    filters: &mut Map<String, Value>,
+    name: &str,
+    value: String,
+) -> laravel::Result<()> {
+    let invalid = || invalid_parameter(name);
+    let array = name.strip_suffix("[]");
+    let filter = array
+        .unwrap_or(name)
+        .strip_prefix("filter[")
+        .and_then(|name| name.strip_suffix(']'))
+        .ok_or_else(invalid)?;
+    let Some((filter, field)) = filter.split_once("][") else {
+        if array.is_some() || !is_json_api_member(filter) || filters.contains_key(filter) {
+            return Err(invalid());
+        }
+        filters.insert(filter.to_owned(), value.into());
+        return Ok(());
+    };
+    if !is_json_api_member(filter) || !is_json_api_member(field) {
+        return Err(invalid());
+    }
+    let fields = filters
+        .entry(filter)
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or_else(invalid)?;
+    if array.is_some() {
+        fields
+            .entry(field)
+            .or_insert_with(|| Value::Array(Vec::new()))
+            .as_array_mut()
+            .ok_or_else(invalid)?
+            .push(value.into());
+    } else if fields.insert(field.to_owned(), value.into()).is_some() {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn invalid_parameter(parameter: &str) -> laravel::Error {

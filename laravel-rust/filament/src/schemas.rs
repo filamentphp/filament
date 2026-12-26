@@ -4,6 +4,8 @@ mod badge;
 mod button;
 mod callout;
 mod center;
+#[cfg(feature = "database")]
+mod collaboration_center;
 mod display_items;
 mod dropdown;
 mod dropdown_item;
@@ -19,6 +21,8 @@ mod inbox_item;
 mod layout;
 mod link;
 mod modal;
+#[cfg(feature = "database")]
+pub(crate) mod presence;
 mod section;
 mod simple_header;
 mod surface;
@@ -34,6 +38,8 @@ use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::Weak;
 use std::time::Duration;
 
 use laravel::validation::{InvalidInput, Rules};
@@ -41,6 +47,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
+#[cfg(feature = "database")]
+use crate::actions::Action;
 use crate::actions::ParentForm;
 use crate::forms::{AfterStateUpdated, CallbackFuture, Field, Form, FormState};
 use crate::infolists::EntryScope;
@@ -54,6 +62,8 @@ pub use badge::Badge;
 pub use button::Button;
 pub use callout::Callout;
 pub use center::Center;
+#[cfg(feature = "database")]
+pub use collaboration_center::CollaborationCenter;
 pub use display_items::{DisplayItem, DisplayItems};
 pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
@@ -75,6 +85,8 @@ pub use layout::{Breakpoint, Responsive, Span};
 pub use link::Link;
 pub(crate) use modal::DefaultAction;
 pub use modal::{FooterAction, Modal, ModalConfiguration};
+#[cfg(feature = "database")]
+pub use presence::Presence;
 pub use section::{HeadingLevel, Section};
 pub use simple_header::SimpleHeader;
 pub(crate) use surface::{Dispatch, Surface, Surfaces};
@@ -808,10 +820,6 @@ impl Component {
 }
 
 #[derive(Clone, Debug)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a component holds its variant once, behind an `Arc`"
-)]
 pub(crate) enum Inner {
     Node(CustomComponent),
     Form(Form),
@@ -831,7 +839,9 @@ pub(crate) enum Inner {
 )]
 pub struct CustomComponent {
     #[cfg(feature = "database")]
-    pub(crate) database_notification: Option<crate::database_notifications::Resolver>,
+    pub(crate) timeline_sources: Option<Arc<[Box<dyn TimelineSource>]>>,
+    #[cfg(feature = "database")]
+    pub(crate) presence: Option<Arc<presence::Settings>>,
     #[cfg(feature = "database")]
     pub(crate) relationship: Option<Arc<crate::persistence::model::RelationshipSubject>>,
     #[cfg(feature = "database")]
@@ -845,6 +855,10 @@ pub struct CustomComponent {
     pub(crate) subject_key: Option<Arc<Prop<String>>>,
     #[cfg(feature = "database")]
     pub(crate) list_subscription: Option<Arc<ListSubscription>>,
+    /// For a resource's table, the resource's slug and the list it reads, or `None` for the
+    /// default list.
+    #[cfg(feature = "database")]
+    pub(crate) resource_read: Option<Arc<(String, Option<String>)>>,
     pub(crate) subject: Option<Subject>,
     pub(crate) kind: String,
     pub(crate) key: Option<String>,
@@ -900,6 +914,9 @@ pub(crate) struct ActionNode {
     /// For an action group, whether it draws its actions in a dropdown menu, as it does unless
     /// it's a button group or has no dropdown.
     pub(crate) menu: Option<bool>,
+    /// For an action, the registered definition it places.
+    #[cfg(feature = "database")]
+    pub(crate) registration: Option<Weak<Action>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -974,7 +991,9 @@ impl CustomComponent {
     pub fn new<Kind>(kind: impl Into<String>, props: impl Into<ComponentProps<Kind>>) -> Self {
         Self {
             #[cfg(feature = "database")]
-            database_notification: None,
+            timeline_sources: None,
+            #[cfg(feature = "database")]
+            presence: None,
             #[cfg(feature = "database")]
             relationship: None,
             #[cfg(feature = "database")]
@@ -988,6 +1007,8 @@ impl CustomComponent {
             subject_key: None,
             #[cfg(feature = "database")]
             list_subscription: None,
+            #[cfg(feature = "database")]
+            resource_read: None,
             subject: None,
             kind: kind.into(),
             key: None,

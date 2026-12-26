@@ -4,8 +4,42 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "5130bbab49395e5f088cde42b3abb09b",
+    "content-hash": "d4762d381aae1dc41fc2c0209c8a5638",
     "packages": [
+        {
+            "name": "acme/billing",
+            "version": "dev-main",
+            "dist": {
+                "type": "path",
+                "url": "packages/billing",
+                "reference": "5c386455dcd2f9612ebb90ac9eef1d97bb0bd8b9"
+            },
+            "require": {
+                "filament/laravel": "*",
+                "php": "^8.4"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "Acme\\Billing\\BillingServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Acme\\Billing\\": "src/"
+                }
+            },
+            "license": [
+                "MIT"
+            ],
+            "description": "An example Filament plugin that adds invoices to a panel.",
+            "transport-options": {
+                "symlink": true,
+                "relative": true
+            }
+        },
         {
             "name": "aws/aws-crt-php",
             "version": "v1.2.7",
@@ -850,7 +884,7 @@
             "dist": {
                 "type": "path",
                 "url": "../filament",
-                "reference": "604f55617bc9e0d239741ac881aa5155af634a9a"
+                "reference": "b1646e74c32459d484473c5d0ce4bfc19b5edab0"
             },
             "require": {
                 "brick/math": "^1.0",
@@ -880,6 +914,10 @@
                 }
             },
             "autoload": {
+                "files": [
+                    "src/helpers.php",
+                    "testing.php"
+                ],
                 "psr-4": {
                     "Filament\\": "src/"
                 }
@@ -2756,16 +2794,16 @@
         },
         {
             "name": "nesbot/carbon",
-            "version": "3.15.2",
+            "version": "3.17.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/CarbonPHP/carbon.git",
-                "reference": "43b160763c066ffa86450b215fde6253e5c866b1"
+                "reference": "05dde16e4a413e72ac500454b4890fb5e4c27057"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/43b160763c066ffa86450b215fde6253e5c866b1",
-                "reference": "43b160763c066ffa86450b215fde6253e5c866b1",
+                "url": "https://api.github.com/repos/CarbonPHP/carbon/zipball/05dde16e4a413e72ac500454b4890fb5e4c27057",
+                "reference": "05dde16e4a413e72ac500454b4890fb5e4c27057",
                 "shasum": ""
             },
             "require": {
@@ -2852,13 +2890,10 @@
                 {
                     "url": "https://opencollective.com/Carbon#sponsor",
                     "type": "opencollective"
-                },
-                {
-                    "url": "https://tidelift.com/subscription/pkg/packagist-nesbot-carbon?utm_source=packagist-nesbot-carbon&utm_medium=referral&utm_campaign=readme",
-                    "type": "tidelift"
                 }
             ],
-            "time": "2026-12-02T10:25:43+00:00"
+            "time": "2026-12-26T11:48:04+00:00",
+            "published-time": "2026-12-26T11:58:22+00:00"
         },
         {
             "name": "nette/schema",
@@ -10793,6 +10828,7 @@
     "aliases": [],
     "minimum-stability": "stable",
     "stability-flags": {
+        "acme/billing": 20,
         "filament/laravel": 20
     },
     "prefer-stable": false,

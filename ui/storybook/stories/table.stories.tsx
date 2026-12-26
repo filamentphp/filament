@@ -1,6 +1,7 @@
 import { Schema } from '@filament-hq/ui/react'
 import type {
     FormValue,
+    RuleBuilderProps,
     SchemaComponent,
     TableProps,
 } from '@filament-hq/ui/react'
@@ -9,6 +10,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import {
     actionGroup,
     button,
+    checkbox,
     component,
     emptyState,
     options,
@@ -229,6 +231,278 @@ export const Embedded: Story = {
             </div>
         )
     },
+}
+
+function filteredPage(selection: Selection): TableProps {
+    const { active, tasks } = selection.filters
+    const { from, until } = (tasks ?? {}) as Record<string, number>
+    const matches = projects.filter(
+        (project) =>
+            (!active || project.status === 'active') &&
+            (from == null || project.tasks >= from) &&
+            (until == null || project.tasks <= until),
+    )
+    const indicators: NonNullable<TableProps['filterIndicators']> = []
+    if (active)
+        indicators.push({
+            filter: 'active',
+            label: 'Active only',
+            removable: true,
+            removeField: null,
+            color: 'success',
+        })
+    if (from != null)
+        indicators.push({
+            filter: 'tasks',
+            label: `At least ${from} tasks`,
+            removable: true,
+            removeField: 'from',
+            color: null,
+        })
+    if (until != null)
+        indicators.push({
+            filter: 'tasks',
+            label: `Up to ${until} tasks`,
+            removable: false,
+            removeField: 'until',
+            color: null,
+        })
+    return {
+        ...page(selection, matches),
+        filters: [checkbox('active', 'Active only')],
+        filterForms: {
+            tasks: [
+                textInput('from', 'Minimum tasks', { type: 'integer' }),
+                textInput('until', 'Maximum tasks', { type: 'integer' }),
+            ],
+        },
+        appliedFilters: selection.filters,
+        filterIndicators: indicators,
+    }
+}
+
+export const CustomFilters: Story = {
+    parameters: {
+        server: ((request) => ({
+            result: filteredPage(request.arguments as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(
+                    filteredPage({
+                        ...firstPage,
+                        filters: {
+                            active: true,
+                            tasks: { from: 10, until: 80 },
+                        },
+                    }),
+                ),
+            ]}
+        />
+    ),
+}
+
+const textOperators = [
+    ['contains', 'Contains', 'Does not contain'],
+    ['startsWith', 'Starts with', 'Does not start with'],
+    ['endsWith', 'Ends with', 'Does not end with'],
+    ['equals', 'Equals', 'Does not equal'],
+].map(([name, label, inverseLabel]) => ({
+    name,
+    label,
+    inverseLabel,
+    schema: [textInput('text', 'Text', { required: true })],
+    defaults: { text: null },
+}))
+
+const constraints: RuleBuilderProps['constraints'] = [
+    {
+        name: 'name',
+        label: 'Name',
+        icon: 'query-builder::constraints.text',
+        group: 'Project',
+        operators: textOperators,
+    },
+    {
+        name: 'status',
+        label: 'Status',
+        icon: 'heroicon-flag',
+        group: 'Project',
+        operators: [
+            {
+                name: 'equals',
+                label: 'Is',
+                inverseLabel: 'Is not',
+                schema: [
+                    select('text', 'Value', {
+                        options: options({
+                            active: 'Active',
+                            paused: 'Paused',
+                            archived: 'Archived',
+                        }),
+                        selectablePlaceholder: false,
+                    }),
+                ],
+                defaults: { text: 'active' },
+            },
+        ],
+    },
+    {
+        name: 'owner',
+        label: 'Owner',
+        icon: 'heroicon-user',
+        group: 'People',
+        operators: [
+            ...textOperators,
+            {
+                name: 'isFilled',
+                label: 'Is filled',
+                inverseLabel: 'Is blank',
+                schema: [],
+                defaults: {},
+            },
+        ],
+    },
+]
+
+type ProjectRule =
+    | { boolean: 'and' | 'or'; rules: ProjectRule[] }
+    | {
+          constraint: 'name' | 'status' | 'owner'
+          operator: string
+          settings?: { text: string | null }
+      }
+
+function projectQuery(rule: ProjectRule): {
+    label: string
+    matches: (project: Project) => boolean
+} {
+    if ('rules' in rule) {
+        const children = rule.rules.map(projectQuery)
+        const all = rule.boolean === 'and'
+        return {
+            label: children
+                .map(({ label }, index) =>
+                    'rules' in rule.rules[index] ? `(${label})` : label,
+                )
+                .join(all ? ' and ' : ' or '),
+            matches: (project) =>
+                children[all ? 'every' : 'some']((child) =>
+                    child.matches(project),
+                ),
+        }
+    }
+    const constraint = constraints.find(({ name }) => name === rule.constraint)!
+    const [name, inverse] = rule.operator.split('.')
+    const operator = constraint.operators.find(
+        (operator) => operator.name === name,
+    )!
+    const label = inverse ? operator.inverseLabel : operator.label
+    const text = rule.settings?.text ?? ''
+    return {
+        label: `${constraint.label} ${label.toLowerCase()}${text ? ` ${text}` : ''}`,
+        matches(project) {
+            const value = project[rule.constraint].toLowerCase()
+            const term = text.toLowerCase()
+            const matches = {
+                contains: value.includes(term),
+                startsWith: value.startsWith(term),
+                endsWith: value.endsWith(term),
+                equals: value === term,
+                isFilled: !!value,
+            }[name]
+            return inverse ? !matches : !!matches
+        },
+    }
+}
+
+function queryPage(selection: Selection): TableProps {
+    const filters = selection.filters ?? {}
+    const query =
+        filters.queryBuilder &&
+        projectQuery(filters.queryBuilder as ProjectRule)
+    return {
+        ...page(
+            { ...selection, filters },
+            query ? projects.filter(query.matches) : projects,
+        ),
+        filters: [
+            component('rule-builder', {
+                name: 'queryBuilder',
+                label: 'Rules',
+                helperText: null,
+                disabled: false,
+                live: null,
+                required: false,
+                constraints,
+                maxRules: 50,
+                maxNestingDepth: 5,
+            }),
+        ],
+        appliedFilters: filters,
+        filterIndicators: query
+            ? [
+                  {
+                      filter: 'queryBuilder',
+                      label: query.label,
+                      removable: true,
+                      removeField: null,
+                      color: null,
+                  },
+              ]
+            : [],
+    }
+}
+
+/** Open Filters to edit the nested group or reset to an empty rule builder. */
+export const RuleBuilder: Story = {
+    parameters: {
+        server: ((request) => ({
+            result: queryPage(request.arguments as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[
+                table(
+                    queryPage({
+                        ...firstPage,
+                        filters: {
+                            queryBuilder: {
+                                boolean: 'and',
+                                rules: [
+                                    {
+                                        constraint: 'status',
+                                        operator: 'equals.inverse',
+                                        settings: { text: 'archived' },
+                                    },
+                                    {
+                                        boolean: 'or',
+                                        rules: [
+                                            {
+                                                constraint: 'name',
+                                                operator: 'contains',
+                                                settings: { text: 'migration' },
+                                            },
+                                            {
+                                                constraint: 'owner',
+                                                operator: 'startsWith',
+                                                settings: { text: 'Ada' },
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        },
+                    }),
+                ),
+            ]}
+        />
+    ),
 }
 
 export const InSection: Story = {

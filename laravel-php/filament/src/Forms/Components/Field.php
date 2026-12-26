@@ -3,9 +3,12 @@
 namespace Filament\Forms\Components;
 
 use Closure;
+use Filament\Concerns\HasAttributeCase;
 use Filament\Context;
+use Filament\Contracts\HasAttribute;
 use Filament\Expression;
 use Filament\Forms\Concerns\CanBeValidated;
+use Filament\Inspection;
 use Filament\Persistence\Association;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
@@ -25,6 +28,7 @@ abstract class Field extends Component implements RendersDisabledState
 {
     use CanBeValidated;
     use CanLimitItemsForProcessing;
+    use HasAttributeCase;
     use HasContentSlots;
     use HasHint;
     use HasName;
@@ -60,6 +64,11 @@ abstract class Field extends Component implements RendersDisabledState
     public function showsConflictValues(Context $context): bool
     {
         return false;
+    }
+
+    public function canPreserveValue(Context $context): bool
+    {
+        return true;
     }
 
     /**
@@ -204,6 +213,33 @@ abstract class Field extends Component implements RendersDisabledState
         $this->key = $name;
     }
 
+    public static function fromAttribute(HasAttribute $case): static
+    {
+        $attribute = $case->getAttribute();
+        $field = static::make($attribute->getName());
+        $field->attributeCase = $case;
+
+        if (($label = $attribute->getLabel()) !== null) {
+            $field->label($label);
+        }
+
+        foreach ($attribute->getRules() as [$rules, $condition]) {
+            $field->rules($rules, $condition);
+        }
+
+        return $field;
+    }
+
+    public function isHidden(Context $context): bool
+    {
+        return parent::isHidden($context) || $this->getAttributeViewResponse($context)->denied();
+    }
+
+    public function isDisabled(Context $context): bool
+    {
+        return parent::isDisabled($context) || $this->getAttributeUpdateResponse($context)->denied();
+    }
+
     public function statePath(?string $path): static
     {
         if (($path ?? '') !== '') {
@@ -333,6 +369,36 @@ abstract class Field extends Component implements RendersDisabledState
     public function isRequired(Context $context): bool
     {
         return $this->evaluateBoolean($this->isRequired, $context);
+    }
+
+    /**
+     * Describes the settings a callback or expression decides, resolved for the inspection's caller and form state.
+     *
+     * @return array<string, array<string, mixed>>
+     *
+     * @internal
+     */
+    public function getDynamicSettings(Inspection $inspection, Context $context): array
+    {
+        $settings = [];
+
+        foreach ($this->getInspectedSettings($context) as $name => [$value, $resolve]) {
+            if (($value instanceof Closure) || ($value instanceof Expression)) {
+                $settings[$name] = $inspection->setting($value, "{$name}()", $resolve);
+            }
+        }
+
+        return $settings;
+    }
+
+    /** @return array<string, array{mixed, Closure(): mixed}> */
+    protected function getInspectedSettings(Context $context): array
+    {
+        return [
+            'required' => [$this->isRequired, fn (): bool => $this->isRequired($context)],
+            'hidden' => [$this->isHidden, fn (): bool => $this->isHidden($context)],
+            'disabled' => [$this->isDisabled, fn (): bool => $this->isDisabled($context)],
+        ];
     }
 
     public function default(mixed $state): static
@@ -648,6 +714,58 @@ abstract class Field extends Component implements RendersDisabledState
     protected function getTypeRules(Context $context): array
     {
         return [];
+    }
+
+    /**
+     * The JSON Schema of the value an API or agent sends for this field, without its presence or `null`. Uses only fixed settings,
+     * so a setting from a callback or expression leaves the value unrestricted. Describes nothing by default.
+     *
+     * @return array<string, mixed>
+     *
+     * @internal
+     */
+    public function getJsonSchema(bool $isRequired): array
+    {
+        return [];
+    }
+
+    /**
+     * Describes the field's input from its fixed settings, or returns `null` when the API ignores its value.
+     * A field that rejects a missing value is required unless a default fills it, and never accepts `null`.
+     *
+     * @return array{schema: array<string, mixed>, required: bool, nullable: bool} | null
+     *
+     * @internal
+     */
+    public function describeInput(): ?array
+    {
+        $isSubmitted = static::fixedSetting($this->isSubmitted);
+        $isHidden = static::fixedSetting($this->isHidden);
+        $isDisabled = static::fixedSetting($this->isDisabled);
+
+        if (($isSubmitted === false)
+            || (($isHidden === true) && (static::fixedSetting($this->isSubmittedWhenHidden) === false))
+            || (($isDisabled === true) && (static::fixedSetting($this->isSubmittedWhenDisabled) === false))) {
+            return null;
+        }
+
+        $isRequired = ($isSubmitted === true) && ($isHidden === false) && ($isDisabled === false)
+            && ((static::fixedSetting($this->isRequired) === true) || $this->requiresValue());
+        $hasDefault = ($this->fillUsing !== null) || ! in_array($this->default, [null, '', []], true);
+
+        return ['schema' => $this->getJsonSchema($isRequired), 'required' => $isRequired && ! $hasDefault, 'nullable' => ! $isRequired];
+    }
+
+    /** Whether a fixed setting other than `required()` rejects a missing value. */
+    protected function requiresValue(): bool
+    {
+        return false;
+    }
+
+    /** Returns `null` for a setting that a callback or expression supplies. */
+    protected static function fixedSetting(mixed $setting): mixed
+    {
+        return ($setting instanceof Closure || $setting instanceof Expression) ? null : $setting;
     }
 
     /**

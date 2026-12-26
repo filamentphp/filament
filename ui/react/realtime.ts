@@ -322,7 +322,7 @@ export function subscribeToForm(
     )
 }
 
-function listen(
+export function listen(
     channel: string,
     controller: AbortController,
     member: Listener,
@@ -330,6 +330,7 @@ function listen(
     joined: () => void,
     disconnected?: () => void,
     changed: () => void = refresh,
+    heartbeat?: number,
 ) {
     function ready() {
         rejectedSockets.delete(subscription)
@@ -371,8 +372,16 @@ function listen(
     document.addEventListener('visibilitychange', visible, {
         signal: controller.signal,
     })
+    if (heartbeat) {
+        const timer = window.setInterval(() => {
+            if (socket && !subscription.subscribed) visible()
+            else void refresh()
+        }, heartbeat)
+        controller.signal.addEventListener('abort', () => clearInterval(timer))
+    }
     if (!socket) {
-        disconnected?.()
+        if (heartbeat) joined()
+        else disconnected?.()
         void refresh()
         return () => controller.abort()
     }

@@ -57,10 +57,33 @@ func surfacesOf(component Component) (surfaceSet, error) {
 	case Field:
 		return owner.base().surfaces, nil
 	case baseComponent:
-		return owner.componentBase().surfaces, nil
+		return withProvidedSurfaces(component, owner.componentBase().surfaces)
 	}
 
 	return nil, nil
+}
+
+// A component such as a timeline may add surfaces its parts provide, under names of their own.
+func withProvidedSurfaces(component Component, surfaces surfaceSet) (surfaceSet, error) {
+	provider, ok := component.(interface {
+		ProvidedSurfaces() (map[string]Surface, error)
+	})
+	if !ok {
+		return surfaces, nil
+	}
+	provided, err := provider.ProvidedSurfaces()
+	if err != nil || len(provided) == 0 {
+		return surfaces, err
+	}
+	merged := maps.Clone(surfaces)
+	for name, modal := range provided {
+		if merged[name] != nil {
+			return nil, fmt.Errorf("filament: the surface %q is already registered", name)
+		}
+		merged.set(name, modal)
+	}
+
+	return merged, nil
 }
 
 func (s surfaceSet) render(ctx *Context) (map[string]modalDefinition, error) {
@@ -97,16 +120,26 @@ func (r *footerActionReference) Node() Node {
 func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode) (*tree, error) {
 	body := schema.snapshot()
 	if m.hasActionForm {
-		form := NewForm("form").Schema(schema).SubmitAction(false)
+		var fillUsing func(*Context) (any, error)
 		if m.fillUsing != nil && owner != nil {
-			form.FillUsing(func(*Context) (any, error) {
+			fillUsing = func(*Context) (any, error) {
 				here := owner.Clone()
 				here.actionFields = schema.children()
 
 				return m.fillUsing(here)
-			})
+			}
 		}
-		body = NewSchema(form)
+		var form *Form
+		if m.createAction != nil {
+			// The browser applies modal bindings. Only the mounted callback
+			// supplies initial values on the server, unlike a standalone form.
+			button := *m.createAction
+			button.fill, button.fillUsing = nil, fillUsing
+			form = button.createForm("form")
+		} else {
+			form = NewForm("form").Schema(schema).FillUsing(fillUsing)
+		}
+		body = NewSchema(form.SubmitAction(false))
 	}
 
 	// Leave only references in the footer so each action is resolved, rendered

@@ -4,9 +4,21 @@ title: Resource API
 
 ## Enabling the API
 
-Call `api()` on a [resource](overview) to expose individual records and the default list, if it has one. The API requires an authenticated user. You don't need a table or a page.
+Pass the [record attributes enum](attributes) to `attributes()` and call `api()` to expose individual records and the default list, if it has one. The API is off by default and requires an authenticated user.
 
-The API is off by default. When enabled, the API and its OpenAPI document use the [resource table's defaults](../tables/overview#inferring-resource-attributes-and-lists) unless you override them. Publish each named list explicitly.
+```php
+use App\Enums\OrderAttribute;
+use App\Models\Order;
+use Filament\Resources\Resource;
+
+Resource::make(Order::class)
+    ->attributes(OrderAttribute::class)
+    ->api();
+```
+
+By default, the API returns every case the caller can [view](attributes#restricting-access-to-an-attribute) both without a record and on the individual record. To [mix cases with manual attributes](attributes#using-attributes-on-a-resource), use `Filament\Resources\Attribute::fromAttribute()` for each case instead of passing the `Filament\Attribute` returned by `getAttribute()`.
+
+Without an enum or [manual declaration](overview#restricting-attributes), `api()` registers no read routes, even for named lists. You may still expose actions. To publish keys alone, keep the declaration and use [`only([])`](#choosing-attributes-and-lists).
 
 For example, register an API-only panel using the `ProjectResource` from the overview and your application's `api` guard:
 
@@ -27,6 +39,14 @@ Configure your guard in the `api` middleware group or `apiMiddleware()`. Filamen
 
 If you use custom API authentication middleware alongside shared `auth` middleware, implement `Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests` on your middleware so Laravel runs it before `auth`.
 
+## Updating existing resources
+
+The API and OpenAPI document no longer inherit table columns, filters, sorting or page sizes. If you relied on the table, declare the attributes on the resource and move any shared [list settings](overview#filtering-and-sorting-a-list) to `configureList()`.
+
+If you already declare attributes, check for fields your table omitted. Use `only()` to exclude private fields and [table aggregates](../tables/overview#displaying-data-from-relationships) such as `tasks_count` that don't exist on the model. Direct calls to `find()` and `paginate()` still use [table defaults](../tables/overview#inferring-resource-attributes-and-lists).
+
+If your resource redeclares the protected `$attributes` property, add `string` to its type to match `Resource`, or use `attributes()` instead.
+
 ## Choosing attributes and lists
 
 To configure every registration of `ProjectResource`, override `configureApi()` and call `enabled()`. After [defining the `active` list](overview#defining-named-lists), publish it alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
@@ -43,7 +63,11 @@ public function configureApi(Api $api): Api
 }
 ```
 
-By default, new readable attributes appear automatically, subject to each list's selection. `only()` narrows the result, sorts and filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
+`only()` limits the result, search, sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
+
+`only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
+
+The [query builder](../tables/query-builder#passing-rules-to-the-api) accepts JSON in `filter[queryBuilder]`. Each rule must target an attribute available to the caller on this list.
 
 Only named lists you pass to `lists()` get routes. Use `record(false)` to disable lookups and `defaultList(false)` to disable the default list independently.
 
@@ -87,7 +111,9 @@ public function configureApi(Api $api): Api
 
 `modifyListUsing()` changes a named route without publishing it. Each route starts from the resource's own list, so changing the default API list leaves named lists, tables and direct calls to `paginate()` unchanged.
 
-You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `only()` still apply. If you remove a configured default page size, choose another with `defaultPaginationPageOption()`.
+The resource's access rules, explicit list restrictions and API-wide `only()` still apply. If you remove a configured default page size, choose another with `defaultPaginationPageOption()`.
+
+If you redeclare a named condition from an explicit list on an API route, Filament keeps the list's original form and query. Omit the condition from the route's `filters()` to exclude it.
 
 Modify the supplied `RecordList` in each callback. You may request the current `$user` and container services. Use `recordOnly(null)`, `defaultList(true)` or `modifyListUsing('active', null)` to restore the corresponding defaults.
 
@@ -175,15 +201,88 @@ ActionApi::make()
 
 Use `input(null)` to restore field inference or `resultUsing(null)` to keep the result private. Each leaves the other setting alone.
 
+### Describing inputs and results
+
+The [OpenAPI document](#generating-an-openapi-document) describes each exposed action. Filament infers `meta.input` from the fixed settings of the action's fields under their names in `input()`, such as types, required fields, text lengths, number bounds and options. A setting from a callback or expression, such as options that depend on another field, leaves that part of the field unrestricted. Filament can't infer a custom field's value, so the document accepts any value for it unless you use `inputSchema()`.
+
+Use `inputSchema()` to describe input you validate with `inputUsing()`, and `resultSchema()` to describe what `resultUsing()` returns. For example, if the refund form collects a decimal amount such as `12.50`, the API can still accept integer cents:
+
+```php
+use App\Actions\RefundOrder;
+use Filament\Actions\Action;
+use Filament\Actions\ActionApi;
+use Filament\Forms\Components\TextInput;
+use Illuminate\JsonSchema\JsonSchema;
+
+Action::make('refund')
+    ->schema([
+        TextInput::make('amount')
+            ->numeric()
+            ->minValue(0.01)
+            ->prefix('$')
+            ->required(),
+    ])
+    ->api(static fn (ActionApi $api) => $api
+        ->inputUsing(static function (array $data): array {
+            $input = validator($data, [
+                'amount_cents' => ['required', 'integer', 'min:1'],
+            ])->validate();
+
+            return ['amount' => number_format($input['amount_cents'] / 100, 2, '.', '')];
+        })
+        ->inputSchema(JsonSchema::object([
+            'amount_cents' => JsonSchema::integer()
+                ->min(1)
+                ->description('The amount to refund, in cents.')
+                ->required(),
+        ]))
+        ->resultUsing(static fn (array $result): array => ['refund_id' => $result['id']])
+        ->resultSchema(JsonSchema::object([
+            'refund_id' => JsonSchema::string()->required(),
+        ])))
+    ->action(RefundOrder::class);
+```
+
+A description never validates a request or checks permissions. Filament still validates and maps the input, and your handler still authorizes the refund.
+
+To describe structured input, such as the line items a repeater collects, nest arrays and objects. For example, accept a list of products and quantities:
+
+```php
+use Filament\Actions\ActionApi;
+use Illuminate\JsonSchema\JsonSchema;
+
+ActionApi::make()
+    ->inputUsing(static fn (array $data): array => validator($data, [
+        'items' => ['required', 'array', 'min:1'],
+        'items.*.product_id' => ['required', 'integer'],
+        'items.*.quantity' => ['required', 'integer', 'min:1'],
+    ])->validate())
+    ->inputSchema(JsonSchema::object([
+        'items' => JsonSchema::array()
+            ->items(JsonSchema::object([
+                'product_id' => JsonSchema::integer()->required(),
+                'quantity' => JsonSchema::integer()->min(1)->required(),
+            ]))
+            ->min(1)
+            ->required(),
+    ]));
+```
+
+Without `inputSchema()`, input from `inputUsing()` is described as any object. Without `resultUsing()`, the document describes no result. Use `inputSchema(null)` or `resultSchema(null)` to restore these defaults.
+
+Use `resultSchema()` only with `resultUsing()` on an action that isn't [retryable](#checking-a-retryable-action). A retryable action describes the record attributes that `resultDataUsing()` may return. An action that can [accept background work](#checking-background-work) also documents the `202` response and the record attributes its results route may return.
+
 ### Rejecting stale records
 
 Use `readIdentifierUsing()` to choose which changes invalidate a read. Return a string or integer. For example, invalidate a refund when the amount already refunded changes:
 
 ```php
+use App\Enums\OrderAttribute;
 use App\Models\Order;
 use Filament\Resources\Resource;
 
 Resource::make(Order::class)
+    ->attributes(OrderAttribute::class)
     ->readIdentifierUsing(static fn (Order $record): int => $record->refunded_amount)
     ->api();
 ```
@@ -244,8 +343,6 @@ Use the same panel, tenant and user as the original request. Each read checks cu
 
 ## Generating an OpenAPI document
 
-The generated document describes reads only.
-
 Add `openApi()` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
 
 ```php
@@ -260,7 +357,7 @@ Panel::make('staff')
     ->register();
 ```
 
-On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes. Enabling the document doesn't enable any reads.
+On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
 
 Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
 
@@ -274,7 +371,9 @@ npx openapi-typescript openapi.json -o api.d.ts
 
 ### Describing an attribute
 
-Filament infers types from simple Eloquent casts where possible and leaves unknown types unrestricted. Use `attributeSchema()` to supply a Laravel JSON schema for an attribute, including one inferred from a table:
+Filament uses each attribute's type, nullability, enum values, fixed options and `description()` in the OpenAPI document. A cast alone doesn't establish nullability, so the schema allows `null`.
+
+Filament doesn't run option callbacks or expressions. Use `attributeSchema()` to override the inferred schema:
 
 ```php
 use Filament\Resources\Api;
@@ -334,7 +433,7 @@ JSON:API reserves `type` for the resource slug and `id` for the record key as a 
 
 Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament ignores unknown field names and returns only attributes you can read. Invalid names and fieldsets for other resource types return `400`. Use `fields[projects]=` for an empty `attributes` object.
 
-Selecting fields doesn't change the available filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
+Selecting fields doesn't change search, filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
 
 ## Reading a list
 
@@ -351,6 +450,16 @@ This example assumes the `active` route exposes `name` and `status`, allows sort
 ```
 
 Pass each parameter once. Use `sort=name` for ascending order or `sort=-name` for descending order. You may sort by one attribute. Pages start at 1.
+
+### Searching and sorting by attribute
+
+Lists use the attributes marked `searchable()` and `sortable()` on the enum or on a manual declaration. For example, `GET /api/staff/orders?searchTerm=London&sort=-total` searches the city and sorts by highest total first.
+
+Search, sorting and attribute filters can reveal values hidden on individual records. To prevent this, [deny access to the attribute](attributes#restricting-access-to-an-attribute) when there's no record too.
+
+Each word must match at least one searchable attribute. Use double quotes for a phrase, as in `searchTerm=%22New%20York%22`. `%` and `_` match literally. With more than 50 terms, Filament searches for the entire trimmed string instead.
+
+Send `searchTerm` once, on a list with at least one searchable attribute. An unsupported search, a null character or more than 1,000 characters returns `400`.
 
 ## Handling errors
 

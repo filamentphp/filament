@@ -19,6 +19,7 @@ import { validationMessages } from '../core/object'
 import { useComponentColor } from './colors'
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
+import { useFieldPresence } from './presence'
 import { TableCellErrors } from './repeatable-table'
 import { textColors } from './text'
 import { withTooltip } from './tooltip'
@@ -138,8 +139,10 @@ export function FieldWrapper({
     }, [])
 
     const errors = validationMessages(field.error)
+    const presence = useFieldPresence(name)
     const root = withInputAttributes(extraFieldWrapperAttributes, {
         ...rootProps,
+        ...presence.attributes,
         'data-fi-error-for': errors.length ? name : undefined,
         className: [
             'fi-fo-field',
@@ -191,6 +194,7 @@ export function FieldWrapper({
     ))
     const labelColumn = (labelElement: ReactNode) =>
         (!hiddenLabel ||
+            presence.indicator ||
             inlineLabel ||
             hasHint ||
             slots.aboveLabel ||
@@ -202,6 +206,7 @@ export function FieldWrapper({
                 <div className="fi-fo-field-label-ctn">
                     {slots.beforeLabel}
                     {labelElement}
+                    {presence.indicator}
                     {slots.afterLabel}
                     {hasHint && (
                         <Hint

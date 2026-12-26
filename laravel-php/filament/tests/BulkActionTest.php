@@ -5,7 +5,7 @@ namespace Bulk;
 use Filament\Actions\Action;
 use Filament\Actions\ActionFailed;
 use Filament\Resources\Attribute;
-use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -63,7 +63,7 @@ beforeEach(function (): void {
 
     $this->projects = Resource::make(Project::class)
         ->attributes([Attribute::make('status')])
-        ->list(RecordList::make()->filters([Filter::make('status')])->paginated([$this->case['pageSize']]))
+        ->list(RecordList::make()->filters([TextFilter::make('status')])->paginated([$this->case['pageSize']]))
         ->actions([Action::make('archive')->action(ArchiveProject::class)]);
     $this->filters = ['status' => 'open'];
     $this->data = ['status' => 'archived'];
@@ -140,7 +140,7 @@ it('respects a named list and a policy denial even when the resource callback al
 });
 
 it('rechecks the original filter input and continues after an HTTP denial', function (): void {
-    $filter = new class('status') extends Filter
+    $filter = new class('status') extends TextFilter
     {
         public function resolveValue(mixed $value): ?string
         {
@@ -160,7 +160,7 @@ it('rejects a filter remapped to a different column before or during a run', fun
     $column = 'status';
     $this->projects->attributes([Attribute::make('status'), Attribute::make('version')])
         ->list(RecordList::make()->filters(static function () use (&$column): array {
-            return [Filter::make('state')->attribute($column)];
+            return [TextFilter::make('state')->attribute($column)];
         }));
     Project::whereKey([1, 2, 3])->update(['status' => '1']);
     $selection = $this->projects->selectAllRecords(filters: ['state' => '1']);

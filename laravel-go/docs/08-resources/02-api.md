@@ -4,9 +4,22 @@ title: Resource API
 
 ## Enabling the API
 
-Call `API(true)` on a [resource](overview) to expose individual records and the default list, if it has one. The API requires an authenticated user. You don't need a table or a page.
+Pass a slice of [record attribute cases](attributes) to `Attributes()` and call `API(true)` to expose individual records and the default list, if it has one. The API is off by default and requires an authenticated user.
 
-The API is off by default. When enabled, the API and its OpenAPI document use the [resource table's defaults](../tables/overview#inferring-resource-attributes-and-lists) unless you override them. Publish each named list explicitly.
+```go
+import (
+	"app/models"
+	"github.com/filamentphp/filament-laravel-go"
+)
+
+filament.NewResource[models.Order]().
+	Attributes(models.OrderAttributes).
+	API(true)
+```
+
+By default, the API returns every case the caller can [view](attributes#restricting-access-to-an-attribute) both without a record and on the individual record. You may also declare [resource attributes](overview#restricting-attributes) manually or with a callback.
+
+Without `Attributes()`, Filament registers no read routes, even for named lists. You may still expose actions. To publish keys alone, keep the declaration and use [`Only()`](#choosing-attributes-and-lists) with no arguments.
 
 For example, register `StaffPanel(Projects(), apiTokens)` as an application package, using the resource from the overview and your application's token lookup function:
 
@@ -33,6 +46,12 @@ Install the request guard in `APIMiddleware()` for JSON:API authentication error
 
 Filament requires an authenticated user before running the panel's shared `Middleware()`. The panel's access and email verification requirements still apply. [Restrict the resource query](overview#restricting-records) to the user's verified organization before Filament counts or retrieves records.
 
+## Updating existing resources
+
+The API and OpenAPI document no longer inherit table columns, filters, sorting or page sizes. If you relied on the table, declare the attributes on the resource and move shared [list settings](overview#filtering-and-sorting-a-list) to `List()`.
+
+If you already declare attributes, check for fields your table omitted. Use `Only()` to exclude private fields and [table aggregates](../tables/overview#displaying-data-from-relationships) such as `tasks_count` that don't exist on the model. Direct calls to `Find()` and `Paginate()` still use [table defaults](../tables/overview#inferring-resource-attributes-and-lists).
+
 ## Choosing attributes and lists
 
 Pass a callback to `API()` to enable the API and adjust its settings. After [defining the `active` list](overview#defining-named-lists), publish it alongside the default routes and keep `budget` out of the API even for staff who can see it in the panel:
@@ -48,7 +67,9 @@ func StaffProjects[T any](projects *filament.Resource[T]) *filament.Resource[T] 
 }
 ```
 
-By default, new readable attributes appear automatically, subject to each list's selection. `Only()` narrows the result, sorts and filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `Only()` with no arguments for keys alone or `WithoutOnly()` to remove the API restriction.
+`Only()` limits the result, search, sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `Only()` with no arguments for keys alone or `WithoutOnly()` to remove the API restriction.
+
+`Only()` and `Readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them.
 
 Only named lists you pass to `Lists()` get routes. Use `Record(false)` to disable lookups and `DefaultList(false)` to disable the default list independently. Pass `filament.NewAPI()` with new settings to replace the current ones or `false` to disable all routes. The panel keeps the settings it received at registration.
 
@@ -75,7 +96,9 @@ func StaffProjects[T any](projects *filament.Resource[T]) *filament.Resource[T] 
 
 `ModifyListUsing()` changes a named route without publishing it. Each route starts from the resource's own list, so changing the default API list leaves named lists, tables and direct calls to `Paginate()` unchanged.
 
-You may replace settings inferred from the table. The resource's access rules, explicit list restrictions and API-wide `Only()` still apply. If you remove a configured default page size, choose another with `DefaultPaginationPageOption()`.
+The resource's access rules, explicit list restrictions and API-wide `Only()` still apply. If you remove a configured default page size, choose another with `DefaultPaginationPageOption()`.
+
+If an API route redeclares a named condition from an explicit list, Filament keeps the original query and form. Omit the condition from the route's `Filters()` to exclude it.
 
 Use `WithoutRecordOnly()`, `DefaultList(true)` or `WithoutModifyListUsing("active")` to restore the corresponding defaults.
 
@@ -222,6 +245,153 @@ func configureRename[T any](api *filament.ActionAPI) *filament.ActionAPI {
 }
 ```
 
+### Describing inputs and results
+
+The [OpenAPI document](#generating-an-openapi-document) describes each exposed action. Filament infers `meta.input` from the fixed settings of the action's fields under their names in `Input()`, such as types, required fields, text lengths, number bounds and options. A setting from a callback or expression, such as options that depend on another field, leaves that part of the field unrestricted. Filament can't infer a custom field's value, so the document accepts any value for it unless you use `InputSchema()`.
+
+Use `InputSchema()` to describe input you validate with `InputUsing()`, and `ResultSchema()` to describe what `ResultUsing()` returns. Each takes a whole JSON Schema. For example, if the refund form collects a decimal amount such as `12.50`, the API can still accept integer cents:
+
+```go
+import (
+	"context"
+	"fmt"
+	"math"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/web"
+)
+
+type Order struct {
+	ID int64
+}
+
+type RefundInput struct {
+	Amount string `json:"amount"`
+}
+
+type Refund struct {
+	ID string
+}
+
+func Orders(refundOrder func(context.Context, *Order, RefundInput) (Refund, error)) *filament.Resource[Order] {
+	refund := actions.NewAction("refund").
+		Schema([]filament.Component{
+			forms.NewTextInput("amount").
+				Numeric().
+				MinValue(0.01).
+				Prefix("$").
+				Required(true),
+		}).
+		API(func(api *filament.ActionAPI) *filament.ActionAPI {
+			return api.InputUsing(func(ctx context.Context, record *Order, input map[string]any) (RefundInput, error) {
+				cents, ok := input["amount_cents"].(float64)
+				if !ok || cents < 1 || cents != math.Trunc(cents) {
+					invalid := &web.InputError{}
+					invalid.Fields.Add("amount_cents", "Enter a whole number of cents.")
+
+					return RefundInput{}, invalid
+				}
+
+				amount := int64(cents)
+
+				return RefundInput{Amount: fmt.Sprintf("%d.%02d", amount/100, amount%100)}, nil
+			}).
+				InputSchema(map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"amount_cents": map[string]any{
+							"type":        "integer",
+							"minimum":     1,
+							"description": "The amount to refund, in cents.",
+						},
+					},
+					"required": []string{"amount_cents"},
+				}).
+				ResultUsing(func(ctx *filament.Context, result Refund) (map[string]string, error) {
+					return map[string]string{"refund_id": result.ID}, nil
+				}).
+				ResultSchema(map[string]any{
+					"type": "object",
+					"properties": map[string]any{
+						"refund_id": map[string]any{"type": "string"},
+					},
+					"required": []string{"refund_id"},
+				})
+		}).
+		Handler(refundOrder)
+
+	return filament.NewResource[Order]().
+		API(true).
+		Actions(refund)
+}
+```
+
+A description never validates a request or checks permissions. Filament still validates and maps the input, and your handler still authorizes the refund.
+
+To describe structured input, such as the line items a repeater collects, nest arrays and objects. For example, accept a list of products and quantities:
+
+```go
+import (
+	"context"
+	"math"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/web"
+)
+
+type LineItem struct {
+	ProductID, Quantity int64
+}
+
+func configureItems[T any](api *filament.ActionAPI) *filament.ActionAPI {
+	return api.InputUsing(func(ctx context.Context, record *T, input map[string]any) ([]LineItem, error) {
+		entries, _ := input["items"].([]any)
+		items := make([]LineItem, 0, len(entries))
+		for _, entry := range entries {
+			item, _ := entry.(map[string]any)
+			productID, hasProduct := item["product_id"].(float64)
+			quantity, hasQuantity := item["quantity"].(float64)
+			if !hasProduct || !hasQuantity || productID != math.Trunc(productID) || quantity < 1 || quantity != math.Trunc(quantity) {
+				break
+			}
+			items = append(items, LineItem{ProductID: int64(productID), Quantity: int64(quantity)})
+		}
+		if len(items) == 0 || len(items) != len(entries) {
+			invalid := &web.InputError{}
+			invalid.Fields.Add("items", "Add at least one product with a quantity of at least 1.")
+
+			return nil, invalid
+		}
+
+		return items, nil
+	}).
+		InputSchema(map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"items": map[string]any{
+					"type": "array",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"product_id": map[string]any{"type": "integer"},
+							"quantity":   map[string]any{"type": "integer", "minimum": 1},
+						},
+						"required": []string{"product_id", "quantity"},
+					},
+					"minItems": 1,
+				},
+			},
+			"required": []string{"items"},
+		})
+}
+```
+
+Without `InputSchema()`, input from `InputUsing()` is described as any object. Without `ResultUsing()`, the document describes no result. Use `WithoutInputSchema()` or `WithoutResultSchema()` to restore these defaults.
+
+Use `ResultSchema()` only with `ResultUsing()` on an action that isn't [retryable](#retrying-an-action-safely). A retryable action describes the record attributes that `ResultDataUsing()` may return. An action that can [accept background work](#checking-background-work) also documents the `202` response and the record attributes its results route may return.
+
 ### Rejecting stale records
 
 Use `ReadIdentifierUsing()` to choose which changes invalidate a read. Return a string or integer. For example, invalidate a refund when the amount already refunded changes:
@@ -238,6 +408,7 @@ type Order struct {
 }
 
 filament.NewResource[Order]().
+	Attributes([]filament.ResourceAttribute{filament.NewAttribute("refunded_amount")}).
 	ReadIdentifierUsing(func(ctx context.Context, record *Order) (int64, error) {
 		return record.RefundedAmount, nil
 	}).
@@ -271,7 +442,7 @@ Check the result with `GET /api/staff/orders/actions/refund/results/refund-2026-
 
 The first response, retries and result reads use the same receipt. For synchronous handlers, `ResultUsing()` may set the outcome, but only `ResultDataUsing()` supplies `meta.result`. For queued work, the worker supplies the values when it records the outcome.
 
-Filament filters `meta.result` by current permissions and the resource API's `Only()` and `RecordOnly()` settings. A result read without visible values returns only `meta.outcome`.
+Filament filters `meta.result` by the resource's declared attributes, current permissions and the API's `Only()` and `RecordOnly()` settings. A result read without visible values returns only `meta.outcome`.
 
 If a stale read or validation error rejects a claimed request before the handler runs, the first response reports `rejected` (`409` or `422`). Checking the result or repeating that request returns `200` with `failure`. Use a new ID after correcting the input or reviewing a fresh record.
 
@@ -309,8 +480,6 @@ Use `GET /api/staff/imports/actions/start/results/{requestId}` in the same panel
 
 ## Generating an OpenAPI document
 
-The generated document describes reads only.
-
 Add `OpenAPI(true)` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
 
 ```go
@@ -331,7 +500,7 @@ func StaffPanel[T any](projects *filament.Resource[T], apiTokens func(*web.Reque
 }
 ```
 
-Pass `StaffProjects(projects)` to `StaffPanel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes. Enabling the document doesn't enable any reads.
+Pass `StaffProjects(projects)` to `StaffPanel()` to use the API restrictions above. On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
 
 Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
 
@@ -345,7 +514,9 @@ npx openapi-typescript openapi.json -o api.d.ts
 
 ### Describing an attribute
 
-Filament infers types from simple Go model fields and leaves unknown types and custom encodings unrestricted. Use `AttributeSchema()` to supply a JSON Schema for an attribute, including one inferred from a table:
+Filament uses the model field's type and nullability, [inferred or fixed option values](attributes#inferring-field-types-and-options) and `Description()` in the OpenAPI document. It leaves unknown types and custom encodings unrestricted and doesn't run attribute option callbacks.
+
+Use `AttributeSchema()` to replace the inferred schema:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -411,9 +582,15 @@ JSON:API reserves `type` for the resource slug and `id` for the record key as a 
 
 Use `fields[projects]=name,status` on a lookup or list to request specific attributes. Filament ignores unknown field names and returns only attributes you can read. Invalid names and fieldsets for other resource types return `400`. Use `fields[projects]=` for an empty `attributes` object.
 
-Selecting fields doesn't change the available filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
+Selecting fields doesn't change search, filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
 
 ## Reading a list
+
+For [named filters](../tables/filters), use `filter[featured]=true` to enable a condition or `filter[cost][from]=30` to supply a form field. Unknown fields, invalid values and mixing a scalar and fields for the same filter return `400`.
+
+The [query builder](../tables/query-builder#passing-rules-to-the-api) accepts JSON in `filter[queryBuilder]`. Each rule must target an attribute available to the caller on this list.
+
+For a multiple select, repeat the field with `[]` after its name: `filter[cost][status][]=open&filter[cost][status][]=closed`. Repeating a field without `[]`, or sending both scalar and array values for the same field, returns `400`.
 
 This example assumes the `active` route exposes `name` and `status`, allows sorting by name and filtering by status, and uses `Paginated(2, 5)`. With those settings, `GET /api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2` returns:
 
@@ -428,6 +605,16 @@ This example assumes the `active` route exposes `name` and `status`, allows sort
 ```
 
 Pass each parameter once. Use `sort=name` for ascending order or `sort=-name` for descending order. You may sort by one attribute. Pages start at 1.
+
+### Searching and sorting by attribute
+
+Lists use the attributes marked `Searchable(true)` and `Sortable(true)`. For example, `GET /api/staff/orders?searchTerm=London&sort=-total` searches the city and sorts by highest total first.
+
+Search, sorting and attribute filters can reveal values hidden on individual records. To prevent this, [deny access to the attribute](attributes#restricting-access-to-an-attribute) when there's no record too.
+
+Each word must match at least one searchable attribute. Use double quotes for a phrase, as in `searchTerm=%22New%20York%22`. `%` and `_` match literally. With more than 50 terms, Filament searches for the entire trimmed string instead.
+
+Send `searchTerm` once, on a list with at least one searchable attribute. An unsupported search, a null character or more than 1,000 characters returns `400`.
 
 ## Handling errors
 

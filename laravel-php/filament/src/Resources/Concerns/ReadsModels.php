@@ -3,6 +3,9 @@
 namespace Filament\Resources\Concerns;
 
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
@@ -149,11 +152,47 @@ trait ReadsModels
     /** @param Builder<Model> $query */
     private function applyListFilters(Builder $query, ListSelection $selection, bool $validateInput): void
     {
-        foreach ($selection->values as $name => $value) {
-            $filter = $selection->filters[$name];
+        foreach ($selection->filters as $name => $filter) {
+            if (! isset($selection->values[$name]) || ! ($filter instanceof QueryFilter) || ! $filter->hasBaseQueryModificationCallback()) {
+                continue;
+            }
+
+            $value = $selection->values[$name];
+            // Eloquent groups the `orWhere()` clauses of each scope without discarding its joins.
+            $scope ??= clone $query;
+            $scope = $scope->withGlobalScope('filament.filter', static function (Builder $query) use ($filter, $value): void {
+                // @phpstan-ignore filament.directQuery (Only detach this one-shot filter before a callback reads the scoped builder. Tenant restrictions remain on the outer query.)
+                $query->withoutGlobalScope('filament.filter');
+                $filter->applyToBaseQuery($query, is_array($value) ? $value : ['isActive' => $value]);
+            })->applyScopes();
+        }
+
+        foreach ($selection->filters as $name => $filter) {
+            if (! isset($selection->values[$name])) {
+                continue;
+            }
+
+            $value = $selection->values[$name];
+
+            if ($filter instanceof QueryBuilder && is_array($value)) {
+                $filter->apply($scope ?? $query, $value);
+
+                continue;
+            }
+
+            if ($filter instanceof Filter) {
+                ($scope ?? $query)->where(static fn (Builder $query) => $filter->apply($query, is_array($value) ? $value : ['isActive' => $value]));
+
+                continue;
+            }
+
             $attribute = $filter->getAttribute();
 
             // Eloquent casts describe output, not the type used for a database comparison.
+            if (is_array($value)) {
+                throw new InvalidSelection('filters.' . $name);
+            }
+
             if ($validateInput && ! ($filter instanceof SelectFilter) && ! (($selection->sourceFilters[$name] ?? null) instanceof SelectFilter)) {
                 $model = $query->getModel();
                 $types ??= array_column($model->getConnection()->getSchemaBuilder()->getColumns($model->getTable()), 'type_name', 'name');
@@ -163,7 +202,13 @@ trait ReadsModels
                 }
             }
 
-            $query->where($query->qualifyColumn($attribute), '=', $value);
+            ($scope ?? $query)->where($query->qualifyColumn($attribute), '=', $value);
+        }
+
+        if (isset($scope)) {
+            $filtered = $this->modelQuery($scope);
+            $this->restrictQuery($filtered, $query);
+            $query->setQuery($filtered->getQuery())->setEagerLoads($filtered->getEagerLoads());
         }
     }
 
@@ -252,7 +297,10 @@ trait ReadsModels
         }
 
         if ($query->getQuery()->columns === null) {
-            $query->select($this->readColumns($query, $fields));
+            // An attribute's view callback receives the whole record.
+            $query->select(array_any($attributes, static fn (Attribute $attribute): bool => $attribute->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() ?? false)
+                ? [$query->qualifyColumn('*')]
+                : $this->readColumns($query, $fields));
         }
 
         if ($loads !== []) {
@@ -333,6 +381,17 @@ trait ReadsModels
         }, ARRAY_FILTER_USE_KEY);
     }
 
+    /**
+     * Without a record, decides whether a list or document may use the attribute at all.
+     *
+     * @param  array<string, Attribute>  $attributes
+     * @return array<string, Attribute>
+     */
+    protected function viewableAttributes(array $attributes, ?Model $record = null): array
+    {
+        return array_filter($attributes, static fn (Attribute $attribute): bool => $attribute->canViewAttribute($record));
+    }
+
     private function relatedValue(Model $record, string $path): mixed
     {
         [$relationship, $field] = explode('.', $path, 2);
@@ -356,7 +415,7 @@ trait ReadsModels
 
         $values = [];
 
-        foreach ($this->visibleAttributes($record, $attributes) as $definition) {
+        foreach ($this->viewableAttributes($this->visibleAttributes($record, $attributes), $record) as $definition) {
             $attribute = $definition->getName();
 
             if (isset($aliases[$attribute])) {

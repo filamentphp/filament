@@ -136,7 +136,7 @@ This method will present the minimal difference between the minimum and maximum 
 - If the minimum and maximum dates are on the same day at different times, both the date and time will be displayed.
 - If the minimum and maximum dates and times are identical, they will only appear once.
 
-For a date-time column, the range uses [Filament's default timezone](columns/text#setting-the-timezone-for-date-formatting). Date-only columns do not use this default, to avoid shifting calendar dates.
+For a date-time or time column, the range uses [Filament's default timezone](columns/text#setting-the-timezone-for-date-formatting). Date-only columns do not use this default, to avoid shifting calendar dates.
 
 You may pass a `timezone` to `minimalDateTimeDifference()` to override the summary's timezone. If you set a timezone on the column using `timezone()` or a date formatting method's `timezone` argument, pass the same timezone to the summarizer:
 

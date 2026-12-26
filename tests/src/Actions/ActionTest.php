@@ -3074,7 +3074,7 @@ class RestoredActions extends Actions
                 ->authorize(function (): Response {
                     $this->authorizationCount++;
 
-                    return in_array($this->restriction, ['unauthorized', 'notification', 'tooltip']) ? Response::deny('Access revoked') : Response::allow();
+                    return in_array($this->restriction, ['unauthorized', 'notification', 'tooltip'], true) ? Response::deny('Access revoked') : Response::allow();
                 })
                 ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
                 ->authorizationTooltip(fn (): bool => $this->restriction === 'tooltip')
@@ -3105,7 +3105,7 @@ class RestoredActions extends Actions
                     TextInput::make('note'),
                     Select::make('choice')
                         ->options(['restricted' => 'Restricted option'])
-                        ->afterStateUpdated(fn (?string $state) => ($state === 'unauthorized') ? $this->restriction = $state : null),
+                        ->afterStateUpdated(fn (?string $state): ?string => ($state === 'unauthorized') ? $this->restriction = $state : null),
                 ])
                 ->extraModalFooterActions([
                     Action::make('footer')->action(fn () => $this->dispatch('child-called')),

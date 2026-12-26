@@ -103,7 +103,7 @@ class SetUpAppAuthenticationAction
             ->modalIconColor('primary')
             ->modalHeading(__('filament-panels::auth/multi-factor/app/actions/set-up.modal.heading'))
             ->modalDescription(new HtmlString(Blade::render(__('filament-panels::auth/multi-factor/app/actions/set-up.modal.description'))))
-            ->modifyWizardUsing(fn (Wizard $wizard) => $wizard->hiddenHeader())
+            ->modifyWizardUsing(fn (Wizard $wizard): Wizard => $wizard->hiddenHeader())
             ->steps(fn (Action $action): array => [
                 Step::make('app')
                     ->beforeValidation(fn (Step $component) => $rateLimitAuthenticationAttempt($getPasswordInput($component->getChildSchema())->getStatePath()))

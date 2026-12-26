@@ -104,6 +104,42 @@ export const Notifications: Story = {
     ),
 }
 
+/**
+ * A failure shows the handler's message. Partial success and an unknown
+ * outcome stay open and keep the action blocked until the page reloads.
+ */
+export const Outcomes: Story = {
+    render: () => (
+        <SchemaStory
+            layout={inline}
+            schema={[
+                methodButton('Place order', 'refuse'),
+                methodButton('Send receipt', 'partial', { color: 'gray' }),
+                confirmedButton('Deliver', 'deliver', {
+                    heading: 'Deliver order?',
+                    submitActionLabel: 'Deliver',
+                }),
+            ]}
+        />
+    ),
+    parameters: {
+        server: async ({ component }: MethodRequest) =>
+            component === 'actions.refuse'
+                ? { result: null, outcome: 'failure', message: 'Order not saved.' }
+                : component === 'actions.partial'
+                  ? {
+                        result: null,
+                        outcome: 'partialSuccess',
+                        message: 'Order saved. Receipt not sent.',
+                    }
+                  : {
+                        result: null,
+                        outcome: 'unknown',
+                        message: 'Order saved. Receipt delivery unknown.',
+                    },
+    },
+}
+
 /** The same action drawn as each `trigger`. */
 export const Triggers: Story = {
     render: () => (

@@ -3,6 +3,7 @@ package schemas
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -77,18 +78,49 @@ func (t *Timeline) Methods() map[string]filament.Method {
 	return methods
 }
 
-// ResolveDatabaseNotification lets the original source reauthorize its reference.
-func (t *Timeline) ResolveDatabaseNotification(ctx *filament.Context, componentKey, sourceKey string, reference json.RawMessage) (*filament.Notification, error) {
+// TimelineSource is internal to Filament components. It finds a link's original
+// source by key, or nil if it is no longer registered.
+func (t *Timeline) TimelineSource(key string) filament.TimelineSource {
 	for _, source := range t.sources {
-		resolver, ok := source.(interface {
-			ResolveDatabaseNotification(*filament.Context, string, string, json.RawMessage) (*filament.Notification, error)
-		})
-		if ok && source.Key() == sourceKey {
-			return resolver.ResolveDatabaseNotification(ctx, componentKey, sourceKey, reference)
+		if source.Key() == key {
+			return source
 		}
 	}
 
-	return nil, nil
+	return nil
+}
+
+// ResolveDatabaseNotification lets the original source reauthorize its reference.
+func (t *Timeline) ResolveDatabaseNotification(ctx *filament.Context, componentKey, sourceKey string, reference json.RawMessage) (*filament.Notification, error) {
+	resolver, ok := t.TimelineSource(sourceKey).(interface {
+		ResolveDatabaseNotification(*filament.Context, string, string, json.RawMessage) (*filament.Notification, error)
+	})
+	if !ok {
+		return nil, nil
+	}
+
+	return resolver.ResolveDatabaseNotification(ctx, componentKey, sourceKey, reference)
+}
+
+// ProvidedSurfaces adds the surfaces its sources open, such as the review of a proposal.
+func (t *Timeline) ProvidedSurfaces() (map[string]filament.Surface, error) {
+	surfaces := map[string]filament.Surface{}
+	for _, source := range t.sources {
+		provider, ok := source.(interface {
+			Surfaces() map[string]filament.Surface
+		})
+		if !ok {
+			continue
+		}
+		for name, surface := range provider.Surfaces() {
+			if surfaces[name] != nil {
+				return nil, fmt.Errorf("filament: the timeline surface %q is already registered", name)
+			}
+			surfaces[name] = surface
+		}
+	}
+
+	return surfaces, nil
 }
 
 type timelineArguments struct {

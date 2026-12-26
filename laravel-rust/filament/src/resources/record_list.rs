@@ -1,5 +1,5 @@
 #[cfg(feature = "database")]
-use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 #[cfg(feature = "database")]
 use std::future::IntoFuture;
@@ -10,20 +10,21 @@ use std::sync::Arc;
 #[cfg(feature = "database")]
 use laravel::db::{self, Builder, Condition};
 #[cfg(feature = "database")]
-use laravel::model::Model;
+use laravel::model::{Field, Model};
 #[cfg(feature = "database")]
 use laravel::pagination::Paginator;
+use laravel::validation::InvalidInput;
 #[cfg(feature = "database")]
 use serde::Serialize;
-#[cfg(feature = "database")]
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use super::filters::{Filter, Filters};
+use super::filters::{BaseFilter, Filters, SelectFilter};
 #[cfg(feature = "database")]
-use super::{
-    Api, Attributes, DisplayPlan, DisplaySource, Record, Resource, SelectedField, project,
-};
+use super::reads::Reads;
 use super::{AttributeName, IntoAttributeNames, IntoItems, Rule, invalid_selection};
+#[cfg(feature = "database")]
+use super::{Attributes, DisplayPlan, DisplaySource, Record, Resource, SelectedField, project};
+use crate::Context;
 use crate::tables::Direction;
 #[cfg(feature = "database")]
 use crate::tables::Table;
@@ -37,7 +38,7 @@ pub trait IntoDefaultSort<A, Kind> {
 impl<A, N: Into<AttributeName>> IntoDefaultSort<A, ()> for N {
     fn into_default_sort(self) -> Rule<A, Option<AttributeName>> {
         let field = self.into();
-        Rule(Box::new(move |_| Some(field)))
+        Rule(Box::new(move |_| Some(field)), None)
     }
 }
 
@@ -45,7 +46,7 @@ impl<A, N: Into<AttributeName>, F: Fn(&A) -> N + Send + Sync + 'static> IntoDefa
     for F
 {
     fn into_default_sort(self) -> Rule<A, Option<AttributeName>> {
-        Rule(Box::new(move |access| Some(self(access).into())))
+        Rule(Box::new(move |access| Some(self(access).into())), None)
     }
 }
 
@@ -53,7 +54,7 @@ impl<A, N: Into<AttributeName>, F: Fn(&A) -> Option<N> + Send + Sync + 'static>
     IntoDefaultSort<A, Option<N>> for F
 {
     fn into_default_sort(self) -> Rule<A, Option<AttributeName>> {
-        Rule(Box::new(move |access| self(access).map(Into::into)))
+        Rule(Box::new(move |access| self(access).map(Into::into)), None)
     }
 }
 
@@ -63,7 +64,7 @@ type PageSizes<A> = Rule<A, laravel::Result<Arc<[u64]>>>;
 /// A bounded list of records. Named lists inherit unspecified settings from the default list.
 #[derive(Debug)]
 pub struct RecordList<A> {
-    only: Option<Vec<AttributeName>>,
+    pub(super) only: Option<Vec<AttributeName>>,
     #[cfg(feature = "database")]
     conditions: Vec<Rule<A, Condition>>,
     filters: Option<Filters<A>>,
@@ -146,7 +147,7 @@ impl<A> RecordList<A> {
     pub fn default_sort_direction(mut self, direction: impl Into<Rule<A, Direction>>) -> Self {
         let field = self
             .default_sort
-            .map_or_else(|| Rule(Box::new(|_| None)), |(field, _)| field);
+            .map_or_else(|| Rule(Box::new(|_| None), None), |(field, _)| field);
         self.default_sort = Some((field, direction.into()));
         self
     }
@@ -154,7 +155,7 @@ impl<A> RecordList<A> {
     /// Restores ascending primary-key ordering when the caller doesn't request a sort.
     #[must_use]
     pub fn without_default_sort(mut self) -> Self {
-        self.default_sort = Some((Rule(Box::new(|_| None)), Direction::Asc.into()));
+        self.default_sort = Some((Rule(Box::new(|_| None), None), Direction::Asc.into()));
         self
     }
 
@@ -227,7 +228,8 @@ impl<A> Default for RecordList<A> {
 type NamedAndDefault<'a, A> = (Option<&'a RecordList<A>>, Option<&'a RecordList<A>>);
 
 pub(crate) struct ListLayers<'a, A> {
-    pub(crate) api: Option<Arc<RecordList<A>>>,
+    /// The list settings an API or data source applies over the resource's own.
+    pub(crate) narrowed: Option<Arc<RecordList<A>>>,
     // Settings a page made on a table. Its columns only infer the attributes when neither
     // a list nor the resource's table selects them.
     pub(crate) page: Option<&'a RecordList<A>>,
@@ -251,12 +253,101 @@ impl<A> ListLayers<'_, A> {
             .is_none_or(|fields| fields.iter().any(|field| field.name == name))
     }
 
+    /// Whether a data source may return a value, which only an explicit list or route
+    /// selection narrows, never a table's inferred columns.
+    #[cfg(feature = "database")]
+    pub(super) fn selects(&self, name: &str) -> bool {
+        self.allows(name, true)
+            && self
+                .narrowed
+                .as_ref()
+                .and_then(|list| list.only.as_deref())
+                .is_none_or(|fields| fields.iter().any(|field| field.name == name))
+    }
+
+    /// Validates a standalone data source's request against the list and the attributes it
+    /// offers, as names and whether each is sortable.
+    #[cfg(feature = "database")]
+    pub(super) async fn select(
+        &self,
+        access: &A,
+        context: &Context,
+        offered: &[(&'static str, bool)],
+        only: Option<&[AttributeName]>,
+        request: DataListRequest<'_>,
+    ) -> laravel::Result<DataListSelection> {
+        let mut list = self.resolve(
+            access,
+            request.page,
+            request.per_page,
+            &[5, 10, 25, 50],
+            request.sort.is_none() || only.is_some() || self.narrowed.is_some(),
+        )?;
+        let allows = |fields: Option<&[AttributeName]>, name: &str| {
+            fields.is_none_or(|fields| fields.iter().any(|field| field.name == name))
+        };
+        let explicit_only = self.explicit().find_map(|list| list.only.as_deref());
+        let route_only = self.narrowed.as_ref().and_then(|list| list.only.as_deref());
+        let attributes: Vec<_> = offered
+            .iter()
+            .filter(|(name, _)| {
+                allows(explicit_only, name) && allows(only, name) && allows(route_only, name)
+            })
+            .copied()
+            .collect();
+        let offers = |name: &str| attributes.iter().any(|(attribute, _)| *attribute == name);
+
+        if let Some(sort) = list.sort {
+            if !offered.iter().any(|(name, _)| *name == sort.name) {
+                return Err(laravel::Error::msg("unavailable default data source sort"));
+            }
+            if !offers(sort.name) {
+                list.sort = None;
+                list.direction = Direction::Asc;
+            }
+        }
+        let sorts = self.explicit().find_map(|list| list.sorts.as_deref());
+        let route_sorts = self
+            .narrowed
+            .as_ref()
+            .and_then(|list| list.sorts.as_deref());
+        let (sort, direction) = match request.sort {
+            Some(name) => {
+                if !attributes.iter().any(|(attribute, sortable)| {
+                    *attribute == name
+                        && *sortable
+                        && allows(sorts, name)
+                        && allows(route_sorts, name)
+                }) {
+                    return Err(invalid_selection("sort"));
+                }
+                (Some(name.to_owned()), request.direction)
+            }
+            None => (list.sort.map(|sort| sort.name.to_owned()), list.direction),
+        };
+
+        list.filters.retain(|filter| {
+            filter
+                .comparison()
+                .is_none_or(|filter| offers(filter.attribute_name()))
+        });
+        list.resolve_filters(access, request.filters.clone(), context, false, false)
+            .await?;
+        Ok(DataListSelection {
+            attributes: attributes.into_iter().map(|(name, _)| name).collect(),
+            filters: list.values,
+            sort,
+            direction,
+            per_page: list.size,
+        })
+    }
+
     fn explicit(&self) -> impl DoubleEndedIterator<Item = &RecordList<A>> {
         self.named.into_iter().chain(self.default)
     }
 
     fn all(&self) -> impl DoubleEndedIterator<Item = &RecordList<A>> {
-        self.api
+        self.narrowed
             .as_deref()
             .into_iter()
             .chain(self.page)
@@ -279,7 +370,7 @@ impl<A> ListLayers<'_, A> {
             .transpose()?
             .unwrap_or_else(|| fallback_sizes.into());
         if self
-            .api
+            .narrowed
             .as_ref()
             .is_some_and(|list| list.page_sizes.is_some())
             && let Some(limit) = self.explicit().find_map(|list| list.page_sizes.as_ref())
@@ -335,8 +426,10 @@ impl<A> ListLayers<'_, A> {
             .explicit()
             .chain(self.table)
             .filter_map(|list| list.filters.as_ref());
-        let filters = if let Some(filters) =
-            self.api.as_ref().and_then(|list| list.filters.as_ref())
+        let filters = if let Some(filters) = self
+            .narrowed
+            .as_ref()
+            .and_then(|list| list.filters.as_ref())
             && self.explicit().any(|list| list.filters.is_some())
         {
             filters.restricted_to(&Filters::resolve(inherited, access)?, access)?
@@ -349,7 +442,13 @@ impl<A> ListLayers<'_, A> {
             sort,
             direction,
             filters,
+            applied: Map::new(),
+            filter_drafts: Map::new(),
+            values: Map::new(),
+            forms: Map::new(),
             sortable: BTreeSet::new(),
+            #[cfg(feature = "database")]
+            search_overrides: BTreeMap::new(),
             fields: None,
         })
     }
@@ -360,9 +459,247 @@ pub(crate) struct ResolvedList<A> {
     pub sizes: Arc<[u64]>,
     pub sort: Option<AttributeName>,
     pub direction: Direction,
-    pub filters: Vec<Filter<A>>,
+    pub filters: Vec<BaseFilter<A>>,
+    pub applied: Map<String, Value>,
+    pub filter_drafts: Map<String, Value>,
+    pub values: Map<String, Value>,
+    pub forms: Map<String, Value>,
     pub sortable: BTreeSet<&'static str>,
+    #[cfg(feature = "database")]
+    search_overrides: BTreeMap<&'static str, Arc<Rule<A, bool>>>,
     pub fields: Option<BTreeSet<&'static str>>,
+}
+
+impl<A> ResolvedList<A> {
+    #[cfg(feature = "database")]
+    pub(super) async fn searchable<M: Model>(
+        &self,
+        fields: &[SelectedField<M>],
+        access: &A,
+        context: &Context,
+    ) -> laravel::Result<Vec<&'static Field<M>>> {
+        let mut searchable = Vec::new();
+        for field in fields {
+            let enabled = match self.search_overrides.get(field.column.field) {
+                Some(rule) => (rule.0)(access),
+                None => match &field.case {
+                    Some(case) => case.searchable.resolve(context).await?,
+                    None => false,
+                },
+            };
+            if enabled {
+                searchable.push(field.column);
+            }
+        }
+        Ok(searchable)
+    }
+
+    pub(crate) async fn resolve_filters(
+        &mut self,
+        access: &A,
+        mut input: Map<String, Value>,
+        context: &Context,
+        table: bool,
+        defaults: bool,
+    ) -> laravel::Result<()> {
+        for filter in &mut self.filters {
+            let name = filter.name();
+            let invalid = || invalid_selection(format!("filters.{name}"));
+            let mut value = input.remove(name);
+            let resolved = match filter {
+                BaseFilter::QueryBuilder(filter) => {
+                    let Some(raw) = &value else { continue };
+                    filter.validate(context, raw, table).await?
+                }
+                BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
+                    let Some(raw) = &value else { continue };
+                    filter.value(access, raw)?.clone()
+                }
+                BaseFilter::Filter(filter) if filter.has_form() => {
+                    if !table && value.is_none() {
+                        continue;
+                    }
+                    let context = context.for_filters();
+                    let form = filter.resolve_form(&context).await?;
+                    if table {
+                        let mut rendered =
+                            Box::pin(form.render(&context, &format!("filters.{name}"))).await?;
+                        self.forms
+                            .insert(name.to_owned(), serde_json::to_value(rendered.schema)?);
+                        if defaults
+                            && let Some(Value::Object(mut state)) = rendered.props.remove("state")
+                        {
+                            state.retain(|_, field| filled(field));
+                            if !state.is_empty() {
+                                value = Some(Value::Object(state));
+                            }
+                        }
+                    }
+                    let Some(raw) = &value else { continue };
+                    let fields = raw.as_object().ok_or_else(invalid)?;
+                    let data = match Box::pin(form.filter_input(&context, fields)).await {
+                        Ok(data) => data,
+                        Err(error)
+                            if defaults && error.downcast_ref::<InvalidInput>().is_some() =>
+                        {
+                            self.filter_drafts.insert(name.to_owned(), raw.clone());
+                            continue;
+                        }
+                        Err(error) => return Err(filter_error(error, name, table)),
+                    };
+                    if !data
+                        .as_object()
+                        .is_some_and(|fields| fields.values().any(filled))
+                    {
+                        continue;
+                    }
+                    data
+                }
+                BaseFilter::Filter(filter) => {
+                    if defaults && (filter.default.0)(access) {
+                        value = Some(Value::Bool(true));
+                    }
+                    let Some(raw) = &value else { continue };
+                    if *raw == false || *raw == 0 || raw == "0" || raw == "false" {
+                        continue;
+                    }
+                    if *raw != true && *raw != 1 && raw != "1" && raw != "true" {
+                        return Err(invalid());
+                    }
+                    Value::Bool(true)
+                }
+            };
+            self.applied
+                .insert(name.to_owned(), value.expect("active input"));
+            self.values.insert(name.to_owned(), resolved);
+        }
+        if let Some(name) = input.keys().next() {
+            return Err(invalid_selection(format!("filters.{name}")));
+        }
+        Ok(())
+    }
+}
+
+impl<A> ResolvedList<A> {
+    /// Removes the filters built from an attribute that the caller may not view without a record.
+    pub(crate) async fn retain_viewable_filters(
+        &mut self,
+        access: &A,
+        allowed: impl Fn(AttributeName) -> laravel::Result<bool>,
+    ) -> laravel::Result<()> {
+        for mut filter in std::mem::take(&mut self.filters) {
+            let case = match &mut filter {
+                BaseFilter::QueryBuilder(builder) => {
+                    if !builder.resolve(access, &allowed).await? {
+                        continue;
+                    }
+                    None
+                }
+                BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
+                    filter.attribute_case()
+                }
+                BaseFilter::Filter(_) => None,
+            };
+            if let Some(case) = case
+                && !case
+                    .view_authorization_response(None::<&()>)
+                    .await?
+                    .allowed()
+            {
+                continue;
+            }
+            self.filters.push(filter);
+        }
+        Ok(())
+    }
+
+    /// Leaves out the attributes that the caller may not view without a record, with their sorts
+    /// and filters.
+    #[cfg(feature = "database")]
+    pub(super) async fn exclude_denied<M: Model>(
+        &mut self,
+        access: &A,
+        attributes: &mut Vec<SelectedField<M>>,
+    ) -> laravel::Result<()> {
+        let denied = SelectedField::denied(attributes, None).await?;
+        if !denied.is_empty() {
+            attributes.retain(|field| !denied.contains(field.column.field));
+            self.sortable.retain(|name| !denied.contains(name));
+            if let Some(fields) = &mut self.fields {
+                fields.retain(|name| !denied.contains(name));
+            }
+            if self
+                .sort
+                .is_some_and(|sort| sort.resolve::<M>().is_ok_and(|name| denied.contains(name)))
+            {
+                self.sort = None;
+                self.direction = Direction::Asc;
+            }
+            self.filters.retain(|filter| {
+                filter
+                    .comparison()
+                    .is_none_or(|filter| !denied.contains(filter.attribute_name()))
+            });
+        }
+        for filter in &mut self.filters {
+            if let BaseFilter::QueryBuilder(builder) = filter {
+                builder.infer(attributes);
+            }
+        }
+        self.retain_viewable_filters(access, |target| {
+            let name = target.resolve::<M>()?;
+            Ok(attributes.iter().any(|field| field.column.field == name))
+        })
+        .await
+    }
+}
+
+pub(super) fn filter_error(error: laravel::Error, name: &str, table: bool) -> laravel::Error {
+    let Some(errors) = error.downcast_ref::<InvalidInput>() else {
+        return error;
+    };
+    if !table {
+        return invalid_selection(format!("filters.{name}"));
+    }
+    let mut prefixed = InvalidInput::new();
+    for (path, messages) in errors.errors() {
+        for message in messages {
+            prefixed.add(format!("arguments.filters.{name}.{path}"), message.clone());
+        }
+    }
+    prefixed.into()
+}
+
+/// Whether a filter form field holds a value. An unchecked box is as blank as an empty field.
+fn filled(value: &Value) -> bool {
+    match value {
+        Value::Null | Value::Bool(false) => false,
+        Value::String(text) => !text.trim().is_empty(),
+        Value::Array(items) => !items.is_empty(),
+        Value::Object(fields) => !fields.is_empty(),
+        _ => true,
+    }
+}
+
+/// The list settings of a standalone data source's read.
+#[cfg(feature = "database")]
+#[derive(Clone, Copy)]
+pub(super) struct DataListRequest<'a> {
+    pub filters: &'a Map<String, Value>,
+    pub sort: Option<&'a str>,
+    pub direction: Direction,
+    pub page: u64,
+    pub per_page: Option<u64>,
+}
+
+/// A standalone data source's validated read and the attributes it may return.
+#[cfg(feature = "database")]
+pub(super) struct DataListSelection {
+    pub attributes: Vec<&'static str>,
+    pub filters: Map<String, Value>,
+    pub sort: Option<String>,
+    pub direction: Direction,
+    pub per_page: u64,
 }
 
 #[cfg(feature = "database")]
@@ -385,7 +722,23 @@ pub struct Paginate<'a, M: Model, A> {
     direction: Direction,
     page: u64,
     per_page: Option<u64>,
-    api: Option<&'a Api<A>>,
+    reads: Option<&'a Reads<A>>,
+    search_term: Option<String>,
+    context: Option<&'a Context>,
+    defaults: bool,
+    data: Option<DataSelection<'a, M, A>>,
+}
+
+/// How a data source reads a resource list.
+#[cfg(feature = "database")]
+#[derive(Debug)]
+pub(super) struct DataSelection<'a, M: Model, A> {
+    /// The attributes offered instead of the resource's, without the selection a table infers.
+    pub attributes: &'a Attributes<A>,
+    /// Only these records.
+    pub keys: Option<Vec<M::Key>>,
+    /// Orders by this field first and, with a search, matches it.
+    pub title: Option<(&'static str, Option<String>)>,
 }
 
 #[cfg(feature = "database")]
@@ -400,12 +753,36 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
             direction: Direction::Asc,
             page: 1,
             per_page: None,
-            api: None,
+            reads: None,
+            search_term: None,
+            context: None,
+            defaults: false,
+            data: None,
         }
     }
 
-    pub(super) fn for_api(mut self, api: &'a Api<A>) -> Self {
-        self.api = Some(api);
+    pub(crate) fn with_context(mut self, context: &'a Context, defaults: bool) -> Self {
+        self.context = Some(context);
+        self.defaults = defaults;
+        self
+    }
+
+    pub(super) fn narrowed_by(mut self, reads: &'a Reads<A>) -> Self {
+        self.reads = Some(reads);
+        self
+    }
+
+    fn is_api(&self) -> bool {
+        self.reads.is_some() && self.data.is_none()
+    }
+
+    pub(super) fn for_data(mut self, data: DataSelection<'a, M, A>) -> Self {
+        self.data = Some(data);
+        self
+    }
+
+    pub(super) fn search_term(mut self, term: String) -> Self {
+        self.search_term = Some(term);
         self
     }
 
@@ -473,6 +850,9 @@ impl<'a, M: Model, A> Paginate<'a, M, A> {
                 .iter_mut()
                 .find(|filter| filter.name() == name)
                 .ok_or_else(invalid)?;
+            let Some(filter) = filter.comparison_mut() else {
+                continue;
+            };
             let field = column(filter.attribute_name())?;
             query =
                 query.filter(qualified(field.name).eq(filter.bind(self.access, field, value)?));
@@ -514,13 +894,14 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         };
         let (named, default) = resource.list_layers(self.list.as_deref())?;
         Ok(ListLayers {
-            api: self
-                .api
-                .and_then(|api| api.list_settings(self.access, self.list.as_deref())),
+            narrowed: self
+                .reads
+                .and_then(|reads| reads.list_settings(self.access, self.list.as_deref())),
             page: None,
             named,
             default,
             table: default
+                .filter(|_| !self.is_api())
                 .and(resource.table.as_ref())
                 .map(|(table, _)| &table.defaults),
         })
@@ -531,34 +912,29 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         layers: &ListLayers<'_, A>,
         controls: Option<&(dyn Fn(&str) -> bool + Sync)>,
     ) -> laravel::Result<(ResolvedList<A>, Vec<SelectedField<M>>)> {
-        let api_only = self.api.and_then(|api| api.only.as_deref());
+        let reads_only = self.reads.and_then(|reads| reads.only.as_deref());
         let mut list = layers.resolve(
             self.access,
             self.page,
             self.per_page,
             &[5, 10, 25, 50],
-            self.sort.is_none() || api_only.is_some() || layers.api.is_some(),
+            self.sort.is_none() || reads_only.is_some() || layers.narrowed.is_some(),
         )?;
-        let route_only = layers.api.as_ref().and_then(|list| list.only.as_deref());
+        let route_only = layers
+            .narrowed
+            .as_ref()
+            .and_then(|list| list.only.as_deref());
         let only = layers
             .explicit()
-            .find_map(|list| list.only.as_deref())
-            .map(Cow::Borrowed)
-            .or_else(|| {
-                // A route may replace inferred columns, but the inherited default sort
-                // must be validated against the source before narrowing the response.
-                let inferred = layers
-                    .table
-                    .and_then(|table| table.only.as_deref())
-                    .or_else(|| layers.page?.only.as_deref())?;
-                Some(match route_only {
-                    Some(fields) => Cow::Owned([inferred, fields].concat()),
-                    None => Cow::Borrowed(inferred),
-                })
-            });
+            .chain(layers.table.filter(|_| self.data.is_none()))
+            .chain(layers.page)
+            .find_map(|list| list.only.as_deref());
         let sorts = layers.explicit().find_map(|list| list.sorts.as_deref());
-        let route_sorts = layers.api.as_ref().and_then(|list| list.sorts.as_deref());
-        for field in [sorts, route_sorts, api_only, route_only]
+        let route_sorts = layers
+            .narrowed
+            .as_ref()
+            .and_then(|list| list.sorts.as_deref());
+        for field in [sorts, route_sorts, reads_only, route_only]
             .into_iter()
             .flatten()
             .flatten()
@@ -568,17 +944,37 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         let allows = |fields: Option<&[AttributeName]>, name: &str| {
             fields.is_none_or(|fields| fields.iter().any(|field| field.name == name))
         };
-        let within_cap = |name: &str| allows(api_only, name) && allows(route_only, name);
+        let within_cap = |name: &str| allows(reads_only, name) && allows(route_only, name);
         let selected = Attributes::selected::<M>(
-            match self.source {
-                ListSource::Resource(resource) => resource.readable_attributes(),
-                ListSource::Query(table, _) => (Some(&table.attributes), None),
+            match (&self.data, &self.source) {
+                (Some(data), _) => (Some(data.attributes), None),
+                (None, ListSource::Resource(resource)) if self.is_api() => {
+                    (resource.attributes.as_ref(), None)
+                }
+                (None, ListSource::Resource(resource)) => resource.readable_attributes(),
+                (None, ListSource::Query(table, _)) => (Some(&table.attributes), None),
             },
             self.access,
-            only.as_deref(),
+            only,
+            |attribute| {
+                let name = attribute.field.name;
+                if !within_cap(name) {
+                    // Validate the source default even when the API cap removes it. Other
+                    // excluded names may be display-only aliases with no model column.
+                    return list.sort.is_some_and(|sort| sort.name == name);
+                }
+                if self.is_api()
+                    && let Some(rule) = &attribute.searchable
+                {
+                    list.search_overrides.insert(name, Arc::clone(rule));
+                }
+                true
+            },
             |name| {
-                (controls.is_some() || self.sort.as_ref().is_some_and(|sort| sort.name == name))
-                    && within_cap(name)
+                controls.map_or_else(
+                    || self.sort.as_ref().is_some_and(|sort| sort.name == name),
+                    |can_sort| can_sort(name),
+                ) && within_cap(name)
                     && allows(sorts, name)
                     && allows(route_sorts, name)
             },
@@ -596,19 +992,144 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             }
         }
         attributes.retain(|field| within_cap(field.column.field));
-        for filter in &list.filters {
+        for filter in list.filters.iter().filter_map(BaseFilter::comparison) {
             filter.validate::<M>()?;
         }
         list.filters.retain(|filter| {
-            attributes
-                .iter()
-                .any(|field| field.column.field == filter.attribute_name())
+            filter.comparison().is_none_or(|filter| {
+                attributes
+                    .iter()
+                    .any(|field| field.column.field == filter.attribute_name())
+            })
         });
-        if let Some(can_sort) = controls {
-            list.sortable.retain(|name| can_sort(name));
+        if controls.is_some() {
             list.fields = Some(attributes.iter().map(|field| field.column.field).collect());
         }
         Ok((list, attributes))
+    }
+
+    pub(super) async fn authorize_fields(
+        &self,
+        list: &mut ResolvedList<A>,
+        attributes: &mut Vec<SelectedField<M>>,
+        context: &Context,
+    ) -> laravel::Result<()> {
+        list.exclude_denied(self.access, attributes).await?;
+        // Inferred table columns keep their own sorting settings.
+        if matches!(self.source, ListSource::Resource(resource) if resource.attributes.is_some()) {
+            for field in attributes {
+                if field.check_case_sort
+                    && let Some(case) = &field.case
+                    && case.sortable.resolve(context).await?
+                {
+                    list.sortable.insert(field.column.field);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn resolve_filter_input(
+        &self,
+        list: &mut ResolvedList<A>,
+        context: &Context,
+    ) -> laravel::Result<()> {
+        let mut input = Map::new();
+        for (field, value) in &self.filters {
+            let invalid = || invalid_selection(format!("filters.{}", field.name));
+            let name = field.resolve::<M>().map_err(|_| invalid())?;
+            // The API sends a query builder group as a JSON string in its query string.
+            let value = if self.is_api()
+                && list.filters.iter().any(|filter| {
+                    matches!(filter, BaseFilter::QueryBuilder(builder) if builder.name() == name)
+                })
+            {
+                serde_json::from_str(value.as_str().ok_or_else(invalid)?).map_err(|_| invalid())?
+            } else {
+                value.clone()
+            };
+            if input.insert(name.to_owned(), value).is_some() {
+                return Err(invalid());
+            }
+        }
+        list.resolve_filters(
+            self.access,
+            input,
+            context,
+            matches!(self.source, ListSource::Query(..)),
+            self.defaults,
+        )
+        .await
+    }
+
+    /// Applies the active named conditions to the page query.
+    fn match_filters(
+        &self,
+        mut query: Builder<M>,
+        scope: &Builder<M>,
+        list: &ResolvedList<A>,
+        attributes: &[SelectedField<M>],
+        required: &mut Vec<&'static str>,
+    ) -> laravel::Result<Builder<M>> {
+        // Keep mandatory restrictions outside the callbacks, even when one returns a
+        // replacement builder. Every `query()` callback shares one builder after all the
+        // `base_query()` callbacks, so conditions on a shared join match the same joined row.
+        let active: Vec<_> = list
+            .filters
+            .iter()
+            .filter_map(|filter| match filter {
+                BaseFilter::Filter(filter) => Some((filter, list.values.get(filter.name())?)),
+                BaseFilter::QueryBuilder(builder) => {
+                    Some((builder.filter.as_ref(), list.values.get(builder.name())?))
+                }
+                _ => None,
+            })
+            .collect();
+        let mut base = scope.clone();
+        let mut base_modified = false;
+        for &(filter, value) in &active {
+            base_modified |= filter.apply(self.access, &mut base, value, true)?;
+        }
+        for filter in &list.filters {
+            if let BaseFilter::QueryBuilder(builder) = filter
+                && let Some(group) = list.values.get(builder.name())
+                && let Some(condition) =
+                    builder.condition(self.access, &base, group, attributes, required)?
+            {
+                query = query.filter(condition);
+            }
+        }
+        let mut combined = base.clone();
+        let mut queries = Vec::new();
+        for &(filter, value) in &active {
+            if filter.apply(self.access, &mut combined, value, false)? {
+                queries.push((filter, value));
+            }
+        }
+        if base_modified || !queries.is_empty() {
+            // A `query()` callback may return a replacement builder that drops the other
+            // conditions, so each one must also match on its own.
+            let mut matches = vec![combined];
+            if base_modified && !queries.is_empty() {
+                matches.push(base.clone());
+            }
+            if queries.len() > 1 {
+                for (filter, value) in queries {
+                    let mut own = base.clone();
+                    filter.apply(self.access, &mut own, value, false)?;
+                    matches.push(own);
+                }
+            }
+            for matching in matches {
+                query = query.filter(
+                    M::META
+                        .key
+                        .expr()
+                        .is_in(matching.unordered().select_column(M::META.key.expr())),
+                );
+            }
+        }
+        Ok(query)
     }
 
     pub(super) async fn prepare(
@@ -624,9 +1145,25 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
         if let Some(plan) = display {
             attributes.retain(|field| plan.visible.contains(field.column.field));
             list.sortable.retain(|name| plan.visible.contains(name));
-            list.filters
-                .retain(|filter| plan.visible.contains(filter.attribute_name()));
+            list.filters.retain(|filter| {
+                filter
+                    .comparison()
+                    .is_none_or(|filter| plan.visible.contains(filter.attribute_name()))
+            });
             list.fields = Some(plan.visible.clone());
+        }
+        let current;
+        let context = if let Some(context) = self.context {
+            context
+        } else {
+            current = Context::current();
+            &current
+        };
+        self.authorize_fields(&mut list, &mut attributes, context)
+            .await?;
+        self.resolve_filter_input(&mut list, context).await?;
+        if self.data.is_some() {
+            list.fields = Some(attributes.iter().map(|field| field.column.field).collect());
         }
 
         // A table's query already contains its records' restrictions.
@@ -648,9 +1185,45 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             clippy::disallowed_methods,
             reason = "restrict the outer query to keys from the tenant-scoped source"
         )]
-        let models = Builder::new(scope.on.clone(), M::META.table.into())
+        let mut models = Builder::new(scope.on.clone(), M::META.table.into())
             .filter(M::META.key.expr().is_in(keys));
-        let (query, required) = self.query(models, &mut list, &attributes)?;
+        if let Some(data) = &self.data {
+            if let Some(keys) = &data.keys {
+                models = models.filter(M::META.key.expr().is_in(keys.clone()));
+            }
+            if let Some((title, search)) = &data.title {
+                let column = db::col(format!(
+                    "{}.{}",
+                    M::META.table,
+                    SelectedField::<M>::new((*title).into())?.column.name
+                ));
+                if let Some(search) = search {
+                    models = models.filter(column.clone().contains(search));
+                }
+                models = models.order_by(column.order(Direction::Asc));
+            }
+        }
+        let (query, mut required) = self.query(models, &mut list, &attributes)?;
+        let mut query = self.match_filters(query, &scope, &list, &attributes, &mut required)?;
+        // Like a sort field, a title that orders or matches records must be published.
+        if let Some((title, _)) = self.data.as_ref().and_then(|data| data.title.as_ref()) {
+            required.push(SelectedField::<M>::new((*title).into())?.column.field);
+        }
+        if let Some(term) = &self.search_term {
+            let fields = list.searchable(&attributes, self.access, context).await?;
+            if fields.is_empty() {
+                return Err(invalid_selection("searchTerm"));
+            }
+            let words = search_words(term);
+            if !words.is_empty() {
+                required.extend(fields.iter().map(|field| field.field));
+                for word in words {
+                    query = query.filter(db::any(fields.iter().map(|field| {
+                        db::col(format!("{}.{}", M::META.table, field.name)).contains(&word)
+                    })));
+                }
+            }
+        }
         let query = match display {
             Some(plan) => {
                 attributes.extend(plan.private.iter().cloned());
@@ -678,7 +1251,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             .page(self.page)
             .await?;
 
-        let checked = |model: &M| {
+        let checked = |model: &M| -> laravel::Result<_> {
             let mut record = prepared.checked(model)?;
             if let Some(plan) = display {
                 plan.project(model, &mut record.attributes)?;
@@ -688,28 +1261,59 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             }
             Ok(record)
         };
-        // Laravel's metadata doesn't expose Serde exclusions. Even an empty filtered page
-        // could reveal a hidden field through its total. Check one scoped model in that case.
         if page.items().is_empty()
-            && !prepared.required.is_empty()
-            && let Some(model) = prepared.scope.first().await?
+            && let Some(model) = prepared.visibility_sample().await?
         {
             checked(&model)?;
         }
 
-        let mut records: Vec<_> = page
-            .items()
-            .iter()
-            .map(checked)
-            .collect::<laravel::Result<_>>()?;
+        let mut records = Vec::with_capacity(page.items().len());
+        for model in page.items() {
+            let mut record = checked(model)?;
+            SelectedField::hide_denied(&prepared.attributes, model, &mut record.attributes).await?;
+            records.push(record);
+        }
         if let Some(plan) = display {
-            plan.project_related(page.items(), &mut records).await?;
+            plan.project_related(page.items(), &mut records, self.data.is_some())
+                .await?;
         }
         Ok((
             Paginator::new(records, page.total(), prepared.list.size, self.page),
             prepared.list,
         ))
     }
+}
+
+#[cfg(feature = "database")]
+fn search_words(term: &str) -> Vec<String> {
+    let separator =
+        |character: char| character.is_whitespace() || matches!(character, '\u{3164}' | '\u{1160}');
+    let term = term.trim_matches(separator);
+    let mut words = Vec::new();
+    let mut parts = term.split(separator).filter(|part| !part.is_empty());
+    while let Some(part) = parts.next() {
+        let word = if let Some(start) = part.strip_prefix('"') {
+            let mut word = start.to_owned();
+            while !word.ends_with('"') {
+                let Some(next) = parts.next() else { break };
+                word.push(' ');
+                word.push_str(next);
+            }
+            if word.ends_with('"') {
+                word.pop();
+            }
+            word.replace("\"\"", "\"")
+        } else {
+            part.to_owned()
+        };
+        if !word.trim().is_empty() {
+            words.push(word);
+            if words.len() > 50 {
+                return vec![term.to_owned()];
+            }
+        }
+    }
+    words
 }
 
 #[cfg(feature = "database")]
@@ -723,6 +1327,15 @@ pub(super) struct ListQuery<M: Model, A> {
 
 #[cfg(feature = "database")]
 impl<M: Model + Serialize, A> ListQuery<M, A> {
+    // Laravel's metadata doesn't expose Serde exclusions. An empty page or selection could
+    // still reveal a hidden field, so check one model from the scope before user filters.
+    pub(super) async fn visibility_sample(&self) -> laravel::Result<Option<M>> {
+        if self.required.is_empty() {
+            return Ok(None);
+        }
+        self.scope.first().await
+    }
+
     pub(super) fn checked(&self, model: &M) -> laravel::Result<Record<M::Key>> {
         let record = project(model, &self.attributes)?;
         if self

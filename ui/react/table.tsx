@@ -25,15 +25,20 @@ import type {
     TextColumnProps,
 } from '../core/contract'
 import { ownValue } from '../core/object'
+import { Badge } from './badge'
 import { Button } from './button'
 import { useComponentMethod } from './component-methods'
-import { FormContext, LocalFieldContext } from './form'
+import {
+    ErrorNotificationsContext,
+    notifyRequestFailure,
+} from './error-notifications'
+import { FormContext } from './form'
 import { hasValidationErrors, refused } from './form-updates'
 import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
+import { LocalFields } from './local-fields'
 import { MethodError } from './method-error'
-import { sendNotification } from './notification-queue'
 import { denied } from './realtime'
 import {
     RefuseRefreshContext,
@@ -54,42 +59,128 @@ export function TextColumn({ state }: TextColumnProps) {
 
 type Filters = Record<string, FormValue>
 type Selection = Pick<TableProps, 'page' | 'perPage' | 'sort' | 'direction'> & {
-    filters: Filters
+    /** Omitted filters ask the server for the table's defaults. */
+    filters?: Filters
 }
 
 const emptyFilters: Filters = {}
 
-// A local field also needs to stay out of a surrounding HTML form's submission.
-function filterField(node: SchemaComponent): SchemaComponent {
-    if (node.hidden) return node
-    const { extraInputAttributes } = node.props as Partial<FieldProps>
+function fields(value: FormValue | undefined): Filters {
+    return value && typeof value === 'object' && !Array.isArray(value)
+        ? value
+        : emptyFilters
+}
 
-    return {
-        ...node,
-        props: {
-            ...node.props,
-            extraInputAttributes: { ...extraInputAttributes, form: '' },
-        },
+function removeFilter(values: Filters, name: string, field: string | null) {
+    const next = { ...values }
+    if (field === null) {
+        delete next[name]
+    } else {
+        const remaining = { ...fields(ownValue(values, name)) }
+        delete remaining[field]
+        if (Object.keys(remaining).length) next[name] = remaining
+        else delete next[name]
     }
+    return next
 }
 
 function TableFilters({
     componentKey,
     schema,
+    forms = {},
+    drafts,
+    indicators = [],
+    errors,
     applied,
+    resetVersion,
     loading,
     apply,
+    reset,
 }: {
     componentKey: string
     schema: SchemaComponent[]
+    forms: TableProps['filterForms']
+    drafts: TableProps['filterDrafts']
+    indicators: TableProps['filterIndicators']
+    errors: MethodError['errors']
     applied: Filters
+    resetVersion: number
     loading: boolean
     apply: (filters: Filters) => void
+    reset: () => void
 }) {
     const [open, setOpen] = useState(false)
     const trigger = useRef<HTMLButtonElement>(null)
-    const [values, setValues] = useState(emptyFilters)
+    const [values, setValues] = useState(() => ({ ...drafts, ...applied }))
+    const [shownReset, setShownReset] = useState(resetVersion)
+    // After a reset, show the defaults the server restored, including invalid ones.
+    if (shownReset !== resetVersion) {
+        setShownReset(resetVersion)
+        setValues({ ...drafts, ...applied })
+    }
     const shown = shownValues(values, fieldNames(schema))
+
+    useLayoutEffect(() => {
+        if (errors) setOpen(true)
+    }, [errors])
+
+    function renderFields(components: SchemaComponent[], name?: string) {
+        const data = name ? fields(ownValue(values, name)) : values
+        const prefix = name
+            ? `arguments.filters.${name}.`
+            : 'arguments.filters.'
+        return (
+            <LocalFields
+                key={name}
+                schema={components}
+                componentKey={name ? `${componentKey}.${name}` : componentKey}
+                submitting={loading}
+                values={data}
+                errors={errors}
+                errorPrefix={prefix}
+                setValue={(field, value) => {
+                    setValues((current) =>
+                        name
+                            ? {
+                                  ...current,
+                                  [name]: {
+                                      ...fields(ownValue(current, name)),
+                                      [field]: value,
+                                  },
+                              }
+                            : { ...current, [field]: value },
+                    )
+                    return undefined
+                }}
+            />
+        )
+    }
+
+    function remove(name: string, field: string | null = null) {
+        // Only custom filter forms have independently removable fields.
+        if (!Object.hasOwn(forms, name)) field = null
+        setValues((draft) => removeFilter(draft, name, field))
+        trigger.current?.focus()
+        apply(removeFilter(applied, name, field))
+    }
+
+    function applyDraft() {
+        const next = { ...shown }
+        for (const [name, components] of Object.entries(forms)) {
+            const data = shownValues(
+                fields(ownValue(values, name)),
+                fieldNames(components),
+            )
+            if (
+                Object.values(data).some(
+                    (value) =>
+                        value !== null && value !== '' && value !== false,
+                )
+            )
+                next[name] = data
+        }
+        applyFilters(next)
+    }
 
     function applyFilters(filters: Filters) {
         setOpen(false)
@@ -102,50 +193,62 @@ function TableFilters({
         )
     }
 
+    const badges = [...indicators]
+    for (const field of schema) {
+        if (field.hidden) continue
+        const { name, label, options } = field.props as FieldProps &
+            Partial<SelectFieldProps>
+        const value = ownValue(applied, name)
+        if (typeof value !== 'string') continue
+        const option =
+            options &&
+            flattenOptions(options).find((option) => option.value === value)
+        badges.push({
+            filter: name,
+            label: `${label}: ${option ? plainLabel(option.label) : value}`,
+            removable: true,
+            removeField: null,
+            color: null,
+        })
+    }
+    // List the badges in the order of their filters in the popover.
+    const order = [...fieldNames(schema), ...Object.keys(forms)]
+    badges.sort((a, b) => order.indexOf(a.filter) - order.indexOf(b.filter))
+
     return (
         <div className="fi-ta-header-toolbar">
-            {Object.keys(applied).length > 0 && (
+            {badges.length > 0 && (
                 <div className="fi-ta-filter-indicators">
-                    {schema.map((field) => {
-                        if (field.hidden) return null
-                        const { name, label, options } =
-                            field.props as FieldProps &
-                                Partial<SelectFieldProps>
-                        const value = ownValue(applied, name)
-                        if (typeof value !== 'string') return null
-                        const option =
-                            options &&
-                            flattenOptions(options).find(
-                                (option) => option.value === value,
-                            )
-                        const text = `${label}: ${option ? plainLabel(option.label) : value}`
-
-                        return (
-                            <Button
-                                key={name}
-                                variant="badge"
-                                aria-label={`Remove filter ${text}`}
-                                disabled={loading}
-                                onClick={() => {
-                                    const next = { ...applied }
-                                    delete next[name]
-                                    setValues((draft) => ({
-                                        ...draft,
-                                        [name]: null,
-                                    }))
-                                    trigger.current?.focus()
-                                    apply(next)
-                                }}
-                            >
-                                <bdi>{text}</bdi>
-                                <Icon
-                                    alias="badge.delete-button"
-                                    size="sm"
-                                    fallback="×"
-                                />
-                            </Button>
-                        )
-                    })}
+                    {badges.map(
+                        (
+                            { filter, label, removable, removeField, color },
+                            index,
+                        ) =>
+                            removable ? (
+                                <Button
+                                    key={`${filter}:${removeField}:${index}`}
+                                    variant="badge"
+                                    color={color ?? undefined}
+                                    aria-label={`Remove filter ${label}`}
+                                    disabled={loading}
+                                    onClick={() => remove(filter, removeField)}
+                                >
+                                    <bdi>{label}</bdi>
+                                    <Icon
+                                        alias="badge.delete-button"
+                                        size="sm"
+                                        fallback="×"
+                                    />
+                                </Button>
+                            ) : (
+                                <Badge
+                                    key={`${filter}:${removeField}:${index}`}
+                                    color={color ?? 'primary'}
+                                >
+                                    <bdi>{label}</bdi>
+                                </Badge>
+                            ),
+                    )}
                 </div>
             )}
             <Popover open={open} onOpenChange={setOpen}>
@@ -169,34 +272,18 @@ function TableFilters({
                         <PopoverTitle className="fi-ta-filters-heading">
                             Filters
                         </PopoverTitle>
-                        <FormContext.Provider value={null}>
-                            <LocalFieldContext.Provider
-                                value={{
-                                    componentKey,
-                                    submitting: loading,
-                                    values,
-                                    shownValues: shown,
-                                    errors: {},
-                                    setValue(name, value) {
-                                        setValues((current) => ({
-                                            ...current,
-                                            [name]: value,
-                                        }))
-                                        return undefined
-                                    },
-                                }}
-                            >
-                                <Schema schema={schema.map(filterField)} />
-                            </LocalFieldContext.Provider>
-                        </FormContext.Provider>
+                        {schema.length > 0 && renderFields(schema)}
+                        {Object.entries(forms).map(([name, components]) =>
+                            renderFields(components, name),
+                        )}
                         <div className="fi-ta-filters-actions-ctn">
                             <Button
                                 color="gray"
                                 disabled={loading}
                                 focusableWhenDisabled
                                 onClick={() => {
-                                    setValues(emptyFilters)
-                                    applyFilters(emptyFilters)
+                                    setOpen(false)
+                                    reset()
                                 }}
                             >
                                 Reset
@@ -204,7 +291,7 @@ function TableFilters({
                             <Button
                                 disabled={loading}
                                 focusableWhenDisabled
-                                onClick={() => applyFilters(shown)}
+                                onClick={applyDraft}
                             >
                                 Apply filters
                             </Button>
@@ -335,10 +422,15 @@ export function Table({
     retry?: () => Promise<void>
 }) {
     const { read } = useComponentMethod(componentKey)
+    const errorNotifications = useContext(ErrorNotificationsContext)
     const form = useContext(FormContext)
     const isVisible = useSchemaVisibility()
     const [loaded, setLoaded] = useState<TableProps | null>(null)
-    const [filters, setFilters] = useState(emptyFilters)
+    const [filters, setFilters] = useState(
+        initial.appliedFilters ?? emptyFilters,
+    )
+    const [filterErrors, setFilterErrors] = useState<MethodError['errors']>()
+    const [filterResets, setFilterResets] = useState(0)
     const [status, setStatus] = useState('')
     const [stale, setStale] = useState<Selection>()
     const refuseRefresh = useContext(RefuseRefreshContext)
@@ -380,7 +472,8 @@ export function Table({
 
         if (
             selection &&
-            (Object.keys(selection.filters).length ||
+            (Object.keys(selection.filters ?? emptyFilters).length ||
+                Object.keys(initial.appliedFilters ?? {}).length ||
                 selection.page !== initial.page ||
                 selection.perPage !== initial.perPage ||
                 selection.sort !== initial.sort ||
@@ -398,7 +491,7 @@ export function Table({
     function showInitial() {
         wanted.current = null
         setLoaded(null)
-        setFilters(emptyFilters)
+        setFilters(initial.appliedFilters ?? emptyFilters)
     }
 
     async function requestRecords(
@@ -426,6 +519,7 @@ export function Table({
             setStatus(
                 key === undefined ? 'Loading records…' : 'Opening record…',
             )
+        setFilterErrors(undefined)
 
         try {
             const response =
@@ -451,11 +545,18 @@ export function Table({
             if (key === undefined) {
                 const page = result as TableProps
                 slot = page.emptyState?.[0]
+                const applied =
+                    page.appliedFilters ?? next.filters ?? emptyFilters
                 if (!queued.current)
-                    wanted.current = { ...next, page: page.page }
+                    wanted.current = {
+                        ...next,
+                        page: page.page,
+                        filters: applied,
+                    }
                 setStale(undefined)
                 setLoaded(page)
-                setFilters(next.filters)
+                setFilters(applied)
+                if (!next.filters) setFilterResets((count) => count + 1)
             } else {
                 if (typeof result !== 'string' || !isSafeUrl(result))
                     throw new Error()
@@ -488,14 +589,27 @@ export function Table({
                 wanted.current = previous
                 if (interrupted && previous) setStale(previous)
             }
+            if (
+                !reloading &&
+                error instanceof MethodError &&
+                Object.keys(error.errors ?? {}).some((name) =>
+                    name.startsWith('arguments.filters.'),
+                )
+            ) {
+                setFilterErrors(error.errors)
+                return
+            }
             if (!reloading || !(rejected || refused(error)))
-                sendNotification({
-                    title:
-                        key === undefined
-                            ? 'Could not load records. Try again.'
-                            : 'Could not open this record. Try again.',
-                    status: 'danger',
-                })
+                notifyRequestFailure(
+                    errorNotifications,
+                    error instanceof MethodError ? error.status : undefined,
+                    {
+                        title:
+                            key === undefined
+                                ? 'Could not load records. Try again.'
+                                : 'Could not open this record. Try again.',
+                    },
+                )
         } finally {
             finishSlotRead?.(slot)
             if (!signal.aborted) {
@@ -601,14 +715,20 @@ export function Table({
         >
             <div className="fi-ta-ctn">
                 {retryRead && <RefreshNotice retry={retryRead} />}
-                {table.filters.length > 0 && (
+                {(table.filters.length > 0 || table.filterForms) && (
                     <TableFilters
                         key={componentKey}
                         componentKey={componentKey}
                         schema={table.filters}
+                        forms={table.filterForms}
+                        drafts={table.filterDrafts}
+                        indicators={table.filterIndicators}
+                        errors={filterErrors}
                         applied={filters}
+                        resetVersion={filterResets}
                         loading={loading}
                         apply={(filters) => load({ filters })}
+                        reset={() => load({ filters: undefined })}
                     />
                 )}
                 <div className="fi-ta-table-loading-ctn" role="status">

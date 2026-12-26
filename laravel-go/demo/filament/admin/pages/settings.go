@@ -8,9 +8,11 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/auth"
 	"go.laravel.com/cache"
 
 	"app/filament/rating"
+	"app/models"
 )
 
 // siteSettings are the site's settings. The demo keeps them in the cache, so
@@ -106,6 +108,9 @@ func Settings() *filament.Page {
 				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
 			Schema([]filament.Component{
+				schemas.PresenceForPage().AuthorizeUsing(func(_ *filament.Context, participant *models.User) error {
+					return auth.Allow(participant.IsAdmin)
+				}),
 				schemas.NewSection("General").Schema([]filament.Component{
 					forms.NewTextInput("site_name").Label("Site name").Trim(true).Required(true).MaxLength(255),
 					forms.NewTextInput("support_email").

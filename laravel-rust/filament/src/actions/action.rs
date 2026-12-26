@@ -1,9 +1,14 @@
+#[cfg(feature = "database")]
+mod inspection;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::mem;
 use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::Weak;
 
 #[cfg(feature = "database")]
 use laravel::db::{self, TransactionOutcome};
@@ -13,6 +18,8 @@ use laravel::rate_limit::{self, Limit};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+#[cfg(feature = "database")]
+pub(crate) use self::inspection::ActionExposure;
 #[cfg(feature = "database")]
 use super::handle::RecordBinding;
 use super::handle::Signature;
@@ -25,12 +32,16 @@ use super::{ActionHandle, Actions, Handler, RegisteredAction};
 use crate::context::{ActionState, ActionStop, UNCOMMITTED};
 use crate::expression::Operand;
 use crate::forms::Form;
+#[cfg(feature = "database")]
+use crate::forms::{InputDescription, describe_input};
 use crate::notifications::Notification;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
     RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers,
 };
+#[cfg(feature = "database")]
+use crate::schemas::{Inner, Modal};
 use crate::tree::lock;
 use crate::{Color, Context};
 
@@ -308,9 +319,13 @@ where
 {
     fn from(fill: F) -> Self {
         Self(
-            Fill::Server(Box::new(
-                Form::new("form").fill_using(move |context| fill(context.mount_owner())),
-            )),
+            Fill::Server(Box::new(Form::new("form").fill_using(move |context| {
+                fill(if context.is_mounted() {
+                    context.mount_owner()
+                } else {
+                    context
+                })
+            }))),
             PhantomData,
         )
     }
@@ -323,7 +338,7 @@ enum Fill {
 }
 
 #[derive(Clone, Debug)]
-enum Feedback {
+pub(super) enum Feedback {
     Title(Prop<String>),
     Message(Prop<Notification>),
 }
@@ -342,6 +357,60 @@ async fn render_feedback(
         };
     }
     Ok(props)
+}
+
+#[cfg(feature = "database")]
+impl Fill {
+    fn apply_to_create(self, form: &mut Form, modal: Option<&mut crate::schemas::Modal>) {
+        let persistence = form.persistence.as_mut().expect("create mapping");
+        match self {
+            Self::Server(loader) => {
+                let fill = loader.fill_using.expect("action form loader");
+                persistence.load = Arc::new(move |context, _| fill(context));
+            }
+            Self::Browser(mut bindings) => {
+                if let Some(modal) = modal {
+                    // Owner expressions read the live browser draft, even for eager dialogs.
+                    // Fixed values remain server defaults, including for hidden fields and resets.
+                    let expressions = bindings
+                        .extract_if(.., |_, operand| {
+                            !matches!(operand.0, crate::expression::Node::Value(_))
+                        })
+                        .collect::<BTreeMap<_, _>>();
+                    if !expressions.is_empty() {
+                        modal.surface.fill.insert(form.key.clone(), expressions);
+                    }
+                }
+                persistence.load = Arc::new(move |context, _| {
+                    let mut values = Map::new();
+                    for (path, operand) in &bindings {
+                        crate::forms::set_path(&mut values, path, operand.0.evaluate(&context));
+                    }
+                    Box::pin(async move { Ok(Value::Object(values)) })
+                });
+            }
+        }
+    }
+}
+
+/// What inspection reports runs a registered action.
+#[cfg(feature = "database")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HandlerKind {
+    /// An application function or closure, by its type name.
+    Function(&'static str),
+    /// A built-in resource operation, by name, and the resource policy it checks.
+    BuiltIn(&'static str, ResourceAbility),
+    /// A built-in action whose `using()` callback replaces its operation.
+    Using(ResourceAbility),
+}
+
+/// The resource policy a built-in action checks.
+#[cfg(feature = "database")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ResourceAbility {
+    Create,
+    Delete,
 }
 
 /// A named schema button. Its trigger, operation and modal settings are independent.
@@ -368,10 +437,19 @@ pub struct Action {
     pub(crate) requires_record_lock: bool,
     #[cfg(feature = "database")]
     pub(super) prebuilt: Option<Box<Prebuilt>>,
+    #[cfg(feature = "database")]
+    pub(crate) proposals: Option<crate::proposals::Erased>,
+    #[cfg(feature = "database")]
+    pub(super) suggestion: Option<crate::proposals::Suggestion>,
+    /// The registered definition this is a placement of.
+    #[cfg(feature = "database")]
+    pub(crate) registration: Option<Weak<Action>>,
+    #[cfg(feature = "database")]
+    pub(crate) handler_kind: Option<HandlerKind>,
     pub(crate) tenant_menu_page: Option<&'static str>,
     component: CustomComponent,
     #[cfg(feature = "database")]
-    pub(super) retryable: bool,
+    pub(crate) retryable: bool,
     triggers: Box<Triggers>,
     settings: Box<ActionSettings>,
     feedback: BTreeMap<&'static str, Feedback>,
@@ -384,7 +462,9 @@ pub struct Action {
     color: Option<Prop<Color>>,
     hidden_trigger: bool,
     operation: Option<Operation>,
-    pub(super) schema: Option<Prop<Schema>>,
+    #[cfg(feature = "database")]
+    submit_form: Option<Box<(Form, Option<Action>)>>,
+    pub(crate) schema: Option<Prop<Schema>>,
     #[cfg(feature = "database")]
     pub(crate) form_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
     fill: Option<Fill>,
@@ -468,6 +548,14 @@ impl Action {
             requires_record_lock: false,
             #[cfg(feature = "database")]
             prebuilt: None,
+            #[cfg(feature = "database")]
+            proposals: None,
+            #[cfg(feature = "database")]
+            suggestion: None,
+            #[cfg(feature = "database")]
+            registration: None,
+            #[cfg(feature = "database")]
+            handler_kind: None,
             tenant_menu_page: None,
             label: default_label(&name).into(),
             #[cfg(feature = "database")]
@@ -486,6 +574,8 @@ impl Action {
             color: None,
             hidden_trigger: false,
             operation: None,
+            #[cfg(feature = "database")]
+            submit_form: None,
             schema: None,
             #[cfg(feature = "database")]
             form_persistence: None,
@@ -532,8 +622,58 @@ impl Action {
             self.requires_read_identifier = false;
             self.requires_record_lock = false;
             self.prebuilt = None;
+            self.suggestion = None;
+            self.registration = None;
+            self.handler_kind = None;
         }
         self.operation = operation;
+    }
+
+    /// Returns a copy that stores the submitted changes as a proposal for someone else to review,
+    /// instead of running the action. Its form holds the proposal attributes' fields and asks
+    /// the user to review saves made while it's open. Suggesting needs view access to the
+    /// record and the [`Suggest`](crate::proposals::Operation::Suggest) operation, never
+    /// permission to run the action. The copy's key ends in `Suggestion`, such as
+    /// `correctSuggestion`, so the action and its copy can share a schema.
+    ///
+    /// # Panics
+    /// Panics unless this is a placement of a registered action with proposals, from
+    /// [`for_subject()`](super::ActionHandle::for_subject).
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn suggest(mut self) -> Self {
+        let suggestion = self.suggestion.take().expect(
+            "call suggest() on a for_subject() placement of a registered action with proposals()",
+        );
+        (suggestion.0)(self)
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn into_suggestion(
+        mut self,
+        authorized: Prop<bool>,
+        modal: Modal,
+        redirect: Prop<String>,
+    ) -> Self {
+        // The action and its suggestion can share a schema.
+        let key = format!("{}Suggestion", self.name());
+        // The suggestion's own form replaces the action's form, fill and handler.
+        self.operation = None;
+        self.schema = None;
+        self.fill = None;
+        self.record = None;
+        self.prebuilt = None;
+        self.retryable = false;
+        self.requires_record_lock = false;
+        self.requires_read_identifier = false;
+        self.lifecycle.transaction = false;
+        self.lifecycle.before = None;
+        self.lifecycle.after = None;
+        self.lifecycle.receipts = None;
+        self.registration = None;
+        self.component.authorized = Some(Arc::new(authorized));
+        self.settings.success_redirect_url.get_or_insert(redirect);
+        self.key(key).label("Suggest changes").modal(modal)
     }
 
     /// Attaches a typed handler for application code. This doesn't expose a browser method.
@@ -571,6 +711,57 @@ impl Action {
         self
     }
 
+    /// The JSON Schema properties and required field names of the input inferred from the
+    /// fixed settings of the action's fields, keyed by field name, or `None` unless they're a
+    /// fixed, flat list. Every interface maps them to its own names and validates input
+    /// separately.
+    #[cfg(feature = "database")]
+    pub(crate) fn input_json_schema(&self) -> Option<(Map<String, Value>, Vec<String>)> {
+        let schema = match self.schema.as_ref().map(Prop::value) {
+            Some(None) => return None,
+            schema => schema.flatten(),
+        };
+        let mut properties = Map::new();
+        let mut required = Vec::new();
+        for component in schema.iter().flat_map(|schema| schema.components.iter()) {
+            let Inner::Field(field) = &*component.0 else {
+                return None;
+            };
+            let name = field.name();
+            if field.base().kind == "hidden" || field.item_schema().is_some() || name.contains('.')
+            {
+                return None;
+            }
+
+            // The API accepts and ignores values that the field doesn't submit.
+            let Some(InputDescription {
+                mut schema,
+                required: is_required,
+                nullable,
+            }) = describe_input(&**field)
+            else {
+                continue;
+            };
+            if is_required {
+                required.push(name.to_owned());
+            }
+            if nullable && let Some(kind) = schema.get_mut("type") {
+                let nullable = Value::from("null");
+                match kind {
+                    Value::Array(kinds) if !kinds.contains(&nullable) => kinds.push(nullable),
+                    Value::Array(_) => {}
+                    kind if *kind != nullable => *kind = Value::Array(vec![kind.take(), nullable]),
+                    _ => {}
+                }
+                if let Some(Value::Array(values)) = schema.get_mut("enum") {
+                    values.push(Value::Null);
+                }
+            }
+            properties.insert(name.to_owned(), schema);
+        }
+        Some((properties, required))
+    }
+
     /// Suppresses the success notification, including a prebuilt action's default.
     #[must_use]
     pub fn without_success_notification_title(mut self) -> Self {
@@ -592,12 +783,32 @@ impl Action {
         ActionHandle::new(self, handler)
     }
 
+    /// A placement of this registered definition, which inspection traces back to it.
+    pub(super) fn registered_placement(self: &Arc<Self>) -> Self {
+        #[cfg_attr(
+            not(feature = "database"),
+            expect(unused_mut, reason = "only inspection reads the registration")
+        )]
+        let mut action = self.placement();
+        #[cfg(feature = "database")]
+        {
+            action.registration = Some(Arc::downgrade(self));
+        }
+        action
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn with_handler_kind(mut self, kind: HandlerKind) -> Self {
+        self.handler_kind = Some(kind);
+        self
+    }
+
     pub(super) fn bind(
-        &self,
+        self: &Arc<Self>,
         method: Method,
         is_registered: impl Fn(&Actions) -> bool + Send + Sync + 'static,
     ) -> Self {
-        let mut action = self.placement();
+        let mut action = self.registered_placement();
         #[cfg(feature = "database")]
         {
             action.requires_read_identifier = self.requires_read_identifier;
@@ -607,6 +818,27 @@ impl Action {
             Call::Shared(Arc::new(is_registered)),
         ));
         action
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn with_submit_form(mut self, mut form: Form, another: Option<Self>) -> Self {
+        // Start the placement with the definition's defaults so an explicit removal
+        // is distinct from leaving the placement unchanged.
+        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
+        match action.notification.take() {
+            Some(notification) => self.feedback.insert("successNotification", notification),
+            None => self.feedback.remove("successNotification"),
+        };
+        self.settings.success_redirect_url = action.redirect.take();
+        self.submit_form = Some(Box::new((form, another)));
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn fill_create_form(&self, form: &mut Form) {
+        if let Some(fill) = self.fill.clone() {
+            fill.apply_to_create(form, None);
+        }
     }
 
     /// Sets public defaults sent back by the browser. Never trust their values.
@@ -1039,7 +1271,10 @@ impl Action {
         {
             return Err("only an independent action can cancel parent actions on success");
         }
-        if self.fill.is_some() && (self.schema.is_none() || self.operation.is_none()) {
+        let has_form = self.schema.is_some();
+        #[cfg(feature = "database")]
+        let has_form = has_form || self.submit_form.is_some();
+        if self.fill.is_some() && (!has_form || self.operation.is_none()) {
             return Err("filling an action form requires a schema and a writing action");
         }
         Ok(())
@@ -1234,8 +1469,54 @@ impl Action {
         }
     }
 
+    #[cfg(feature = "database")]
+    fn configure_create_form(
+        &mut self,
+        mut form: Form,
+        another: Option<Self>,
+    ) -> Result<(), &'static str> {
+        let Some(Operation::Call(method, Call::Shared(_))) = self.operation.take() else {
+            return Err("a bound create action requires its registered handler");
+        };
+        // Persistence writes before the modal handoff, so wrapping the handoff would
+        // run a halting hook after commit. Hooks belong to the registered transaction.
+        if self.lifecycle.before.is_some() || self.lifecycle.after.is_some() {
+            return Err("configure before() and after() on CreateAction before registration");
+        }
+        if self.lifecycle.validate_parent || self.lifecycle.transaction {
+            return Err("a create action owns its validation and database transaction");
+        }
+        if self.requires_confirmation.is_some() {
+            return Err("a create action always opens its form, so it cannot require confirmation");
+        }
+        let modal = self.component.surfaces.modal();
+        if self.schema.is_some()
+            || modal.surface.has_body()
+            || modal.surface.apply.is_some()
+            || !modal.surface.fill.is_empty()
+        {
+            return Err("configure the form, fill and handler on CreateAction before registration");
+        }
+        if let Some(fill) = self.fill.take() {
+            fill.apply_to_create(&mut form, Some(modal));
+        }
+        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
+        action.limit = self.lifecycle.limit.take();
+        action.notification = self.feedback.remove("successNotification");
+        action.redirect = self.settings.success_redirect_url.take();
+        modal.surface.apply = Some(("form".to_owned(), method));
+        modal.surface.schema = Prop::fixed(Schema::new([form.submit_action(false)]));
+        modal.with_submit_defaults("Create", another);
+        Ok(())
+    }
+
     fn configure_operation(&mut self) -> Result<(), &'static str> {
         self.reject_browser_modal()?;
+        #[cfg(feature = "database")]
+        if let Some(bound) = self.submit_form.take() {
+            let (form, another) = *bound;
+            return self.configure_create_form(form, another);
+        }
         self.configure_call();
         if let Some(schema) = self.schema.take() {
             self.requires_confirmation = None;
@@ -1361,6 +1642,10 @@ impl From<Action> for Component {
         let record = action.record.filter(|_| action.requires_read_identifier);
         #[cfg(feature = "database")]
         let redirect = action.prebuilt.and_then(|defaults| defaults.redirect);
+        #[cfg(feature = "database")]
+        if let Some(registration) = action.registration {
+            action.component.action_node().registration = Some(registration);
+        }
         let settings = Arc::new((
             action.label,
             action.icon,

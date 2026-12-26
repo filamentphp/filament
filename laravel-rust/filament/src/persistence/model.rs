@@ -20,6 +20,7 @@ use crate::forms::{
     Association, CallbackFuture, FormState, ItemPermissions, RESOLVE_LIMIT, get_path, join,
     set_path, submitted_anyway,
 };
+use crate::history::Change;
 use crate::infolists::EntryScope;
 use crate::models::TenantOwnership;
 use crate::props::Prop;
@@ -32,6 +33,7 @@ type ReadCheck = dyn Fn(Context) -> CallbackFuture<()> + Send + Sync;
 type AfterSave = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
 type Save<M> = Arc<dyn Fn(Context, Value) -> CallbackFuture<M> + Send + Sync>;
 type Create<M> = Arc<dyn Fn(Context, CreateBuilder<M>) -> CallbackFuture<M> + Send + Sync>;
+type AfterRootWrite<M> = Arc<dyn Fn(Context, M) -> CallbackFuture<()> + Send + Sync>;
 type Generation<M> = Arc<dyn Fn(&M) -> Value + Send + Sync>;
 type LoadRelated<M> = Arc<dyn Fn(Context, M, String, &str) -> CallbackFuture<Value> + Send + Sync>;
 type PrepareRelated<M> =
@@ -43,6 +45,8 @@ type Check = Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>;
 type AfterWrite = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 type MutateData =
     Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Map<String, Value>> + Send + Sync>;
+pub(crate) type MutateCreate<M> =
+    Arc<dyn Fn(Context, CreateData<M>) -> CallbackFuture<CreateData<M>> + Send + Sync>;
 type ModifyQuery<M> = Arc<dyn Fn(Builder<M>) -> Builder<M> + Send + Sync>;
 type ModifyRecords<M> = Arc<dyn Fn(Vec<M>) -> Vec<M> + Send + Sync>;
 
@@ -212,6 +216,53 @@ pub enum Operation {
     Delete,
 }
 
+/// Validated form values and typed model attributes added by a create action.
+pub struct CreateData<M: Model> {
+    values: Map<String, Value>,
+    attributes: Vec<Arc<dyn Attribute<M>>>,
+}
+
+impl<M: Model> CreateData<M> {
+    /// Adds a server-controlled column, including one not present in the form.
+    ///
+    /// # Errors
+    /// Returns an error if the value cannot be serialized.
+    pub fn set<T>(&mut self, column: Column<M, T>, value: T) -> laravel::Result<()>
+    where
+        T: Serialize + DeserializeOwned + IntoExpr + Clone + Send + Sync + 'static,
+    {
+        let path = column.name().to_owned();
+        self.values
+            .insert(path.clone(), serde_json::to_value(value)?);
+        self.attributes.push(Arc::new(MappedColumn {
+            path: Some(path),
+            column,
+            value: None,
+        }));
+        Ok(())
+    }
+}
+
+impl<M: Model> std::ops::Deref for CreateData<M> {
+    type Target = Map<String, Value>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.values
+    }
+}
+
+impl<M: Model> std::ops::DerefMut for CreateData<M> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.values
+    }
+}
+
+impl<M: Model> fmt::Debug for CreateData<M> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("CreateData").finish_non_exhaustive()
+    }
+}
+
 /// The mapping and access rules for one model in a form's persistence tree.
 /// Only configured attributes are loaded or written. Every form owns its own
 /// root; configuring persistence never makes a sibling form save with it.
@@ -223,8 +274,10 @@ pub struct ModelPersistence<M: Model> {
     associations: Vec<Link<M>>,
     related: Vec<Related<M>>,
     save: Option<Save<M>>,
-    create: Option<Create<M>>,
     before_commit: Option<AfterSave>,
+    pub(crate) create: Option<Create<M>>,
+    pub(crate) mutate_create: Option<MutateCreate<M>>,
+    pub(crate) after_write: Option<AfterRootWrite<M>>,
     after_save: Option<AfterSave>,
     after_create: Option<AfterWrite>,
     after_update: Option<AfterWrite>,
@@ -260,6 +313,8 @@ impl<M: Model> ModelPersistence<M> {
             save: None,
             create: None,
             before_commit: None,
+            mutate_create: None,
+            after_write: None,
             after_save: None,
             after_create: None,
             after_update: None,
@@ -1141,18 +1196,26 @@ impl<M: Model> ModelPersistence<M> {
                     let mut written = false;
                     let record = connection
                         .transaction(async |transaction| {
-                            #[expect(clippy::disallowed_methods, reason = "write associates new roots with the verified tenant before insertion")]
-                            let create = CreateBuilder::new();
-                            let saved = mapping
-                                .write(
-                                    context.with_subject(None),
-                                    record,
-                                    (*context.state().snapshot()).clone(),
-                                    create,
-                                )
-                                .await?;
-                            if let Some(check) = &mapping.before_commit {
-                                check(context.with_subject(None).for_record(Some(saved.clone()))).await?;
+                            // Work after the commit, such as `after_save`, isn't part of the panel change.
+                            let saved = Change::panel(context.request(), async || {
+                                #[expect(clippy::disallowed_methods, reason = "write associates new roots with the verified tenant before insertion")]
+                                let create = CreateBuilder::new();
+                                let saved = mapping
+                                    .write(
+                                        context.with_subject(None),
+                                        record,
+                                        (*context.state().snapshot()).clone(),
+                                        create,
+                                    )
+                                    .await?;
+                                if let Some(check) = &mapping.before_commit {
+                                    check(context.with_subject(None).for_record(Some(saved.clone()))).await?;
+                                }
+                                Ok::<_, laravel::Error>(saved)
+                            })
+                            .await?;
+                            if let Some(after) = &mapping.after_write {
+                                after(context.clone().with_fresh_record(saved.clone()), saved.clone()).await?;
                             }
                             mapping
                                 .register_after_save(transaction, &context, &saved)
@@ -1391,6 +1454,24 @@ impl<M: Model> ModelPersistence<M> {
             let mut ownership =
                 authorize_record::<M>(mapping.authorize.as_ref(), context.clone(), operation)
                     .await?;
+            let mut mapping = (*mapping).clone();
+            let (values, context) = if let Some(mutate) = &mapping.mutate_create
+                && matches!(operation, Operation::Create)
+            {
+                let data = mutate(
+                    context,
+                    CreateData {
+                        values,
+                        attributes: Vec::new(),
+                    },
+                )
+                .await?;
+                mapping.attributes.extend(data.attributes);
+                let context = mapping.record_context(&parent.with_state(data.values.clone()), None);
+                (data.values, context)
+            } else {
+                (values, context)
+            };
             let mutate = match operation {
                 Operation::Create => &mapping.mutate_data_before_create,
                 _ => &mapping.mutate_data_before_save,
@@ -1424,7 +1505,6 @@ impl<M: Model> ModelPersistence<M> {
                 None => (values, context),
             };
 
-            let mut mapping = (*mapping).clone();
             let schema_context = if mapping.plans.is_empty() {
                 let source = mapping
                     .source

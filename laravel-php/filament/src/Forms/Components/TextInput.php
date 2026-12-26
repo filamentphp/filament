@@ -92,6 +92,11 @@ class TextInput extends Field
         return $this->getInputType($context) !== 'password';
     }
 
+    public function canPreserveValue(Context $context): bool
+    {
+        return $this->getInputType($context) !== 'password';
+    }
+
     public function supportsLocalItems(bool $fromState): bool
     {
         return static::class === self::class && $this->hasFixedItemSettings();
@@ -404,6 +409,33 @@ class TextInput extends Field
         return $this->isNumber($context)
             ? ['numeric', app(NumberValue::class, ['input' => $this, 'context' => $context])]
             : ['string'];
+    }
+
+    /** A number for a numeric input and text otherwise, with fixed bounds. Required text needs at least one character. */
+    public function getJsonSchema(bool $isRequired): array
+    {
+        $type = static::fixedSetting($this->type);
+
+        if (! is_string($type)) {
+            return [];
+        }
+
+        $number = static fn (mixed $value): int | float | null => (is_int($value) || is_float($value)) ? $value : null;
+
+        if (in_array($type, ['numeric', 'integer'], true)) {
+            $schema = ['type' => $type === 'integer' ? 'integer' : 'number', 'minimum' => $number($this->minValue), 'maximum' => $number($this->maxValue)];
+        } else {
+            $length = static::positiveLength($this->length);
+            $schema = [
+                'type' => 'string',
+                'format' => ['email' => 'email', 'url' => 'uri'][$type] ?? null,
+                // Empty optional text is submitted as `null`.
+                'minLength' => $isRequired ? ($length ?? static::positiveLength($this->minLength) ?? 1) : null,
+                'maxLength' => $length ?? static::positiveLength($this->maxLength),
+            ];
+        }
+
+        return array_filter($schema, static fn (mixed $value): bool => $value !== null);
     }
 
     public function getRules(Context $context): array

@@ -6,10 +6,16 @@ mod api;
 mod attribute;
 mod attribute_name;
 #[cfg(feature = "database")]
+mod data_source;
+#[cfg(feature = "database")]
 mod display;
 pub mod filters;
 #[cfg(feature = "database")]
+mod inspection;
+#[cfg(feature = "database")]
 pub mod pages;
+#[cfg(feature = "database")]
+mod reads;
 mod record_list;
 #[cfg(feature = "database")]
 mod record_selection;
@@ -42,7 +48,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 #[cfg(feature = "database")]
-use crate::actions::{Action, Actions, RegisteredAction};
+use crate::actions::{Action, Actions, Placement, RegisteredAction};
 #[cfg(feature = "database")]
 use crate::forms::BoxFuture;
 #[cfg(feature = "database")]
@@ -72,9 +78,15 @@ use attribute::SelectedField;
 pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames, IntoRequirements};
 #[cfg(feature = "database")]
+pub(crate) use data_source::panel_routes as data_routes;
+#[cfg(feature = "database")]
+pub use data_source::{DataSource, DataSourceOptions};
+#[cfg(feature = "database")]
 pub use display::IntoRelationships;
 #[cfg(feature = "database")]
 pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource};
+#[cfg(feature = "database")]
+pub(crate) use reads::DefaultList;
 #[cfg(feature = "database")]
 pub(crate) use record_list::ListSource;
 #[cfg(feature = "database")]
@@ -138,7 +150,11 @@ type AuthorizeRecord<M, A> =
     Box<dyn for<'a> Fn(&'a A, &'a M) -> BoxFuture<'a, Access> + Send + Sync>;
 
 /// A fixed value or a callback evaluated for the current caller.
-pub struct Rule<A, T>(pub(crate) Box<dyn Fn(&A) -> T + Send + Sync>);
+pub struct Rule<A, T>(
+    pub(crate) Box<dyn Fn(&A) -> T + Send + Sync>,
+    /// The fixed value, or `None` for a callback.
+    pub(crate) Option<T>,
+);
 
 impl<A, T> fmt::Debug for Rule<A, T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -148,32 +164,33 @@ impl<A, T> fmt::Debug for Rule<A, T> {
 
 impl<A> From<bool> for Rule<A, bool> {
     fn from(value: bool) -> Self {
-        Self(Box::new(move |_| value))
+        Self(Box::new(move |_| value), Some(value))
     }
 }
 
 impl<A> From<u64> for Rule<A, u64> {
     fn from(value: u64) -> Self {
-        Self(Box::new(move |_| value))
+        Self(Box::new(move |_| value), Some(value))
     }
 }
 
 impl<A> From<Direction> for Rule<A, Direction> {
     fn from(direction: Direction) -> Self {
-        Self(Box::new(move |_| direction))
+        Self(Box::new(move |_| direction), Some(direction))
     }
 }
 
 #[cfg(feature = "database")]
 impl<A> From<Condition> for Rule<A, Condition> {
     fn from(condition: Condition) -> Self {
-        Self(Box::new(move |_| condition.clone()))
+        let fixed = condition.clone();
+        Self(Box::new(move |_| condition.clone()), Some(fixed))
     }
 }
 
 impl<A, T, F: Fn(&A) -> T + Send + Sync + 'static> From<F> for Rule<A, T> {
     fn from(rule: F) -> Self {
-        Self(Box::new(rule))
+        Self(Box::new(rule), None)
     }
 }
 
@@ -192,7 +209,7 @@ impl<A, I: IntoIterator> IntoItems<A, I, ()> for I {
         collect: fn(I) -> laravel::Result<T>,
     ) -> Rule<A, laravel::Result<T>> {
         let items = collect(self).unwrap_or_else(|error| panic!("{error}"));
-        Rule(Box::new(move |_| Ok(items.clone())))
+        Rule(Box::new(move |_| Ok(items.clone())), None)
     }
 }
 
@@ -203,7 +220,7 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
         self,
         collect: fn(I) -> laravel::Result<T>,
     ) -> Rule<A, laravel::Result<T>> {
-        Rule(Box::new(move |access| collect(self(access))))
+        Rule(Box::new(move |access| collect(self(access))), None)
     }
 }
 
@@ -218,6 +235,9 @@ pub struct Resource<M: Model, A> {
     tenant_relationship: Option<String>,
     tenant_registration: OnceLock<Option<Weak<Self>>>,
     scopes: Vec<Scope<M, A>>,
+    form: Schema,
+    create: Option<AuthorizeResource<A>>,
+    placements: BTreeMap<String, Placement<Self>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
     delete: Option<AuthorizeRecord<M, A>>,
@@ -231,6 +251,8 @@ pub struct Resource<M: Model, A> {
     pub(crate) actions: Actions,
     version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
+    record_title_attribute: Option<AttributeName>,
+    data_source: Option<data_source::Exposure<M, A>>,
 }
 
 #[cfg(feature = "database")]
@@ -250,6 +272,9 @@ impl<M: Model, A> Resource<M, A> {
             tenant_relationship: None,
             tenant_registration: OnceLock::new(),
             scopes: Vec::new(),
+            form: Schema::default(),
+            create: None,
+            placements: BTreeMap::new(),
             view_any: None,
             view: None,
             delete: None,
@@ -263,6 +288,8 @@ impl<M: Model, A> Resource<M, A> {
             actions: Actions::default(),
             version: None,
             api: None,
+            record_title_attribute: None,
+            data_source: None,
         }
     }
 
@@ -320,6 +347,60 @@ impl<M: Model, A> Resource<M, A> {
             Box::pin(authorize.check(Some(access), ()))
         }));
         self
+    }
+
+    /// Sets the default schema for record forms.
+    #[must_use]
+    pub fn form(mut self, schema: impl Into<Schema>) -> Self {
+        self.form = schema.into();
+        self
+    }
+
+    /// Returns the resource's default form schema.
+    #[must_use]
+    pub fn get_form(&self) -> Schema {
+        self.form.clone()
+    }
+
+    /// Checks the create policy in addition to resource access.
+    #[must_use]
+    pub fn authorize_create_using<Marker: 'static>(
+        mut self,
+        authorize: impl Ability<A, (), Marker> + 'static,
+    ) -> Self {
+        self.create = Some(Box::new(move |access| {
+            Box::pin(authorize.check(Some(access), ()))
+        }));
+        self
+    }
+
+    /// Returns the create decision, allowing creation if no create policy is configured.
+    ///
+    /// # Errors
+    /// Returns the policy error if it could not decide.
+    pub async fn create_authorization_response(&self, access: &A) -> laravel::Result<Access> {
+        match &self.create {
+            Some(authorize) => authorize(access).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the create policy allows this caller.
+    ///
+    /// # Errors
+    /// Returns the policy error if it could not decide.
+    pub async fn can_create(&self, access: &A) -> laravel::Result<bool> {
+        Ok(self.create_authorization_response(access).await?.allowed())
+    }
+
+    /// Enforces the create policy.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_create(&self, access: &A) -> laravel::Result<()> {
+        self.create_authorization_response(access)
+            .await?
+            .authorize()
     }
 
     /// Checks a policy method for each lookup by key. This does not filter lists.
@@ -450,15 +531,24 @@ impl<M: Model, A> Resource<M, A> {
             .authorize()
     }
 
-    /// Replaces the attributes and groups with a fixed list or a callback evaluated per read.
+    /// Replaces the attributes with `ProjectAttribute::VARIANTS`, a list of attributes or
+    /// groups, or a callback evaluated per read. API reads require a declaration.
     #[must_use]
     pub fn attributes(mut self, attributes: impl Into<Attributes<A>>) -> Self {
         self.attributes = Some(attributes.into());
         self
     }
 
+    /// Removes API reads and restores table attribute inference for direct reads.
+    #[must_use]
+    pub fn without_attributes(mut self) -> Self {
+        self.attributes = None;
+        self
+    }
+
     /// Configures the table that [`get_table()`](Self::get_table) returns, which also supplies
-    /// the default attributes and list settings. The callback receives a table without columns.
+    /// the default attributes and list settings for direct reads, not the API. The callback
+    /// receives a table without columns.
     ///
     /// # Panics
     /// Panics when the table supplies its own records.
@@ -606,6 +696,18 @@ impl<M: Model, A> Resource<M, A> {
         )
     }
 
+    pub(crate) fn readable_names(&self, access: &A, model: &M) -> laravel::Result<Vec<String>>
+    where
+        M: Serialize,
+    {
+        let fields = Attributes::record_fields(self.readable_attributes(), access, None)?;
+        Ok(project(model, &fields)?
+            .attributes
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect())
+    }
+
     /// Configures the default list, whose settings named lists inherit.
     #[must_use]
     pub fn list(mut self, list: RecordList<A>) -> Self {
@@ -698,6 +800,13 @@ impl<M: Model, A> Resource<M, A> {
     #[must_use]
     pub fn actions<const N: usize>(mut self, actions: [&dyn RegisteredAction<Self>; N]) -> Self {
         self.actions = Actions::new(actions);
+        self.placements = actions
+            .into_iter()
+            .filter_map(|action| {
+                let place = action.placement()?;
+                Some((action.definition().name().to_owned(), place))
+            })
+            .collect();
         self
     }
 
@@ -706,6 +815,9 @@ impl<M: Model, A> Resource<M, A> {
     /// # Errors
     /// Returns an error if the name is not registered.
     pub fn action(&self, name: &str) -> laravel::Result<Action> {
+        if let Some(place) = self.placements.get(name) {
+            return place(self);
+        }
         self.actions.get(name)
     }
 
@@ -717,6 +829,7 @@ impl<M: Model, A> Resource<M, A> {
             key,
             use_write_connection: false,
             only: None,
+            api: false,
         }
     }
 
@@ -765,7 +878,7 @@ impl<M: Model, A> Resource<M, A> {
             Some(query) => query,
             None => self.scoped(access, Some(&key))?,
         };
-        // Laravel 0.4 exposes the effective connection on hydrated models, not builders.
+        // Laravel exposes the effective connection on hydrated models, not builders.
         // Use this lookup only to locate the writer. Run on a fresh read inside the transaction.
         let source = query
             .clone()
@@ -875,6 +988,17 @@ impl<M: Model, A> fmt::Debug for Resource<M, A> {
     }
 }
 
+#[cfg(feature = "database")]
+impl Context {
+    /// Looks up a resource on the current panel.
+    ///
+    /// # Errors
+    /// Returns an error if the slug isn't registered or either type differs.
+    pub fn resource<M: Model, A: 'static>(&self, slug: &str) -> laravel::Result<&Resource<M, A>> {
+        self.panel.resource(slug)
+    }
+}
+
 /// A resource stored alongside other models and access types in a [`Panel`](crate::Panel).
 #[cfg(feature = "database")]
 #[derive(Clone, Debug)]
@@ -972,6 +1096,7 @@ pub struct Find<'a, M: Model, A> {
     key: M::Key,
     use_write_connection: bool,
     only: Option<Vec<AttributeName<&'a str>>>,
+    api: bool,
 }
 
 #[cfg(feature = "database")]
@@ -984,6 +1109,12 @@ impl<'a, M: Model, A> Find<'a, M, A> {
 
     pub(crate) fn use_write_connection(mut self) -> Self {
         self.use_write_connection = true;
+        self
+    }
+
+    /// Reads only declared attributes that the caller may view without a record.
+    pub(crate) fn for_api(mut self) -> Self {
+        self.api = true;
         self
     }
 }
@@ -1003,13 +1134,19 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
                 return Ok(None);
             };
 
-            let attributes = Attributes::selected(
-                self.resource.readable_attributes(),
-                self.access,
-                self.only.as_deref(),
-                |_| false,
-            )?;
-            let mut record = project(&model, &attributes.fields)?;
+            let fields = if self.api {
+                self.resource
+                    .api_record_fields(self.access, self.only.as_deref())
+                    .await?
+            } else {
+                Attributes::record_fields(
+                    self.resource.readable_attributes(),
+                    self.access,
+                    self.only.as_deref(),
+                )?
+            };
+            let mut record = project(&model, &fields)?;
+            SelectedField::hide_denied(&fields, &model, &mut record.attributes).await?;
             record.read_identifier = self.resource.read_identifier(self.access, &model)?;
             Ok(Some(record))
         })

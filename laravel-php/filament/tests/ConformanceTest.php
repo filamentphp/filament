@@ -2,13 +2,17 @@
 
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Actor;
 use Filament\Alignment;
 use Filament\Auth\Pages\Login;
 use Filament\Breakpoint;
+use Filament\Collaboration\Discussion;
 use Filament\Color;
 use Filament\Context;
 use Filament\Contracts\HasLabel;
+use Filament\Contracts\Plugin;
 use Filament\Expression;
+use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\FontFamily;
 use Filament\FontWeight;
@@ -28,6 +32,9 @@ use Filament\Forms\SelectOption;
 use Filament\Forms\SelectOptionPage;
 use Filament\Forms\Set;
 use Filament\Heroicon;
+use Filament\History;
+use Filament\History\Change;
+use Filament\History\Tracking;
 use Filament\IconPosition;
 use Filament\IconSize;
 use Filament\Infolists\Components\Entry;
@@ -39,11 +46,14 @@ use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
+use Filament\Resources\Attribute;
 use Filament\Resources\Record;
+use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Center;
+use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
 use Filament\Schemas\Components\EmptyState;
@@ -140,6 +150,7 @@ dataset('conformance cases', static function (): iterable {
 });
 
 it('passes the shared HTTP contract', function (string $name): void {
+    // The Laravel Rust and Laravel Go hosts run in debug mode, which leaves out error notifications.
     config(['auth.providers.users.model' => User::class]);
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
@@ -156,8 +167,9 @@ it('passes the shared HTTP contract', function (string $name): void {
             'save' => Method::write(static fn (): never => throw new LogicException('Unexpected write.')),
         ]),
     ])->register();
-    Panel::make('staff')->brandName('Staff')->login()->canAccessPanel(true)->register();
-    Panel::make('projects')->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
+    Panel::make('staff')->errorNotifications(false)->brandName('Staff')->login()->canAccessPanel(true)->register();
+    Panel::make('projects')->errorNotifications(false)->brandName('Projects')->login(ConformanceLogin::class)->canAccessPanel(true)->profile()->revealablePasswords(false)->register();
+    Panel::make('plugins')->errorNotifications(false)->plugin(ConformancePlugin::make()->currency('GBP'))->pages([Page::make('overview')])->register();
     $contract = json_decode(file_get_contents(__DIR__ . '/../../../conformance/contract.schema.json'), flags: JSON_THROW_ON_ERROR);
     $validator = new Validator;
 
@@ -173,9 +185,20 @@ it('passes the shared HTTP contract', function (string $name): void {
     $detailsBaseline = null;
     $comparison = null;
 
-    if (str_starts_with($name, 'persistence/')) {
+    if (str_starts_with($name, 'persistence/') || str_starts_with($name, 'history/')) {
         DB::statement('CREATE TABLE conformance_eloquent_posts (id INTEGER PRIMARY KEY, title TEXT, owner TEXT)');
         ConformanceEloquentPost::query()->insert(['id' => 7, 'title' => 'Original', 'owner' => 'not for the browser']);
+    }
+
+    if (str_starts_with($name, 'history/')) {
+        (require __DIR__ . '/../database/migrations/2026_01_01_000000_create_filament_history_table.php')->up();
+        FilamentHistory::observe(ConformanceEloquentPost::class, Tracking::make()->fields(['title'])->withoutValues(['owner']));
+        $post = ConformanceEloquentPost::findOrFail(7);
+        Change::make('import')->performedBy(Actor::process('catalog'))->reason('New brief')->group('batch-7')
+            ->run(static fn () => $post->forceFill(['title' => 'Revised', 'owner' => 'private'])->save());
+        DB::beginTransaction();
+        $post->forceFill(['title' => 'Rolled back'])->save();
+        DB::rollBack();
     }
 
     foreach ($case->steps as $step) {
@@ -269,6 +292,51 @@ it('passes the shared HTTP contract', function (string $name): void {
     }
 })->with('conformance cases');
 
+/** Adds a page that shows the panel's currency, as a billing package's plugin would. */
+class ConformancePlugin implements Plugin
+{
+    protected string $currency = 'USD';
+
+    public static function make(): static
+    {
+        return app(static::class);
+    }
+
+    public static function get(): static
+    {
+        /** @var static */
+        return filament(app(static::class)->getId());
+    }
+
+    public function getId(): string
+    {
+        return 'conformance';
+    }
+
+    public function currency(string $currency): static
+    {
+        $this->currency = $currency;
+
+        return $this;
+    }
+
+    public function getCurrency(): string
+    {
+        return $this->currency;
+    }
+
+    public function register(Panel $panel): void
+    {
+        $panel->pages([
+            Page::make('revenue')->content([
+                Text::make(static fn (): string => 'Revenue in ' . ConformancePlugin::get()->getCurrency()),
+            ]),
+        ]);
+    }
+
+    public function boot(Panel $panel): void {}
+}
+
 class ConformanceLogin extends Login
 {
     public function configureForm(Schema $schema): Schema
@@ -361,7 +429,12 @@ class ConformanceFixture
             ->metadataRateLimit(2);
         $restricted = Upload::make('restricted')->scopeUsing(static fn (): null => null)->acceptedFileTypes(['image/png'])->maxSize(1);
 
-        return Panel::make('admin')->pages([static::primaryPage([
+        return Panel::make('admin')->errorNotifications(false)->resources([
+            Resource::make(ConformanceEloquentPost::class)->slug('posts')->attributes([
+                Attribute::make('title')->readable(static fn (): bool => ! request()->hasHeader('X-Hide-Title')),
+                Attribute::make('owner'),
+            ]),
+        ])->pages([static::primaryPage([
             Form::make('form')->schema([
                 Section::make('Profile')->description('Who you are')->schema([
                     TextInput::make('name')->required()->maxLength(10)->placeholder('Your name'),
@@ -509,7 +582,12 @@ class ConformanceFixture
                 Timeline::make()->sources([new ConformanceTimelineSource('updates'), new ConformanceTimelineSource('private'), new ConformanceTimelineSource('notes')]),
             ]),
             Page::make('discussions')->content([
-                Timeline::make()->sources([\Filament\Collaboration\Discussion::forPage()->authorizeUsing(static fn (): bool => true)]),
+                Timeline::make()->sources([Discussion::forPage()->authorizeUsing(static fn (): bool => true)]),
+                CollaborationCenter::make(),
+            ]),
+            Page::make('history')->content([
+                Timeline::make()->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))
+                    ->sources([History::record('posts')->authorizeUsing(static fn (): bool => ! request()->hasHeader('X-Hide-History'))]),
             ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')
@@ -1196,7 +1274,7 @@ class ConformanceFixture
 
     public static function navigationPanel(): Panel
     {
-        return Panel::make('navigation')->brandName('Acme')->navigationGroups([
+        return Panel::make('navigation')->errorNotifications(false)->brandName('Acme')->navigationGroups([
             NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth),
             NavigationGroup::make('Content'),
         ])->pages([
@@ -1214,8 +1292,8 @@ class ConformanceFixture
                 Form::make('contact')
                     ->header(static fn (): Schema => Schema::center(TextInput::make('note')->default('Header')->required()))
                     ->footer(Schema::end([TextInput::make('note')->default('Footer'), Action::make('cancel')->url('/navigation')]))
-                    ->successMessage(static fn (Get $get): string => 'Sent ' . $get('header.note'))
-                    ->failureMessage('Could not send.')
+                    ->successNotificationTitle(static fn (Get $get): string => 'Sent ' . $get('header.note'))
+                    ->failureNotificationTitle('Could not send.')
                     ->submitAction(static fn (Action $action): Action => $action->disabled(Expression::state('code')->isBlank()))
                     ->submitActionLabel('Send')
                     ->schema([TextInput::make('code')->required()]),
@@ -1695,7 +1773,7 @@ class ConformanceFixture
                     }),
                 Checkbox::make('active')->fixIndistinctState()->fixIndistinctState(false),
             ]),
-        ], ['terms' => 'true', 'newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1'])]);
+        ], ['terms' => 'true', 'newsletter' => 1, 'minor' => '0', 'confirmed' => null, 'stacked' => '1', 'strict' => 'false'])]);
     }
 
     protected static function togglesPage(): Page

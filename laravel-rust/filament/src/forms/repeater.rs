@@ -19,7 +19,7 @@ use crate::props::{Prop, Props};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, InvalidArguments, Method, Responsive, TableColumn,
 };
-use crate::{Alignment, Context, Schema};
+use crate::{Alignment, Attributes, Context, Schema};
 
 /// An optional repeater label or an expression with string literal branches. `Kind` is inferred.
 pub trait IntoRepeaterLabel<Kind> {
@@ -325,6 +325,14 @@ impl Repeater {
             record_identity: false,
             simple_item: None,
         }
+    }
+
+    /// Creates a repeater for the form value that `case` describes, with the attribute's label and
+    /// rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 
     action_builder!(add_action, Add, "add");
