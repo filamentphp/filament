@@ -20,6 +20,7 @@ use Filament\Forms\Components\RichEditor\RichContentCustomBlock;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Filament\Forms\Components\RichEditor\RichEditorDocumentNormalizer;
 use Filament\Forms\Components\RichEditor\RichEditorTool;
+use Filament\Forms\Components\RichEditor\SlashCommand;
 use Filament\Forms\Components\RichEditor\StateCasts\RichEditorStateCast;
 use Filament\Forms\Components\RichEditor\TextColor;
 use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
@@ -31,6 +32,7 @@ use Filament\Support\Concerns\HasExtraAlpineAttributes;
 use Filament\Support\Facades\FilamentAsset;
 use Filament\Support\Icons\Heroicon;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
@@ -45,6 +47,7 @@ use Tiptap\Editor;
 
 use function Filament\Support\generate_icon_html;
 use function Filament\Support\generate_loading_indicator_html;
+use function Filament\Support\htmlable_to_text;
 
 class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasEmbeddedView
 {
@@ -118,6 +121,15 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
     protected bool | Closure $hasMinimalCustomBlockControls = false;
 
     protected string | Closure | null $noMergeTagSearchResultsMessage = null;
+
+    /**
+     * @var array<string | SlashCommand | array<string | SlashCommand>> | Arrayable<array-key, mixed> | Closure | null
+     */
+    protected array | Arrayable | Closure | null $slashCommands = null;
+
+    protected string | Closure $slashCommandTriggerCharacter = '/';
+
+    protected string | Closure | null $noSlashCommandSearchResultsMessage = null;
 
     protected ?Closure $getFileAttachmentUrlFromAnotherRecordUsing = null;
 
@@ -1481,6 +1493,134 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         return $this->evaluate($this->noMergeTagSearchResultsMessage) ?? __('filament-forms::components.rich_editor.no_merge_tag_search_results_message');
     }
 
+    /**
+     * @param  array<string | SlashCommand | array<string | SlashCommand>> | Arrayable<array-key, mixed> | Closure | null  $commands
+     */
+    public function slashCommands(array | Arrayable | Closure | null $commands): static
+    {
+        $this->slashCommands = $commands;
+
+        return $this;
+    }
+
+    /**
+     * Resolves the configured slash commands into groups of `SlashCommand` objects. Strings are the
+     * names of editor tools, or the class names of custom blocks. Ungrouped commands are keyed by
+     * an empty string, and come before any groups.
+     *
+     * @return array<string, array<SlashCommand>>
+     */
+    public function getSlashCommands(): array
+    {
+        $commands = $this->evaluate($this->slashCommands) ?? [];
+
+        if ($commands instanceof Arrayable) {
+            $commands = $commands->toArray();
+        }
+
+        $groups = [];
+
+        foreach ($commands as $key => $value) {
+            if ($value instanceof Arrayable) {
+                $value = $value->toArray();
+            }
+
+            if (is_array($value)) {
+                $groupLabel = is_string($key) ? $key : '';
+
+                foreach ($value as $command) {
+                    $groups[$groupLabel][] = $this->resolveSlashCommand($command);
+                }
+
+                continue;
+            }
+
+            $groups[''][] = $this->resolveSlashCommand($value);
+        }
+
+        if (array_key_exists('', $groups)) {
+            $groups = ['' => $groups['']] + $groups;
+        }
+
+        return $groups;
+    }
+
+    protected function resolveSlashCommand(string | SlashCommand $command): SlashCommand
+    {
+        if ($command instanceof SlashCommand) {
+            return $command->editor($this);
+        }
+
+        if (is_a($command, RichContentCustomBlock::class, allow_string: true)) {
+            if (blank($this->getCustomBlock($command::getId()))) {
+                throw new LogicException("Slash command custom block [{$command}] must also be registered with `customBlocks()`.");
+            }
+
+            return SlashCommand::make($command::getId())
+                ->label($command::getLabel())
+                ->icon($command::getIcon())
+                ->jsHandler('$wire.mountAction(\'customBlock\', { editorSelection, id: ' . Js::from($command::getId()) . ", mode: 'insert' }, { schemaComponent: " . Js::from($this->getKey()) . ' })')
+                ->editor($this);
+        }
+
+        return SlashCommand::make($command)->editor($this);
+    }
+
+    /**
+     * @return array<int, array{name: string, label: string, group: ?string, iconHtml: ?string, keywords: array<string>, jsHandler: string}>
+     */
+    public function getSlashCommandsForJs(): array
+    {
+        $tools = $this->getTools();
+        $result = [];
+
+        foreach ($this->getSlashCommands() as $groupLabel => $commands) {
+            foreach ($commands as $command) {
+                $name = $command->getName();
+                $tool = $tools[$name] ?? null;
+
+                $jsHandler = $command->getJsHandler() ?? $tool?->getJsHandler() ?? throw new LogicException("Slash command [{$name}] cannot be found. It must be the name of a tool, the class name of a custom block, or a `SlashCommand` with a `jsHandler()` or `action()`.");
+                $label = $command->getLabel() ?? $tool?->getLabel() ?? (string) str($name)->kebab()->replace(['-', '_'], ' ')->ucfirst();
+                $icon = $command->getIcon() ?? $tool?->getIcon();
+
+                $result[] = [
+                    'name' => $name,
+                    'label' => (string) htmlable_to_text($label),
+                    'group' => filled($groupLabel) ? $groupLabel : null,
+                    'iconHtml' => generate_icon_html($icon, alias: ($command->getIcon() === null) ? $tool?->getIconAlias() : null)?->toHtml(),
+                    'keywords' => $command->getKeywords(),
+                    'jsHandler' => $jsHandler,
+                ];
+            }
+        }
+
+        return $result;
+    }
+
+    public function slashCommandTriggerCharacter(string | Closure $character): static
+    {
+        $this->slashCommandTriggerCharacter = $character;
+
+        return $this;
+    }
+
+    public function getSlashCommandTriggerCharacter(): string
+    {
+        return $this->evaluate($this->slashCommandTriggerCharacter);
+    }
+
+    public function noSlashCommandSearchResultsMessage(string | Closure | null $message): static
+    {
+        $this->noSlashCommandSearchResultsMessage = $message;
+
+        return $this;
+    }
+
+    public function getNoSlashCommandSearchResultsMessage(): string | Htmlable
+    {
+        return $this->evaluate($this->noSlashCommandSearchResultsMessage) ?? __('filament-forms::components.rich_editor.slash_commands.no_search_results_message');
+    }
+
     public function activePanel(string | Closure | null $panel): static
     {
         $this->activePanel = $panel;
@@ -1875,6 +2015,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         $mergeTags = $this->getMergeTags();
         $statePath = $this->getStatePath();
         $mentions = $this->getMentionsForJs();
+        $slashCommands = $isDisabled ? [] : $this->getSlashCommandsForJs();
         $toolbarButtons = $this->getToolbarButtons();
         $tools = $this->getTools();
         $floatingToolbars = $isDisabled ? [] : $this->getFloatingToolbars();
@@ -1965,7 +2106,10 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                             mentions: <?= Js::from($mentions) ?>,
                             mergeTags: <?= Js::from($mergeTags) ?>,
                             noMergeTagSearchResultsMessage: <?= Js::from($this->getNoMergeTagSearchResultsMessage()) ?>,
+                            noSlashCommandSearchResultsMessage: <?= Js::from($this->getNoSlashCommandSearchResultsMessage()) ?>,
                             placeholder: <?= Js::from($this->getPlaceholder()) ?>,
+                            slashCommands: <?= Js::from($slashCommands) ?>,
+                            slashCommandTriggerCharacter: <?= Js::from($this->getSlashCommandTriggerCharacter()) ?>,
                             state: $wire.<?= $this->applyStateBindingModifiers("\$entangle('{$statePath}')", isOptimisticallyLive: false) ?>,
                             statePath: <?= Js::from($statePath) ?>,
                             textColors: <?= Js::from($this->getTextColorsForJs()) ?>,

@@ -46,6 +46,40 @@ class LinkAction
                     return;
                 }
 
+                // With nothing selected and the cursor outside an existing link, such as when the
+                // action is run from a slash command, there is no text to link, so insert the URL
+                // itself and link it. Linking with `setLink()` keeps its check of the URL's protocol,
+                // and unsetting the link mark at the cursor stops further typing from extending it.
+                $isEmptyTextSelection = (($arguments['editorSelection']['type'] ?? null) === 'text')
+                    && filled($arguments['editorSelection']['anchor'] ?? null)
+                    && $isSingleCharacterSelection;
+
+                if ($isEmptyTextSelection && blank($arguments['url'] ?? null)) {
+                    $from = (int) $arguments['editorSelection']['anchor'];
+
+                    // ProseMirror counts text positions in UTF-16 code units.
+                    $to = $from + intdiv(strlen(mb_convert_encoding($data['url'], 'UTF-16LE', 'UTF-8')), 2);
+
+                    $component->runCommands(
+                        [
+                            EditorCommand::make('insertContent', arguments: [['type' => 'text', 'text' => $data['url']]]),
+                            EditorCommand::make('setTextSelection', arguments: [['from' => $from, 'to' => $to]]),
+                            EditorCommand::make(
+                                'setLink',
+                                arguments: [[
+                                    'href' => $data['url'],
+                                    'target' => $data['shouldOpenInNewTab'] ? '_blank' : null,
+                                ]],
+                            ),
+                            EditorCommand::make('setTextSelection', arguments: [$to]),
+                            EditorCommand::make('unsetMark', arguments: ['link']),
+                        ],
+                        editorSelection: $arguments['editorSelection'],
+                    );
+
+                    return;
+                }
+
                 $component->runCommands(
                     [
                         ...($isSingleCharacterSelection ? [EditorCommand::make(

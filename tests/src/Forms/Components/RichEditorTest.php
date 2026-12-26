@@ -9,6 +9,7 @@ use Filament\Forms\Components\RichEditor\Plugins\Contracts\HasFileAttachmentProv
 use Filament\Forms\Components\RichEditor\RichContentCustomBlock;
 use Filament\Forms\Components\RichEditor\RichContentRenderer;
 use Filament\Forms\Components\RichEditor\RichEditorTool;
+use Filament\Forms\Components\RichEditor\SlashCommand;
 use Filament\Forms\Components\RichEditor\StateCasts\RichEditorStateCast;
 use Filament\Forms\Components\RichEditor\ToolbarButtonGroup;
 use Filament\Forms\Components\TextInput;
@@ -28,6 +29,7 @@ use Filament\Tests\Fixtures\RichEditor\TestRichContentPluginWithoutToolbarButton
 use Filament\Tests\TestCase;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -1109,6 +1111,123 @@ describe('configuration and state', function (): void {
                 ->getMentionSearchResultsForJs('a');
 
             expect($results)->toBe([]);
+        });
+    });
+
+    describe('slash commands', function (): void {
+        $getEditor = static fn (RichEditor $editor): RichEditor => Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([$editor])
+            ->getComponents()[0];
+
+        it('can use tool names in `slashCommands()`', function () use ($getEditor): void {
+            $commands = $getEditor(RichEditor::make('content')->slashCommands(['h2', 'bulletList']))
+                ->getSlashCommandsForJs();
+
+            $tools = $getEditor(RichEditor::make('content'))->getTools();
+
+            expect($commands)->toHaveCount(2)
+                ->and($commands[0])->toMatchArray([
+                    'name' => 'h2',
+                    'label' => 'Heading 2',
+                    'group' => null,
+                    'keywords' => [],
+                    'jsHandler' => $tools['h2']->getJsHandler(),
+                ])
+                ->and($commands[0]['iconHtml'])->toContain('<svg')
+                ->and($commands[1]['name'])->toBe('bulletList');
+        });
+
+        it('can group commands with string keys in `slashCommands()`, listing ungrouped commands first', function () use ($getEditor): void {
+            $commands = $getEditor(
+                RichEditor::make('content')->slashCommands([
+                    'Lists' => ['bulletList', 'orderedList'],
+                    'h2',
+                ]),
+            )->getSlashCommandsForJs();
+
+            expect(array_column($commands, 'name'))->toBe(['h2', 'bulletList', 'orderedList'])
+                ->and(array_column($commands, 'group'))->toBe([null, 'Lists', 'Lists']);
+        });
+
+        it('can use a `Closure` and collections in `slashCommands()`', function () use ($getEditor): void {
+            $commands = $getEditor(
+                RichEditor::make('content')->slashCommands(static fn (): Collection => collect([
+                    'h2',
+                    'Lists' => collect(['bulletList']),
+                ])),
+            )->getSlashCommandsForJs();
+
+            expect(array_column($commands, 'name'))->toBe(['h2', 'bulletList']);
+        });
+
+        it('can customize a tool command with `SlashCommand`', function () use ($getEditor): void {
+            $commands = $getEditor(
+                RichEditor::make('content')->slashCommands([
+                    SlashCommand::make('h2')
+                        ->label('Section heading')
+                        ->keywords(['title']),
+                ]),
+            )->getSlashCommandsForJs();
+
+            expect($commands[0])->toMatchArray([
+                'name' => 'h2',
+                'label' => 'Section heading',
+                'keywords' => ['title'],
+            ]);
+        });
+
+        it('can use a `SlashCommand` with a `jsHandler()` that is not a tool', function () use ($getEditor): void {
+            $commands = $getEditor(
+                RichEditor::make('content')->slashCommands([
+                    SlashCommand::make('divider')
+                        ->jsHandler('$getEditor()?.chain().focus().setHorizontalRule().run()'),
+                ]),
+            )->getSlashCommandsForJs();
+
+            expect($commands[0])->toMatchArray([
+                'name' => 'divider',
+                'label' => 'Divider',
+                'iconHtml' => null,
+                'jsHandler' => '$getEditor()?.chain().focus().setHorizontalRule().run()',
+            ]);
+        });
+
+        it('can use `action()` on a `SlashCommand` to mount an editor action', function () use ($getEditor): void {
+            $commands = $getEditor(
+                RichEditor::make('content')->slashCommands([
+                    SlashCommand::make('insertLink')->action('link'),
+                ]),
+            )->getSlashCommandsForJs();
+
+            expect($commands[0]['jsHandler'])->toBe('mountToolAction("link", { editorSelection, ...{} }, $el)');
+        });
+
+        it('can use custom block class names in `slashCommands()`', function () use ($getEditor): void {
+            $commands = $getEditor(
+                RichEditor::make('content')
+                    ->customBlocks([MinimalControlsCalloutBlock::class])
+                    ->slashCommands([MinimalControlsCalloutBlock::class]),
+            )->getSlashCommandsForJs();
+
+            expect($commands[0])->toMatchArray([
+                'name' => 'callout',
+                'label' => MinimalControlsCalloutBlock::getLabel(),
+            ])
+                ->and($commands[0]['jsHandler'])->toContain('$wire.mountAction(\'customBlock\'', '"callout"', "mode: 'insert'");
+        });
+
+        it('throws an exception for a custom block slash command that is not registered with `customBlocks()`', function () use ($getEditor): void {
+            $getEditor(RichEditor::make('content')->slashCommands([MinimalControlsCalloutBlock::class]))->getSlashCommandsForJs();
+        })->throws(LogicException::class, 'must also be registered with `customBlocks()`');
+
+        it('throws an exception for a slash command that cannot be found', function () use ($getEditor): void {
+            $getEditor(RichEditor::make('content')->slashCommands(['missing']))->getSlashCommandsForJs();
+        })->throws(LogicException::class, 'Slash command [missing] cannot be found.');
+
+        it('can set `slashCommandTriggerCharacter()`', function (): void {
+            expect(RichEditor::make('content')->getSlashCommandTriggerCharacter())->toBe('/')
+                ->and(RichEditor::make('content')->slashCommandTriggerCharacter('>')->getSlashCommandTriggerCharacter())->toBe('>');
         });
     });
 
@@ -2584,6 +2703,71 @@ describe('browser interactions', function (): void {
         $page->inDarkMode()
             ->assertVisible('[data-testid="default-rich-editor"] [role="textbox"]')
             ->assertNoAccessibilityIssues();
+    });
+
+    it('can run slash commands by typing the trigger character', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $content = '[data-testid="slash-commands-rich-editor"] [role="textbox"]';
+
+        $page = visit('/rich-editor-slash-commands-browser-test');
+
+        $page->assertNoSmoke()
+            ->click($content)
+            ->keys(':focus', ['/', 's', 'e', 'c'])
+            ->assertSee('Section heading')
+            ->assertDontSee('Divider line')
+            ->assertNoAccessibilityIssues()
+            ->keys(':focus', 'Enter')
+            ->keys(':focus', ['T', 'i', 't', 'l', 'e', 'Enter'])
+            ->assertSeeIn($content . ' h2', 'Title')
+            ->assertDontSeeIn($content, '/sec')
+            ->keys(':focus', ['/', 'l', 'i', 's', 't', 's', 'Enter'])
+            ->assertPresent($content . ' ul')
+            ->keys(':focus', ['Enter', 'Enter', '/', 'd', 'i', 'v', 'Enter'])
+            ->assertPresent($content . ' hr');
+
+        $page->inDarkMode()
+            ->click($content)
+            ->keys(':focus', ['/', 's', 'e', 'c'])
+            ->assertSee('Section heading')
+            ->assertNoAccessibilityIssues();
+    });
+
+    it('can run slash commands that open the link and custom block modals', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $content = '[data-testid="slash-commands-rich-editor"] [role="textbox"]';
+
+        visit('/rich-editor-slash-commands-browser-test')
+            ->click($content)
+            ->keys(':focus', ['/', 'l', 'i', 'n', 'k', 'Enter'])
+            ->assertPresent('[role="dialog"] input:focus')
+            ->keys(':focus', [...str_split('https://filamentphp.com'), 'Enter'])
+            ->assertPresent($content . ' a[href="https://filamentphp.com"]')
+            ->click($content)
+            ->keys(':focus', ['End', 'Enter', '/', 'c', 'a', 'l', 'l', 'Enter'])
+            ->assertPresent('[data-testid="minimal-controls-message-input"]')
+            ->type('[data-testid="minimal-controls-message-input"]', 'Inserted from a slash command')
+            ->keys('[data-testid="minimal-controls-message-input"]', 'Enter')
+            ->assertSeeIn($content . ' [data-testid="rich-editor-custom-block"]', 'Inserted from a slash command')
+            ->assertNoSmoke();
+    });
+
+    it('keeps the typed text when slash commands are dismissed with Escape', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $content = '[data-testid="slash-commands-rich-editor"] [role="textbox"]';
+
+        visit('/rich-editor-slash-commands-browser-test')
+            ->click($content)
+            ->keys(':focus', ['/', 's', 'e', 'c'])
+            ->assertSee('Section heading')
+            ->keys(':focus', 'Escape')
+            ->assertDontSee('Section heading')
+            ->keys(':focus', 'Enter')
+            ->assertSeeIn($content, '/sec')
+            ->assertMissing($content . ' h2');
     });
 
     it('only renders mention extra attributes configured by the provider', function (): void {

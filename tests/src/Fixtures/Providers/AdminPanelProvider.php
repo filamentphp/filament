@@ -73,6 +73,7 @@ use Filament\Tests\Fixtures\Pages\RichEditorBrowserTest;
 use Filament\Tests\Fixtures\Pages\RichEditorDocumentBoundaryBrowserTest;
 use Filament\Tests\Fixtures\Pages\RichEditorMentionAttributesBrowserTest;
 use Filament\Tests\Fixtures\Pages\RichEditorMinimalControlsBrowserTest;
+use Filament\Tests\Fixtures\Pages\RichEditorSlashCommandsBrowserTest;
 use Filament\Tests\Fixtures\Pages\RichEditorStyleAttributesBrowserTest;
 use Filament\Tests\Fixtures\Pages\SchemaComponentScopeBrowserTest;
 use Filament\Tests\Fixtures\Pages\SchemaContentBrowserTest;
@@ -220,6 +221,7 @@ class AdminPanelProvider extends PanelProvider
                 RichEditorDocumentBoundaryBrowserTest::class,
                 RichEditorMentionAttributesBrowserTest::class,
                 RichEditorMinimalControlsBrowserTest::class,
+                RichEditorSlashCommandsBrowserTest::class,
                 RichEditorStyleAttributesBrowserTest::class,
                 SectionBrowserTest::class,
                 SelectBrowserTest::class,

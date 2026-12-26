@@ -26,6 +26,7 @@ import MergeTag from './extension-merge-tag.js'
 import Mention from './extension-mention.js'
 import Paragraph from '@tiptap/extension-paragraph'
 import Placeholder from '@tiptap/extension-placeholder'
+import SlashCommand from './extension-slash-command.js'
 import Small from './extension-small.js'
 import TextColor from './extension-text-color.js'
 import Strike from '@tiptap/extension-strike'
@@ -37,6 +38,7 @@ import TextAlign from '@tiptap/extension-text-align'
 import Underline from '@tiptap/extension-underline'
 
 import getMergeTagSuggestion from './merge-tag-suggestion.js'
+import getSlashCommandSuggestion from './slash-command-suggestion.js'
 
 export default async ({
     $wire,
@@ -63,7 +65,11 @@ export default async ({
     mentions,
     mergeTags,
     noMergeTagSearchResultsMessage,
+    noSlashCommandSearchResultsMessage,
     placeholder,
+    runSlashCommandUsing,
+    slashCommands = [],
+    slashCommandTriggerCharacter = '/',
     statePath,
     textColors,
     uploadingFileMessage,
@@ -165,6 +171,18 @@ export default async ({
         TextColor.configure({
             textColors,
         }),
+        ...(slashCommands.length
+            ? [
+                  SlashCommand.configure({
+                      triggerCharacter: slashCommandTriggerCharacter,
+                      runCommandUsing: runSlashCommandUsing,
+                      suggestion: getSlashCommandSuggestion({
+                          commands: slashCommands,
+                          noSlashCommandSearchResultsMessage,
+                      }),
+                  }),
+              ]
+            : []),
         Small,
         Strike,
         Subscript,
