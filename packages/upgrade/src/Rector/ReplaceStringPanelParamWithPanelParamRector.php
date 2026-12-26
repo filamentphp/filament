@@ -26,7 +26,7 @@ class ReplaceStringPanelParamWithPanelParamRector extends AbstractRector
             [
                 new CodeSample(
                     "Page::getRouteName('admin');",
-                    'Page::getRouteName(Filament\Facades\Filament::getPanel(\'admin\'));',
+                    'Page::getRouteName(' . Filament::class . "::getPanel('admin'));",
                 ),
             ],
         );

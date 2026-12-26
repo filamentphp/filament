@@ -587,7 +587,7 @@ describe('options', function (): void {
                     'premium' => 'Premium',
                 ],
             ])
-            ->disableOptionWhen(fn (string $value): bool => in_array($value, ['archived', 'premium']));
+            ->disableOptionWhen(fn (string $value): bool => in_array($value, ['archived', 'premium'], true));
 
         expect($select->getEnabledOptions())->toBe([
             'active' => 'Active',

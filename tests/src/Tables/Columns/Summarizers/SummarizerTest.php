@@ -142,7 +142,7 @@ describe('`Average` summarizer', function (): void {
             $query->{$method}($connection->query()->from('other_amounts'));
         }
 
-        expect(fn () => Average::make()->summarize($query, 'amount'))
+        expect(fn (): int | float | null => Average::make()->summarize($query, 'amount'))
             ->toThrow(LogicException::class, 'SQL Server average summaries do not support combining distinct()');
     })->with(['union', 'unionAll', 'having'])->with([[true], [['amount']]]);
 });

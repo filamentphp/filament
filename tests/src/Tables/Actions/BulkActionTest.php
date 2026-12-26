@@ -5,6 +5,7 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\DetachBulkAction;
 use Filament\Actions\Testing\TestAction;
+use Filament\Support\Authorization\DenyResponse;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
@@ -20,6 +21,7 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Database\Schema\Blueprint;
@@ -91,7 +93,7 @@ describe('action lifecycle and configuration', function (): void {
             static fn (Table $table): Table => $table->toolbarActions([
                 BulkAction::make('updateSelected')
                     ->requiresConfirmation()
-                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize']) ? $records->every('is_published') : ! $records->every('is_published'))
+                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize'], true) ? $records->every('is_published') : ! $records->every('is_published'))
                     ->before(static fn (PostsTable $livewire) => $livewire->dispatch('before-called'))
                     ->action(static function (Collection $records, array $arguments, PostsTable $livewire): void {
                         $livewire->dispatch('action-called', records: $records->modelKeys(), arguments: $arguments);
@@ -132,7 +134,7 @@ describe('action lifecycle and configuration', function (): void {
         Table::configureUsing(
             static fn (Table $table): Table => $table->toolbarActions([
                 BulkAction::make('updateSelected')
-                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize']) ? $records->every('is_published') : ! $records->every('is_published'))
+                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize'], true) ? $records->every('is_published') : ! $records->every('is_published'))
                     ->modalDescription(static fn (Collection $records): string => 'Selected: ' . $records->pluck('title')->implode(', '))
                     ->action(static fn () => null),
             ]),
@@ -157,7 +159,7 @@ describe('action lifecycle and configuration', function (): void {
             static fn (Table $table): Table => $table->toolbarActions([
                 BulkAction::make('updateSelected')
                     ->requiresConfirmation()
-                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize']) ? $records->every('is_published') : ! $records->every('is_published'))
+                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize'], true) ? $records->every('is_published') : ! $records->every('is_published'))
                     ->mountUsing(static fn (PostsTable $livewire) => $livewire->dispatch('parent-mounted'))
                     ->registerModalActions([
                         Action::make('child')
@@ -844,7 +846,7 @@ describe('duplicate relationship selection', function (): void {
                     ])->deferFilters(false);
                 } elseif ($constraint === 'scope') {
                     $table->modifyQueryUsing(static fn (Builder $query): Builder => (clone $query)->where('department_ticket.quantity', '>', 1));
-                } elseif (in_array($constraint, ['max', 'scopeLimit', 'scopeOffset', 'globalScopeLimit', 'globalScopeOffset', 'largerGlobalScopeLimit'])) {
+                } elseif (in_array($constraint, ['max', 'scopeLimit', 'scopeOffset', 'globalScopeLimit', 'globalScopeOffset', 'largerGlobalScopeLimit'], true)) {
                     $table
                         ->maxSelectableRecords(3)
                         ->defaultSort('department_ticket.quantity', 'desc')
@@ -943,7 +945,7 @@ describe('duplicate relationship selection', function (): void {
         $ticket->departments()->attach($sales, ['quantity' => 3]);
         $ticket->departments()->attach($sales, ['quantity' => 7]);
         $ticket->departments()->attach($engineering, ['quantity' => 9]);
-        $selectsCurrentPageOnly = in_array($selection, ['page', 'groupPage']);
+        $selectsCurrentPageOnly = in_array($selection, ['page', 'groupPage'], true);
 
         Table::configureUsing(
             static fn (Table $table): Table => $table
@@ -964,11 +966,11 @@ describe('duplicate relationship selection', function (): void {
                     'isPaginated' => $selectsCurrentPageOnly,
                 ])->searchTable('Sales');
 
-                if (in_array($selection, ['group', 'groupPage'])) {
+                if (in_array($selection, ['group', 'groupPage'], true)) {
                     $component->set('tableGrouping', 'name:asc');
                 }
 
-                $keys = in_array($selection, ['group', 'groupPage']) ?
+                $keys = in_array($selection, ['group', 'groupPage'], true) ?
                     $component->instance()->getGroupedSelectableTableRecordKeys('Sales') :
                     $component->instance()->getAllSelectableTableRecordKeys();
 
@@ -1118,6 +1120,46 @@ describe('selectability and individual authorization', function (): void {
             ->assertDispatched('individually-authorized-processed', keys: $posts->pluck('id')->toArray());
 
         PostsTable::$authorizedRecordKeys = [];
+    });
+
+    it('keeps distinct numeric authorization messages while grouping identical messages', function (): void {
+        $posts = Post::factory()->count(3)->sequence(['title' => '01'], ['title' => '1'], ['title' => '01'])->create();
+        $messages = collect();
+
+        DeleteBulkAction::configureUsing(
+            static fn (DeleteBulkAction $action): DeleteBulkAction => $action
+                ->authorizeIndividualRecords(static fn (Post $record): Response => Response::deny($record->title))
+                ->failureNotificationTitle(static function (array $authorizationFailureMessages) use ($messages): string {
+                    $messages->push(...$authorizationFailureMessages);
+
+                    return 'Deletion denied';
+                }),
+            during: static fn () => livewire(PostsTable::class)->callTableBulkAction(DeleteBulkAction::class, $posts),
+        );
+
+        expect($messages->all())->toBe(['01', '1'])
+            ->and(Post::count())->toBe(3);
+    });
+
+    it('keeps plain authorization messages separate from keyed response counts', function (): void {
+        $posts = Post::factory()->count(3)->sequence(['title' => 'Keyed'], ['title' => 'Keyed'], ['title' => 'Plain'])->create();
+        $messages = collect();
+
+        DeleteBulkAction::configureUsing(
+            static fn (DeleteBulkAction $action): DeleteBulkAction => $action
+                ->authorizeIndividualRecords(static fn (Post $record): Response => $record->title === 'Plain'
+                    ? Response::deny('Denied 1')
+                    : DenyResponse::make('policy', static fn (int $count): string => "Denied {$count}"))
+                ->failureNotificationTitle(static function (array $authorizationFailureMessages) use ($messages): string {
+                    $messages->push(...$authorizationFailureMessages);
+
+                    return 'Deletion denied';
+                }),
+            during: static fn () => livewire(PostsTable::class)->callTableBulkAction(DeleteBulkAction::class, $posts),
+        );
+
+        expect($messages->all())->toBe(['Denied 2', 'Denied 1'])
+            ->and(Post::count())->toBe(3);
     });
 
     it('returns `true` from `checksIfRecordIsSelectable()` when a selectability closure is set', function (): void {

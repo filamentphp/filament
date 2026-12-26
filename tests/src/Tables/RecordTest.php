@@ -622,8 +622,8 @@ describe('reordering', function (): void {
         $component->call('moveTableRecord', (string) $shownKeys[0], 'down');
 
         $expectedKeys = $posts->map->getKey()->all();
-        $firstIndex = array_search($shownKeys[0], $expectedKeys);
-        $secondIndex = array_search($shownKeys[1], $expectedKeys);
+        $firstIndex = array_search($shownKeys[0], $expectedKeys, true);
+        $secondIndex = array_search($shownKeys[1], $expectedKeys, true);
         [$expectedKeys[$firstIndex], $expectedKeys[$secondIndex]] = [$expectedKeys[$secondIndex], $expectedKeys[$firstIndex]];
 
         expect(Post::query()->orderBy('sort', $direction)->pluck('id')->all())->toBe($expectedKeys)
@@ -1012,7 +1012,7 @@ describe('configured pivot identity', function (): void {
         );
 
         expect(DB::table('department_ticket')->orderBy('quantity')->pluck('price', 'quantity')->map(static fn ($price): int => (int) $price)->all())
-            ->toBe(in_array($operation, ['inline', 'edit']) ? [3 => 30, 7 => 99] : [3 => 30]);
+            ->toBe(in_array($operation, ['inline', 'edit'], true) ? [3 => 30, 7 => 99] : [3 => 30]);
     })->with(['detach', 'fetched bulk detach', 'unfetched bulk detach', 'inline', 'edit']);
 
     it('runs custom pivot model events when writing pivot rows without a configured pivot key', function (): void {
@@ -1020,8 +1020,8 @@ describe('configured pivot identity', function (): void {
         $department = Department::factory()->create();
         $ticket->departments()->attach($department, ['quantity' => 7, 'price' => 70]);
         $events = new ArrayObject;
-        DepartmentTicket::updating(static fn () => $events[] = 'updating');
-        DepartmentTicket::deleting(static fn () => $events[] = 'deleting');
+        DepartmentTicket::updating(static fn (): string => $events[] = 'updating');
+        DepartmentTicket::deleting(static fn (): string => $events[] = 'deleting');
         $relationship = $ticket->belongsToMany(Department::class)->using(DepartmentTicket::class)->withPivot(['quantity', 'price'])->wherePivot('quantity', 7);
 
         Table::configureUsing(

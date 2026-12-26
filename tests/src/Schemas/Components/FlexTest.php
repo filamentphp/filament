@@ -174,8 +174,8 @@ describe('rendering', function (): void {
             ->getComponents();
 
         expect($flex->toEmbeddedHtml())
-            ->toMatch('/<fieldset\s+disabled\s+role="none"\s+[^>]*x-bind:disabled="! \(! \(isHidden\)\)"\s+x-cloak\s+class="fi-growable fi-sc-visibility-fieldset"/')
-            ->toMatch('/<fieldset\s+disabled\s+role="none"\s+[^>]*x-bind:disabled="! \(isVisible\)"\s+x-cloak\s+class="fi-sc-visibility-fieldset"/');
+            ->toMatch('/<fieldset\s+disabled\s+role="none"\s+[^>]*x-bind:disabled="! \(! \(isHidden\)\)"\s+x-cloak\s+[^>]*class="fi-growable fi-sc-visibility-fieldset"/')
+            ->toMatch('/<fieldset\s+disabled\s+role="none"\s+[^>]*x-bind:disabled="! \(isVisible\)"\s+x-cloak\s+[^>]*class="fi-sc-visibility-fieldset"/');
     });
 
     it('does not wrap a child without a client-side visibility condition in a `<fieldset>`', function (): void {
@@ -188,6 +188,34 @@ describe('rendering', function (): void {
         expect($flex->toEmbeddedHtml())
             ->toContain('class="fi-growable"')
             ->not->toContain('<fieldset');
+    });
+
+    it('renders an empty container for a hidden child without evaluating `grow()`', function (): void {
+        $flex = Flex::make([
+            TextInput::make('name')->hidden()->grow(static fn () => throw new Exception('Evaluated `grow()` on a hidden child.')),
+        ]);
+
+        Schema::make(livewire(RenderFlex::class)->instance())
+            ->components([$flex])
+            ->getComponents();
+
+        expect($flex->toEmbeddedHtml())
+            ->toMatch('/<div\s+wire:partial="schema-component::[^"]+"\s+[^>]*class="fi-hidden"\s*>\s*<\/div>/')
+            ->not->toContain('<input');
+    });
+
+    it('does not apply grid layout to its children', function (): void {
+        $flex = Flex::make([
+            TextInput::make('name')->columnOrder(2)->gridContainer()->grow(false),
+        ]);
+
+        Schema::make(livewire(RenderFlex::class)->instance())
+            ->components([$flex])
+            ->getComponents();
+
+        expect($flex->toEmbeddedHtml())
+            ->not->toContain('fi-grid-col')
+            ->not->toContain('fi-grid-ctn');
     });
 
     it('can render', function (): void {

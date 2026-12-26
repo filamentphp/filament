@@ -208,6 +208,13 @@ class Tab extends Component implements HasEmbeddedView
 
         $isActive = blank($livewireProperty) || (strval($tabs->getLivewire()->{$livewireProperty}) === strval($key));
 
+        $visibilityJs = $this->getTabVisibilityJs();
+
+        // As in `Component::toSchemaHtml()`, a `disabled` `<fieldset>` bars the controls
+        // of a hidden tab from native browser validation. It is inside the panel, since a
+        // `<fieldset>` cannot have the `tabpanel` role.
+        $hasVisibilityJs = filled($this->getHiddenJs()) || filled($this->getVisibleJs());
+
         $attributes = (new FilamentComponentAttributeBag)
             ->merge([
                 'aria-labelledby' => e($this->getTabId()),
@@ -215,7 +222,7 @@ class Tab extends Component implements HasEmbeddedView
                 'role' => 'tabpanel',
                 'tabindex' => 0,
                 'wire:key' => ($this->getLivewireKey() ?? $this->getTabId()) . '.container',
-                'x-show' => $this->getTabVisibilityJs(),
+                'x-show' => $visibilityJs,
                 'x-bind:class' => "{ 'fi-active': isTabSelected(" . Js::from($key) . ') }',
                 'x-on:expand' => 'revealTab(' . Js::from($key) . ')',
                 'x-data' => 'filamentSchemaComponent(' . Js::from($this->getAlpineScopeConfiguration()) . ')',
@@ -226,7 +233,20 @@ class Tab extends Component implements HasEmbeddedView
         ob_start(); ?>
 
         <div <?= $attributes->toHtml() ?>>
+            <?php if ($hasVisibilityJs) { ?>
+                <fieldset
+                    disabled
+                    role="none"
+                    x-bind:disabled="! (<?= $visibilityJs ?>)"
+                    class="fi-sc-visibility-fieldset"
+                >
+            <?php } ?>
+
             <?= $isActive ? $this->getChildSchema()->toHtml() : '' ?>
+
+            <?php if ($hasVisibilityJs) { ?>
+                </fieldset>
+            <?php } ?>
         </div>
 
         <?php return ob_get_clean();

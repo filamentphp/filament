@@ -102,7 +102,7 @@ describe('domain-qualified route names', function (): void {
             expect($panel->generateRouteName('test'))->toBe('filament.multi-domain.example2.com.test')
                 ->and($otherPanel->generateRouteName('test'))->toBe('filament.other.explicit.example.com.test');
 
-            expect(fn () => $panel->registerRoutesForDomain('example.com', function () use ($panel): void {
+            expect(fn () => $panel->registerRoutesForDomain('example.com', function () use ($panel): never {
                 expect($panel->generateRouteName('test'))->toBe('filament.multi-domain.example.com.test');
 
                 throw new RuntimeException('Route registration failed');
