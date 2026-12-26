@@ -96,7 +96,7 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		return nil, fmt.Errorf("filament: unknown action %q", name)
 	}
 	action := registered.template.snapshot()
-	action.lookup = &actionLookup{source: source, name: name}
+	action.lookup = &actionLookup{source: source, name: name, template: registered.template}
 	action.api = nil
 	action.requiresReadIdentifier = false
 	if registered.method.call != nil {
@@ -110,6 +110,9 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		if action.approvals != nil && action.approvals.place != nil {
 			action.approvals.place(action)
 		}
+	}
+	if action.save != nil && action.actionSchema == nil {
+		action.Schema(action.save.schema())
 	}
 	if action.create != nil {
 		action.create.inherit(action)

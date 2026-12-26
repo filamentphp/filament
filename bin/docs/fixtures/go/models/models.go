@@ -66,6 +66,7 @@ type Organization struct {
 type Project struct {
 	ID             int64
 	Name           string
+	Status         string
 	CreatedAt      time.Time
 	Brief          *ProjectBrief `model:"has_one"`
 	Owner          string

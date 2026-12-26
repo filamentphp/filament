@@ -7,6 +7,7 @@ use Filament\Actions\Action;
 use Filament\Actions\Approval;
 use Filament\Actions\Approvals;
 use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
 use Filament\Context;
 use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
@@ -439,6 +440,35 @@ it('only queries inactive tabs for requested badges and keeps the list and resou
         ->assertJsonPath('props.page.schema.0.props.records', [])
         ->assertJsonPath('props.page.schema.0.props.perPage', 25);
     $this->postJson($page['methodsUrl'], ['component' => $request['component'], 'method' => 'openRecord', 'arguments' => ['tab' => '0', 'key' => '13']])->assertNotFound();
+});
+
+it('checks the resource tenant when opening and saving a bound edit action', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $project = Project::findOrFail(12);
+    $projects = Resource::make(Project::class)->actions([EditAction::make()->schema([TextInput::make('name')])]);
+    $catalogue = Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)
+        ->actions([EditAction::make('rename')->schema([TextInput::make('name')])]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->pages([
+        Page::make('review')->content([$projects->getAction('edit')->subject($project)]),
+    ])->register();
+    Panel::make('shared')->tenant(Organization::class, 'slug')->resources([$catalogue])->pages([
+        Page::make('review')->content([$catalogue->getAction('rename')->subject($project)]),
+    ])->register();
+
+    $north = $this->get('/app/north/review', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $south = $this->get('/app/south/review', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $open = ['component' => 'edit', 'method' => 'prepareSurface', 'arguments' => ['surface' => 'modal']];
+    $this->postJson($north, $open)->assertNotFound();
+    $baseline = $this->postJson($south, $open)->assertOk()->json('result.schema.0.props.editBaseline');
+    $save = ['component' => 'edit', 'method' => 'applySurface', 'arguments' => ['surface' => 'modal', 'key' => 'modal', 'request' => [
+        'component' => 'form', 'method' => 'submit', 'state' => ['name' => 'Atlas'], 'arguments' => (object) [], 'editBaseline' => $baseline,
+    ]]];
+    $this->postJson($north, $save)->assertNotFound();
+    expect($project->fresh()->name)->toBeNull();
+    $this->postJson($south, $save)->assertOk()->assertJsonPath('notifications.0.title', 'Saved');
+    $shared = $this->get('/shared/north/review', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->postJson($shared, [...$open, 'component' => 'rename'])->assertOk()->assertJsonPath('result.schema.0.props.state.name', 'Atlas');
 });
 
 it('deletes only the current tenant’s project and redirects to its list', function (): void {

@@ -3686,6 +3686,10 @@
         "SurfaceContent": {
             "type": "object",
             "properties": {
+                "heading": {
+                    "type": "string",
+                    "description": "Server-resolved heading at the time the modal opens."
+                },
                 "schema": {
                     "type": "array",
                     "items": {

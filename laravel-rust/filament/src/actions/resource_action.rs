@@ -5,9 +5,9 @@ use laravel::OrAbort;
 use laravel::auth::{Access, Authenticatable};
 use laravel::model::Model;
 
-use super::Action;
 use super::approval::ApprovalBinding;
 use super::handle::RecordBinding;
+use super::{Action, HandlerKind, ResourceAbility};
 use crate::context::ActionStop;
 use crate::forms::BoxFuture;
 use crate::props::Prop;
@@ -21,6 +21,7 @@ type Policy<M, A> = for<'a> fn(&'a Resource<M, A>, &'a A, Option<&'a M>) -> BoxF
 pub(super) struct Prebuilt {
     authorized: Prop<Access>,
     subject: Option<Subject>,
+    refresh_subject: bool,
     pub(super) modal: Option<Modal>,
     pub(super) heading: Option<Prop<String>>,
     pub(super) redirect: Option<Prop<Option<String>>>,
@@ -30,17 +31,13 @@ pub(super) struct Prebuilt {
 impl Prebuilt {
     // The resource is still being built when a placement goes into one of its pages.
     // Resolve the exact registered instance, not another resource for the same model.
-    pub(super) fn bind<M: Model, A: Authenticatable>(
+    pub(super) fn resolver<M: Model, A: Authenticatable>(
         definition: &Arc<Action>,
         resource: &Resource<M, A>,
-        method: Method,
-        policy: Policy<M, A>,
-        failure: &'static str,
-    ) -> laravel::Result<(Action, Self)> {
-        resource.actions.require(definition)?;
+    ) -> impl Fn(&Context) -> laravel::Result<Arc<Resource<M, A>>> + Clone + use<M, A> {
         let identity = Arc::clone(&resource.identity);
         let registered = Arc::clone(definition);
-        let resolve = move |context: &Context| {
+        move |context: &Context| {
             context
                 .panel
                 .resources
@@ -52,9 +49,27 @@ impl Prebuilt {
                         .then_some(owner)
                 })
                 .or_abort(404)
-        };
+        }
+    }
+
+    pub(super) fn bind<M: Model, A: Authenticatable>(
+        definition: &Arc<Action>,
+        resource: &Resource<M, A>,
+        method: Method,
+        policy: Policy<M, A>,
+        failure: &'static str,
+    ) -> laravel::Result<(Action, Self)> {
+        resource.actions.require(definition)?;
+        let resolve = Self::resolver(definition, resource);
         let mut action = definition.bind(method, |_| true);
         let locked = definition.requires_record_lock;
+        let editing = matches!(
+            definition.handler_kind,
+            Some(
+                HandlerKind::BuiltIn(_, ResourceAbility::Edit)
+                    | HandlerKind::Using(ResourceAbility::Edit)
+            )
+        );
         // The lock binding runs the approved write, so only a locked action can require approval.
         if let Some(required) = definition.approval::<A, M>()? {
             if !locked {
@@ -72,7 +87,17 @@ impl Prebuilt {
                 let owner = source(&context);
                 async move {
                     let owner = owner?;
-                    let Some(key) = page_key(&owner, &context) else {
+                    let key = if editing && context.subject_type().is_some() {
+                        if context.subject_type() != Some(TypeId::of::<M>()) {
+                            return Ok(None);
+                        }
+                        context
+                            .subject::<M>()?
+                            .map(|model| M::META.key.get(&model).clone())
+                    } else {
+                        page_key(&owner, &context)
+                    };
+                    let Some(key) = key else {
                         return Ok(None);
                     };
                     let Some(user) = context.request().user::<A>().await? else {
@@ -104,7 +129,8 @@ impl Prebuilt {
                     let Some(record) = context.subject::<M>()? else {
                         // Let a repeated submit reach the missing-record outcome, never the handler.
                         return Ok(Access::from(
-                            context.request().method() == "POST"
+                            !editing
+                                && context.request().method() == "POST"
                                 && page_key(&owner, &context).is_some(),
                         ));
                     };
@@ -124,6 +150,7 @@ impl Prebuilt {
         let defaults = Self {
             authorized,
             subject,
+            refresh_subject: editing,
             modal: None,
             heading: None,
             redirect: None,
@@ -152,10 +179,12 @@ impl Prebuilt {
                 }
             }
         })));
-        component
-            .action_node()
-            .default_subject
-            .clone_from(&self.subject);
+        let node = component.action_node();
+        if self.refresh_subject {
+            node.scoped_subject.clone_from(&self.subject);
+        } else {
+            node.default_subject.clone_from(&self.subject);
+        }
         if !component.surfaces.has_modal()
             && confirmation.is_some_and(|required| required.value() != Some(&false))
             && let Some(modal) = &self.modal

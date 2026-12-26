@@ -1080,7 +1080,7 @@ class Form extends Component
      * @param  UploadRequest | array{component: string, method: string, arguments: array<string, mixed>, state: array<string, mixed>, updated: list<string>, old: array<string, mixed>, loadedSchemas?: list<string>}  $request
      * @return ($request is UploadRequest ? Upload : array<string, mixed>)
      */
-    public function call(Context $context, string $key, array | UploadRequest $request, bool $isDisabled = false, bool $readOnly = false, ?Closure $afterSubmit = null, bool $isMounted = false): array | Upload
+    public function call(Context $context, string $key, array | UploadRequest $request, bool $isDisabled = false, bool $readOnly = false, ?Closure $afterSubmit = null, bool $isMounted = false, bool $closeAfterSubmit = false): array | Upload
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $initial = null;
@@ -1555,6 +1555,11 @@ class Form extends Component
                     $response = [...$response, ...ActionResult::response($result)];
                 }
 
+                // A successful edit can itself remove access. A closing editor needs no new draft.
+                if ($closeAfterSubmit && $this->submitActionUsing !== null && $this->persistence !== null) {
+                    return [...$response, 'submitted' => ['state' => (object) [], 'schema' => []]];
+                }
+
                 // A manual saver may either publish the saved subject or let the resolver read it back.
                 if ($this->shouldProtectAgainstConflicts() && $this->persistence === null) {
                     if (! $context->getSubjectScope()?->revision) {
@@ -1859,6 +1864,7 @@ class Form extends Component
     protected function handleSubmit(Context $context, FormState $state, string $key, array $input, mixed &$result, ?Closure $afterSubmit, ?FormState $validateOnly = null, array $arguments = [], ?string $onlyPath = null, bool $validate = true, ?PendingUploadMoves $moves = null, ?Closure &$handoff = null): array
     {
         $wireState = (array) ($context->wireRequest->state ?? $input);
+
         if ($validateOnly === null) {
             $this->formHook?->__invoke('beforeFormValidated', $context->at($state));
         }
@@ -2162,19 +2168,23 @@ class Form extends Component
                 // The values already have their submitted shape.
                 $writing = $context->withFormUploads($tree, $state)->at($values)->withCollectionFields(null)->writingSubjects();
 
-                if ($this->persistence !== null) {
-                    // The signed-in user submitted this form.
-                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations, Change::make('panel')->performedBy(Context::currentUser()));
-                } elseif ($this->submitActionUsing !== null) {
+                if ($this->submitActionUsing !== null) {
                     $this->formHook?->__invoke('afterFormValidated', $writing);
                     $submittedResult = ($this->submitActionUsing)($writing->withArguments($arguments, merge: true), $state, $tree, $submittedLocations);
+                } elseif ($this->persistence !== null) {
+                    // The signed-in user submitted this form.
+                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations, Change::make('panel')->performedBy(Context::currentUser()));
                 } else {
                     $submittedResult = $this->evaluate($this->submitUsing, $writing->withArguments($arguments, merge: true), ['data' => $values->all()]);
                 }
                 $context->request->attributes->set('filament.savedForm', $key);
             }
 
-            $handoff = static function () use ($afterSubmit, &$result, $values, $submittedResult, $context, $key, $writing, $tree, $state, $submittedLocations): void {
+            $handoff = function () use ($afterSubmit, &$result, $values, $submittedResult, $context, $key, $writing, $tree, $state, $submittedLocations): void {
+                if ($this->submitActionUsing !== null && $submittedResult instanceof Closure) {
+                    $submittedResult = $submittedResult();
+                }
+
                 if ($afterSubmit !== null) {
                     // An action that persists this form needs the same resolved fields that passed validation.
                     $save = static fn (ModelPersistence $persistence, Context $target) => $persistence->save($target->at($values)->withCollectionFields(null), $state, $tree, $submittedLocations);

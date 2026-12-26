@@ -52,6 +52,8 @@ The [field description cases](action-field-descriptions.json) describe a `config
 
 The [create action cases](create-action.json) register a create action on a projects resource whose form requires `name`, and place it in the header of the resource list. Each host checks the button label, dialog heading and submit labels, then submits each case in order and compares the outcome and project count. `Paused` halts in `before()` with its message, `Rollback` fails in `after()` and leaves no record, and `another` repeats the dialog without redirecting. When the resource's create policy denies the caller, opening the dialog and submitting it both return `denied`, and no project is written.
 
+The [edit action cases](edit-action.json) open the same project before each submission, with `name` as its required field and record title. Submit the returned edit baseline. `Paused` halts before saving and `Rollback` fails after the write. Only success shows the popup. For `concurrent`, change the name after opening and check the conflict and stored value. Revoke update access or delete the project between opening and submitting, and check both submission and reopening return not found.
+
 Shared HTTP cases keep Filament's implementations aligned with each other and with the props `ui/core/contract.ts` describes. Laravel PHP, Laravel Rust and Laravel Go discover and run every case. Native database tests in each implementation exercise actual persistence writes, authorization, ownership and rollback separately from the shared custom-save protocol fixture.
 
 - Laravel PHP runs them in `laravel-php/filament/tests/ConformanceTest.php` (`composer --working-dir=laravel-php/filament test -- --filter=ConformanceTest`).

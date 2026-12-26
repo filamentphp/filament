@@ -575,7 +575,7 @@ impl<M: Model, A> Resource<M, A> {
             .map_or_else(|| Relationships(BTreeMap::new()), |rule| (rule.0)(access))
     }
 
-    pub(super) async fn find_viewable(
+    pub(crate) async fn find_viewable(
         &self,
         access: &A,
         key: M::Key,

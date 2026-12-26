@@ -126,13 +126,30 @@ Each call to `modify_query_using()` adds a restriction. Add conditions to the su
 
 Use `authorize_record_using()` to check a record after `find()` loads it. A denial returns `None`.
 
-This check doesn't filter lists or authorize writes. Put restrictions that apply to both reads in `modify_query_using()`.
+The edit action also requires view access, but view access doesn't grant permission to update or delete records. This check doesn't filter lists. Put restrictions that apply to both reads in `modify_query_using()`.
 
 For a loaded model, use `can_view(&user, &project).await?`, `authorize_view(&user, &project).await?` or `view_authorization_response(&user, &project).await?` on the resource. These methods check the record policy independently of resource access and query restrictions.
 
+### Checking edit access
+
+Use `authorize_edit_using()` to restrict the [edit action](../actions/edit). Without an update policy, anyone who can view a record through the resource query can edit it.
+
+```rust
+use filament::resources::Resource;
+
+use crate::models::{Project, User};
+
+Resource::new(Project::query)
+    .authorize_edit_using(|user: &User, project: &Project| {
+        user.editor && project.status != "archived"
+    })
+```
+
+For a loaded model, use `can_edit(&user, &project).await?`, `authorize_edit(&user, &project).await?` or `edit_authorization_response(&user, &project).await?` to check, enforce or inspect the update policy independently of resource access and visibility.
+
 ### Checking delete access
 
-Use `authorize_delete_using()` to restrict the [delete action](../actions/delete). Without a delete policy, anyone with resource access can delete a record in the resource query. `authorize_record_using()` only controls reads.
+Use `authorize_delete_using()` to restrict the [delete action](../actions/delete). Without a delete policy, anyone with resource access can delete a record in the resource query.
 
 ```rust
 use filament::resources::Resource;

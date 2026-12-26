@@ -14,6 +14,7 @@ use Filament\History\Change;
 use Filament\History\CurrentChange;
 use Filament\Models\TenantOwnership;
 use Filament\Panel;
+use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasDisplayItems;
@@ -49,6 +50,8 @@ use Throwable;
  */
 class ModelPersistence
 {
+    private ?Resource $editResource = null;
+
     protected ?Closure $authorizeUsing = null;
 
     protected ?Closure $generationUsing = null;
@@ -140,6 +143,24 @@ class ModelPersistence
         $mapping->authorizeUsing ??= static fn (): bool => true;
 
         return $mapping;
+    }
+
+    /** @internal */
+    public function forResourceEdit(Resource $resource): static
+    {
+        $this->editResource = $resource;
+
+        return $this->authorizeUsing(static function (Model $subject) use ($resource): Response {
+            abort_unless($resource->canViewAny() && $resource->canView($subject) && $resource->canEdit($subject), 404);
+
+            return Response::allow();
+        });
+    }
+
+    private function canReadAttribute(Model $record, string $column): bool
+    {
+        return $this->editResource === null || ! $record instanceof ($this->editResource->getModel())
+            || $this->editResource->canReadFormAttribute($record, $column);
     }
 
     public function authorizeUsing(Closure $callback): static
@@ -417,7 +438,9 @@ class ModelPersistence
 
         try {
             return $this->transaction($context, $connection, function () use ($context, $record, $submit): array {
-                $fresh = $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail();
+                $fresh = $this->editResource === null
+                    ? $context->newQuery($record)->whereKey($record->getKey())->lockForUpdate()->firstOrFail()
+                    : $this->editResource->resolveActionRecord($this->recordKey($record), $this->editResource->scopedQuery(), lock: true);
                 $writing = $context->writingSubjects();
                 $writing->replaceSubject($fresh);
                 $writing->publishSubjects();
@@ -452,9 +475,10 @@ class ModelPersistence
         }
 
         if (($association = $field->getAssociation()) !== null) {
-            $exists = true;
+            $loaded = $this->loadAssociation($association, $context, $record);
+            $exists = $loaded !== null;
 
-            return $this->loadAssociation($association, $context, $record)['value'];
+            return $loaded['value'] ?? null;
         }
         $configuration = $field->getRelationship($record::class);
 
@@ -488,6 +512,10 @@ class ModelPersistence
             }
 
             return $items;
+        }
+
+        if (! $this->canReadAttribute($record, $field->getAttribute())) {
+            return null;
         }
         $exists = $record->hasAttribute($field->getAttribute());
 
@@ -777,10 +805,14 @@ class ModelPersistence
         return $relationship;
     }
 
-    /** @return LoadedAssociation */
-    private function loadAssociation(Association $field, Context $context, Model $parent): array
+    /** @return LoadedAssociation | null */
+    private function loadAssociation(Association $field, Context $context, Model $parent): ?array
     {
         $relationship = $this->association($field, $context, $parent);
+
+        if ($relationship instanceof BelongsTo && ! $this->canReadAttribute($parent, $relationship->getForeignKeyName())) {
+            return null;
+        }
         $keys = $field->getLinkedOptionKeys($context, $relationship);
 
         return [
@@ -928,8 +960,12 @@ class ModelPersistence
                 continue;
             }
 
-            $keys = $field->getAuthorizedOptionKeys($here, $relationship, Arr::get($data, $path), FormState::relative($source->getContainer(), $path));
             $column = $relationship->getForeignKeyName();
+
+            if (! $this->canReadAttribute($target, $column)) {
+                continue;
+            }
+            $keys = $field->getAuthorizedOptionKeys($here, $relationship, Arr::get($data, $path), FormState::relative($source->getContainer(), $path));
 
             if ($column === $target->getKeyName() || $column === $owner?->getForeignKeyName()) {
                 throw new LogicException('An association cannot change the record key or its owner.');
@@ -1440,6 +1476,10 @@ class ModelPersistence
             } elseif ($component instanceof Field) {
                 $column = $component->getAttribute();
 
+                if (($target = $source->getSubject()) instanceof Model && ! $this->canReadAttribute($target, $column)) {
+                    continue;
+                }
+
                 if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1) {
                     throw new LogicException('ModelPersistence requires native attribute names.');
                 }
@@ -1586,11 +1626,16 @@ class ModelPersistence
                     $associations[$path] = ['field' => $association, 'context' => $here];
 
                     if ($loading !== null) {
-                        $associations[$path]['loaded'] = $this->loadAssociation($association, $here, $loading);
+                        $loaded = $this->loadAssociation($association, $here, $loading);
+
+                        if ($loaded === null) {
+                            continue;
+                        }
+                        $associations[$path]['loaded'] = $loaded;
                         $absolute = FormState::relative($here->getContainer(), $component->getName());
 
                         if (! $here->state->has($absolute)) {
-                            $value = $associations[$path]['loaded']['value'];
+                            $value = $loaded['value'];
                             $here->state->set($absolute, $reconstruct ? $component->fillValue($here, $value) : $value);
                         }
                     }
@@ -1600,6 +1645,10 @@ class ModelPersistence
                     $this->mapping(schema: $items, insideAttributeCollection: true);
                 }
                 $column = $component->getAttribute();
+
+                if ($loading !== null && ! $this->canReadAttribute($loading, $column)) {
+                    continue;
+                }
 
                 if (preg_match('/\A[a-zA-Z_][a-zA-Z0-9_]*\z/', $column) !== 1) {
                     throw new LogicException('ModelPersistence requires native attribute names.');

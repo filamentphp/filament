@@ -10,9 +10,12 @@ mod approval;
 mod approvals;
 #[cfg(feature = "database")]
 mod bulk;
+#[cfg(feature = "database")]
 mod create_action;
 #[cfg(feature = "database")]
 mod delete_action;
+#[cfg(feature = "database")]
+mod edit_action;
 mod handle;
 #[cfg(feature = "database")]
 mod receipts;
@@ -20,7 +23,11 @@ mod receipts;
 mod resource_action;
 #[cfg(feature = "database")]
 mod reviewer;
+#[cfg(feature = "database")]
+mod save_record;
 
+#[cfg(feature = "database")]
+pub use crate::persistence::model::{SaveData as CreateData, SaveData as EditData};
 pub use action::{Action, FormFill, ParentActions, ParentForm};
 #[cfg(feature = "database")]
 pub(crate) use action::{ActionExposure, HandlerKind, ResourceAbility};
@@ -40,11 +47,12 @@ pub use approvals::Approvals;
 pub(crate) use approvals::{RecoveryApprovals, RecoveryFields, RecoveryRound};
 #[cfg(feature = "database")]
 pub use bulk::{ActionFailed, BulkResult, BulkStatus, RunBulk};
-pub(crate) use create_action::ActionForm;
 #[cfg(feature = "database")]
-pub use create_action::{CreateAction, CreateData, PreservedData};
+pub use create_action::CreateAction;
 #[cfg(feature = "database")]
 pub use delete_action::DeleteAction;
+#[cfg(feature = "database")]
+pub use edit_action::EditAction;
 pub(crate) use handle::Actions;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
 #[cfg(feature = "database")]
@@ -55,6 +63,10 @@ pub(crate) use receipts::Pending;
 pub(crate) use receipts::REQUEST_ID_PATTERN;
 #[cfg(feature = "database")]
 pub use receipts::{ActionReceipt, ActionReceiptIdentity, ActionReceipts, ResultContext};
+#[cfg(feature = "database")]
+pub(crate) use save_record::ActionForm;
+#[cfg(feature = "database")]
+pub use save_record::PreservedData;
 
 /// Adds the methods that choose how an action or an action group is drawn.
 macro_rules! trigger_methods {

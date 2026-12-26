@@ -61,6 +61,8 @@ class Resource
 
     protected ?Closure $authorizeRecordUsing = null;
 
+    protected ?Closure $authorizeEditUsing = null;
+
     protected ?Closure $authorizeDeleteUsing = null;
 
     protected ?Closure $readIdentifierUsing = null;
@@ -239,6 +241,38 @@ class Resource
     final public function authorizeView(Model $record): void
     {
         $this->getViewAuthorizationResponse($record)->authorize();
+    }
+
+    public function authorizeEditUsing(Closure $callback): static
+    {
+        $this->authorizeEditUsing = $callback;
+
+        return $this;
+    }
+
+    public function getEditAuthorizationResponse(Model $record): Response
+    {
+        return $this->authorizationResponse('update', $this->authorizeEditUsing, $record);
+    }
+
+    final public function canEdit(Model $record): bool
+    {
+        return $this->getEditAuthorizationResponse($record)->allowed();
+    }
+
+    final public function authorizeEdit(Model $record): void
+    {
+        $this->getEditAuthorizationResponse($record)->authorize();
+    }
+
+    /** @internal */
+    public function canReadFormAttribute(Model $record, string $name): bool
+    {
+        if (! $this->hasDeclaredAttributes()) {
+            return $this->visibleAttributes($record, [$name => Attribute::make($name)]) !== [];
+        }
+
+        return isset($this->viewableAttributes($this->readableDisplayAttributes($record, [$name]), $record)[$name]);
     }
 
     public function getDeleteAuthorizationResponse(Model $record): Response

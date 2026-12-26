@@ -84,6 +84,7 @@ type Resource[T any] struct {
 	authorizeCreate     func(context.Context) error
 	authorizeResource   func(context.Context) error
 	authorizeRecord     func(context.Context, *T) error
+	authorizeEdit       func(context.Context, *T) error
 	authorizeDelete     func(context.Context, *T) error
 	version             func(context.Context, *T) (string, error)
 	attributes          func(context.Context) ([]ResourceAttribute, error)
@@ -210,6 +211,30 @@ func (r *Resource[T]) AuthorizeView(ctx context.Context, record *T) error {
 // CanView reports whether a loaded record passes the record check.
 func (r *Resource[T]) CanView(ctx context.Context, record *T) (bool, error) {
 	return resourceAllowed(r.AuthorizeView(ctx, record))
+}
+
+// AuthorizeEditUsing replaces the update policy, independently of read access.
+func (r *Resource[T]) AuthorizeEditUsing(authorize func(context.Context, *T) error) *Resource[T] {
+	if authorize == nil {
+		panic("filament: AuthorizeEditUsing takes a callback, not nil")
+	}
+	r.authorizeEdit = authorize
+
+	return r
+}
+
+// AuthorizeEdit returns the update policy's original denial or failure for a loaded record.
+func (r *Resource[T]) AuthorizeEdit(ctx context.Context, record *T) error {
+	if r.authorizeEdit == nil {
+		return nil
+	}
+
+	return r.authorizeEdit(ctx, record)
+}
+
+// CanEdit reports whether a loaded record passes the update policy.
+func (r *Resource[T]) CanEdit(ctx context.Context, record *T) (bool, error) {
+	return resourceAllowed(r.AuthorizeEdit(ctx, record))
 }
 
 // AuthorizeDeleteUsing replaces the delete policy, independently of read access.

@@ -774,6 +774,8 @@ export interface ModalProps {
 
 /** Separately mounted content. Explicit forms own any editable state. */
 export interface SurfaceContent {
+    /** Server-resolved heading at the time the modal opens. */
+    heading?: string
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
     /** Opening-time browser-value overlays, by exact local form key and field state path. */

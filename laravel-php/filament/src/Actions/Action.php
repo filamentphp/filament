@@ -869,7 +869,7 @@ class Action extends ActionTrigger
             return $this->action === null ? Inspection::none() : Inspection::unknown('The action() callback runs its own checks and writes.');
         }
 
-        return in_array($this->handler, [CreateRecord::class, DeleteRecord::class], true)
+        return in_array($this->handler, [SaveRecord::class, DeleteRecord::class], true)
             ? Inspection::fixed($this->handler)
             : Inspection::unknown("[{$this->handler}] runs its own checks and writes.");
     }
@@ -978,6 +978,10 @@ class Action extends ActionTrigger
 
     private function hasRecordParameter(): bool
     {
+        if ($this instanceof ResourceAction) {
+            return $this->requiresExistingRecord();
+        }
+
         return $this->handler !== null && array_any(new ReflectionMethod($this->handler, '__invoke')->getParameters(), $this->isRecordParameter(...));
     }
 

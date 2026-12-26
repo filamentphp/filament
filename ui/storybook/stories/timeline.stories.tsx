@@ -255,6 +255,7 @@ const reviewServer: Server = ({ method, arguments: input }) => {
     if (method === 'prepareSurface')
         return {
             result: {
+                heading: 'Review changes to oak desk lamp',
                 schema: [
                     component(
                         'form',

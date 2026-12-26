@@ -76,6 +76,7 @@ type (
 )
 
 type editTransaction struct {
+	afterSave       func(*Context) error
 	original        editProof
 	related         map[relatedKey]any
 	preserved       map[string]bool
@@ -275,6 +276,23 @@ func editActor(ctx *Context) string {
 	}
 	// Laravel exposes the ID as text. A protected panel also binds the user type in PanelLogin[U].
 	return fingerprint([]string{fmt.Sprintf("%T", memo.panel.auth), auth.ID(ctx.Request()), tenantSignature(ctx)})
+}
+
+// A mutation must retain the rows reconciled with a concurrent edit.
+func (e *editTransaction) checkMutation(base string, original *FormState, mutated map[string]any) error {
+	for _, path := range e.changedChildren {
+		if base != "" && !strings.HasPrefix(path, base+".") {
+			continue
+		}
+		relative := strings.TrimPrefix(path, base+".")
+		before, existed := getPath(original, relative)
+		after, present := getPath(mutated, relative)
+		if existed != present || !sameEditSelectors(before, after, "_record") || !sameEditSelectors(after, before, "_record") {
+			return errEditStructure
+		}
+	}
+
+	return nil
 }
 
 // An outer transform can replace an inner list after that list's own
@@ -483,8 +501,12 @@ entries:
 			}
 		} else if association := associationOf(entry.field.Field); association != nil {
 			column = "association:" + association.Name
-			if !draft {
-				field.Stored = fingerprint(value)
+			if !draft && f.persistence != nil && entry.owner != nil && entry.owner.instance != nil {
+				key, err := association.editKey(entry.owner, resolved.editRelativePath(index))
+				if err != nil {
+					return nil, err
+				}
+				field.Stored, _ = state.loaded[key].(string)
 			}
 		} else if f.persistence == nil && entry.itemSchema() != nil {
 			value = manualEditValue(value)
@@ -755,6 +777,7 @@ func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, or
 	// The locked comparison must not reuse earlier rows.
 	loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any)
 	clear(loaded)
+	var afterSave func(*Context) error
 	err := db.Transaction(ctx, func(transaction context.Context) error {
 		here := comparison(transaction)
 		if err := f.persistence.lock(here); err != nil {
@@ -765,13 +788,18 @@ func (f *formSettings) submitEdit(ctx *Context, key string, draft *FormState, or
 			return err
 		}
 		response.submissionErrors, err = f.handleSubmit(here, key, candidate, values, request, nil, response, nil)
+		afterSave = editing(here).afterSave
 
 		return err
 	})
-	if err != nil || response.Conflict != nil || response.submissionErrors != nil {
+	if err != nil || response.Conflict != nil || response.submissionErrors != nil || response.Outcome != "" {
 		return err
 	}
 	request.saved = true
+	if afterSave != nil {
+		request.applied = surface != nil && surface.applying
+		return afterSave(ctx)
+	}
 	if surface != nil && surface.applying {
 		result, err := surface.modal.apply(surface.owner, values, nil)
 		if err != nil {

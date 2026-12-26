@@ -1518,6 +1518,26 @@ func TestConditionalConfirmationAndModalSettingsUseTheOpeningScope(t *testing.T)
 		AssertProp("page.schema.0.schema.2.props.requiresConfirmation", false)
 }
 
+func TestPreparingAModalOnlyRefreshesServerHeadingsFromTheCurrentOwner(t *testing.T) {
+	client := newPage(t, forms.NewForm("settings").Schema(filament.NewSchema(
+		forms.NewTextInput("title").Default("Original"),
+		actions.NewAction("callback").Modal(schemas.NewModal().Heading(func(ctx *filament.Context) (string, error) {
+			suffix, _ := ctx.MountArguments()["suffix"].(string)
+
+			return ctx.String("title") + suffix, nil
+		})),
+		actions.NewAction("fixed").Modal(schemas.NewModal().Heading("Fixed")),
+		actions.NewAction("expression").Modal(schemas.NewModal().Heading(filament.When(filament.State("title").Is("Original"), "Old", "New"))),
+	)))
+	client.Get(editPage).AssertOK().AssertProp("page.schema.0.schema.1.surfaces.modal.props.heading", "Original")
+	arguments := map[string]any{"surface": "modal", "mount": map[string]any{"suffix": "!"}}
+	state := map[string]any{"title": "Changed"}
+	client.PostJSON(methodsURL, call("settings.callback", "prepareSurface", arguments, state)).AssertOK().AssertJSONPath("result.heading", "Changed!")
+	for _, name := range []string{"fixed", "expression"} {
+		client.PostJSON(methodsURL, call("settings."+name, "prepareSurface", arguments, state)).AssertOK().AssertJSONMissingPath("result.heading")
+	}
+}
+
 func TestOnlyUsedDefaultFooterActionsAreCustomizedAndKeepTheirKeys(t *testing.T) {
 	unused := func(*actions.Action) *actions.Action { t.Error("unused customizer ran"); return nil }
 	client := newPage(t,

@@ -103,6 +103,7 @@ func (s surfaceSet) render(ctx *Context) (map[string]modalDefinition, error) {
 }
 
 type surfaceContent struct {
+	Heading      *string                               `json:"heading,omitempty"`
 	Schema       []wireNode                            `json:"schema"`
 	SchemaLayout schemaLayout                          `json:"schemaLayout,omitzero"`
 	Fill         map[string]map[string]*expressionNode `json:"fill,omitempty"`
@@ -130,12 +131,13 @@ func (m *modalSettings) resolve(schema *Schema, owner *Context, mode resolveMode
 			}
 		}
 		var form *Form
-		if m.createAction != nil {
-			// The browser applies modal bindings. Only the mounted callback
-			// supplies initial values on the server, unlike a standalone form.
-			button := *m.createAction
-			button.fill, button.fillUsing = nil, fillUsing
-			form = button.createForm("form")
+		if m.saveAction != nil {
+			button := *m.saveAction
+			button.fillUsing = fillUsing
+			if button.create != nil {
+				button.fill = nil // The browser applies all Create modal bindings.
+			}
+			form = button.saveForm("form", owner)
 		} else {
 			form = NewForm("form").Schema(schema).FillUsing(fillUsing)
 		}
@@ -263,6 +265,17 @@ func (m *modalSettings) prepare(ctx *Context, name string, mount map[string]any)
 		return nil, err
 	}
 	content := &surfaceContent{SchemaLayout: layout, Fill: map[string]map[string]*expressionNode{}}
+	// An eager definition already resolved its heading. A later mount needs
+	// the latest callback value, without overriding browser expressions.
+	if heading, ok := m.heading.(Prop[string]); mount != nil && ok && heading.hasCallback() && heading.expr == nil {
+		owner := *ctx
+		owner.mount = mount
+		value, err := heading.Resolve(&owner)
+		if err != nil {
+			return nil, err
+		}
+		content.Heading = &value
+	}
 	for _, key := range slices.Sorted(maps.Keys(m.fill)) {
 		index := resolved.indexOf(key)
 		if index < 0 || resolved.entries[index].form() == nil {

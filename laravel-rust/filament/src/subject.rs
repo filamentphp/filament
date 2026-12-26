@@ -319,6 +319,18 @@ impl Context {
             .is_some_and(|scope| lock(&scope.instance).value.is_some())
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) fn allows_form_column(&self, column: &str) -> bool {
+        // The resource's attributes govern its root, not an owned relationship.
+        self.form_columns
+            .as_ref()
+            .is_none_or(|columns| columns.contains(column))
+            || self
+                .subject
+                .as_ref()
+                .is_some_and(|scope| scope.parent.is_some())
+    }
+
     /// The nearest resolved instance, or `None` when none is bound. Asking
     /// for another subject type is a developer error. Shared ownership keeps
     /// the instance available across asynchronous callbacks without copying it.

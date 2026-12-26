@@ -31,7 +31,7 @@ trait CanBeInspected
      * Describes a policy ability together with its `authorize*Using()` callback, resolved for the caller
      * when it doesn't need a record.
      *
-     * @param  'viewAny' | 'create' | 'view' | 'delete'  $ability
+     * @param  'viewAny' | 'create' | 'view' | 'update' | 'delete'  $ability
      * @return array<string, mixed>
      *
      * @internal
@@ -42,12 +42,13 @@ trait CanBeInspected
             'viewAny' => $this->authorizeResourceUsing,
             'create' => $this->authorizeCreateUsing,
             'view' => $this->authorizeRecordUsing,
+            'update' => $this->authorizeEditUsing,
             'delete' => $this->authorizeDeleteUsing,
         };
         $policy = Gate::getPolicyFor($this->getModel());
         $sources = array_filter([
             (is_object($policy) && method_exists($policy, $ability)) ? $policy::class . "::{$ability}()" : null,
-            $callback === null ? null : 'authorize' . ['viewAny' => 'Resource', 'create' => 'Create', 'view' => 'Record', 'delete' => 'Delete'][$ability] . 'Using() callback',
+            $callback === null ? null : 'authorize' . ['viewAny' => 'Resource', 'create' => 'Create', 'view' => 'Record', 'update' => 'Edit', 'delete' => 'Delete'][$ability] . 'Using() callback',
         ]);
 
         $gate = app(GateContract::class);

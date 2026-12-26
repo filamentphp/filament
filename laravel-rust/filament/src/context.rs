@@ -235,6 +235,8 @@ pub struct Context {
     pub(crate) filled: Option<FilledState>,
     pub(crate) subject: Option<Arc<Scope>>,
     pub(crate) persistence: PersistenceMode,
+    #[cfg(feature = "database")]
+    pub(crate) form_columns: Option<Arc<BTreeSet<&'static str>>>,
     pub(crate) edit: Option<Arc<EditSnapshot>>,
     pub(crate) item_scopes: Arc<HashMap<String, ItemScope>>,
     pub(crate) replacement: Option<Replacement>,
@@ -339,6 +341,8 @@ impl Context {
             filled: None,
             subject: None,
             persistence: PersistenceMode::None,
+            #[cfg(feature = "database")]
+            form_columns: None,
             edit: None,
             item_scopes: Arc::default(),
             replacement: None,

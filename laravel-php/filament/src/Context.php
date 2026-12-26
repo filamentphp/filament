@@ -146,6 +146,8 @@ class Context
     /** @var list<array<array-key, mixed>> */
     protected array $ancestorDrafts = [];
 
+    protected string $surfaceOwnerContainer = '';
+
     /** @var list<string> */
     protected array $surfacePath = [];
 
@@ -237,6 +239,14 @@ class Context
         return $this->ancestorDrafts;
     }
 
+    /** @internal */
+    public function withSurfaceOwnerState(): static
+    {
+        return $this->ancestorDrafts === []
+            ? $this
+            : $this->at(new FormState($this->ancestorDrafts[array_key_last($this->ancestorDrafts)]), $this->surfaceOwnerContainer);
+    }
+
     /**
      * @param  array<string, mixed>  $arguments
      *
@@ -264,6 +274,7 @@ class Context
     {
         $context = app(static::class, ['request' => $this->request])->withArguments($this->arguments);
         $context->ancestorDrafts = [...$this->ancestorDrafts, $this->state->all()];
+        $context->surfaceOwnerContainer = $this->container;
 
         if ($name !== null) {
             $context->surfacePath = [...$this->getComponentDefinitionPath(), $name];

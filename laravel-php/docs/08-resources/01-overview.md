@@ -35,7 +35,7 @@ This example lists every project in the model's query for users who can access t
 
 To share an operation such as renaming a project between a modal and an import, define it in [`getActions()`](../actions/overview#sharing-an-action-across-interfaces).
 
-To let users [create records](../actions/create), define the resource form in `configureForm()` and register `CreateAction` in `getActions()`.
+To let users [create](../actions/create) and [edit](../actions/edit) records, define the resource form in `configureForm()` and register `CreateAction` and `EditAction` in `getActions()`.
 
 ## Registering a resource on a panel
 
@@ -92,7 +92,7 @@ If you alias the model table in `getEloquentQuery()`, include its primary key in
 
 After finding a project in the resource query, `find()` also checks the policy's `view()` method. A denial returns `null`, just like a missing project.
 
-This check doesn't filter lists or authorize writes. Restrict the [resource query](#restricting-records) to hide records from both lookups and lists.
+The [edit action](../actions/edit) also requires view access. This check doesn't grant update or delete access. Restrict the [resource query](#restricting-records) to hide records from both lookups and lists.
 
 To add a restriction on `ProjectResource`, override `getViewAuthorizationResponse()`. Keep any denial returned by the parent:
 
@@ -113,6 +113,20 @@ public function getViewAuthorizationResponse(Model $record): Response
 ```
 
 For a model already in scope, `canView($record)` returns a boolean. `authorizeView($record)` throws Laravel's `AuthorizationException` on denial, preserving the message and status. Neither method checks resource access or runs the resource query.
+
+### Checking edit access
+
+For a record already in scope, `canEdit($record)` checks the model policy's `update()` method. A missing policy or method allows updates unless `Gate::before()` denies them. Use `authorizeEdit($record)` to throw on denial or `getEditAuthorizationResponse($record)` to inspect the decision.
+
+Use `authorizeEditUsing()` to restrict editing further. The callback can't override a policy denial.
+
+```php
+use App\Models\Project;
+use Filament\Resources\Resource;
+
+Resource::make(Project::class)
+    ->authorizeEditUsing(static fn (Project $record): bool => $record->getAttribute('status') !== 'archived');
+```
 
 ### Checking delete access
 

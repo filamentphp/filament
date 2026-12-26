@@ -146,9 +146,34 @@ Each `ModifyQueryUsing()` call adds a restriction. Return the supplied builder w
 
 ### Checking an individual record
 
-`AuthorizeRecordUsing()` checks the model after `Find()` loads it. A denial returns `nil, nil`. This check doesn't filter lists or authorize writes, so non-managers can still see closed projects in lists.
+`AuthorizeRecordUsing()` checks the model after `Find()` loads it. A denial returns `nil, nil`. The edit action also requires view access. This check doesn't grant update or delete access or filter lists, so non-managers can still see closed projects in lists.
 
 For a model already in scope, use `projects.AuthorizeView(ctx, record)` or `projects.CanView(ctx, record)` on the typed resource. Neither runs the resource check or query. Calling either authorization setter again replaces only its own check.
+
+### Checking edit access
+
+Use `AuthorizeEditUsing()` to restrict the [edit action](../actions/edit). Without an update policy, signed-in callers with resource access can edit records they can view in the resource query.
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
+
+type Project struct {
+	ID     int64
+	Status string
+}
+
+filament.NewResource[Project]().
+	AuthorizeEditUsing(func(ctx context.Context, record *Project) error {
+		return auth.Allow(record.Status != "archived")
+	})
+```
+
+For a record already in scope, use `projects.AuthorizeEdit(ctx, record)` for the original decision or `projects.CanEdit(ctx, record)` for a `(bool, error)` result.
 
 ### Checking delete access
 

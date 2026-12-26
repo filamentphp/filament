@@ -49,10 +49,13 @@ for (const slideOver of [false, true]) {
                 if (request.method === 'prepareSurface') {
                     return route.fulfill({
                         json: {
-                            result: surfaceContent(request.state, [
-                                field('editor.name'),
-                                surface('Edit name', 'editor.edit-name'),
-                            ]),
+                            result: {
+                                heading: 'Edit Alex',
+                                ...surfaceContent(request.state, [
+                                    field('editor.name'),
+                                    surface('Edit name', 'editor.edit-name'),
+                                ]),
+                            },
                         },
                     })
                 }
@@ -142,7 +145,7 @@ for (const slideOver of [false, true]) {
             exact: true,
         })
         const outer = page.getByRole('dialog', {
-            name: 'Edit member',
+            name: 'Edit Alex',
             exact: true,
         })
         await trigger.click()

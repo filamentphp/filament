@@ -15,6 +15,8 @@ mod create;
 mod data_sources;
 #[path = "resources/display.rs"]
 mod display;
+#[path = "resources/edit.rs"]
+mod edit;
 #[path = "resources/receipts.rs"]
 mod receipts;
 

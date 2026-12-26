@@ -467,6 +467,18 @@ impl Form {
             .then_some("persistence cannot be combined with a form's fill or submit handler")
     }
 
+    #[cfg(feature = "database")]
+    async fn resolve_action_columns(&self, context: &mut Context) -> laravel::Result<()> {
+        if let Some(columns) = self
+            .action
+            .as_ref()
+            .and_then(|action| action.columns.as_ref())
+        {
+            context.form_columns = Some(Arc::new(columns(context.clone()).await?));
+        }
+        Ok(())
+    }
+
     pub(crate) async fn bound(&self, context: &Context, key: &str) -> laravel::Result<Context> {
         let mut context = context
             .with_subject(None)
@@ -475,6 +487,10 @@ impl Form {
         context.converts_for.clone_from(&context.form_key);
         context.edit = None;
         context.persistence = PersistenceMode::None;
+        #[cfg(feature = "database")]
+        {
+            context.form_columns = None;
+        }
 
         if let Some(persistence) = &self.persistence {
             if let Some(problem) = self.persistence_handler_problem() {
@@ -483,7 +499,11 @@ impl Form {
 
             (persistence.check)()?;
             #[cfg(feature = "database")]
-            if self.action.is_some() {
+            if self
+                .action
+                .as_ref()
+                .is_some_and(|action| action.columns.is_none())
+            {
                 context.persistence = PersistenceMode::Bound;
                 return Ok(context.for_instance(persistence.model, None));
             }
@@ -495,6 +515,8 @@ impl Form {
                 ));
             }
             (persistence.authorize_read)(bound.clone()).await?;
+            #[cfg(feature = "database")]
+            self.resolve_action_columns(&mut bound).await?;
             bound.persistence = PersistenceMode::Bound;
             return Ok(bound);
         }
@@ -1179,6 +1201,18 @@ impl Form {
                 continue;
             }
 
+            // Exclude inaccessible columns before validation and custom save callbacks, too.
+            #[cfg(feature = "database")]
+            if context.form_columns.is_some()
+                && let Some(attribute) = &field.base().attribute
+                && !tree
+                    .at_owner(context, index)
+                    .allows_form_column(attribute.name())
+            {
+                skipped.insert(index);
+                continue;
+            }
+
             // Filling a newly revealed collection is not permission to replace its rows.
             // Adopted rows still need their full submitted shape, but are never written.
             if self.persistence.is_some() && field.base().has_relationship() {
@@ -1516,6 +1550,8 @@ impl Form {
                         // The next draft must not inherit the newly created subject.
                         let writing = if direct {
                             writing.clone()
+                        } else if self.protects_against_conflicts {
+                            writing.with_arguments(arguments)
                         } else {
                             writing.with_arguments(arguments).writing()
                         };
@@ -1539,12 +1575,18 @@ impl Form {
                         && !direct
                     {
                         match outcome {
+                            // The comparison transaction still owns the lock. Delay feedback
+                            // until it commits, keeping the saved subject for the next draft.
+                            Ok(None) if self.protects_against_conflicts => {
+                                return Ok(Submission::Accepted(Value::Object(values).into()));
+                            }
                             Ok(None) => {
                                 context.mark_saved(key, true);
                                 let record = writing
                                     .for_instance(persistence.model, writing.subject_instance());
                                 let success =
-                                    Box::pin(action.success(record, context, &tree, state)).await;
+                                    Box::pin(action.success(record, context, Some((&tree, state))))
+                                        .await;
                                 return Ok(match success {
                                     Ok(success) => Submission::Accepted(success.into()),
                                     Err(error) => Submission::AfterCommitFailed(error),
@@ -1554,13 +1596,11 @@ impl Form {
                             Err(error)
                                 if !error.status().is_client_error()
                                     && !error.is::<ActionStop>()
+                                    && !error.is::<StructureConflict>()
                                     && !error.is::<InvalidInput>() =>
                             {
                                 laravel::report(error);
-                                return Err(ActionStop::Failure(
-                                    "The record could not be created.".to_owned(),
-                                )
-                                .into());
+                                return Err(ActionStop::Failure(action.failure.to_owned()).into());
                             }
                             Err(error) => return Err(error),
                         }
@@ -2685,6 +2725,7 @@ impl Form {
             let result = connection
                 .transaction(async |_| {
                     (persistence.lock)(writing.with_state(after.snapshot())).await?;
+                    self.resolve_action_columns(&mut writing).await?;
                     let result = self
                         .submit_edit(&writing, key, after, input, resolutions, submit)
                         .await?;
@@ -2765,8 +2806,19 @@ impl Form {
             }
             Submission::Accepted(mut result) => {
                 #[cfg(feature = "database")]
-                if self.action.is_some() {
-                    response["actionSuccess"] = mem::replace(&mut result.result, json!({}));
+                if let Some(action) = &self.action {
+                    let data = mem::replace(&mut result.result, json!({}));
+                    response["actionSuccess"] = if self.protects_against_conflicts {
+                        context.mark_saved(key, true);
+                        let Value::Object(values) = data else {
+                            unreachable!("persistence submits a map")
+                        };
+                        action
+                            .success(context.with_state(values), context, None)
+                            .await?
+                    } else {
+                        data
+                    };
                 }
                 if self.persistence.is_some() {
                     context.mark_saved(key, true);
@@ -2782,10 +2834,39 @@ impl Form {
             }
         }
 
-        let close = dispatch.close();
+        self.render_submitted(response, context, key, after, dispatch.close())
+            .await?;
+        Ok(true)
+    }
+
+    async fn render_submitted(
+        &self,
+        response: &mut Value,
+        context: &Context,
+        key: &str,
+        after: &FormState,
+        close: Option<bool>,
+    ) -> laravel::Result<()> {
         if let Some(close) = close {
             response["completion"] = json!({"close":close});
         }
+        // A committed edit may revoke access. A closing modal needs no new draft.
+        #[cfg(feature = "database")]
+        if close == Some(true) && self.action.is_some() && self.protects_against_conflicts {
+            response["submitted"] = json!({"state":{}, "schema":[]});
+            return Ok(());
+        }
+        // The saved record can change which attributes the next draft may read.
+        #[cfg(feature = "database")]
+        let mut refreshed;
+        #[cfg(feature = "database")]
+        let context = if context.form_columns.is_some() {
+            refreshed = context.clone();
+            self.resolve_action_columns(&mut refreshed).await?;
+            &refreshed
+        } else {
+            context
+        };
         // Mounted editors need the new baseline and selectors before another save.
         let (reloaded, tree, displayed, proof) =
             if close.is_some() && self.persistence.is_none() && !self.protects_against_conflicts {
@@ -2816,7 +2897,7 @@ impl Form {
                 response["submitted"]["realtime"] = json!(subscription);
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     async fn render_surfaces(

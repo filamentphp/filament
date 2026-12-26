@@ -1,0 +1,498 @@
+package filament
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+)
+
+type saveSettings struct {
+	schema                                               func() *Schema
+	mutateRecord                                         func(*Context, map[string]any) (map[string]any, error)
+	mutate                                               func(*Context, map[string]any) (map[string]any, error)
+	beforeFill, afterFill, beforeValidate, afterValidate func(*Context) error
+	persistence                                          func(*Action, map[string]any) *persistentForm
+}
+
+type actionSuccess struct {
+	RedirectURL string         `json:"redirectUrl,omitempty"`
+	Preserve    map[string]any `json:"preserve,omitzero"`
+}
+
+// Form sets the default schema for the resource's record forms.
+func (r *Resource[T]) Form[V fixedSchemaContent](schema V) *Resource[T] {
+	r.form = fixedSchema(schema)
+	return r
+}
+
+// GetForm returns a copy of the resource's form schema.
+func (r *Resource[T]) GetForm() *Schema { return r.form.snapshot() }
+
+// MutateDataUsing changes validated values before a create or edit action writes them.
+func (a *Action) MutateDataUsing(mutate func(*Context, map[string]any) (map[string]any, error)) *Action {
+	a.saveSettings().mutate = mutate
+	return a
+}
+
+// BeforeFormFilled runs before the form loads its initial values.
+func (a *Action) BeforeFormFilled(hook func(*Context) error) *Action {
+	a.saveSettings().beforeFill = hook
+	return a
+}
+
+// AfterFormFilled runs with the initial draft.
+func (a *Action) AfterFormFilled(hook func(*Context) error) *Action {
+	a.saveSettings().afterFill = hook
+	return a
+}
+
+// BeforeFormValidated runs before validation of the submitted draft.
+func (a *Action) BeforeFormValidated(hook func(*Context) error) *Action {
+	a.saveSettings().beforeValidate = hook
+	return a
+}
+
+// AfterFormValidated runs after successful validation and before mutation.
+func (a *Action) AfterFormValidated(hook func(*Context) error) *Action {
+	a.saveSettings().afterValidate = hook
+	return a
+}
+
+// GetForm builds a standalone form from a registered create or edit action placement.
+func (a *Action) GetForm() *Form {
+	if a.create == nil {
+		button, _ := a.editFill()
+
+		return button.saveForm(a.GetKey(), nil).SubmitActionLabel("Save changes")
+	}
+	form := a.saveForm(a.GetKey(), nil)
+	if another := a.GetCreateAnotherAction(); another != nil {
+		form.Footer(Start([]Component{another}))
+	}
+
+	return form.SubmitActionLabel("Create")
+}
+
+// RunCreate validates the same form without a page and returns the saved
+// record. Call it on the definition or a placement from [LookupAction].
+func (a *Action) RunCreate[T any](ctx context.Context, resource *Resource[T], data map[string]any) (*T, error) {
+	return a.runSave(ctx, resource, abilityCreate, nil, data, nil)
+}
+
+// RunEdit validates the same form and updates a scoped record without a page.
+func (a *Action) RunEdit[T any](ctx context.Context, resource *Resource[T], key any, data map[string]any) (*T, error) {
+	return a.runSave(ctx, resource, abilityEdit, key, data, nil)
+}
+
+// RunEditWithReadIdentifier also checks that the record matches a previous read.
+func (a *Action) RunEditWithReadIdentifier[T any](ctx context.Context, resource *Resource[T], key any, data map[string]any, identifier string) (*T, error) {
+	return a.runSave(ctx, resource, abilityEdit, key, data, &identifier)
+}
+
+func (a *Action) runSave[T any](ctx context.Context, resource *Resource[T], ability resourceAbility, key any, data map[string]any, identifier *string) (*T, error) {
+	template := resource.action(a.GetKey()).template
+	if template == nil || template.resourceAction == nil || template.resourceAction.ability != ability || a.resourceAction == nil ||
+		(a != template.resourceAction.definition && (a.lookup == nil || a.lookup.template != template)) {
+		return nil, errors.New("filament: expected a registered record form action")
+	}
+	button := a
+	if a == template.resourceAction.definition {
+		var err error
+		if button, err = LookupAction(resource, a.GetKey()); err != nil {
+			return nil, err
+		}
+	}
+	submit := func(here *Context) (*T, error) {
+		form := button.saveForm("form", here).SubmitDirectly(true)
+		var record *T
+		form.savedRecord = func(saved any) { record = saved.(*T) }
+		if err := form.submitOnce(here, "form", data); err != nil {
+			return nil, err
+		}
+
+		return record, nil
+	}
+	if ability == abilityCreate {
+		here := newContext(withMemo(ctx), nil)
+		if err := button.authorizer()(here); err != nil {
+			return nil, err
+		}
+
+		return submit(here)
+	}
+
+	button, _ = button.editFill()
+	return runActionTransaction(ctx, func(transaction context.Context) (*T, error) {
+		here := newContext(withMemo(transaction), nil)
+		if err := button.resourceAction.prepare(here, key, identifier); err != nil {
+			return nil, err
+		}
+		if button.authorize != nil {
+			if err := button.authorize(here); err != nil {
+				return nil, err
+			}
+		}
+
+		return submit(here)
+	})
+}
+
+func (a *Action) saveSettings() *saveSettings {
+	if a.save == nil {
+		panic("filament: this setting requires a create or edit action")
+	}
+	// A placement shares its original settings until it customizes them.
+	a.save = new(*a.save)
+
+	return a.save
+}
+
+func (r *Resource[T]) bindSave(template *Action) registeredAction {
+	action := template.resourceAction
+	action.defaults = func(_ *Context, props map[string]any) error {
+		// Resolve these only after the record has been saved.
+		delete(props, "successNotification")
+		delete(props, "successNotificationTitle")
+		delete(props, "successRedirectUrl")
+
+		return nil
+	}
+	using, ok := action.using.(func(*Context, *T) error)
+	if !ok && action.using != nil {
+		panic("filament: Using must match the resource's model type")
+	}
+	settings := template.saveSettings()
+	settings.schema = r.GetForm
+	settings.persistence = func(button *Action, extra map[string]any) *persistentForm {
+		mapping := NewModelPersistence[T]().AuthorizeUsing(func(ctx *Context, operation PersistenceOperation) error {
+			if (operation == PersistenceOperationCreate) != (template.create != nil) {
+				return auth.Allow(false)
+			}
+
+			return action.authorize(ctx)
+		})
+		for column, value := range extra {
+			mapping.Value(column, value)
+		}
+		if template.create == nil {
+			mapping.editResource = r
+			mapping.update = using
+			mapping.schema = button.actionSchema.value.children()
+			if button.fill == nil && button.fillUsing == nil {
+				mapping.mutateFill = button.save.mutateRecord
+			}
+		} else if using != nil {
+			mapping.CreateUsing(func(ctx *Context, record *T, _ db.Values) error {
+				if err := using(ctx, record); err != nil {
+					return err
+				}
+				_, err := r.actionSubjectKey(recordContext(ctx, record))
+
+				return err
+			})
+		}
+
+		return mapping.form()
+	}
+
+	return r.bindResourceAction(template, func(ctx context.Context, record *T) error {
+		if template.create != nil {
+			return r.AuthorizeCreate(ctx)
+		}
+		if err := r.AuthorizeView(ctx, record); err != nil {
+			return err
+		}
+
+		return r.AuthorizeEdit(ctx, record)
+	}, Method{writes: true, call: func(*Context, map[string]any) (any, error) {
+		return nil, errors.New("filament: saving a record requires a validated form")
+	}})
+}
+
+func (a *ActionBase[Self]) saveModal(modal *modalSettings) error {
+	if a.actionSchema.dynamic() {
+		return errors.New("filament: a record form needs a fixed schema; put dynamic fields inside a section")
+	}
+	button := any(a.self).(*Action)
+	modal.saveAction = button
+	if a.create == nil {
+		// Recheck the record and its permissions every time the editor opens.
+		modal.lazy = new(true)
+		modal.defaultSubmitActionLabel = "Save changes"
+		var bindings map[string]any
+		modal.saveAction, bindings = button.editFill()
+		modal.fill = nil
+		if len(bindings) != 0 {
+			modal.fill = map[string]map[string]any{"form": bindings}
+		}
+
+		return nil
+	}
+	modal.defaultSubmitActionLabel = "Create"
+	if another := button.GetCreateAnotherAction(); another != nil {
+		modal.extraFooterActions = append(slices.Clip(modal.extraFooterActions), another)
+	}
+
+	return nil
+}
+
+// Fixed overrides belong to the initial draft and its baseline. Only a modal
+// can bind expressions that read the opening owner's state in the browser.
+func (a *Action) editFill() (*Action, map[string]any) {
+	if a.fill == nil {
+		return a, nil
+	}
+	values := NewFormState(nil)
+	bindings := map[string]any{}
+	for path, value := range a.fill {
+		if expression, ok := value.(interface{ binding() *expressionNode }); ok {
+			node := expression.binding()
+			if node == nil || node.op != "value" {
+				bindings[path] = value
+				continue
+			}
+			value = node.value
+		}
+		values.Set(path, value)
+	}
+	button := *a
+	button.fill = values.values()
+
+	return &button, bindings
+}
+
+func (a *Action) saveForm(key string, owner *Context) *Form {
+	if a.save == nil || a.isRegistered == nil || a.actionSchema == nil || a.actionSchema.dynamic() {
+		panic("filament: use actions.Lookup for a create or edit action with a fixed schema")
+	}
+	form := NewForm(key).Schema(a.actionSchema.value).WithoutSuccessNotification()
+	form.saveAction = a
+	form.persistence = a.save.persistence(a, nil)
+	if a.create == nil {
+		return form.Subject(a.editSubject(owner)).ProtectAgainstConflicts(true)
+	}
+
+	return form.Visible(func(ctx *Context) (bool, error) {
+		return resourceAllowed(a.authorizer()(ctx))
+	})
+}
+
+func (f *formSettings) submitSave(ctx *Context, source *FormState, declared []Component, request *methodRequest, response *methodResponse) error {
+	action := *f.saveAction
+	settings := action.save
+	ctx.mount = maps.Clone(ctx.mount)
+	if ctx.mount == nil {
+		ctx.mount = map[string]any{}
+	}
+	maps.Copy(ctx.mount, request.Arguments)
+	another := action.create != nil && request.Arguments["another"] == true
+	if another {
+		allowed, err := action.create.another.Resolve(ctx)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			return errForbiddenSurface()
+		}
+	}
+	reconciled := copyState(ctx.State)
+	before := action.before
+	action.before = func(ctx *Context) error {
+		if settings.afterValidate != nil {
+			if err := settings.afterValidate(ctx); err != nil {
+				return err
+			}
+		}
+		if settings.mutate != nil {
+			data, err := settings.mutate(ctx, ctx.State.All())
+			if err != nil {
+				return err
+			}
+			ctx.State = NewFormState(data)
+		}
+		if before != nil {
+			return before(ctx)
+		}
+
+		return nil
+	}
+	var saved *Context
+	action.transaction = true
+	action.handler.call = func(writing *Context, _ map[string]any) (any, error) {
+		if edit := editing(writing); edit != nil {
+			if err := edit.checkMutation("", reconciled, writing.State.values()); err != nil {
+				return nil, err
+			}
+		}
+		mapping := f.persistence
+		if settings.mutate != nil {
+			extra := writing.State.All()
+			for path := range reconciled.values() {
+				delete(extra, path)
+			}
+			mapping = settings.persistence(&action, extra)
+		}
+		if err := mapping.save(writing, declared, false); err != nil {
+			return nil, err
+		}
+		// Keep the saved instance local to the action, not the next draft.
+		instance := *writing.subject
+		instance.instance = writing.subjectInstance()
+		writing.subject = &instance
+		saved = writing
+
+		return nil, nil
+	}
+	if response == nil {
+		ctx.actionFeedback = &actionOutcome{}
+		var err error
+		if action.create != nil {
+			_, err = runActionTransaction(ctx, func(transaction context.Context) (any, error) {
+				here := *ctx
+				here.Context = transaction
+				if err := action.resourceAction.prepare(&here, nil, nil); err != nil {
+					return nil, err
+				}
+
+				return action.process(&here, action.handler, nil)
+			})
+		} else {
+			// RunEdit already locked the record before validating its form.
+			_, err = action.process(ctx, action.handler, nil)
+		}
+		if err == nil && f.savedRecord != nil {
+			f.savedRecord(saved.subjectInstance())
+		}
+
+		return err
+	}
+	result, err := action.execute(ctx, nil)
+	if err != nil {
+		return err
+	}
+	response.setResult(result, request.Method)
+	if response.Outcome != "" {
+		return nil
+	}
+	if edit := editing(ctx); edit != nil {
+		// Only the outer comparison transaction can confirm an edit.
+		edit.afterSave = func(bound *Context) error {
+			bound.subject.instance = saved.subjectInstance()
+			bound.subject.revision++
+			return action.successEffects(bound, saved, source, false, response)
+		}
+		return nil
+	}
+	request.saved = true
+	return action.successEffects(ctx, saved, source, another, response)
+}
+
+func (a *Action) successEffects(ctx, saved *Context, source *FormState, another bool, response *methodResponse) error {
+	// Copy the context, since the transaction's rows may still read the old one.
+	after := *saved
+	after.Context = ctx.Context
+	saved = &after
+	success := &actionSuccess{}
+	response.ActionSuccess = success
+	notification, err := savedNotification(saved, a.options)
+	if err != nil {
+		return err
+	}
+	if another {
+		settings := a.create
+		values := source.All()
+		if settings.preserve != nil {
+			if values, err = settings.preserve(saved, values); err != nil {
+				return err
+			}
+		}
+		if settings.preserve != nil || settings.retain != nil {
+			success.Preserve, err = ctx.where.tree.preservedValues(ctx, source, values, settings.retain)
+		}
+	} else {
+		redirect, _ := a.options["successRedirectUrl"].(Prop[string])
+		success.RedirectURL, err = redirect.Resolve(saved)
+	}
+	if err != nil || notification == nil {
+		return err
+	}
+
+	return notification.Send(ctx.Request())
+}
+
+func savedNotification(saved *Context, options actionOptions) (*Notification, error) {
+	var message popup
+	if setting, ok := options["successNotification"].(Prop[popup]); ok {
+		var err error
+		if message, err = setting.Resolve(saved); err != nil {
+			return nil, err
+		}
+	} else if setting, ok := options["successNotificationTitle"].(Prop[string]); ok {
+		title, err := setting.Resolve(saved)
+		if err != nil || title == "" {
+			return nil, err
+		}
+		message.Title = title
+	} else {
+		return nil, nil
+	}
+	if message.Status == "" {
+		message.Status = "success"
+	}
+
+	return &Notification{message: message}, nil
+}
+
+// Project preserved values onto browser paths, including repeater children but
+// not hidden values or passwords that may also be in the original draft. A
+// listed field keeps its own value, and a listed repeater keeps its rows.
+func (t *tree) preservedValues(ctx *Context, source *FormState, values map[string]any, listed []string) (map[string]any, error) {
+	shown, err := t.browserPaths(ctx, source)
+	if err != nil {
+		return nil, err
+	}
+	preserved := map[string]any{}
+	for path := range shown.fields {
+		if listed != nil && !slices.ContainsFunc(listed, func(root string) bool {
+			return path == root || strings.HasPrefix(path, root+".")
+		}) {
+			continue
+		}
+		value, present := values[path]
+		if !present {
+			value, present = getPath(values, path)
+		}
+		if !present {
+			continue
+		}
+		for _, index := range t.fieldsAt(path) {
+			entry := &t.entries[index]
+			hidden, _, _, err := t.hiddenDisabled(ctx, index, source)
+			if err != nil {
+				return nil, err
+			}
+			if hidden {
+				delete(preserved, path)
+				break
+			}
+			if field, ok := entry.component.(interface{ CanPreserveValue(*Context) (bool, error) }); ok {
+				visible, err := field.CanPreserveValue(t.contextFor(ctx, index, source))
+				if err != nil {
+					return nil, err
+				}
+				if !visible {
+					delete(preserved, path)
+					break
+				}
+			}
+			preserved[path] = entry.field.flat(value)
+		}
+	}
+
+	return preserved, nil
+}
