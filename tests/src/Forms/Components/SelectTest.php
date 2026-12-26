@@ -1311,120 +1311,113 @@ describe('validation', function (): void {
 });
 
 describe('`query()` options and search', function (): void {
-    it('formats preloaded, searched, and selected labels using the `titleAttribute` closure', function (): void {
-        $team = Team::factory()->create(['name' => 'Design', 'slug' => 'product']);
-        $otherTeam = Team::factory()->create(['name' => 'Support', 'slug' => 'support']);
-        $excludedTeam = Team::factory()->create(['name' => 'Design Systems', 'slug' => 'other-product']);
+    it('searches and resolves selected labels within the query, including its `orWhere()` constraints', function (): void {
+        $product = Team::factory()->create(['name' => 'Product', 'slug' => 'design']);
+        $support = Team::factory()->create(['name' => 'Support']);
+        $excluded = Team::factory()->create(['name' => 'Product Design']);
 
         $select = Select::make('team_id')
             ->query(
-                Team::query()->whereKey([$team->getKey(), $otherTeam->getKey()])->orderBy('id'),
-                titleAttribute: static fn (Team $team): string => "{$team->name} ({$team->slug})",
-                searchColumns: ['name', 'slug'],
+                Team::query()->whereKey($product->getKey())->orWhere('name', 'Support'),
+                titleAttribute: 'name',
             )
-            ->preload()
-            ->optionsLimit(1)
-            ->container(Schema::make(Livewire::make())->statePath('data'));
-
-        $expected = [$team->getKey() => 'Design (product)'];
-
-        expect($select->getOptions())->toBe($expected)
-            ->and($select->getSearchResults('Design'))->toBe($expected)
-            ->and($select->getSearchResults('product'))->toBe($expected)
-            ->and($select->getSearchResults('other-product'))->toBe([]);
-
-        $select->state($otherTeam->getKey());
-        expect($select->getOptionLabel(withDefault: false))->toBe('Support (support)');
-
-        $select->state($excludedTeam->getKey());
-        expect($select->getOptionLabel(withDefault: false))->toBeNull();
-
-        $select->multiple()->state([$team->getKey(), $otherTeam->getKey(), $excludedTeam->getKey()]);
-        expect($select->getOptionLabels(withDefaults: false))->toBe($expected + [$otherTeam->getKey() => 'Support (support)']);
-    });
-
-    it('requires explicit columns to search with a `titleAttribute` closure', function (): void {
-        $team = Team::factory()->create(['name' => 'Design', 'slug' => 'product']);
-
-        $select = Select::make('team_id')
-            ->query(
-                Team::query()->whereKey($team->getKey()),
-                titleAttribute: static fn (Team $record): string => $record->name,
-            );
-
-        expect($select->isSearchable())->toBeFalse()
-            ->and($select->getOptions())->toBe([$team->getKey() => 'Design'])
-            ->and($select->getSearchResults('product'))->toBe([]);
-
-        $select->searchable(['slug']);
-
-        expect($select->isSearchable())->toBeTrue()
-            ->and($select->getOptions())->toBe([])
-            ->and($select->getSearchResults('product'))->toBe([$team->getKey() => 'Design']);
-    });
-
-    it('can transform the escaped pattern with `modifySearchPatternUsing()`', function (): void {
-        $team = Team::factory()->create(['name' => 'Product team _ UX Design']);
-        Team::factory()->create(['name' => 'Product team X UX Design']);
-
-        $select = Select::make('team_id')
-            ->query(Team::query(), titleAttribute: 'name')
-            ->forceSearchCaseInsensitive()
-            ->modifySearchPatternUsing(static function (string $pattern, string $search): string {
-                expect($search)->toBe('Product _ Design');
-
-                return str_replace(' ', '%', $pattern);
-            });
-
-        expect($select->getSearchResults('Product _ Design'))->toBe([$team->getKey() => $team->name])
-            ->and($select->modifySearchPatternUsing(null)->getSearchResults('Product _ Design'))->toBe([]);
-    });
-
-    it('uses the same scoped builder for search results and single labels', function (): void {
-        $team = Team::factory()->create(['name' => 'Product', 'slug' => 'product-design']);
-        $otherTeam = Team::factory()->create(['name' => 'Support']);
-        $excludedTeam = Team::factory()->create(['name' => 'Design']);
-
-        $query = Team::query()->whereKey([$team->getKey(), $otherTeam->getKey()]);
-        $select = Select::make('team_id')
-            ->query($query, titleAttribute: 'name', searchColumns: ['name', 'slug'])
+            ->searchable(['name', 'slug'])
             ->container(Schema::make(Livewire::make())->statePath('data'));
 
         expect($select->getOptions())->toBe([])
-            ->and($select->getSearchResults('design'))->toBe([$team->getKey() => 'Product']);
+            ->and($select->hasDynamicOptions())->toBeFalse()
+            ->and($select->getSearchResults('DESIGN'))->toBe([$product->getKey() => 'Product'])
+            ->and($select->getSearchResults('Support'))->toBe([$support->getKey() => 'Support']);
 
-        $select->state($otherTeam->getKey());
-        expect($select->getOptionLabel(withDefault: false))->toBe('Support');
+        $select->state($support->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBe('Support')
+            ->and(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->passes())->toBeTrue();
 
-        $select->state($excludedTeam->getKey());
-        expect($select->getOptionLabel(withDefault: false))->toBeNull();
+        foreach ([$excluded->getKey(), "0{$support->getKey()}"] as $invalidState) {
+            $select->state($invalidState);
+
+            expect($select->getOptionLabel(withDefault: false))->toBeNull()
+                ->and(validator(['team_id' => $select->getState()], ['team_id' => $select->getValidationRules()])->fails())->toBeTrue();
+        }
+
+        $select->multiple()->state([$product->getKey(), $excluded->getKey()]);
+        expect($select->getOptionLabels(withDefaults: false))->toBe([$product->getKey() => 'Product'])
+            ->and(validator(['team_id' => $select->getState()], ['team_id.*' => [$select->getInValidationRule()]])->fails())->toBeTrue();
     });
 
-    it('resolves an injected query closure and respects `preload()` and `optionsLimit()`', function (): void {
-        $firstTeam = Team::factory()->create(['name' => 'Design']);
-        $secondTeam = Team::factory()->create(['name' => 'Development']);
-        $excludedTeam = Team::factory()->create(['name' => 'Support']);
+    it('loads every option unless `searchable()`, and limits preloaded and searched options with `optionsLimit()`', function (): void {
+        $bravo = Team::factory()->create(['name' => 'Bravo']);
+        $alpha = Team::factory()->create(['name' => 'Alpha']);
+
+        $select = Select::make('team_id')
+            ->query(Team::query(), titleAttribute: 'name')
+            ->optionsLimit(1)
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getOptions())->toBe([$alpha->getKey() => 'Alpha', $bravo->getKey() => 'Bravo']);
+
+        $select->searchable()->preload();
+
+        expect($select->getOptions())->toBe([$alpha->getKey() => 'Alpha'])
+            ->and($select->getSearchResults('a'))->toBe([$alpha->getKey() => 'Alpha']);
+    });
+
+    it('can use `getOptionLabelFromRecordUsing()` for every label', function (): void {
+        $design = Team::factory()->create(['name' => 'Design', 'slug' => 'product']);
+        $support = Team::factory()->create(['name' => 'Support', 'slug' => 'help']);
 
         $select = Select::make('team_ids')
             ->multiple()
             ->preload()
-            ->query(
-                static fn (Select $component): Builder => Team::query()
-                    ->whereKey([$firstTeam->getKey(), $secondTeam->getKey()])
-                    ->orderBy('id'),
-                titleAttribute: 'name',
-            )
-            ->optionsLimit(1)
+            ->query(static fn (): Builder => Team::query(), titleAttribute: 'name')
+            ->getOptionLabelFromRecordUsing(static fn (Team $record): string => "{$record->name} ({$record->slug})")
             ->container(Schema::make(Livewire::make())->statePath('data'));
 
-        $select->state([$firstTeam->getKey(), $secondTeam->getKey(), $excludedTeam->getKey()]);
+        expect($select->getOptions())->toBe([$design->getKey() => 'Design (product)', $support->getKey() => 'Support (help)'])
+            ->and($select->getSearchResults('Sup'))->toBe([$support->getKey() => 'Support (help)']);
 
-        expect($select->getOptions())->toBe([$firstTeam->getKey() => 'Design'])
-            ->and($select->getSearchResults('De'))->toBe([$firstTeam->getKey() => 'Design'])
-            ->and($select->getOptionLabels(withDefaults: false))->toBe([
-                $firstTeam->getKey() => 'Design',
-                $secondTeam->getKey() => 'Development',
-            ]);
+        $select->state([$support->getKey()]);
+        expect($select->getOptionLabels(withDefaults: false))->toBe([$support->getKey() => 'Support (help)']);
+    });
+
+    it('can use a JSON path as the `titleAttribute`', function (): void {
+        $post = Post::factory()->create(['json' => ['title' => 'Launch notes']]);
+        Post::factory()->create(['json' => ['title' => 'Roadmap']]);
+
+        $select = Select::make('post_id')
+            ->query(Post::query(), titleAttribute: 'json->title')
+            ->searchable()
+            ->container(Schema::make(Livewire::make())->statePath('data'));
+
+        expect($select->getSearchResults('Launch'))->toBe([$post->getKey() => 'Launch notes']);
+
+        $select->state($post->getKey());
+        expect($select->getOptionLabel(withDefault: false))->toBe('Launch notes');
+    });
+
+    it('evaluates the `query()` function for each `Repeater` item', function (): void {
+        $alpha = Team::factory()->create(['name' => 'Alpha', 'description' => 'Shared']);
+        $bravo = Team::factory()->create(['name' => 'Bravo', 'description' => 'Shared']);
+
+        $repeater = Repeater::make('items')->schema([
+            TextInput::make('name'),
+            Select::make('team_id')
+                ->query(static fn (Get $get): Builder => Team::query()->where('name', $get('name')), titleAttribute: 'name')
+                ->searchable(['description']),
+        ]);
+
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([$repeater])
+            ->fill(['items' => [['name' => 'Alpha'], ['name' => 'Bravo']]]);
+
+        $selects = array_map(
+            static fn (Schema $item): Select => $item->getComponents()[1],
+            array_values($repeater->getItems()),
+        );
+
+        expect($selects[0]->getSearchResults('Shared'))->toBe([$alpha->getKey() => 'Alpha'])
+            ->and($selects[1]->getSearchResults('Shared'))->toBe([$bravo->getKey() => 'Bravo']);
     });
 });
 
@@ -2686,19 +2679,19 @@ describe('browser interactions', function (): void {
 
     it('can search and select options configured with `query()` in the browser', function (): void {
         $this->actingAs(User::factory()->create());
-        Team::factory()->create(['name' => 'Cedar Design Team', 'slug' => 'public-cedar']);
+        Team::factory()->create(['name' => 'Cedar Team', 'slug' => 'public-cedar']);
         Team::factory()->create(['name' => 'Private Team', 'slug' => 'private-cedar']);
 
-        $page = visit('/select-browser-test?showQuerySelect=1');
+        $page = visit('/select-browser-test?hasQuerySelect=1');
 
         $page
             ->click('[data-testid="query-select"] .fi-select-input-btn')
-            ->assertDontSee('Cedar Design Team')
-            ->type('[data-testid="query-select"] .fi-select-input-search-ctn input', 'cedar team')
-            ->assertSee('Cedar Design Team')
+            ->assertDontSee('Cedar Team')
+            ->type('[data-testid="query-select"] .fi-select-input-search-ctn input', 'cedar')
+            ->assertSee('Cedar Team')
             ->assertDontSee('Private Team')
-            ->click('Cedar Design Team')
-            ->assertSee('Cedar Design Team')
+            ->click('Cedar Team')
+            ->assertSee('Cedar Team')
             ->assertNoSmoke()
             ->assertNoAccessibilityIssues();
 

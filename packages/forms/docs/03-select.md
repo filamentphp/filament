@@ -103,68 +103,6 @@ Select::make('author_id')
 
 <AutoScreenshot name="forms/fields/select/searchable" alt="Searchable select" />
 
-### Searching options from an Eloquent query
-
-You can use an Eloquent query as the source for a searchable select. Filament uses the model's primary key as the option value and the `titleAttribute` column as its label.
-
-```php
-use App\Models\User;
-use Filament\Forms\Components\Select;
-
-Select::make('reviewer_id')
-    ->query(User::query()->where('is_active', true), titleAttribute: 'name')
-```
-
-The same query constrains search results and selected values for both single and multiple selections. Search uses the title column by default. Pass `searchColumns` to search additional columns, and call `preload()` to show the first options before the user types:
-
-```php
-use App\Models\User;
-use Filament\Forms\Components\Select;
-
-Select::make('reviewer_id')
-    ->query(
-        fn () => User::query()->where('is_active', true)->orderBy('name'),
-        titleAttribute: 'name',
-        searchColumns: ['name', 'email'],
-    )
-    ->preload()
-```
-
-<UtilityInjection set="formFields">You can pass a function to `query()` to build the query on demand. This function can inject various utilities as parameters.</UtilityInjection>
-
-#### Customizing option labels
-
-Pass a function to `titleAttribute` to build each label from its Eloquent record. The same function formats the initial options, search results, and selected values. To enable search with a label function, specify the database columns in `searchColumns` or pass them to `searchable()`.
-
-```php
-use App\Models\User;
-use Filament\Forms\Components\Select;
-
-Select::make('reviewer_id')
-    ->query(
-        User::query()->orderBy('name'),
-        titleAttribute: fn (User $record): string => "{$record->name} ({$record->email})",
-        searchColumns: ['name', 'email'],
-    )
-    ->preload()
-```
-
-#### Customizing the search pattern
-
-Use `modifySearchPatternUsing()` to change the SQL `LIKE` pattern. For example, replace whitespace with wildcards so that `Alex M Rivera` becomes `%Alex%M%Rivera%`:
-
-```php
-use App\Models\User;
-use Filament\Forms\Components\Select;
-use Illuminate\Support\Str;
-
-Select::make('reviewer_id')
-    ->query(User::query(), titleAttribute: 'name')
-    ->modifySearchPatternUsing(fn (string $pattern): string => Str::replaceMatches('/\s+/', '%', $pattern))
-```
-
-Filament escapes the user's input before passing it to the callback as `$pattern`. You can also inject the original input as `$search`. When the search is case-insensitive, Filament normalizes the resulting pattern before running the query.
-
 ### Returning custom search results
 
 If you have lots of options and want to populate them based on a database search or other external data source, you can use the `getSearchResultsUsing()` and `getOptionLabelUsing()` methods instead of `options()`.
@@ -891,6 +829,38 @@ MorphToSelect::make('commentable')
     ->modifyTypeSelectUsing(fn (ToggleButtons $toggleButtons): ToggleButtons => $toggleButtons->grouped())
 ```
 
+## Using an Eloquent query for options
+
+If the field stores the key of a model but should not save through an Eloquent relationship, you may use the `query()` method instead of `relationship()`. Filament uses the model's primary key as each option's value, and the `titleAttribute` column as its label:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+
+Select::make('reviewer_id')
+    ->query(User::query()->where('is_active', true), titleAttribute: 'name')
+    ->searchable(['name', 'email'])
+    ->preload()
+```
+
+The query constrains the options, the search results, and the labels of selected values, so a value outside the query fails [valid options validation](#valid-options-validation-in-rule). Searching uses the `titleAttribute` column unless you pass columns to `searchable()`. A searchable select loads its first options when you call `preload()`, and every search and preloaded result is limited by [`optionsLimit()`](#limiting-the-number-of-options).
+
+<UtilityInjection set="formFields">As well as allowing a static query, the `query()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+
+To customize the label of each option, you may use the `getOptionLabelFromRecordUsing()` method to transform an option's Eloquent model into a label:
+
+```php
+use App\Models\User;
+use Filament\Forms\Components\Select;
+
+Select::make('reviewer_id')
+    ->query(User::query(), titleAttribute: 'name')
+    ->getOptionLabelFromRecordUsing(fn (User $record): string => "{$record->name} ({$record->email})")
+    ->searchable(['name', 'email'])
+```
+
+<UtilityInjection set="formFields" extras="Eloquent record;;Illuminate\Database\Eloquent\Model;;$record;;The Eloquent record to get the option label for.">The `getOptionLabelFromRecordUsing()` method can inject various utilities into the function as parameters.</UtilityInjection>
+
 ## Allowing HTML in the option labels
 
 By default, Filament will escape any HTML in the option labels. If you'd like to allow HTML, you can use the `allowHtml()` method:
@@ -1352,7 +1322,7 @@ Select::make('technologies')
         ->all()),
 ```
 
-If you are using the `relationship()` method, the `getOptionLabelUsing()` or `getOptionLabelsUsing()` methods will be automatically defined for you, so you don't need to worry about them.
+If you are using the `relationship()` or `query()` method, the `getOptionLabelUsing()` or `getOptionLabelsUsing()` methods will be automatically defined for you, so you don't need to worry about them.
 
 ### Number of selected items validation
 
