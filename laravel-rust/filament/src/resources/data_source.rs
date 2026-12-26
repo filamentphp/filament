@@ -322,16 +322,14 @@ impl DataSource {
         if let Some(keys) = &keys {
             rows.retain(|record| keys.contains(&record.key));
         }
-        let (mut rows, total) = match total {
-            Some(total) => (rows, total),
+        let (mut rows, total) = if let Some(total) = total {
+            (rows, total)
+        } else {
             // Without a paginator, the callback returned every matching record.
-            None => {
-                let total = rows.len() as u64;
-                let skip =
-                    usize::try_from((page - 1).saturating_mul(per_page)).unwrap_or(usize::MAX);
-                let take = usize::try_from(per_page).unwrap_or(usize::MAX);
-                (rows.into_iter().skip(skip).take(take).collect(), total)
-            }
+            let total = rows.len() as u64;
+            let skip = usize::try_from((page - 1).saturating_mul(per_page)).unwrap_or(usize::MAX);
+            let take = usize::try_from(per_page).unwrap_or(usize::MAX);
+            (rows.into_iter().skip(skip).take(take).collect(), total)
         };
         for record in &mut rows {
             // Each view decision receives the whole row as its record.

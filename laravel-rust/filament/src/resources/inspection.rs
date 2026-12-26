@@ -13,6 +13,10 @@ use crate::panel::inspection::ResourceExposure;
 use crate::{History, Realtime};
 
 impl<M: Model, A: 'static> Resource<M, A> {
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each fact reads a different part of the resource"
+    )]
     pub(super) async fn inspection_facts(
         &self,
         inspector: &Inspector,
