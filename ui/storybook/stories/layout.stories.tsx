@@ -2,7 +2,7 @@ import { TenantMenu } from '@filament-hq/ui/react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { MethodsUrlContext } from '../node_modules/@filament-hq/ui/react/call-method'
-import { PageHeader } from '../node_modules/@filament-hq/ui/react/panel-layout'
+import { PageHeader } from '../node_modules/@filament-hq/ui/react/page-header'
 import { SidebarNavigation } from '../node_modules/@filament-hq/ui/react/sidebar'
 import {
     button,
