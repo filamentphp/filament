@@ -78,9 +78,12 @@ ColorPicker::make('color')
 
 The picked color is converted to the [format of the color picker](#setting-the-color-format). The button uses the browser's [EyeDropper API](https://developer.mozilla.org/en-US/docs/Web/API/EyeDropper_API), and is hidden in browsers that do not support it.
 
-## Allowing the color to be copied
+> [!WARNING]
+> This feature only works when SSL is enabled for the app.
 
-You may add a button to copy the color to the clipboard using the `copyable()` method, as with the [text input](text-input#allowing-the-text-to-be-copied-to-the-clipboard):
+## Allowing the color to be copied to the clipboard
+
+You may make the color copyable, such that clicking on a button next to the input copies the color to the clipboard, and optionally specify a custom confirmation message and duration in milliseconds:
 
 ```php
 use Filament\Forms\Components\ColorPicker;
@@ -89,7 +92,10 @@ ColorPicker::make('color')
     ->copyable(copyMessage: 'Copied!', copyMessageDuration: 1500)
 ```
 
-<UtilityInjection set="formFields">As well as allowing static values, the `copyable()` method also accepts functions to dynamically calculate them. You can inject various utilities into the function as parameters.</UtilityInjection>
+<UtilityInjection set="formFields">As well as allowing static values, the `copyable()` method parameters also accept functions to dynamically calculate them. You can inject various utilities into the function as parameters.</UtilityInjection>
+
+> [!WARNING]
+> This feature only works when SSL is enabled for the app.
 
 ## Customizing the loading placeholder
 

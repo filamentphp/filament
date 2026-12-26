@@ -55,7 +55,11 @@
         @apply size-6 cursor-pointer rounded-md ring-1 ring-gray-950/10 transition duration-75 ring-inset dark:ring-white/20;
 
         &.fi-active {
-            @apply outline-primary-600 dark:outline-primary-500 outline-2 outline-offset-1 outline-solid;
+            @apply ring-2 ring-white outline-2 outline-gray-950 outline-solid dark:ring-gray-900 dark:outline-white;
+
+            &:focus-visible {
+                @apply outline-primary-600 dark:outline-primary-500 outline-offset-1;
+            }
         }
     }
 }

@@ -15,6 +15,8 @@ export default function colorPickerFormComponent({
 }) {
     let isDestroyed = false
 
+    let eyeDropperAbortController = null
+
     return {
         state,
 
@@ -113,10 +115,16 @@ export default function colorPickerFormComponent({
         },
 
         async openEyeDropper() {
+            eyeDropperAbortController = new AbortController()
+
             let color
 
             try {
-                color = (await new EyeDropper().open()).sRGBHex
+                color = (
+                    await new EyeDropper().open({
+                        signal: eyeDropperAbortController.signal,
+                    })
+                ).sRGBHex
             } catch {
                 return
             }
@@ -133,7 +141,7 @@ export default function colorPickerFormComponent({
         },
 
         formatHexColor(color) {
-            if (format === 'hex') {
+            if (!['hsl', 'rgb', 'rgba'].includes(format)) {
                 return color
             }
 
@@ -216,6 +224,7 @@ export default function colorPickerFormComponent({
 
         destroy() {
             isDestroyed = true
+            eyeDropperAbortController?.abort()
             this.panelObserver?.disconnect()
             this.$refs.panel?.close?.()
         },

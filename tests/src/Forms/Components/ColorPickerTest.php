@@ -523,7 +523,7 @@ describe('preset colors, eye dropper and copy action rendering', function (): vo
         livewire(RenderColorPickerWithPresetColorsAndEyeDropper::class)
             ->assertSuccessful()
             ->assertSeeHtml([
-                'format: \'rgb\'',
+                "format: 'rgb'",
                 'fi-fo-color-picker-panel-has-controls',
                 'aria-label="Pick a color from the screen"',
                 'role="group" aria-label="Preset colors"',
@@ -540,10 +540,10 @@ describe('preset colors, eye dropper and copy action rendering', function (): vo
             ->assertDontSeeHtml(['fi-fo-color-picker-panel-has-controls', 'fi-fo-color-picker-controls']);
     });
 
-    it('escapes the labels and values of `presetColors()`', function (): void {
+    it('escapes the labels and values of `presetColors()` and does not render invalid colors as styles', function (): void {
         livewire(RenderColorPickerWithUnsafePresetColors::class)
             ->assertSuccessful()
-            ->assertDontSeeHtml(['<script>alert(1)</script>', '"><script>alert(2)</script>']);
+            ->assertDontSeeHtml(['<script>alert(1)</script>', '"><script>alert(2)</script>', 'style="background-color: red;']);
     });
 
     it('can render `copyable()`', function (): void {
@@ -566,46 +566,72 @@ describe('browser interactions', function (): void {
             ->assertNoAccessibilityIssues();
     });
 
-    it('selects a preset color', function (): void {
+    it('selects and copies a preset color', function (): void {
         $this->actingAs(User::factory()->create());
 
-        $page = visit('/color-picker-browser-test');
+        $page = visit('/color-picker-browser-test', [
+            'permissions' => ['clipboard-read', 'clipboard-write'],
+        ]);
 
-        $page->waitForEvent('networkidle')
-            ->assertNoSmoke()
+        $page->assertNoSmoke()
             ->click('[data-testid="brand-color-picker"]')
             ->assertVisible('[id="form.brandColor-panel"] [aria-label="Preset colors"]')
-            ->assertVisible('[aria-label="Pick a color from the screen"]')
+            ->assertVisible('[id="form.brandColor-panel"] [aria-label="Pick a color from the screen"]')
             ->assertAttribute('[aria-label="Blue"]', 'aria-pressed', 'false')
             ->assertNoAccessibilityIssues()
             ->click('[aria-label="Blue"]')
             ->assertValue('[data-testid="brand-color-picker"]', '#3b82f6')
             ->assertAttribute('[aria-label="Blue"]', 'aria-pressed', 'true')
-            ->assertAttribute('[aria-label="Red"]', 'aria-pressed', 'false');
+            ->assertAttribute('[aria-label="Red"]', 'aria-pressed', 'false')
+            ->click('button[aria-label="Copy"]')
+            ->assertScript('navigator.clipboard.readText()', '#3b82f6');
 
         $page->inDarkMode()
-            ->waitForEvent('networkidle')
             ->click('[data-testid="brand-color-picker"]')
             ->assertVisible('[id="form.brandColor-panel"] [aria-label="Preset colors"]')
             ->assertNoAccessibilityIssues();
     });
 
-    it('stays open when its empty space is clicked', function (): void {
+    it('stays open when its empty space is clicked, and restores focus when closed from inside', function (): void {
         $this->actingAs(User::factory()->create());
 
         $page = visit('/color-picker-browser-test');
 
         $panel = '[id="form.accentColor-panel"]';
 
-        $page->waitForEvent('networkidle')
-            ->assertNoSmoke()
+        $page->assertNoSmoke()
             ->click('[data-testid="accent-color-picker"]')
             ->assertVisible($panel)
+            // The controls row has no semantic role, but it is the panel's empty space that previously closed it.
             ->click("{$panel} .fi-fo-color-picker-controls")
-            ->wait(0.5)
             ->assertVisible($panel)
             ->click('[aria-label="Green"]')
-            ->assertValue('[data-testid="accent-color-picker"]', '#22c55e');
+            ->assertValue('[data-testid="accent-color-picker"]', '#22c55e')
+            ->keys('[aria-label="Green"]', 'Escape')
+            ->assertMissing($panel)
+            ->assertPresent('[data-testid="accent-color-picker"]:focus');
+    });
+
+    it('converts a color picked with `eyeDropper()` to the format of the color picker', function (): void {
+        $this->actingAs(User::factory()->create());
+
+        $page = visit('/color-picker-browser-test');
+
+        // Headless browsers cannot sample the screen, so the `EyeDropper` API is replaced with one that picks a known color.
+        $page->script(<<<'JS'
+            () => {
+                window.EyeDropper = class {
+                    async open() {
+                        return { sRGBHex: '#248ac1' }
+                    }
+                }
+            }
+            JS);
+
+        $page->assertNoSmoke()
+            ->click('[data-testid="hsl-color-picker"]')
+            ->click('[id="form.hslColor-panel"] [aria-label="Pick a color from the screen"]')
+            ->assertValue('[data-testid="hsl-color-picker"]', 'hsl(201, 69%, 45%)');
     });
 });
 
@@ -948,6 +974,7 @@ class RenderColorPickerWithUnsafePresetColors extends Livewire
                     ->presetColors([
                         '#ef4444' => '<script>alert(1)</script>',
                         '"><script>alert(2)</script>',
+                        'red;background-image:url(//attacker.test)' => 'Injected style',
                     ]),
             ])
             ->statePath('data');
