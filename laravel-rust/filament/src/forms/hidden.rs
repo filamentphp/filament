@@ -1,6 +1,6 @@
 use super::{BoxFuture, Field, FieldBase, FieldName, ResolvedField};
-use crate::Context;
 use crate::props::Props;
+use crate::{Attributes, Context};
 
 /// A value submitted without a visible control. The user can still change it.
 #[derive(Clone, Debug)]
@@ -17,6 +17,14 @@ impl Hidden {
         Self {
             field: FieldBase::new("hidden", name),
         }
+    }
+
+    /// Creates a hidden input for the form value that `case` describes, with the attribute's label
+    /// and rules. Settings you call afterwards replace the attribute's, and `rules()` adds to its
+    /// rules.
+    #[must_use]
+    pub fn from_attribute(case: impl Attributes) -> Self {
+        super::from_attribute(case, Self::new)
     }
 }
 

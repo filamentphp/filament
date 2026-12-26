@@ -806,7 +806,7 @@ describe('bounds and state persistence', function (): void {
                 ->seconds(false)
                 ->timezone('Asia/Kathmandu')
                 ->minDate($minimum)
-                ->maxDate(static fn () => $maximum);
+                ->maxDate(static fn (): string => $maximum);
 
             foreach ([[$before, false], [$first, true], [$last, true], [$after, false]] as [$value, $isValid]) {
                 expect(Validator::make(['appointment' => $value], ['appointment' => $picker->getValidationRules()])->passes())->toBe($isValid);

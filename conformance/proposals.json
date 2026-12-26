@@ -1,0 +1,12 @@
+{
+    "record": { "price": 89, "stock": 24 },
+    "suggestion": { "price": "79", "stock": "24" },
+    "laterEdit": { "stock": 30 },
+    "applied": { "price": 79, "stock": 30 },
+    "unchanged": "Change at least one value to suggest.",
+    "notifications": {
+        "suggest": "Suggestion sent",
+        "apply": "Suggestion applied",
+        "dismiss": "Suggestion dismissed"
+    }
+}

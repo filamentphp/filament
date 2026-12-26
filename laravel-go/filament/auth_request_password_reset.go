@@ -56,6 +56,7 @@ func (a *PanelLogin[U]) requestPasswordReset(ctx *Context, values map[string]any
 			return err
 		}
 	}
+
 	return NewNotification().
 		Title("We have emailed your password reset link.").
 		Body("If your account doesn't exist, you will not receive the email.").

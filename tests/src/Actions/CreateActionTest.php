@@ -488,7 +488,7 @@ class EditPostWithRolledBackCreateAction extends EditPost
                     TextInput::make('title'),
                 ])
                 ->databaseTransaction()
-                ->after(function (Post $record): void {
+                ->after(function (Post $record): never {
                     $record->update(['title2' => 'Updated after creation']);
 
                     throw ValidationException::withMessages(['mountedActions.0.data.title' => 'Rejected.']);

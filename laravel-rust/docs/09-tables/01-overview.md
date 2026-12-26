@@ -136,7 +136,7 @@ Each column displays one aggregate. The last aggregate replaces the previous one
 
 ### Filtering and sorting records
 
-Use [`Filter`](filters) for a checkbox, toggle or custom filter form. `SelectFilter` displays a select and `TextFilter` displays a text input. The controls keep their state separate from a surrounding form.
+Use [`Filter`](filters) for a checkbox, toggle or custom filter form, or the [query builder](query-builder) to let users combine rules. `SelectFilter` displays a select and `TextFilter` displays a text input. The controls keep their state separate from a surrounding form.
 
 The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
 
@@ -455,3 +455,5 @@ filament::column_builders!(StatusColumn);
 ```
 
 Replace `TextColumn::new(Project::status)` with `StatusColumn::new(Project::status)`. The renderer receives the cell's `state`. Use `Column::props()` with an asynchronous callback receiving `Context` and the formatted state to supply additional props as a JSON object.
+
+To build the column from a [record attribute](../resources/attributes), use `Column::custom_from_attribute(OrderAttribute::Total, "status-column")` instead. The column gets the attribute's label and sortability as `TextColumn::from_attribute()` does, and `attribute_case()` returns the attribute.

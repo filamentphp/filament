@@ -43,9 +43,11 @@ public function configureApi(Api $api): Api
 }
 ```
 
-By default, new readable attributes appear automatically, subject to each list's selection. `only()` narrows the result, sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
+By default, new readable attributes appear automatically, subject to each list's selection. An attribute inferred from a column built with `fromAttribute()` also applies its [view decision](attributes#restricting-access-to-an-attribute) to each record. `only()` narrows the result, sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
 
 `only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
+
+The [query builder](../tables/query-builder#passing-rules-to-the-api) accepts JSON in `filter[queryBuilder]`. Each rule must target an attribute available to the caller on this list.
 
 Only named lists you pass to `lists()` get routes. Use `record(false)` to disable lookups and `defaultList(false)` to disable the default list independently.
 
@@ -179,6 +181,77 @@ ActionApi::make()
 
 Use `input(null)` to restore field inference or `resultUsing(null)` to keep the result private. Each leaves the other setting alone.
 
+### Describing inputs and results
+
+The [OpenAPI document](#generating-an-openapi-document) describes each exposed action. Filament infers `meta.input` from the fixed settings of the action's fields under their names in `input()`, such as types, required fields, text lengths, number bounds and options. A setting from a callback or expression, such as options that depend on another field, leaves that part of the field unrestricted. Filament can't infer a custom field's value, so the document accepts any value for it unless you use `inputSchema()`.
+
+Use `inputSchema()` to describe input you validate with `inputUsing()`, and `resultSchema()` to describe what `resultUsing()` returns. For example, if the refund form collects a decimal amount such as `12.50`, the API can still accept integer cents:
+
+```php
+use App\Actions\RefundOrder;
+use Filament\Actions\Action;
+use Filament\Actions\ActionApi;
+use Filament\Forms\Components\TextInput;
+use Illuminate\JsonSchema\JsonSchema;
+
+Action::make('refund')
+    ->schema([
+        TextInput::make('amount')
+            ->numeric()
+            ->minValue(0.01)
+            ->prefix('$')
+            ->required(),
+    ])
+    ->api(static fn (ActionApi $api) => $api
+        ->inputUsing(static function (array $data): array {
+            $input = validator($data, [
+                'amount_cents' => ['required', 'integer', 'min:1'],
+            ])->validate();
+
+            return ['amount' => number_format($input['amount_cents'] / 100, 2, '.', '')];
+        })
+        ->inputSchema(JsonSchema::object([
+            'amount_cents' => JsonSchema::integer()
+                ->min(1)
+                ->description('The amount to refund, in cents.')
+                ->required(),
+        ]))
+        ->resultUsing(static fn (array $result): array => ['refund_id' => $result['id']])
+        ->resultSchema(JsonSchema::object([
+            'refund_id' => JsonSchema::string()->required(),
+        ])))
+    ->action(RefundOrder::class);
+```
+
+A description never validates a request or checks permissions. Filament still validates and maps the input, and your handler still authorizes the refund.
+
+To describe structured input, such as the line items a repeater collects, nest arrays and objects. For example, accept a list of products and quantities:
+
+```php
+use Filament\Actions\ActionApi;
+use Illuminate\JsonSchema\JsonSchema;
+
+ActionApi::make()
+    ->inputUsing(static fn (array $data): array => validator($data, [
+        'items' => ['required', 'array', 'min:1'],
+        'items.*.product_id' => ['required', 'integer'],
+        'items.*.quantity' => ['required', 'integer', 'min:1'],
+    ])->validate())
+    ->inputSchema(JsonSchema::object([
+        'items' => JsonSchema::array()
+            ->items(JsonSchema::object([
+                'product_id' => JsonSchema::integer()->required(),
+                'quantity' => JsonSchema::integer()->min(1)->required(),
+            ]))
+            ->min(1)
+            ->required(),
+    ]));
+```
+
+Without `inputSchema()`, input from `inputUsing()` is described as any object. Without `resultUsing()`, the document describes no result. Use `inputSchema(null)` or `resultSchema(null)` to restore these defaults.
+
+Use `resultSchema()` only with `resultUsing()` on an action that isn't [retryable](#checking-a-retryable-action). A retryable action describes the record attributes that `resultDataUsing()` may return. An action that can [accept background work](#checking-background-work) also documents the `202` response and the record attributes its results route may return.
+
 ### Rejecting stale records
 
 Use `readIdentifierUsing()` to choose which changes invalidate a read. Return a string or integer. For example, invalidate a refund when the amount already refunded changes:
@@ -248,8 +321,6 @@ Use the same panel, tenant and user as the original request. Each read checks cu
 
 ## Generating an OpenAPI document
 
-The generated document describes reads only.
-
 Add `openApi()` to the `staff` panel to register `GET /api/staff/openapi.json`. Fetch the [OpenAPI 3.1](https://spec.openapis.org/oas/v3.1.0.html) document as `application/json` with the same credentials you use for the API:
 
 ```php
@@ -264,7 +335,7 @@ Panel::make('staff')
     ->register();
 ```
 
-On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes. Enabling the document doesn't enable any reads.
+On a panel with tenancy, fetch the document from the tenant's URL, such as `GET /api/staff/{tenant}/openapi.json`. The document describes the caller's available routes, attributes, filters, sorts and page sizes, and the [input and result](#describing-inputs-and-results) of each exposed action. Enabling the document doesn't enable any reads or actions.
 
 Filament checks resource access and resolves settings, including select filter options, without running the resource query. Your callbacks may still query the database.
 

@@ -37,12 +37,20 @@ type ResourceReader interface {
 	Find(ctx context.Context, key any, only ...string) (*Record, error)
 	Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error)
 	resourceAPI() API
+	resourceDataSource() DataSource
+	recordTitleAttribute() string
+	readData(ctx context.Context, source DataSource, request dataRequest) (any, error)
 	apiActions() actionRegistry
 	checkReadIdentifiers(location) []error
 	checkFilters(location) []error
 	embeddedTable() *Table
 	hasList(name string) bool
 	openAPIOperation(ctx context.Context, api API, endpoint apiRoute, path string) (map[string]any, error)
+	openAPIRecordProperties(ctx context.Context, api API) (map[string]any, error)
+	hasReadIdentifier() bool
+	inspectionFacts(*inspectionRun, *inspectionPlacements) map[string]any
+	inspectPolicy(run *inspectionRun, ability resourceAbility) map[string]any
+	registeredActions() actionRegistry
 	paginate(ctx context.Context, read listRead, options ...ListOptions) (*pagination.Paginator[Record], *resolvedList, error)
 	resourceSlug() string
 	resourcePages() ([]*Page, error)
@@ -75,11 +83,16 @@ type Resource[T any] struct {
 	authorizeDelete     func(context.Context, *T) error
 	version             func(context.Context, *T) (string, error)
 	attributes          func(context.Context) ([]ResourceAttribute, error)
+	attributesUsing     bool
 	relationships       func(context.Context) ([]Relationship, error)
+	relationshipsUsing  bool
 	table               *Table
 	list                *RecordList
 	lists               map[string]*RecordList
 	api                 API
+	attributeCases      func() ([]*Attribute, error)
+	titleAttribute      string
+	dataSource          DataSource
 }
 
 // NewResource starts with an unscoped query and a default list, returning keys only.
@@ -95,6 +108,7 @@ func NewResource[T any]() *Resource[T] {
 		keyType:             keyType,
 		list:                NewRecordList(),
 		api:                 *NewAPI().Enabled(false),
+		dataSource:          *NewDataSource().Enabled(false),
 	}
 }
 
@@ -223,12 +237,12 @@ func (r *Resource[T]) Attributes[V []ResourceAttribute | func(context.Context) (
 	switch value := any(attributes).(type) {
 	case []ResourceAttribute:
 		fixed := slices.Clone(value)
-		r.attributes = func(context.Context) ([]ResourceAttribute, error) { return fixed, nil }
+		r.attributes, r.attributesUsing = func(context.Context) ([]ResourceAttribute, error) { return fixed, nil }, false
 	case func(context.Context) ([]ResourceAttribute, error):
 		if value == nil {
 			panic("filament: Attributes takes a callback, not nil")
 		}
-		r.attributes = value
+		r.attributes, r.attributesUsing = value, true
 	}
 
 	return r
@@ -280,6 +294,7 @@ func (r *Resource[T]) GetTableForList(name string) *Table {
 	// The registered resource's conditions apply in the query instead.
 	table.defaults.conditions = nil
 	slug := r.slug
+	table.list = &tableList{slug: slug, name: name}
 	table.checkFilters = checkFilterModels[T]
 
 	table.resource = func(ctx *Context) (ResourceReader, error) {
@@ -372,11 +387,15 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 	if err != nil || record == nil {
 		return nil, err
 	}
-	fields, err := r.fields(ctx, only)
+
+	fields, _, err := r.fields(ctx, only)
 	if err != nil {
 		return nil, err
 	}
-	result := projectModel(*record, r.key, fields)
+	result, err := projectModel(ctx, *record, r.key, fields)
+	if err != nil {
+		return nil, err
+	}
 	result.ReadIdentifier, err = r.readIdentifier(ctx, record)
 	if err != nil {
 		return nil, err
@@ -437,10 +456,11 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 
 	pageNumber := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
 	var results *pagination.Paginator[T]
-	if resource != nil && resource.version == nil {
+	if resource != nil && resource.version == nil && !checksRecords(selection.fields) {
 		results, err = query.Select(readColumns(key.Column, selection.fields)...).Paginate[T](ctx, pageNumber)
 	} else {
-		// Preserve application eager loads, connections and complete version inputs.
+		// Preserve application eager loads, connections and complete version
+		// inputs, and give attribute checks the whole record.
 		results, err = query.Paginate(ctx, pageNumber)
 	}
 	if err != nil {
@@ -448,7 +468,11 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 	}
 
 	page := results.Map(func(record T) Record {
-		item := projectModel(record, key, selection.fields)
+		if err != nil {
+			return Record{}
+		}
+		var item Record
+		item, err = projectModel(ctx, record, key, selection.fields)
 		if resource != nil && err == nil {
 			item.ReadIdentifier, err = resource.readIdentifier(ctx, &record)
 		}
@@ -471,21 +495,28 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 	if len(options) > 1 || definition == nil {
 		return nil, errors.New("filament: unknown resource list")
 	}
-	if read.override != nil {
-		list := NewRecordList()
-		override, err := read.override(ctx, list)
-		if err != nil {
-			return nil, err
-		}
-		override = cmp.Or(override, list)
-		definition = definition.forAPI(override, r.list, r.lists[request.List])
-		read.only = intersectAllowed(read.only, override.only)
-	}
-
-	fields, err := r.fields(ctx, definition.only)
+	declared, named := r.list, r.lists[request.List]
+	definition, read, err := definition.withOverride(ctx, read, declared, named)
 	if err != nil {
 		return nil, err
 	}
+
+	var fields map[string]resourceField
+	var denied map[string]bool
+	if read.offered != nil {
+		fields = maps.Clone(read.offered)
+		// A data source ignores the selection a list infers from the table.
+		if declared != nil && declared.only != nil || named != nil && named.only != nil {
+			maps.DeleteFunc(fields, func(name string, _ resourceField) bool { return !slices.Contains(definition.only, name) })
+		}
+		denied, err = deniedWithoutRecord(ctx, fields)
+	} else {
+		fields, denied, err = r.fields(ctx, definition.only)
+	}
+	if err != nil {
+		return nil, err
+	}
+	read.denied = denied
 	read.checkModel = checkFilterModels[T]
 
 	return definition.resolve(ctx, request, fields, read)
@@ -714,16 +745,22 @@ func nilResourceDefinition(definition any) bool {
 	return !value.IsValid() || value.Kind() == reflect.Pointer && value.IsNil()
 }
 
-func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]resourceField, error) {
+func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]resourceField, map[string]bool, error) {
 	attributes, err := r.readableAttributes(ctx, only)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Dotted names authorize display, never record or API reads.
-	return r.modelFields(ctx, slices.DeleteFunc(attributes, func(attribute *Attribute) bool {
+	attributes, denied, err := viewableWithoutRecord(ctx, slices.DeleteFunc(attributes, func(attribute *Attribute) bool {
 		return strings.Contains(attribute.name, ".")
 	}))
+	if err != nil {
+		return nil, nil, err
+	}
+	fields, err := r.modelFields(ctx, attributes)
+
+	return fields, denied, err
 }
 
 func (r *Resource[T]) readableAttributes(ctx context.Context, only []string) ([]*Attribute, error) {
@@ -757,20 +794,54 @@ func (r *Resource[T]) readableAttributes(ctx context.Context, only []string) ([]
 			if !allowed || only != nil && !slices.Contains(only, column) {
 				continue
 			}
-			if attribute.readable != nil {
-				readable, err := attribute.readable(ctx)
-				if err != nil {
-					return nil, err
-				}
-				if !readable {
-					continue
-				}
+			readable, err := isReadable(ctx, attribute.readable, attribute.readableUsing)
+			if err != nil {
+				return nil, err
+			}
+			if !readable {
+				continue
 			}
 			readableAttributes = append(readableAttributes, attribute)
 		}
 	}
 
 	return readableAttributes, nil
+}
+
+// deniedWithoutRecord removes the fields whose attributes the caller may not
+// view without a record, as [viewableWithoutRecord] does, and returns their names.
+func deniedWithoutRecord(ctx context.Context, fields map[string]resourceField) (map[string]bool, error) {
+	attributes := make([]*Attribute, 0, len(fields))
+	for _, field := range fields {
+		if field.attribute != nil {
+			attributes = append(attributes, field.attribute)
+		}
+	}
+	_, denied, err := viewableWithoutRecord(ctx, attributes)
+	maps.DeleteFunc(fields, func(name string, _ resourceField) bool { return denied[name] })
+
+	return denied, err
+}
+
+// viewableWithoutRecord leaves out the attributes the caller may not view
+// without a record, which a list or document may not use at all, and also
+// returns their names.
+func viewableWithoutRecord(ctx context.Context, attributes []*Attribute) ([]*Attribute, map[string]bool, error) {
+	denied := map[string]bool{}
+	viewable := make([]*Attribute, 0, len(attributes))
+	for _, attribute := range attributes {
+		denial, err := attributeDenial(ctx, attribute.attributeCase, false, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		if denial != nil {
+			denied[attribute.name] = true
+		} else {
+			viewable = append(viewable, attribute)
+		}
+	}
+
+	return viewable, denied, nil
 }
 
 func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) (map[string]resourceField, error) {
@@ -829,14 +900,37 @@ func visibleColumnType(modelType reflect.Type, field db.Field) reflect.Type {
 	return modelType
 }
 
-func projectModel[T any](record T, key db.Field, fields map[string]resourceField) Record {
+// projectModel leaves out each attribute whose view decision refuses record.
+func projectModel[T any](ctx context.Context, record T, key db.Field, fields map[string]resourceField) (Record, error) {
 	value := reflect.ValueOf(&record).Elem()
 	attributes := make(map[string]any, len(fields))
 	for column, field := range fields {
-		if field.related == nil {
-			attributes[column] = field.Value(value).Interface()
+		if field.related != nil {
+			continue
+		}
+		if field.attribute != nil && field.attribute.attributeCase != nil {
+			denial, err := attributeDenial(ctx, field.attribute.attributeCase, false, recordSubject(&record, nil))
+			if err != nil {
+				return Record{}, err
+			}
+			if denial != nil {
+				continue
+			}
+		}
+		attributes[column] = field.Value(value).Interface()
+	}
+
+	return Record{Key: key.Value(value).Interface(), Attributes: attributes}, nil
+}
+
+// checksRecords reports whether an attribute's view decision needs each
+// whole record, so reads load every column.
+func checksRecords(fields map[string]resourceField) bool {
+	for _, field := range fields {
+		if field.attribute != nil && field.attribute.attributeCase != nil && field.attribute.attributeCase.Attribute().view != nil {
+			return true
 		}
 	}
 
-	return Record{Key: key.Value(value).Interface(), Attributes: attributes}
+	return false
 }

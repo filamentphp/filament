@@ -10,10 +10,15 @@ use Filament\Http\IdentifyTenant;
 use Filament\Http\MethodController;
 use Filament\Http\PageController;
 use Filament\Http\SchemaController;
+use Filament\Http\SetUpPanel;
 use Filament\Navigation\NavigationGroup;
 use Filament\Notifications\Notification;
+use Filament\Panel\Concerns\CanBeInspected;
 use Filament\Panel\Concerns\HasAuth;
+use Filament\Panel\Concerns\HasDataSources;
+use Filament\Panel\Concerns\HasErrorNotifications;
 use Filament\Panel\Concerns\HasNotifications;
+use Filament\Panel\Concerns\HasPlugins;
 use Filament\Panel\Concerns\HasProfile;
 use Filament\Panel\Concerns\HasResourceApi;
 use Filament\Panel\Concerns\HasTenancy;
@@ -32,9 +37,13 @@ use UnitEnum;
 
 class Panel
 {
+    use CanBeInspected;
     use HasActions;
     use HasAuth;
+    use HasDataSources;
+    use HasErrorNotifications;
     use HasNotifications;
+    use HasPlugins;
     use HasProfile;
     use HasResourceApi;
     use HasTenancy;
@@ -167,10 +176,14 @@ class Panel
         return $this;
     }
 
-    /** @param list<Page | class-string<Page>> $pages */
+    /**
+     * Replaces the panel's pages. Inside a plugin's `register()`, replaces that plugin's pages instead.
+     *
+     * @param  list<Page | class-string<Page>>  $pages
+     */
     public function pages(array $pages): static
     {
-        $this->pages = array_map(static function (Page | string $page): Page {
+        $pages = array_map(static function (Page | string $page): Page {
             if (is_string($page) && ! is_a($page, AuthPage::class, true)) {
                 $page = app($page);
             }
@@ -185,6 +198,12 @@ class Panel
 
             return $page;
         }, $pages);
+
+        if ($this->registeringPlugin !== null) {
+            $this->pluginPages[$this->registeringPlugin] = $pages;
+        } else {
+            $this->pages = $pages;
+        }
 
         return $this;
     }
@@ -203,6 +222,7 @@ class Panel
             $resource->registerOnPanel($this, $slug);
             $this->resources[$slug] = $resource;
             $this->registerResourceApi($slug, $resource);
+            $this->registerResourceDataSource($slug, $resource);
         }
 
         return $this;
@@ -245,6 +265,8 @@ class Panel
         $this->validateProfile($slugs);
         $this->validateTenantPages($slugs);
         $this->validateTenantMenu();
+
+        array_push($this->pages, ...array_merge(...array_values($this->pluginPages)));
 
         // Register literal paths before record parameters, regardless of declaration order.
         $recordPages = [];
@@ -289,6 +311,10 @@ class Panel
                 if (str_starts_with((string) $slug, '_schemas/')) {
                     throw new LogicException('The `_schemas/` prefix is reserved for embedded schemas.');
                 }
+
+                if (str_starts_with((string) $slug, '_data/')) {
+                    throw new LogicException('The `_data/` prefix is reserved for data requests.');
+                }
             }
         }
 
@@ -308,7 +334,7 @@ class Panel
 
         $this->registerResourceApiRoutes();
 
-        $middleware = [$this->middlewareGroup, ...$this->middleware];
+        $middleware = [$this->middlewareGroup, ...($this->plugins === [] ? [] : [SetUpPanel::class]), ...$this->middleware];
 
         if (isset($this->authPages['login'])) {
             Route::middleware($middleware)->prefix($this->path)->name('filament.' . $this->id . '.auth.')->group($this->registerAuthRoutes(...));
@@ -343,6 +369,8 @@ class Panel
             foreach ($this->resources as $resource) {
                 SchemaController::routes($resource, $this);
             }
+
+            $this->registerDataSourceRoutes();
 
             if ($this->getHomeUrl() === null) {
                 return;
@@ -478,6 +506,11 @@ class Panel
 
         $context = app(Context::class, ['request' => $request]);
         $props = $page->getProps($context, $url);
+
+        if (! app()->hasDebugModeEnabled() && $page->hasErrorNotifications()) {
+            $props['errorNotifications'] = $page->getErrorNotifications();
+        }
+
         $database = $page->isSimple() ? null : $this->getDatabaseNotifications($context);
 
         if ($database) {

@@ -203,6 +203,53 @@ test('paging a changed timeline subject replaces the old record with the new fir
     await expect(page.getByRole('listitem')).toHaveCount(1)
 })
 
+test('history distinguishes the requester, executor and missing, empty or withheld values', async (context) => {
+    const history = source('history', [
+        {
+            ...entry('1'),
+            data: {
+                source: 'import',
+                group: 'batch-7',
+                reason: 'Site visit',
+                requestedBy: { kind: 'user', name: '19', guard: 'buyers' },
+                performedBy: { kind: 'agent', name: 'Catalog' },
+                fields: [
+                    { name: 'summary', before: '', after: null },
+                    { name: 'budget' },
+                    { name: 'tasks', after: 0 },
+                ],
+            },
+        },
+        {
+            ...entry('2'),
+            data: {
+                source: 'model',
+                performedBy: null,
+                fields: [{ name: 'active', after: false }],
+            },
+        },
+    ])
+    const page = await schemaPage(context, [
+        {
+            type: 'timeline',
+            key: 'timeline',
+            props: { sources: [{ ...history, type: 'history' }] },
+        },
+    ])
+    const items = page.getByRole('listitem')
+    await expect(items).toContainText([
+        /Agent: Catalog.*import.*batch-7.*Requested by User #19 \(buyers\).*Site visit/,
+        /Unknown actor.*Model change.*false/,
+    ])
+    await expect(page.getByRole('definition')).toContainText([
+        /Blank.*Not set/,
+        'Changed · Values hidden',
+        /Unavailable.*0/,
+        /Unavailable.*false/,
+    ])
+    await checkAccessibility(page)
+})
+
 test('a linked entry stays visible and described after loading older activity from another source', async (context) => {
     const busy = (days, nextCursor) =>
         source(

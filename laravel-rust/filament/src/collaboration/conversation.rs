@@ -11,9 +11,10 @@ use serde_json::{Map, Value, json};
 use url::form_urlencoded;
 
 use super::Discussion;
-use super::audience::{Audience, display_name, identify};
+use super::audience::{Audience, PAGE_TARGET, display_name, identify};
 use super::store::Store;
 use crate::database_notifications;
+use crate::forms::BoxFuture;
 use crate::notifications::Notification;
 use crate::schemas::{TimelineEntry, TimelinePage, TimelineSource};
 use crate::{Context, HtmlString};
@@ -39,8 +40,12 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
             .as_ref()
             .ok_or_else(|| laravel::Error::msg("a discussion requires authorize_using()"))?;
         let request = context.request();
-        let Some(audience) =
-            Audience::resolve(context, source.target, policy, source.name.as_deref())?
+        let Some(audience) = Audience::resolve(
+            context,
+            source.record.unwrap_or(PAGE_TARGET),
+            policy,
+            source.name.as_deref(),
+        )?
         else {
             return Ok(None);
         };
@@ -163,7 +168,11 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
             "post" => return self.post(arguments).await.map(Value::String),
             "follow" => {
                 self.store
-                    .follow(arguments["following"].as_bool().or_abort(422)?)
+                    .follow(
+                        &self.audience.context,
+                        self.source.key(),
+                        arguments["following"].as_bool().or_abort(422)?,
+                    )
                     .await?;
             }
             "resolve" => {
@@ -253,7 +262,16 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
                 mentions.push(identify(&user)?);
             }
         }
-        let id = self.store.post(body.trim(), reply, &mentions).await?;
+        let id = self
+            .store
+            .post(
+                &self.audience.context,
+                self.source.key(),
+                body.trim(),
+                reply,
+                &mentions,
+            )
+            .await?;
         if self.audience.context.panel.database_notifications.is_some()
             && let Some(component_key) = self.audience.context.component_key.clone()
         {
@@ -294,9 +312,43 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
         Ok(id)
     }
 
-    pub async fn notification(&self, reference: &Value) -> laravel::Result<Option<Notification>> {
+    fn url(&self) -> Option<String> {
         let context = &self.audience.context;
-        let Some(component_key) = context.component_key.as_deref() else {
+        let fragment = form_urlencoded::Serializer::new(String::new())
+            .append_pair("timeline", context.component_key.as_deref()?)
+            .append_pair("source", self.source.key())
+            .finish();
+        Some(format!("{}#{fragment}", context.request().path()))
+    }
+
+    pub async fn destination(
+        &self,
+        scope: &str,
+        page_title: &str,
+        heading: BoxFuture<'_, Option<String>>,
+    ) -> laravel::Result<Option<(String, String)>> {
+        if self.audience.key != scope {
+            return Ok(None);
+        }
+        let mut title = page_title.to_owned();
+        if self.source.record.is_some() {
+            if let Some(record) = self.audience.context.request().route("record") {
+                title.push_str(" #");
+                title.push_str(record);
+            } else {
+                title.push_str(" · ");
+                title.push_str(heading.await?.as_deref().unwrap_or("Record discussion"));
+            }
+        }
+        if let Some(name) = &self.source.name {
+            title.push_str(" · ");
+            title.push_str(name);
+        }
+        Ok(self.url().map(|url| (title, url)))
+    }
+
+    pub async fn notification(&self, reference: &Value) -> laravel::Result<Option<Notification>> {
+        let Some(url) = self.url() else {
             return Ok(None);
         };
         let Some(id) = reference["id"].as_str().and_then(valid_id) else {
@@ -306,12 +358,7 @@ impl<'a, User: Model + Authenticatable<Id = <User as Model>::Key>> Conversation<
             return Ok(None);
         }
 
-        let fragment = form_urlencoded::Serializer::new(String::new())
-            .append_pair("timeline", component_key)
-            .append_pair("source", self.source.key())
-            .append_pair("entry", &id.to_string())
-            .finish();
-        let url = format!("{}#{fragment}", context.request().path());
+        let url = format!("{url}&entry={id}");
         Ok(Some(
             Notification::new()
                 .title("New discussion message")

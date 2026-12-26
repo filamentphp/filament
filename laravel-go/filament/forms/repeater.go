@@ -92,6 +92,12 @@ func NewRepeater(name string) *Repeater {
 	return repeater
 }
 
+// NewRepeaterFromAttribute returns a repeater named after the case, with its
+// attribute's label and rules.
+func NewRepeaterFromAttribute(attributeCase filament.HasAttribute) *Repeater {
+	return filament.FromAttribute(attributeCase, NewRepeater)
+}
+
 func (r *Repeater) customizeAction[V actionCustomizer](method, operation string, label *filament.Prop[string], configure V) *Repeater {
 	customizeItemAction(r, &r.invalidActions, method, operation, label, configure)
 

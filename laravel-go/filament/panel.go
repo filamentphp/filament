@@ -41,6 +41,7 @@ type Panel struct {
 	path                     string
 	brandName                string
 	notifications            notificationSettings
+	errorNotifications       errorNotifications
 	databaseNotifications    Prop[bool]
 	viteTheme                string
 	middlewareGroup          *web.Stack
@@ -73,11 +74,14 @@ type Panel struct {
 	resetPasswordPage        func(*ResetPasswordPage)
 	emailVerificationPage    func(*EmailVerificationPage)
 	panelPages               []*Page
+	plugins                  []*panelPlugin
+	registeringPlugin        *panelPlugin
 	pages                    []*Page
 	embeddableSchemas        []*Schema
 	orderedResources         []ResourceReader
 	resources                map[string]ResourceReader
 	apis                     []resourceAPI
+	dataSources              []resourceDataSource
 	groups                   []*NavigationGroup
 }
 
@@ -124,11 +128,13 @@ func (p *Panel) NotificationDuration(milliseconds int) *Panel {
 	return p
 }
 
+// NotificationsAlignment sets the horizontal position of popup notifications.
 func (p *Panel) NotificationsAlignment(alignment Alignment) *Panel {
 	p.notifications.Alignment = alignment
 	return p
 }
 
+// NotificationsVerticalAlignment sets the vertical position of popup notifications.
 func (p *Panel) NotificationsVerticalAlignment(alignment VerticalAlignment) *Panel {
 	p.notifications.VerticalAlignment = alignment
 	return p
@@ -207,9 +213,14 @@ func (p *Panel) NavigationGroups(groups ...*NavigationGroup) *Panel {
 
 // Pages replaces the panel's pages. They appear in the navigation in this
 // order unless [Page.NavigationSort] changes it, and the panel's own path
-// redirects to the first.
+// redirects to the first. Inside a [Plugin]'s Register, it replaces that
+// plugin's pages instead, which follow the panel's own.
 func (p *Panel) Pages(pages ...*Page) *Panel {
-	p.panelPages = slices.Clone(pages)
+	if p.registeringPlugin != nil {
+		p.registeringPlugin.pages = slices.Clone(pages)
+	} else {
+		p.panelPages = slices.Clone(pages)
+	}
 
 	return p
 }
@@ -230,6 +241,9 @@ func (p *Panel) Resources(resources ...ResourceReader) *Panel {
 		p.orderedResources = append(p.orderedResources, resource)
 		if api := resource.resourceAPI(); api.enabled {
 			p.apis = append(p.apis, resourceAPI{resource: resource, API: api, panel: p, actions: resource.apiActions()})
+		}
+		if source := resource.resourceDataSource(); source.enabled {
+			p.dataSources = append(p.dataSources, resourceDataSource{resource, source})
 		}
 	}
 
@@ -263,6 +277,9 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	}
 	// Laravel may register the same package in more than one application.
 	p.pages = slices.Clip(p.panelPages)
+	for _, plugin := range p.plugins {
+		p.pages = append(p.pages, plugin.pages...)
+	}
 	for _, resource := range p.orderedResources {
 		if record, field, err := resource.listOwner(p); err == nil {
 			laravel.Builder[subjects.Lists](app).Register(record, field)
@@ -319,6 +336,15 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		return err
 	}
 
+	inspected := laravel.Builder[inspectedPanels](app)
+	if inspected.panels == nil {
+		inspected.panels = map[string]*Panel{}
+		inspected.routes = map[*Panel]*inspectedRoutes{}
+		app.Commands(&inspectCommand{})
+	}
+	routes := &inspectedRoutes{byName: map[string]*routing.Route{}}
+	inspected.panels[p.id], inspected.routes[p] = p, routes
+
 	app.ViewFuncs(viteFuncs)
 	app.Middleware(func(stack *laravel.Middleware) {
 		stack.Global.Prepend(p.decodeUploadState(uploadLimits))
@@ -336,7 +362,8 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		}
 		if len(p.pages) == 0 && !p.HasTenantRegistration() && !p.HasTenantProfile() {
 			route, path := p.tenantGroup(route, p.path)
-			p.schemaRoutes(route, path)
+			p.schemaRoutes(route, path, routes)
+			p.dataRoutes(route, path, routes)
 
 			return
 		}
@@ -346,7 +373,8 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 			p.registerTenantScreen(route, p.path, name+".tenant.registration", screen, uploadLimits[screen.page])
 		}
 		route, path := p.tenantRoutes(route, p.redirectToFirstPage)
-		p.schemaRoutes(route, path)
+		p.schemaRoutes(route, path, routes)
+		p.dataRoutes(route, path, routes)
 		if screen := p.tenancy.profile; screen != nil {
 			p.registerTenantScreen(route, path, name+".tenant.profile", screen, uploadLimits[screen.page])
 		}
@@ -386,7 +414,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		if p.middlewareGroup != nil {
 			route = route.Middleware(web.MiddlewareFunc(p.limitFormBody)).Middleware((*p.middlewareGroup)...)
 		}
-		accountRoutes = route.Middleware(p.middleware...)
+		accountRoutes = route.Middleware(web.MiddlewareFunc(p.identifyPanel)).Middleware(p.middleware...)
 		if registerAuthRoutes == nil {
 			registerPages(accountRoutes)
 		}
@@ -397,7 +425,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		app.Bare(register)
 	}
 	if p.hasOpenAPI || len(p.apis) > 0 {
-		app.API(p.registerAPIRoutes)
+		app.API(func(route *routing.Router, _ *config.Config) { p.registerAPIRoutes(route, routes) })
 	}
 	if registerAuthRoutes != nil {
 		// Laravel registers application web routes after package web routes.
@@ -560,6 +588,10 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 	if err != nil {
 		return web.Fail(err)
 	}
+	props.ErrorNotifications, err = errorNotificationProps(ctx, &p.errorNotifications, &page.errorNotifications)
+	if err != nil {
+		return web.Fail(err)
+	}
 
 	panel := panelProps{
 		ID:            p.id,
@@ -602,6 +634,7 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 	if messages := append(pullNotifications(r), pending...); len(messages) > 0 {
 		inertia.Flash(r, "filamentNotifications", messages)
 	}
+
 	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props})
 }
 
@@ -1024,6 +1057,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 		notifications = pullNotifications(r)
 		response.Notifications = notifications
+
 		return web.JSON(response)
 	}
 }

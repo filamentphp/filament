@@ -12,7 +12,6 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"go.laravel.com/auth"
-	"go.laravel.com/config"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 )
@@ -36,13 +35,7 @@ func (a resourceAPI) check(panel string) []error {
 	if !apiSegment.MatchString(slug) || !isJSONAPIMember(slug) {
 		problems = append(problems, at.problem("invalid API resource slug"))
 	}
-	seen := map[string]bool{}
-	for _, name := range a.lists {
-		if !apiSegment.MatchString(name) || seen[name] || !a.resource.hasList(name) {
-			problems = append(problems, at.and("list", name).problem("API lists need unique, valid names of registered lists"))
-		}
-		seen[name] = true
-	}
+	problems = append(problems, a.checkLists(at, a.resource.hasList, "API lists need unique, valid names of registered lists")...)
 	for name, action := range a.actions {
 		where := at.and("action", name)
 		if !apiSegment.MatchString(name) || action.binding == nil {
@@ -57,6 +50,14 @@ func (a resourceAPI) check(panel string) []error {
 
 type apiRoute struct {
 	path, operation, list string
+}
+
+// actionPath is the route template that runs the action name.
+func actionPath(base, name string) string { return base + "/{key}/actions/" + name }
+
+// actionResultsPath is the route template that reads a stored result of the action name.
+func actionResultsPath(base, name string) string {
+	return base + "/actions/" + name + "/results/{requestId}"
 }
 
 func (a resourceAPI) routes() []apiRoute {
@@ -75,7 +76,7 @@ func (a resourceAPI) routes() []apiRoute {
 	return routes
 }
 
-func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
+func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes) {
 	requireUser := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 		// Shared middleware may assume the session guard is installed on web routes.
 		if auth.ID(r) == "" {
@@ -85,7 +86,7 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
 		return next(r)
 	})
 	protected := func(response web.MiddlewareFunc) *routing.Router {
-		router := route.Middleware(response).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
+		router := route.Middleware(response, web.MiddlewareFunc(p.identifyPanel)).Middleware(p.apiMiddleware...).Middleware(requireUser).Middleware(p.middleware...)
 		if p.auth != nil {
 			router = router.Middleware(p.auth.protect(""))
 		}
@@ -96,24 +97,25 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, _ *config.Config) {
 		return router.Prefix(prefix)
 	}
 	if p.hasOpenAPI {
-		protected(openAPIResponse).Get(openAPIPath, p.openAPIDocument)
+		routes.add("openapi", openAPIPath, protected(openAPIResponse).Get(openAPIPath, p.openAPIDocument))
 	}
 	reads := protected(jsonAPIResponse)
 	for _, api := range p.apis {
 		for name, action := range api.actions {
 			router := protected(action.template.api.response)
-			path := "/" + api.resource.resourceSlug()
-			router.Post(path+"/{key}/actions/"+name, api.run(action))
+			slug := api.resource.resourceSlug()
+			path := "/" + slug
+			routes.add(slug+".actions."+name, actionPath(path, name), router.Post(actionPath(path, name), api.run(action)))
 			if action.receipts != nil {
-				router.Get(path+"/actions/"+name+"/results/{requestId}", api.result(action))
+				routes.add(slug+".results."+name, actionResultsPath(path, name), router.Get(actionResultsPath(path, name), api.result(action)))
 			}
 		}
 		for _, endpoint := range api.routes() {
+			handler := api.list(endpoint.list)
 			if endpoint.operation == "show" {
-				reads.Get(endpoint.path, api.find)
-			} else {
-				reads.Get(endpoint.path, api.list(endpoint.list))
+				handler = api.find
 			}
+			routes.add(api.resource.resourceSlug()+"."+endpoint.operation, endpoint.path, reads.Get(endpoint.path, handler))
 		}
 	}
 }

@@ -1,5 +1,5 @@
 use std::any::TypeId;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use laravel::Enum;
 use laravel::auth::Access;
@@ -18,10 +18,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use crate::forms::{FieldName, SelectOption};
-use crate::props::Prop;
 #[cfg(feature = "database")]
-use crate::resources::AttributeName;
-use crate::resources::IntoAttributeNames;
+use crate::infolists::DisplaySubject;
+use crate::props::Prop;
+use crate::resources::filters::FilterAttribute;
+use crate::resources::{AttributeName, IntoAttributeNames};
 use crate::{Context, HasLabel};
 
 /// An enumeration of independently defined record attributes, listed by `Self::VARIANTS`.
@@ -112,6 +113,7 @@ impl<T: Enum + HasLabel + Serialize + Clone> AttributeType for T {
 #[derive(Debug)]
 pub struct Attribute {
     field: FieldName,
+    filter: FilterAttribute,
     value_type: Option<TypeId>,
     nullable: Option<bool>,
     /// The optional display label.
@@ -144,7 +146,7 @@ impl Attribute {
 
     /// Infers metadata from a settings or data object's field without reading a record.
     #[must_use]
-    pub fn field<R, T: AttributeType>(name: &str, _field: fn(&R) -> &T) -> Self {
+    pub fn field<R, T: AttributeType>(name: &'static str, _field: fn(&R) -> &T) -> Self {
         Self::new(name).typed::<T>()
     }
 
@@ -165,6 +167,16 @@ impl Attribute {
     #[must_use]
     pub fn field_name(&self) -> FieldName {
         self.field.clone()
+    }
+
+    /// The field name together with any typed model column, for a table column.
+    pub(crate) fn column_name(&self) -> AttributeName {
+        self.filter.field
+    }
+
+    /// The field name together with any typed model column, for a filter.
+    pub(crate) fn filter_attribute(&self) -> FilterAttribute {
+        self.filter
     }
 
     /// The non-null field type, unknown for a name alone.
@@ -217,37 +229,85 @@ impl Attribute {
         Ok(active)
     }
 
-    /// Sets the view decision, allowed by default.
+    /// Sets the view decision, allowed by default. A callback reads the record from
+    /// [`Context::subject()`], which is `None` without one. Components built with
+    /// `from_attribute()` enforce it.
     #[must_use]
     pub fn authorize_view(mut self, decision: impl Into<Prop<Access>>) -> Self {
         self.view = decision.into();
         self
     }
 
-    /// Sets the update decision independently of viewing, allowed by default.
+    /// Sets the update decision independently of viewing, allowed by default, as
+    /// [`Attribute::authorize_view()`] does.
     #[must_use]
     pub fn authorize_update(mut self, decision: impl Into<Prop<Access>>) -> Self {
         self.update = decision.into();
         self
     }
 
-    /// Resolves the view decision without enforcing it.
+    /// Resolves the view decision for `record`, or without a record, without enforcing it.
+    /// The callback gets the request and panel of the current panel request, if any.
     ///
     /// # Errors
     /// Returns the callback's error if it cannot decide.
-    pub async fn view_authorization_response(&self, context: &Context) -> laravel::Result<Access> {
-        self.view.resolve(context).await
+    pub async fn view_authorization_response<M: Clone + Send + Sync + 'static>(
+        &self,
+        record: Option<&M>,
+    ) -> laravel::Result<Access> {
+        decide(&self.view, record).await
     }
 
-    /// Resolves the update decision without enforcing it.
+    /// Resolves the update decision for `record`, or without a record, as
+    /// [`Attribute::view_authorization_response()`] does.
     ///
     /// # Errors
     /// Returns the callback's error if it cannot decide.
-    pub async fn update_authorization_response(
+    pub async fn update_authorization_response<M: Clone + Send + Sync + 'static>(
         &self,
-        context: &Context,
+        record: Option<&M>,
     ) -> laravel::Result<Access> {
-        self.update.resolve(context).await
+        decide(&self.update, record).await
+    }
+
+    /// Whether the view decision may deny anyone.
+    pub(crate) fn restricts_view(&self) -> bool {
+        self.view.value().is_none_or(|decision| !decision.allowed())
+    }
+
+    /// Whether the view or update decision may deny anyone.
+    pub(crate) fn restricts_access(&self) -> bool {
+        self.restricts_view()
+            || self
+                .update
+                .value()
+                .is_none_or(|decision| !decision.allowed())
+    }
+
+    /// The view decision for `record`, which the decisions of one record share: it's cloned into
+    /// `shared` the first time a callback needs it.
+    pub(crate) async fn view_access_for<M: Clone + Send + Sync + 'static>(
+        &self,
+        record: &M,
+        shared: &mut Option<crate::subject::Instance>,
+    ) -> laravel::Result<Access> {
+        if let Some(fixed) = self.view.value() {
+            return Ok(fixed.clone());
+        }
+        let record = Arc::clone(shared.get_or_insert_with(|| Arc::new(record.clone())));
+        self.view
+            .resolve(&Context::current().for_instance(TypeId::of::<M>(), Some(record)))
+            .await
+    }
+
+    /// The view decision for the record a component's `context` binds as its subject.
+    pub(crate) async fn view_access(&self, context: &Context) -> laravel::Result<Access> {
+        decide_in(&self.view, context).await
+    }
+
+    /// The update decision for the record a component's `context` binds as its subject.
+    pub(crate) async fn update_access(&self, context: &Context) -> laravel::Result<Access> {
+        decide_in(&self.update, context).await
     }
 
     /// Replaces inferred choices, even with an empty list.
@@ -327,11 +387,47 @@ impl Attribute {
     }
 }
 
-impl From<&str> for Attribute {
-    fn from(name: &str) -> Self {
+/// Resolves `decision` in the current panel request with `record` as the subject, or none.
+async fn decide<M: Clone + Send + Sync + 'static>(
+    decision: &Prop<Access>,
+    record: Option<&M>,
+) -> laravel::Result<Access> {
+    if let Some(fixed) = decision.value() {
+        return Ok(fixed.clone());
+    }
+    let context = Context::current();
+    let context = match record {
+        Some(record) => context.for_instance(TypeId::of::<M>(), Some(Arc::new(record.clone()))),
+        None => context,
+    };
+    decision.resolve(&context).await
+}
+
+/// Resolves `decision` with a component's `context`, binding the record of a resource's display
+/// subject instead of the subject itself.
+async fn decide_in(decision: &Prop<Access>, context: &Context) -> laravel::Result<Access> {
+    if let Some(fixed) = decision.value() {
+        return Ok(fixed.clone());
+    }
+    #[cfg(feature = "database")]
+    if let Some(display) = context
+        .subject_instance()
+        .and_then(|subject| subject.downcast::<DisplaySubject>().ok())
+    {
+        let (record_type, record) = display.0.record(context).await?;
+        return decision
+            .resolve(&context.for_instance(record_type, Some(record)))
+            .await;
+    }
+    decision.resolve(context).await
+}
+
+impl From<&'static str> for Attribute {
+    fn from(name: &'static str) -> Self {
         assert!(!name.is_empty(), "an attribute needs a non-empty name");
         Self {
             field: name.into(),
+            filter: name.into(),
             value_type: None,
             nullable: None,
             label: None,
@@ -357,6 +453,7 @@ where
         let name: AttributeName = column.into();
         let mut attribute = Self::new(name.name).typed::<T>();
         attribute.field.attribute = FieldName::from(column).attribute;
+        attribute.filter = column.into();
         attribute
     }
 }

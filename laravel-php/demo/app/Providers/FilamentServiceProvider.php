@@ -2,11 +2,13 @@
 
 namespace App\Providers;
 
+use Acme\Billing\BillingPlugin;
 use App\Filament\Auth\EmailVerificationPrompt;
 use App\Filament\Auth\Login;
 use App\Filament\Auth\Register;
 use App\Filament\Billing;
 use App\Filament\Contact;
+use App\Filament\CountryAttribute;
 use App\Filament\Dashboard;
 use App\Filament\Discussions;
 use App\Filament\EmptyStates;
@@ -14,8 +16,12 @@ use App\Filament\FileUploads;
 use App\Filament\FollowUpCalls;
 use App\Filament\Icons;
 use App\Filament\Posts;
+use App\Filament\ProductResource;
+use App\Filament\Products;
+use App\Filament\ProjectAttribute;
 use App\Filament\ProjectResource;
 use App\Filament\Projects;
+use App\Filament\ProjectViews;
 use App\Filament\Publishing;
 use App\Filament\RegisterOrganization;
 use App\Filament\Sections;
@@ -30,18 +36,24 @@ use App\Models\ProjectTemplate;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
+use Filament\Facades\FilamentHistory;
 use Filament\Facades\FilamentRealtime;
 use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
+use Filament\History\Tracking;
 use Filament\Navigation\NavigationGroup;
 use Filament\Page;
 use Filament\Pages\Tenancy\EditTenantProfile;
 use Filament\Panel;
 use Filament\Resources\Attribute;
+use Filament\Resources\DataSource;
+use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Record;
+use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
+use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\Section;
 use Filament\Tables\Columns\TextColumn;
@@ -49,15 +61,22 @@ use Filament\Tables\Table;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Container\Attributes\RouteParameter;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 
 class FilamentServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        FilamentHistory::observe(Project::class, Tracking::make()
+            ->fields(['name'])
+            ->when(static fn (Project $record): bool => $record->organization_id === null));
+
         if (config('app.shared_project')) {
             FilamentRealtime::observe(Project::class);
         }
+
+        $products = ProductResource::make();
 
         Panel::make('admin')
             ->brandName('Admin')
@@ -68,7 +87,8 @@ class FilamentServiceProvider extends ServiceProvider
             ->canAccessPanel(static fn (User $user): bool => $user->is_admin)
             ->viteTheme('resources/css/filament/admin/theme.css')
             ->navigationGroups([NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth)])
-            ->resources([ProjectResource::class])
+            ->resources([ProjectResource::class, $products])
+            ->plugin(BillingPlugin::make()->currency('GBP'))
             ->pages([
                 Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
                 Sections::class,
@@ -79,6 +99,8 @@ class FilamentServiceProvider extends ServiceProvider
                 Teams::class,
                 Projects::class,
                 Discussions::class,
+                Page::make('collaboration-center')->title('Collaboration center')->content([CollaborationCenter::make()]),
+                app(Products::class, ['products' => $products]),
                 Tables::class,
                 FileUploads::class,
                 Site::make()->navigationGroup('Settings'),
@@ -114,6 +136,13 @@ class FilamentServiceProvider extends ServiceProvider
             ->attributes([Attribute::make('name')]);
 
         $projects = Resource::make(Project::class)
+            ->attributeCases(ProjectAttribute::class)
+            ->recordTitleAttribute('name')
+            ->relationships(['brief'])
+            ->lists(['briefed' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->whereHas('brief'))])
+            ->dataSource(static fn (DataSource $source) => $source
+                ->lists(['briefed'])
+                ->only(['name', 'created_at', 'brief.summary']))
             ->form(Schema::make()->components([
                 TextInput::make('name')->label('Project name')->required()->maxLength(100),
                 Section::make()->relationship('brief')->contained(false)->schema([
@@ -157,6 +186,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->pages([
                 app(WorkspaceProjects::class, ['templates' => $templates, 'projects' => $projects]),
                 Page::make('inbox')->content([Inbox::make()->sources([FollowUpCalls::items(...)])]),
+                Page::make('views')->title('Browser views')->content([app(ProjectViews::class)]),
             ])
             ->register();
 
@@ -169,5 +199,31 @@ class FilamentServiceProvider extends ServiceProvider
             ->passwordReset()
             ->emailVerification(EmailVerificationPrompt::class)
             ->register();
+
+        Route::middleware('auth')->group(static function (): void {
+            $countries = [
+                'fr' => ['name' => 'France', 'region' => 'Europe'],
+                'it' => ['name' => 'Italy', 'region' => 'Europe'],
+                'jp' => ['name' => 'Japan', 'region' => 'Asia'],
+                'kr' => ['name' => 'South Korea', 'region' => 'Asia'],
+                'ca' => ['name' => 'Canada', 'region' => 'Americas'],
+                'br' => ['name' => 'Brazil', 'region' => 'Americas'],
+            ];
+
+            DataSource::make('countries')
+                ->attributeCases(CountryAttribute::class)
+                ->recordTitleAttribute('name')
+                ->list(RecordList::make()
+                    ->filters([SelectFilter::make('region')->options(['Europe' => 'Europe', 'Asia' => 'Asia', 'Americas' => 'Americas'])])
+                    ->defaultSort('name')
+                    ->paginated([5]))
+                ->records(static fn (array $filters, string $sortDirection, ?string $search, ?array $keys): array => collect($countries)
+                    ->filter(static fn (array $country, string $key): bool => (($filters['region'] ?? $country['region']) === $country['region'])
+                        && (($search === null) || str_contains(mb_strtolower($country['name']), mb_strtolower($search)))
+                        && (($keys === null) || in_array($key, $keys, true)))
+                    ->sortBy('name', descending: $sortDirection === 'desc')
+                    ->all())
+                ->register();
+        });
     }
 }

@@ -49,12 +49,13 @@ func TestOpenAPIDescribesOnlyTheCallersRoutesAndSelections(t *testing.T) {
 		Panel, Caller string
 		Status        int
 		Paths         map[string]struct {
-			Fields      []string
-			Filters     map[string][]string
-			Sort        []string
-			DefaultSort string
-			Sizes       []int
-			DefaultSize int
+			Fields       []string
+			Filters      map[string][]string
+			QueryBuilder map[string][]string
+			Sort         []string
+			DefaultSort  string
+			Sizes        []int
+			DefaultSize  int
 		}
 	}
 	data, err := os.ReadFile("../../conformance/openapi.json")
@@ -104,6 +105,10 @@ func TestOpenAPIDescribesOnlyTheCallersRoutesAndSelections(t *testing.T) {
 					names = append(names, parameter)
 					assertJSONEqual(t, openAPIObject(parameters, parameter)["enum"], choices)
 				}
+				if expected.QueryBuilder != nil {
+					names = append(names, "filter[queryBuilder]")
+					assertJSONEqual(t, queryBuilderConstraints(t, operation, "queryBuilder"), expected.QueryBuilder)
+				}
 				if expected.Sort != nil {
 					names = append(names, "sort")
 					sort := openAPIObject(parameters, "sort")
@@ -134,6 +139,21 @@ func openAPIObject(object map[string]any, path ...string) map[string]any {
 
 func responseSchema(operation map[string]any, status string) map[string]any {
 	return openAPIObject(operation, "responses", status, "content", apiMediaType, "schema")
+}
+
+func queryBuilderConstraints(t *testing.T, operation map[string]any, name string) map[string]any {
+	t.Helper()
+	for _, item := range operation["parameters"].([]any) {
+		parameter := item.(map[string]any)
+		if parameter["name"] == "filter["+name+"]" {
+			assertJSONEqual(t, openAPIObject(parameter, "content", "application/json", "schema")["type"], "object")
+
+			return openAPIObject(parameter, "x-constraints")
+		}
+	}
+	t.Fatalf("missing query builder parameter filter[%s]", name)
+
+	return nil
 }
 
 func parameterSchemas(t *testing.T, operation map[string]any) map[string]any {

@@ -2,12 +2,21 @@ package filament
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/validation"
 )
+
+// HasAttribute is a case of a typed string constant that describes one field
+// of a record, such as an order's total, with its [Attribute].
+type HasAttribute interface {
+	Attribute() *Attribute
+}
 
 // ResourceAttribute is an [Attribute] or [AttributeGroup] on a resource.
 type ResourceAttribute interface {
@@ -18,17 +27,21 @@ type ResourceAttribute interface {
 // Attribute describes a field independently of the record that holds it.
 // Resources use only its name, readability and sortability.
 type Attribute struct {
-	name         string
-	readable     func(context.Context) (bool, error)
-	sortable     func(context.Context) (bool, error)
-	searchable   func(context.Context) (bool, error)
-	label        *Prop[string]
-	description  *Prop[string]
-	rules        []attributeRules
-	options      *Prop[[]SelectOption]
-	dependencies []string
-	view         func(*Context) error
-	update       func(*Context) error
+	name          string
+	readable      func(context.Context) (bool, error)
+	readableUsing bool
+	sortable      func(context.Context) (bool, error)
+	searchable    func(context.Context) (bool, error)
+	label         *Prop[string]
+	description   *Prop[string]
+	rules         []attributeRules
+	options       *Prop[[]SelectOption]
+	dependencies  []string
+	view          func(*Context) error
+	update        func(*Context) error
+	// attributeCase is the case of the column a resource inferred this
+	// attribute from, whose view decision applies to its reads, or nil.
+	attributeCase HasAttribute
 }
 
 type attributeRules struct {
@@ -184,27 +197,96 @@ func (a *Attribute) AuthorizeUpdate(authorize func(*Context) error) *Attribute {
 	return a
 }
 
-// ViewAuthorization returns the view decision, allowing access by default.
-func (a *Attribute) ViewAuthorization(ctx *Context) error {
-	if a.view == nil {
-		return nil
-	}
-
-	return a.view(ctx.Clone())
+// ViewAuthorization returns the view decision for record, such as an *Order,
+// or for no record when it's nil, allowing access by default. The check gets
+// record as its context's subject.
+func (a *Attribute) ViewAuthorization(ctx context.Context, record any) error {
+	return authorizeAttribute(ctx, a.view, recordSubject(record, nil))
 }
 
-// UpdateAuthorization returns the update decision, allowing access by default.
-func (a *Attribute) UpdateAuthorization(ctx *Context) error {
-	if a.update == nil {
+// UpdateAuthorization returns the update decision for record, as
+// [Attribute.ViewAuthorization] does.
+func (a *Attribute) UpdateAuthorization(ctx context.Context, record any) error {
+	return authorizeAttribute(ctx, a.update, recordSubject(record, nil))
+}
+
+// authorizeAttribute runs an attribute's check with subject, which holds the
+// record or is nil without one, and the form state of ctx, if any.
+func authorizeAttribute(ctx context.Context, authorize func(*Context) error, subject *subjectScope) error {
+	if authorize == nil {
 		return nil
 	}
+	var state *FormState
+	if parent, ok := ctx.(*Context); ok {
+		state = parent.State
+	}
+	here := newContext(ctx, state)
+	here.subject = subject
 
-	return a.update(ctx.Clone())
+	return authorize(here)
+}
+
+// recordSubject returns a subject that holds record, a pointer such as an
+// *Order or a value to copy, or nil for no record.
+func recordSubject(record any, parent *subjectScope) *subjectScope {
+	value := reflect.ValueOf(record)
+	if !value.IsValid() || value.Kind() == reflect.Pointer && value.IsNil() {
+		return nil
+	}
+	if value.Kind() != reflect.Pointer {
+		pointer := reflect.New(value.Type())
+		pointer.Elem().Set(value)
+		value = pointer
+	}
+
+	return &subjectScope{subjectType: value.Type().Elem(), instance: value.Interface(), parent: parent}
+}
+
+// attributeDenial returns the denial of the view decision, or with update the
+// update decision, of attributeCase's attribute for subject, or nil when it
+// allows access or there's no case. Other errors are failures.
+func attributeDenial(ctx context.Context, attributeCase HasAttribute, update bool, subject *subjectScope) (denial, err error) {
+	if attributeCase == nil {
+		return nil, nil
+	}
+	attribute := attributeCase.Attribute()
+	authorize := attribute.view
+	if update {
+		authorize = attribute.update
+	}
+	err = authorizeAttribute(ctx, authorize, subject)
+	if _, denied := errors.AsType[*auth.Denial](err); denied {
+		return err, nil
+	}
+
+	return nil, err
+}
+
+// componentAttributeDenial returns attributeDenial for the record a
+// component's context ctx is for: its subject, or the record a resource's
+// display subject reads.
+func componentAttributeDenial(ctx context.Context, attributeCase HasAttribute, update bool) (denial, err error) {
+	if attributeCase == nil {
+		return nil, nil
+	}
+	var subject *subjectScope
+	if here, ok := ctx.(*Context); ok && here.subject != nil {
+		instance := here.subjectInstance()
+		if display, ok := instance.(*displaySubject); ok {
+			if instance, err = display.record(here); err != nil {
+				return nil, err
+			}
+		}
+		subject = recordSubject(instance, here.subject.parent)
+	}
+
+	return attributeDenial(ctx, attributeCase, update, subject)
 }
 
 // Readable controls whether this caller may read, filter or sort by the column.
 func (a *Attribute) Readable[V bool | func(context.Context) (bool, error)](condition V) *Attribute {
 	a.readable = resourceSetting[bool](condition)
+	_, a.readableUsing = any(condition).(func(context.Context) (bool, error))
 
 	return a
 }
@@ -261,6 +343,41 @@ func (a *Attribute) members(context.Context) ([]*Attribute, bool, error) {
 	return []*Attribute{a}, true, nil
 }
 
+// FromAttribute returns the component newComponent makes with the case's
+// name, with the attribute's settings copied through the field, column or
+// entry base it embeds, and keeps the case for AttributeCase. A custom
+// component's constructor uses it as the built-in ones do:
+//
+//	func NewRatingFromAttribute(attributeCase filament.HasAttribute) *Rating {
+//		return filament.FromAttribute(attributeCase, NewRating)
+//	}
+func FromAttribute[C interface {
+	fromAttribute(HasAttribute, *Attribute)
+}](attributeCase HasAttribute, newComponent func(name string) C,
+) C {
+	attribute := attributeCase.Attribute()
+	component := newComponent(attribute.Name())
+	component.fromAttribute(attributeCase, attribute)
+
+	return component
+}
+
+func init() {
+	fields.AttributeOptions = func(attribute any) any {
+		options := attribute.(*Attribute).options
+		switch {
+		case options == nil:
+			return nil
+		case options.using != nil:
+			return options.using
+		case options.expr != nil:
+			return Expression[[]SelectOption]{options.expr}
+		}
+
+		return cloneSelectOptions(options.value)
+	}
+}
+
 func attributeText(ctx *Context, setting *Prop[string]) (*string, error) {
 	if setting == nil {
 		return nil, nil
@@ -272,9 +389,10 @@ func attributeText(ctx *Context, setting *Prop[string]) (*string, error) {
 
 // AttributeGroup adds a shared readability check without nesting the values.
 type AttributeGroup struct {
-	name       string
-	readable   func(context.Context) (bool, error)
-	attributes []*Attribute
+	name          string
+	readable      func(context.Context) (bool, error)
+	readableUsing bool
+	attributes    []*Attribute
 }
 
 // NewAttributeGroup returns an empty group.
@@ -288,6 +406,7 @@ func (g *AttributeGroup) Name() string { return g.name }
 // Readable adds a check that must pass before each member's own check.
 func (g *AttributeGroup) Readable[V bool | func(context.Context) (bool, error)](condition V) *AttributeGroup {
 	g.readable = resourceSetting[bool](condition)
+	_, g.readableUsing = any(condition).(func(context.Context) (bool, error))
 
 	return g
 }
@@ -300,10 +419,22 @@ func (g *AttributeGroup) Attributes(attributes ...*Attribute) *AttributeGroup {
 }
 
 func (g *AttributeGroup) members(ctx context.Context) ([]*Attribute, bool, error) {
-	if g.readable == nil {
-		return g.attributes, true, nil
-	}
-	allowed, err := g.readable(ctx)
+	allowed, err := isReadable(ctx, g.readable, g.readableUsing)
 
 	return g.attributes, allowed, err
 }
+
+// isReadable runs a readable setting, except that while inspection lists the
+// attributes a read may return, a callback counts as readable without running.
+func isReadable(ctx context.Context, readable func(context.Context) (bool, error), using bool) (bool, error) {
+	if readable == nil {
+		return true, nil
+	}
+	if using && ctx.Value(inspectingReadability{}) != nil {
+		return true, nil
+	}
+
+	return readable(ctx)
+}
+
+type inspectingReadability struct{}

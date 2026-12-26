@@ -222,9 +222,12 @@ class Component extends ViewComponent
 
         $key = $this->getKey();
 
+        // `Flex` does not use the grid system, and its children grow by default.
+        $isInFlex = $container->getParentComponent() instanceof Flex;
+
         $attributes = (new FilamentComponentAttributeBag)
             ->when(
-                ! $container->isInline(),
+                (! $container->isInline()) && (! $isInFlex),
                 fn (ComponentAttributeBag $attributes) => $attributes->gridColumn($this->getColumnSpan(), $this->getColumnStart(), $this->getColumnOrder(), ! $isVisible),
             )
             ->merge([
@@ -233,7 +236,8 @@ class Component extends ViewComponent
             ], escape: false)
             ->class([
                 ($maxWidth instanceof Width) ? "fi-width-{$maxWidth->value}" : $maxWidth,
-                'fi-growable' => $container->isInline() && $this->canGrow(default: false),
+                'fi-hidden' => $isInFlex && (! $isVisible),
+                'fi-growable' => $isInFlex ? ($isVisible && $this->canGrow()) : ($container->isInline() && $this->canGrow(default: false)),
                 'fi-sc-visibility-fieldset' => $wrapperTag === 'fieldset',
             ]);
 
@@ -267,7 +271,7 @@ class Component extends ViewComponent
                 <div
                     class="<?= Arr::toCssClasses([
                         'fi-sc-component',
-                        'fi-grid-ctn' => $this->isGridContainer(),
+                        'fi-grid-ctn' => (! $isInFlex) && $this->isGridContainer(),
                     ]) ?>"
                 >
                     <?= $this->toHtml() ?>

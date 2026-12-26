@@ -411,6 +411,33 @@ class TextInput extends Field
             : ['string'];
     }
 
+    /** A number for a numeric input and text otherwise, with fixed bounds. Required text needs at least one character. */
+    public function getJsonSchema(bool $isRequired): array
+    {
+        $type = static::fixedSetting($this->type);
+
+        if (! is_string($type)) {
+            return [];
+        }
+
+        $number = static fn (mixed $value): int | float | null => (is_int($value) || is_float($value)) ? $value : null;
+
+        if (in_array($type, ['numeric', 'integer'], true)) {
+            $schema = ['type' => $type === 'integer' ? 'integer' : 'number', 'minimum' => $number($this->minValue), 'maximum' => $number($this->maxValue)];
+        } else {
+            $length = static::positiveLength($this->length);
+            $schema = [
+                'type' => 'string',
+                'format' => ['email' => 'email', 'url' => 'uri'][$type] ?? null,
+                // Empty optional text is submitted as `null`.
+                'minLength' => $isRequired ? ($length ?? static::positiveLength($this->minLength) ?? 1) : null,
+                'maxLength' => $length ?? static::positiveLength($this->maxLength),
+            ];
+        }
+
+        return array_filter($schema, static fn (mixed $value): bool => $value !== null);
+    }
+
     public function getRules(Context $context): array
     {
         $rules = [...parent::getRules($context), ...$this->getLengthRules($context)];

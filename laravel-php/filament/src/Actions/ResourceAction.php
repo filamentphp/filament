@@ -4,6 +4,7 @@ namespace Filament\Actions;
 
 use Closure;
 use Filament\Context;
+use Filament\Inspection;
 use Filament\Panel;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
@@ -33,6 +34,11 @@ abstract class ResourceAction extends Action
         $this->using = $using;
 
         return $this;
+    }
+
+    protected function inspectHandler(): array
+    {
+        return $this->using === null ? parent::inspectHandler() : Inspection::unknown('The using() callback runs its own checks and writes.');
     }
 
     protected function resource(): Resource

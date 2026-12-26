@@ -11,10 +11,10 @@ use serde::{Deserialize, Serialize};
 db::migrations!(pub(super) fn migrations = "tests/fixtures/persistence");
 
 #[model(table = "persisted_articles")]
-struct Article {
-    id: u64,
-    title: String,
-    owner: String,
+pub(super) struct Article {
+    pub(super) id: u64,
+    pub(super) title: String,
+    pub(super) owner: String,
 }
 
 pub(super) async fn seed() -> laravel::Result<()> {

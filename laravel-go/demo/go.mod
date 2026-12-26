@@ -7,6 +7,7 @@ toolchain go1.27.5
 ignore ./node_modules
 
 require (
+	github.com/acme/billing v0.0.0
 	github.com/filamentphp/filament-laravel-go v0.0.0
 	go.laravel.com v0.5.0
 )
@@ -80,3 +81,5 @@ require (
 )
 
 replace github.com/filamentphp/filament-laravel-go => ../filament
+
+replace github.com/acme/billing => ./packages/billing

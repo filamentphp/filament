@@ -20,6 +20,7 @@ use crate::forms::{
     Association, CallbackFuture, FormState, ItemPermissions, RESOLVE_LIMIT, get_path, join,
     set_path, submitted_anyway,
 };
+use crate::history::Change;
 use crate::infolists::EntryScope;
 use crate::models::TenantOwnership;
 use crate::props::Prop;
@@ -1195,19 +1196,24 @@ impl<M: Model> ModelPersistence<M> {
                     let mut written = false;
                     let record = connection
                         .transaction(async |transaction| {
-                            #[expect(clippy::disallowed_methods, reason = "write associates new roots with the verified tenant before insertion")]
-                            let create = CreateBuilder::new();
-                            let saved = mapping
-                                .write(
-                                    context.with_subject(None),
-                                    record,
-                                    (*context.state().snapshot()).clone(),
-                                    create,
-                                )
-                                .await?;
-                            if let Some(check) = &mapping.before_commit {
-                                check(context.with_subject(None).for_record(Some(saved.clone()))).await?;
-                            }
+                            // Work after the commit, such as `after_save`, isn't part of the panel change.
+                            let saved = Change::panel(context.request(), async || {
+                                #[expect(clippy::disallowed_methods, reason = "write associates new roots with the verified tenant before insertion")]
+                                let create = CreateBuilder::new();
+                                let saved = mapping
+                                    .write(
+                                        context.with_subject(None),
+                                        record,
+                                        (*context.state().snapshot()).clone(),
+                                        create,
+                                    )
+                                    .await?;
+                                if let Some(check) = &mapping.before_commit {
+                                    check(context.with_subject(None).for_record(Some(saved.clone()))).await?;
+                                }
+                                Ok::<_, laravel::Error>(saved)
+                            })
+                            .await?;
                             if let Some(after) = &mapping.after_write {
                                 after(context.clone().with_fresh_record(saved.clone()), saved.clone()).await?;
                             }

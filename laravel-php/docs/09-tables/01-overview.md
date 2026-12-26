@@ -204,7 +204,9 @@ Table::make()
     ->emptyStateHeading('No projects found');
 ```
 
-<DynamicSetting language="php" methods="label() emptyStateHeading()" expressions="none" />
+<DynamicSetting language="php" methods="label()" expressions="server" />
+
+<DynamicSetting language="php" methods="emptyStateHeading()" expressions="none" />
 
 ## Customizing the empty state
 
@@ -394,4 +396,4 @@ class StatusColumn extends Column
 }
 ```
 
-Custom columns support the same bindings, labels, sorting, calculated state and formatting as text columns. To send extra props alongside `state`, override `getProps(Context $context, mixed $state): array` using `Filament\Context`.
+Custom columns support the same bindings, labels, sorting, calculated state and formatting as text columns. `StatusColumn::fromAttribute()` builds one from an [attribute](../resources/attributes#building-components-from-attributes). To send extra props alongside `state`, override `getProps(Context $context, mixed $state): array` using `Filament\Context`.

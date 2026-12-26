@@ -23,7 +23,7 @@ use super::{Panel, Settings, TenantRoute, continuation};
 use crate::Context;
 use crate::forms::{BoxFuture, CallbackFuture};
 use crate::models::{TenantOwnership, TenantScope};
-use crate::resources::AttributeName;
+use crate::resources::{AttributeName, data_routes};
 use crate::subject::Instance;
 pub(crate) use menu::MenuProps;
 pub use menu::TenantMenuItems;
@@ -388,6 +388,23 @@ impl TenantRoutes {
                 registration.routes(route, panel, &panel.path);
             });
         }
+        // A data request names its tenant like an API request, without a page continuation.
+        let identify = IdentifyTenant {
+            panel: Arc::clone(panel),
+            api: true,
+        };
+        let mut data = route.middleware(
+            middleware
+                .clone()
+                .with(identify)
+                .with(self.middleware.clone()),
+        );
+        if let Some(domain) = &self.domain
+            && domain != "{tenant}"
+        {
+            data = data.domain(domain);
+        }
+        data.group(|route| data_routes(route, &self.path(panel, "{tenant}"), panel));
         let middleware = middleware.with(IdentifyTenant {
             panel: Arc::clone(panel),
             api: false,
@@ -420,12 +437,7 @@ impl TenantRoutes {
         panel: &Arc<Settings>,
         routes: impl FnOnce(&mut Router, &str),
     ) {
-        let base = format!("/{}", panel.id);
-        let prefix = match (&self.domain, self.prefix.as_str()) {
-            (Some(_), _) => base,
-            (None, "") => format!("{base}/{{tenant}}"),
-            (None, prefix) => format!("{base}/{prefix}/{{tenant}}"),
-        };
+        let prefix = self.api_mount(&panel.id);
         let identify = IdentifyTenant {
             panel: Arc::clone(panel),
             api: true,
@@ -446,6 +458,16 @@ impl TenantRoutes {
     /// The domain pattern of tenant routes, such as `{tenant}.example.com`.
     pub(super) fn domain(&self) -> Option<&str> {
         self.domain.as_deref()
+    }
+
+    /// The path that the panel's API routes start with, after the application's API prefix.
+    pub(super) fn api_mount(&self, panel: &str) -> String {
+        let base = format!("/{panel}");
+        match (&self.domain, self.prefix.as_str()) {
+            (Some(_), _) => base,
+            (None, "") => format!("{base}/{{tenant}}"),
+            (None, prefix) => format!("{base}/{prefix}/{{tenant}}"),
+        }
     }
 }
 

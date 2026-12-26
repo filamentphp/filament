@@ -1268,11 +1268,11 @@ func TestTenantPersistenceRollsBackACustomSaveOutsideTheTenant(t *testing.T) {
 	client.AssertDatabaseCount("tenant_projects", 0)
 }
 
-func TestTenantResourceTablesScopeRecordsUnlessTheResourceOptsOut(t *testing.T) {
+func TestTenantResourceTablesAndDataSourcesScopeRecordsUnlessTheResourceOptsOut(t *testing.T) {
 	table := tables.NewTable().Columns(tables.NewTextColumn("id")).RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
 		return fmt.Sprint("/projects/", record.Key), nil
 	})
-	projects := filament.NewResource[tenantProject]().Slug("projects").Table(table)
+	projects := filament.NewResource[tenantProject]().Slug("projects").Table(table).DataSource(true)
 	sponsored := filament.NewResource[tenantProject]().Slug("sponsored").TenantOwnershipRelationshipName("Sponsor").Table(table)
 	shared := filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Table(table)
 	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).
@@ -1291,9 +1291,24 @@ func TestTenantResourceTablesScopeRecordsUnlessTheResourceOptsOut(t *testing.T) 
 		} `json:"result"`
 	}
 	for _, visit := range cases.Visits {
+		data := strings.TrimSuffix(visit.Path, "/projects") + "/_data/projects"
+		response := client.PostJSON(data, map[string]any{}).AssertStatus(visit.Status)
 		if visit.Status != 200 {
 			continue
 		}
+		var got []string
+		for _, record := range response.JSON[struct {
+			Records []struct {
+				Key string `json:"key"`
+			} `json:"records"`
+		}]().Records {
+			got = append(got, record.Key)
+		}
+		if diff := gocmp.Diff(tenantKeys(visit.Projects), got); diff != "" {
+			t.Errorf("%s data source (-want +got):\n%s", data, diff)
+		}
+		client.PostJSON(data, map[string]any{"key": fmt.Sprint(visit.Sponsored[0])}).AssertNotFound()
+
 		methods := client.Get(visit.Path).AssertOK().Prop[string]("page.methodsUrl")
 		keys := func(component string) []string {
 			page := client.PostJSON(methods, call(component, "getRecords", map[string]any{"page": 1}, nil)).AssertOK().JSON[read]()

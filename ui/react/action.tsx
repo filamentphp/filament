@@ -298,7 +298,8 @@ export function Action({
         refresh?: ReturnType<typeof bindRefresh>,
         success?: MethodResponse['actionSuccess'],
     ) => {
-        if (successNotification || successNotificationTitle) {
+        // A response with `actionSuccess` sends its own notification about the saved record.
+        if (!success && (successNotification || successNotificationTitle)) {
             sendNotification({
                 status: 'success',
                 ...(successNotification ?? {

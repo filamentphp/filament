@@ -25,9 +25,11 @@ Application::configure()
 
 Register the same panels for every user, and work out anything that depends on the request in [component callbacks](../forms/overview#field-callbacks).
 
-A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
+A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. Pages from [plugins](plugins) stay. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
 
 The panel's path redirects to the first page in the navigation. If all pages are hidden from navigation, it redirects to the first registered page.
+
+To add a crate's resources and pages to some of your panels, add its [plugin](plugins) to each.
 
 ## Changing the brand name
 
@@ -86,6 +88,62 @@ pub fn staff_panel(group: MiddlewareGroup) -> Panel {
 ```
 
 The group replaces `web` for this panel only, so it needs what `web` provided: cookies, sessions, request forgery protection and your Inertia middleware. It doesn't isolate the panel's session cookie; set the cookie's name, path or domain for that.
+
+## Configuring error notifications
+
+When `APP_DEBUG` is off, Filament shows a notification instead of the error page when a visit, or a table or lazy-loaded content load, fails. A `419` response, such as an expired session, tells the user to reload the page. To turn error notifications off, use `error_notifications(false)`:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .error_notifications(false)
+```
+
+To customize the notification's text, pass a title and body to `register_error_notification()`. An empty body shows only the title. Tables and lazy-loaded content keep their own text unless you register text for the status code:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .register_error_notification("An error occurred", "Please try again later.")
+```
+
+To register text for a specific HTTP status code, such as `404`, use `register_error_notification_for()`:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .register_error_notification("An error occurred", "Please try again later.")
+    .register_error_notification_for(
+        404,
+        "Record not found",
+        "The record you are looking for does not exist.",
+    )
+```
+
+To show nothing for a status code, such as `403`, use `hidden_error_notification()`. To keep the error page for a visit, and a table's or lazy-loaded content's own notification, use `disabled_error_notification()`:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .hidden_error_notification(403)
+    .disabled_error_notification(503)
+```
+
+### Configuring a page's error notifications
+
+A page has the same methods, which override the panel's for the same status code:
+
+```rust
+use filament::Page;
+
+Page::new("reports")
+    .register_error_notification_for(404, "Report not found", "")
+    .hidden_error_notification(403)
+```
 
 ## Calling component methods
 

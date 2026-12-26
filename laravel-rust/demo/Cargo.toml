@@ -10,11 +10,16 @@ publish = false
 name = "app"
 
 [dependencies]
+acme-billing = { path = "packages/billing" }
 filament-laravel = { path = "../filament", features = ["database", "s3"] }
 laravel-rust = { version = "0.5", features = ["database-sqlite", "database-mysql", "database-postgres"] }
 mimalloc = "0.1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# Lint and format the billing plugin with the demo.
+[workspace]
+members = ["packages/billing"]
 
 # Line tables keep panic and backtrace locations while making builds faster and binaries smaller.
 [profile.dev]

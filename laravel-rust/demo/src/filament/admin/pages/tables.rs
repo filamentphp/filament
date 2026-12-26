@@ -1,4 +1,5 @@
-use filament::resources::filters::SelectFilter;
+use filament::query_builder::TextConstraint;
+use filament::resources::filters::{QueryBuilder, SelectFilter};
 use filament::resources::{AttributeName, Record, Resource};
 use filament::schemas::{Section, Text};
 use filament::tables::{Column, Direction, ListOptions, Table, TextColumn};
@@ -88,6 +89,8 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
                     TextColumn::new(Task::position),
                     TextColumn::new(Task::name).sortable(true),
                 ])
+                .filters([QueryBuilder::new()
+                    .constraints([TextConstraint::new(Task::name).nullable(true)])])
                 .default_sort(Task::position)
                 .empty_state_heading("No tasks yet")]),
     ))

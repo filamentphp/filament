@@ -4,8 +4,9 @@ use filament::actions::{Action, ActionGroup};
 use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
-use filament::schemas::{Component, Section, TableColumn, Text};
-use filament::{Color, Context, Heroicon, Page, Subject};
+use filament::schemas::{Component, Section, TableColumn, Text, Timeline};
+use filament::{Color, Context, Heroicon, History, Page, Subject};
+use laravel::session::Session;
 
 use crate::models::{Project, ProjectBrief, Task};
 
@@ -166,6 +167,9 @@ async fn project_form(
                         })
                         .refresh(),
                 ]),
+                Timeline::new().sources([History::record_from_extension::<Project, Session>(
+                    "projects",
+                )]),
             ))
             .into(),
     ])

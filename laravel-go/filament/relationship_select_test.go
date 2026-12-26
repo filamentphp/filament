@@ -230,12 +230,12 @@ func TestRelationshipSelectRollsBackAutomaticSavesWithoutAnEnabledCustomLabel(t 
 			return []forms.SelectOption{{Value: values[0], Label: user.Name, Disabled: user.Name == "Disabled"}}, nil
 		})
 	client := newPage(t, forms.NewForm("form").Persistence(choicePolicy()).Schema([]filament.Component{author}))
-	client.PostJSON(methodsURL, optionRequest("author_id", "", "Ada")).AssertOK().AssertJSONPath("state.author_id", "1")
+	created := createdOptionKey(t, client.PostJSON(methodsURL, optionRequest("author_id", "", "Ada")), "author_id")
 	for _, name := range []string{"Missing", "Disabled"} {
 		client.PostJSON(methodsURL, optionRequest("author_id", "", name)).AssertForbidden()
-		client.PostJSON(methodsURL, optionRequest("author_id", "1", name)).AssertForbidden()
+		client.PostJSON(methodsURL, optionRequest("author_id", created, name)).AssertForbidden()
 	}
-	client.AssertDatabaseCount("choice_users", 1).AssertDatabaseHas("choice_users", db.Values{"id": 1, "name": "Ada"})
+	client.AssertDatabaseCount("choice_users", 1).AssertDatabaseHas("choice_users", db.Values{"id": created, "name": "Ada"})
 }
 
 func TestRelationshipSelectScopesOptionCreationAndEditingToTheActiveTenant(t *testing.T) {
@@ -252,17 +252,32 @@ func TestRelationshipSelectScopesOptionCreationAndEditingToTheActiveTenant(t *te
 		filament.NewPanel("shared").CanAccessPanel[tenantMember](true).Tenant[organization]().Pages(page),
 	).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
 	seedTenants(t, client)
+	created := map[string]string{}
 	for _, tenant := range []string{"1", "2"} {
 		methods := client.Get("/app/" + tenant + "/tasks").AssertOK().Prop[string]("page.methodsUrl")
-		client.PostJSON(methods, optionRequest("project_id", "", "New")).AssertOK().AssertJSONPath("state.project_id", tenant)
-		client.PostJSON(methods, optionRequest("project_id", tenant, "Updated")).AssertOK()
-		client.AssertDatabaseHas("tenant_projects", db.Values{"id": tenant, "organization_id": tenant, "name": "Updated"})
+		created[tenant] = createdOptionKey(t, client.PostJSON(methods, optionRequest("project_id", "", "New")), "project_id")
+		client.PostJSON(methods, optionRequest("project_id", created[tenant], "Updated")).AssertOK()
+		client.AssertDatabaseHas("tenant_projects", db.Values{"id": created[tenant], "organization_id": tenant, "name": "Updated"})
 	}
 	methods := client.Get("/app/1/tasks").AssertOK().Prop[string]("page.methodsUrl")
-	client.PostJSON(methods, optionRequest("project_id", "2", "")).AssertNotFound()
-	client.PostJSON(methods, optionRequest("project_id", "2", "Forged")).AssertNotFound()
+	client.PostJSON(methods, optionRequest("project_id", created["2"], "")).AssertNotFound()
+	client.PostJSON(methods, optionRequest("project_id", created["2"], "Forged")).AssertNotFound()
 	methods = client.Get("/shared/1/tasks").AssertOK().Prop[string]("page.methodsUrl")
-	client.PostJSON(methods, optionRequest("project_id", "2", "")).AssertOK().AssertJSONPath("result.schema.0.props.state.name", "Updated")
+	client.PostJSON(methods, optionRequest("project_id", created["2"], "")).AssertOK().AssertJSONPath("result.schema.0.props.state.name", "Updated")
+}
+
+// createdOptionKey returns the key of the option a request created. PostgreSQL and MySQL don't reuse the keys of
+// earlier tests' rolled-back rows, so it isn't predictable.
+func createdOptionKey(t *testing.T, response *webtest.Response, name string) string {
+	t.Helper()
+	key, _ := response.AssertOK().JSON[struct {
+		State map[string]any `json:"state"`
+	}]().State[name].(string)
+	if key == "" {
+		t.Fatalf("the response has no created %s", name)
+	}
+
+	return key
 }
 
 func optionsPage(client *laraveltest.Client, url, component string, search any, page int) *webtest.Response {

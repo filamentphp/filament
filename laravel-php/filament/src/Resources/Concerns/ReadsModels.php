@@ -4,6 +4,8 @@ namespace Filament\Resources\Concerns;
 
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
@@ -151,7 +153,7 @@ trait ReadsModels
     private function applyListFilters(Builder $query, ListSelection $selection, bool $validateInput): void
     {
         foreach ($selection->filters as $name => $filter) {
-            if (! isset($selection->values[$name]) || ! ($filter instanceof Filter) || ! $filter->hasBaseQueryModificationCallback()) {
+            if (! isset($selection->values[$name]) || ! ($filter instanceof QueryFilter) || ! $filter->hasBaseQueryModificationCallback()) {
                 continue;
             }
 
@@ -171,6 +173,12 @@ trait ReadsModels
             }
 
             $value = $selection->values[$name];
+
+            if ($filter instanceof QueryBuilder && is_array($value)) {
+                $filter->apply($scope ?? $query, $value);
+
+                continue;
+            }
 
             if ($filter instanceof Filter) {
                 ($scope ?? $query)->where(static fn (Builder $query) => $filter->apply($query, is_array($value) ? $value : ['isActive' => $value]));
@@ -289,7 +297,10 @@ trait ReadsModels
         }
 
         if ($query->getQuery()->columns === null) {
-            $query->select($this->readColumns($query, $fields));
+            // An attribute's view callback receives the whole record.
+            $query->select(array_any($attributes, static fn (Attribute $attribute): bool => $attribute->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() ?? false)
+                ? [$query->qualifyColumn('*')]
+                : $this->readColumns($query, $fields));
         }
 
         if ($loads !== []) {
@@ -370,6 +381,17 @@ trait ReadsModels
         }, ARRAY_FILTER_USE_KEY);
     }
 
+    /**
+     * Without a record, decides whether a list or document may use the attribute at all.
+     *
+     * @param  array<string, Attribute>  $attributes
+     * @return array<string, Attribute>
+     */
+    protected function viewableAttributes(array $attributes, ?Model $record = null): array
+    {
+        return array_filter($attributes, static fn (Attribute $attribute): bool => $attribute->canViewAttribute($record));
+    }
+
     private function relatedValue(Model $record, string $path): mixed
     {
         [$relationship, $field] = explode('.', $path, 2);
@@ -393,7 +415,7 @@ trait ReadsModels
 
         $values = [];
 
-        foreach ($this->visibleAttributes($record, $attributes) as $definition) {
+        foreach ($this->viewableAttributes($this->visibleAttributes($record, $attributes), $record) as $definition) {
             $attribute = $definition->getName();
 
             if (isset($aliases[$attribute])) {

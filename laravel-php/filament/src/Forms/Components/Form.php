@@ -16,6 +16,7 @@ use Filament\Forms\Items;
 use Filament\Forms\LocalItems;
 use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Submission;
+use Filament\History\Change;
 use Filament\Http\UploadRequest;
 use Filament\Notifications\Notification;
 use Filament\Persistence\AfterSaveException;
@@ -60,6 +61,9 @@ class Form extends Component
     protected ?ModelPersistence $persistence = null;
 
     protected bool $shouldProtectAgainstConflicts = false;
+
+    /** @var array{array<string, mixed>, array<string, mixed>} | null */
+    protected ?array $openedFrom = null;
 
     protected bool $shouldSubmitDirectly = false;
 
@@ -142,6 +146,21 @@ class Form extends Component
     public function shouldProtectAgainstConflicts(): bool
     {
         return $this->shouldProtectAgainstConflicts;
+    }
+
+    /**
+     * Compare the next submission with stored values instead of the subject's values when it opens.
+     *
+     * @param  array<string, mixed>  $original
+     * @param  array<string, mixed>  $draft
+     *
+     * @internal
+     */
+    public function openFrom(array $original, array $draft): static
+    {
+        $this->openedFrom = [$original, $draft];
+
+        return $this;
     }
 
     public function validate(): void
@@ -405,7 +424,7 @@ class Form extends Component
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $snapshot = $this->shouldProtectAgainstConflicts() && $context->getSubject() !== null ? new EditSnapshot($context, $key) : null;
         $this->formHook?->__invoke('beforeFormFilled', $context);
-        $state = $this->initialState($context, $key, $snapshot);
+        $state = $this->initialState($context, $key, $snapshot, filled: $this->opensFromStoredValues($context, $key, $snapshot) ? $this->openedFrom[0] : null);
         $this->formHook?->__invoke('afterFormFilled', $context->at($state));
 
         if ($snapshot !== null && $context->editSnapshot !== null && $context->request->attributes->get('filament.savedForm') === $key && ! $context->editSnapshot->matchesOriginalSubject($snapshot)) {
@@ -457,6 +476,12 @@ class Form extends Component
             $snapshot->capture($context, $state, $tree);
             $props['editBaseline'] = $snapshot->seal($tree, $visible);
 
+            if ($this->opensFromStoredValues($context, $key, $snapshot)) {
+                $draft = $this->initialState($context, $key, filled: $this->openedFrom[1]);
+                $props['baselineState'] = $props['state'];
+                $props['state'] = (object) $this->tree($context, $draft, $key, $isDisabled)->flat($context, $draft);
+            }
+
             if ($this->isRealtime($context)) {
                 $props['realtime'] = app(Realtime::class)->subscription($context, $this, $key);
             }
@@ -490,7 +515,7 @@ class Form extends Component
      *
      * @return array{Context, FormState, Tree}
      */
-    public function resolveForPresence(Context $context, string $key): array
+    public function resolveInitialState(Context $context, string $key): array
     {
         $context = $this->bindSubjectContext($context->at(new FormState)->withSubjectScope(null), $key);
         $state = $this->initialState($context, $key);
@@ -519,10 +544,18 @@ class Form extends Component
         return $notification?->popup();
     }
 
-    protected function initialState(Context $context, string $key, ?EditSnapshot $snapshot = null, ?FormState $shape = null): FormState
+    /** @phpstan-assert-if-true !null $this->openedFrom */
+    private function opensFromStoredValues(Context $context, string $key, ?EditSnapshot $snapshot): bool
+    {
+        // After a save, the form shows what it loads again.
+        return $this->openedFrom !== null && $snapshot !== null && $context->request->attributes->get('filament.savedForm') !== $key;
+    }
+
+    /** @param array<string, mixed> | null $filled */
+    protected function initialState(Context $context, string $key, ?EditSnapshot $snapshot = null, ?FormState $shape = null, ?array $filled = null): FormState
     {
         $persistence = $this->getPersistence($context);
-        $filled = $persistence?->load($context, $snapshot, $shape) ?? ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new FormState)) ?? []));
+        $filled ??= $persistence?->load($context, $snapshot, $shape) ?? ($this->fillUsing === null ? [] : ($this->evaluate($this->fillUsing, $context->at(new FormState)) ?? []));
         $state = new FormState;
 
         if ($snapshot !== null && $persistence === null) {
@@ -1876,6 +1909,21 @@ class Form extends Component
                 $itemPaths[$entry->path] = [];
             }
             $here = $entry->context($context, $state);
+
+            // The form keeps the stored value, but a request that changes it is refused rather than ignored.
+            // Compare with what the browser got: JSON, so a date or a whole float comes back as text or an
+            // integer, and a collection's item keys.
+            if (($field->getAttributeCase() !== null) && array_key_exists($entry->path, $input)
+                && ($input[$entry->path] !== ($field->getItemSchema() === null
+                    ? json_decode(json_encode($state->get($entry->path), JSON_THROW_ON_ERROR), true)
+                    : array_map(strval(...), array_keys(Items::keyed($state->get($entry->path))))))
+                && ($denial = $field->getAttributeUpdateResponse($here))->denied()) {
+                $errors[$entry->path] = $denial->message() ?? 'This action is unauthorized.';
+                $skipped[$entry->location] = true;
+
+                continue;
+            }
+
             $hidden = $entry->isHidden($context, $state);
             $disabled = $entry->isDisabled($context, $state);
             $submitHidden = ! $hidden;
@@ -2112,7 +2160,8 @@ class Form extends Component
                 $writing = $context->withFormUploads($tree, $state)->at($values)->withCollectionFields(null)->writingSubjects();
 
                 if ($this->persistence !== null) {
-                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations);
+                    // The signed-in user submitted this form.
+                    $this->getPersistence($writing)?->save($writing, $state, $tree, $submittedLocations, Change::make('panel')->performedBy(Context::currentUser()));
                 } elseif ($this->submitActionUsing !== null) {
                     $this->formHook?->__invoke('afterFormValidated', $writing);
                     $submittedResult = ($this->submitActionUsing)($writing->withArguments($arguments, merge: true), $state, $tree, $submittedLocations);

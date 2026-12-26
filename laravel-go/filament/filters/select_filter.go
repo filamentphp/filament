@@ -33,6 +33,21 @@ func NewSelectFilter(name string) *SelectFilter {
 	return &SelectFilter{TextFilter: *NewTextFilter(name)}
 }
 
+// NewSelectFilterFromAttribute filters the case's attribute, keeps the case,
+// and permits the options set by [filament.Attribute.Options] when they're a
+// fixed list. Options callbacks and expressions need a form, so they aren't
+// copied.
+func NewSelectFilterFromAttribute(attributeCase filament.HasAttribute) *SelectFilter {
+	attribute := attributeCase.Attribute()
+	filter := NewSelectFilter(attribute.Name())
+	filter.attributeCase = attributeCase
+	if options, ok := fields.AttributeOptions(attribute).([]forms.SelectOption); ok {
+		filter.Options(options)
+	}
+
+	return filter
+}
+
 // Attribute changes which column this filter compares.
 func (f *SelectFilter) Attribute(column string) *SelectFilter {
 	f.attribute = column

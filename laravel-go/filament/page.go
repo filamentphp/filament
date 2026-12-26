@@ -26,6 +26,8 @@ type Page struct {
 	subheading    string
 	content       *Schema
 	embedded      bool
+
+	errorNotifications errorNotifications
 }
 
 type pageNavigation struct {
@@ -183,6 +185,8 @@ type pageProps struct {
 	MethodsURL    string       `json:"methodsUrl"`
 	Schema        []wireNode   `json:"schema"`
 	SchemaLayout  schemaLayout `json:"schemaLayout,omitzero"`
+
+	ErrorNotifications map[string]errorNotification `json:"errorNotifications,omitempty"`
 }
 
 func (p *Page) pageSchema() *Schema {

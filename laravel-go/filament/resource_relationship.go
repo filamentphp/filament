@@ -47,9 +47,9 @@ func NewRelationship[R any](name string) Relationship {
 // Relationships replaces the relationships that entries and table columns may read.
 func (r *Resource[T]) Relationships[V Relationship | func(context.Context) ([]Relationship, error)](relationships ...V) *Resource[T] {
 	if fixed, ok := any(relationships).([]Relationship); ok {
-		r.relationships = resourceSetting[[]Relationship](slices.Clone(fixed))
+		r.relationships, r.relationshipsUsing = resourceSetting[[]Relationship](slices.Clone(fixed)), false
 	} else if len(relationships) == 1 {
-		r.relationships = resourceSetting[[]Relationship](relationships[0])
+		r.relationships, r.relationshipsUsing = resourceSetting[[]Relationship](relationships[0]), true
 	} else {
 		panic("filament: Relationships takes relationships or one callback")
 	}
@@ -59,7 +59,7 @@ func (r *Resource[T]) Relationships[V Relationship | func(context.Context) ([]Re
 
 // WithoutRelationships removes all relationships authorized for display.
 func (r *Resource[T]) WithoutRelationships() *Resource[T] {
-	r.relationships = nil
+	r.relationships, r.relationshipsUsing = nil, false
 
 	return r
 }
@@ -172,7 +172,18 @@ func loadRelated[T any](ctx context.Context, models []T, rows []Record, fields m
 		for index, key := range local {
 			if record := records[key]; record.IsValid() {
 				for column, field := range columns {
-					rows[index].Attributes[read.name+"."+column] = field.Value(record).Interface()
+					name := read.name + "." + column
+					// The root record decides, as the related record is never loaded for checks.
+					if attribute := fields[name].attribute; attribute != nil && attribute.attributeCase != nil {
+						denial, err := attributeDenial(ctx, attribute.attributeCase, false, recordSubject(&models[index], nil))
+						if err != nil {
+							return err
+						}
+						if denial != nil {
+							continue
+						}
+					}
+					rows[index].Attributes[name] = field.Value(record).Interface()
 				}
 			}
 		}

@@ -255,6 +255,11 @@ impl<'a, M: Model + Serialize, A: Authenticatable, const ALL: bool> IntoFuture
                         .insert(key.to_string(), (key.clone(), identifier));
                 }
             }
+            if selection.targets.is_empty()
+                && let Some(model) = prepared.visibility_sample().await?
+            {
+                prepared.checked(&model)?;
+            }
             Ok(selection)
         })
     }

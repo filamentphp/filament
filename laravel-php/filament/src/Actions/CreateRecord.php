@@ -5,6 +5,7 @@ namespace Filament\Actions;
 use Closure;
 use Filament\Context;
 use Filament\Forms\FormState;
+use Filament\History\Change;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -42,7 +43,8 @@ class CreateRecord
 
         $mapping->validate();
         $writing = $context->withSubjectScope(new SubjectScope($model, null, null))->at(new FormState($data))->writingSubjects();
-        $mapping->save($writing, $this->source, $this->tree, $this->submitted);
+        // The signed-in user submitted the create form, like any panel form save.
+        $mapping->save($writing, $this->source, $this->tree, $this->submitted, Change::make('panel')->performedBy(Context::currentUser()));
         $record = $writing->getSubject($model);
         if (! $record instanceof Model) {
             throw new LogicException('Creation requires a saved record.');

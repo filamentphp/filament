@@ -41,6 +41,12 @@ namespace App\Models {
     class Category extends Model {}
 
     class Comment extends Model {}
+
+    /**
+     * @property int $price
+     * @property int $stock
+     */
+    class Product extends Model {}
 }
 
 namespace App\Actions {
@@ -51,14 +57,60 @@ namespace App\Actions {
     {
         public function __invoke(Order $record, array $data, User $user): array;
     }
+
+    interface CorrectProduct
+    {
+        public function __invoke(\App\Models\Product $record, array $data, User $user): void;
+    }
+}
+
+namespace App\Filament\Resources\Products {
+    use Filament\Attribute;
+    use Filament\Contracts\HasAttribute;
+
+    enum ProductAttribute: string implements HasAttribute
+    {
+        case Price = 'price';
+        case Stock = 'stock';
+
+        public function getAttribute(): Attribute
+        {
+            return Attribute::make($this);
+        }
+    }
 }
 
 namespace App\Enums {
+    use Filament\Attribute;
+    use Filament\Contracts\HasAttribute;
+
     enum Status: string
     {
         case Draft = 'draft';
         case Reviewing = 'reviewing';
         case Published = 'published';
+    }
+
+    enum ProjectAttribute: string implements HasAttribute
+    {
+        case Name = 'name';
+        case CreatedAt = 'created_at';
+
+        public function getAttribute(): Attribute
+        {
+            return Attribute::make($this)->sortable();
+        }
+    }
+
+    enum CountryAttribute: string implements HasAttribute
+    {
+        case Name = 'name';
+        case Region = 'region';
+
+        public function getAttribute(): Attribute
+        {
+            return Attribute::make($this);
+        }
     }
 }
 
@@ -104,4 +156,30 @@ namespace App\Http\Middleware {
     use Inertia\Middleware;
 
     class HandleInertiaRequests extends Middleware {}
+}
+
+namespace Acme\Billing {
+    class InvoiceResource extends \Filament\Resources\Resource
+    {
+        protected ?string $model = \App\Models\Order::class;
+    }
+}
+
+namespace Acme\Billing\Pages {
+    class Revenue extends \Filament\Page {}
+}
+
+namespace Acme\Billing\Forms {
+    class AmountInput extends \Filament\Forms\Components\Field
+    {
+        public function currency(string | \Closure $currency): static
+        {
+            return $this;
+        }
+
+        public function getType(): string
+        {
+            return 'acme-amount-input';
+        }
+    }
 }

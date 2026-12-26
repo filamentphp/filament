@@ -10,6 +10,8 @@ mod entries;
 mod fieldsets;
 #[path = "conformance/fill_callbacks.rs"]
 mod fill_callbacks;
+#[path = "conformance/history.rs"]
+mod history;
 #[path = "conformance/persistence.rs"]
 mod persistence;
 #[path = "conformance/section_slots.rs"]
@@ -46,14 +48,17 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, EmptyState, Flex, HeadingLevel, Icon, Image,
-    Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text, Timeline, UnorderedList,
+    Breakpoint, Center, CollaborationCenter, Component, CustomComponent, EmptyState, Flex,
+    HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text,
+    Timeline, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
-    IconPosition, IconSize, Page, Panel, Realtime, Schema, Subject, TextSize, Upload, Width,
+    IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Subject, TextSize, Upload,
+    Width,
 };
 use laravel::Enum as _;
+use laravel::OrAbort;
 use laravel::http::client::Attachment;
 use laravel::model::model;
 use laravel::storage;
@@ -443,8 +448,12 @@ fn fixture() -> Panel {
         tables::live_tasks(),
         tables::page(),
         timeline::page(),
-        Page::new("discussions").content([Timeline::new()
-            .sources([Discussion::<User>::for_page().authorize_using(|_, _| async { Ok(true) })])]),
+        Page::new("discussions").content((
+            Timeline::new().sources([
+                Discussion::<User>::for_page().authorize_using(|_, _| async { Ok(true) })
+            ]),
+            CollaborationCenter::new(),
+        )),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         persistence::manual_edit(),
@@ -5576,6 +5585,42 @@ fn replace_edit_tokens(data: &mut Value, baseline: &Value, details: &Value, comp
     }
 }
 
+/// The `plugins` fixture panel, whose plugin adds a page after the panel's own.
+fn plugins() -> Panel {
+    Panel::new("plugins")
+        .plugin(ConformancePlugin::new().currency("GBP"))
+        .pages([Page::new("overview")])
+}
+
+/// Adds a page that shows the panel's currency, as a billing crate's plugin would.
+struct ConformancePlugin {
+    currency: String,
+}
+
+impl ConformancePlugin {
+    fn new() -> Self {
+        Self {
+            currency: "USD".to_owned(),
+        }
+    }
+
+    fn currency(mut self, currency: &str) -> Self {
+        currency.clone_into(&mut self.currency);
+        self
+    }
+}
+
+impl Plugin for ConformancePlugin {
+    fn register(&self, panel: Panel) -> Panel {
+        panel.pages([Page::new("revenue").content([Text::new(
+            |context: Context| async move {
+                let plugin = context.plugin::<ConformancePlugin>().or_abort(404)?;
+                Ok(format!("Revenue in {}", plugin.currency))
+            },
+        )])])
+    }
+}
+
 fn projects() -> Panel<User> {
     Panel::new("projects")
         .brand_name("Projects")
@@ -5681,7 +5726,12 @@ async fn every_conformance_case_passes() {
             .to_string();
         let mut case: Value = serde_json::from_str(&fs::read_to_string(&path).expect("case"))
             .expect("the case is JSON");
-        let builder = user::configure([fixture(), navigation()])
+        let panel = if name.starts_with("cases/history/") {
+            history::panel()
+        } else {
+            fixture()
+        };
+        let builder = user::configure([panel, navigation(), plugins()])
             .with_routing(|routing, _| {
                 routing.web(|route| directory().register(route));
             })
@@ -5699,7 +5749,9 @@ async fn every_conformance_case_passes() {
                         .scope_using(|_| async { Ok("reader".to_owned()) }),
                 );
             });
-        let app = if name.starts_with("cases/persistence/") {
+        let app = if name.starts_with("cases/history/") {
+            history::app(builder).await.expect("history fixture")
+        } else if name.starts_with("cases/persistence/") {
             let app = builder.with_migrations(persistence::migrations()).create();
             app.scope(persistence::seed)
                 .await

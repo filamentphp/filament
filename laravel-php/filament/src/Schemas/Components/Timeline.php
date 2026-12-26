@@ -5,6 +5,7 @@ namespace Filament\Schemas\Components;
 use Filament\Context;
 use Filament\Notifications\Notification;
 use Filament\Notifications\ResolvesDatabaseNotifications;
+use Filament\Schemas\Contracts\ProvidesSurfaces;
 use Filament\Schemas\Contracts\RendersDisabledState;
 use Filament\Schemas\Contracts\TimelineSource;
 use Filament\Schemas\Method;
@@ -71,6 +72,27 @@ class Timeline extends Component implements RendersDisabledState, ResolvesDataba
 
             $keys[$key] = true;
         }
+    }
+
+    protected function resolveSurfaces(): array
+    {
+        $surfaces = parent::resolveSurfaces();
+
+        foreach ($this->getSources() as $source) {
+            if (! $source instanceof ProvidesSurfaces) {
+                continue;
+            }
+
+            foreach ($source->getSurfaces() as $name => $surface) {
+                if (isset($surfaces[$name])) {
+                    throw new LogicException("Timeline surface [{$name}] is already registered.");
+                }
+
+                $surfaces[$name] = $surface;
+            }
+        }
+
+        return $surfaces;
     }
 
     public function getMethods(): array

@@ -28,6 +28,8 @@ use serde_json::{Value, json};
 use crate::Context;
 use crate::forms::CallbackFuture;
 #[cfg(feature = "database")]
+use crate::models;
+#[cfg(feature = "database")]
 use crate::panel::tenancy::Verified;
 use crate::props::Prop;
 #[cfg(feature = "database")]
@@ -109,6 +111,12 @@ impl Realtime {
             },
         );
         self
+    }
+
+    /// Whether writes of `M` broadcast a signal.
+    #[cfg(feature = "database")]
+    pub(crate) fn is_observing<M: Model>(&self) -> bool {
+        self.models.contains_key(&TypeId::of::<M>())
     }
 
     /// Adds a trusted viewer scope, such as a guest's session ID.
@@ -358,15 +366,7 @@ async fn after_commit<M: Model>(record: &M, changes: Option<&Changes<M>>) -> lar
         }
         Ok(())
     };
-    if callbacks::current().is_none() {
-        return publish().await;
-    }
-
-    // `db::after_commit()` follows the innermost transaction, even on another connection.
-    // A savepoint joins the same transaction as the model's write.
-    connection
-        .transaction(async move |transaction| transaction.after_commit(publish).await)
-        .await
+    models::after_commit(&connection, publish).await
 }
 
 pub(crate) async fn send(channel: String) -> laravel::Result<()> {
@@ -424,12 +424,7 @@ pub(crate) fn model_binding<M: Model>(record: &M) -> laravel::Result<Option<(Con
     if key.is_null() || key == "" {
         return Ok(None);
     }
-    let connection = record
-        .__connection()
-        .name()
-        .or(M::META.connection)
-        .map_or_else(db::default_connection, db::connection)?;
-    Ok(Some((connection, key)))
+    Ok(Some((models::connection(record)?, key)))
 }
 
 fn channel(identity: impl Serialize) -> laravel::Result<String> {

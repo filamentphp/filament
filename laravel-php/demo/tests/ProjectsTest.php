@@ -125,7 +125,7 @@ it('keeps the brief open in each organization while sharing the template catalog
 });
 
 it('limits inbox follow-ups, destinations and writes to the current workspace and owner', function (): void {
-    $user = User::sole();
+    $user = User::where('email', 'admin@example.com')->sole();
     $project = Project::forceCreate(['owner' => $user->id, 'organization_id' => $user->organizations()->where('slug', 'north')->sole()->id, 'name' => 'Harbour']);
     $inbox = '/workspace/north/inbox';
     $method = static fn (string $name): array => ['component' => "inbox.call-{$project->id}.{$name}", 'method' => 'action'];
@@ -200,6 +200,8 @@ it('loads and persists an optional brief while rolling back a denied conditional
     $submit($saved, '', 'Must roll back')->assertOk()->assertJsonPath('conflict.reason', 'structure');
     $submit(loadProjectForm(), '', 'Must roll back')->assertForbidden()->assertHeader('X-Filament-Edit-Refusal', 'operation');
     expect($project->fresh()->name)->toBe('Release checklist')->and($brief->fresh()->summary)->toBe('Coordinate the January launch');
+    $this->assertDatabaseCount('filament_history', 1);
+    $this->get('/admin/projects')->assertOk()->assertSee('Release checklist')->assertDontSee('Must roll back');
     $brief->is_locked = false;
     $brief->saveOrFail();
     $submit(loadProjectForm(), '')->assertOk()->assertJsonStructure(['submitted']);

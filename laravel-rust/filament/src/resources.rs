@@ -6,10 +6,16 @@ mod api;
 mod attribute;
 mod attribute_name;
 #[cfg(feature = "database")]
+mod data_source;
+#[cfg(feature = "database")]
 mod display;
 pub mod filters;
 #[cfg(feature = "database")]
+mod inspection;
+#[cfg(feature = "database")]
 pub mod pages;
+#[cfg(feature = "database")]
+mod reads;
 mod record_list;
 #[cfg(feature = "database")]
 mod record_selection;
@@ -72,9 +78,15 @@ use attribute::SelectedField;
 pub use attribute::{Attribute, AttributeGroup, Attributes};
 pub use attribute_name::{AttributeName, IntoAttributeNames, IntoRequirements};
 #[cfg(feature = "database")]
+pub(crate) use data_source::panel_routes as data_routes;
+#[cfg(feature = "database")]
+pub use data_source::{DataSource, DataSourceOptions};
+#[cfg(feature = "database")]
 pub use display::IntoRelationships;
 #[cfg(feature = "database")]
 pub(crate) use display::{Aggregate, DisplayPlan, DisplaySource};
+#[cfg(feature = "database")]
+pub(crate) use reads::DefaultList;
 #[cfg(feature = "database")]
 pub(crate) use record_list::ListSource;
 #[cfg(feature = "database")]
@@ -138,7 +150,11 @@ type AuthorizeRecord<M, A> =
     Box<dyn for<'a> Fn(&'a A, &'a M) -> BoxFuture<'a, Access> + Send + Sync>;
 
 /// A fixed value or a callback evaluated for the current caller.
-pub struct Rule<A, T>(pub(crate) Box<dyn Fn(&A) -> T + Send + Sync>);
+pub struct Rule<A, T>(
+    pub(crate) Box<dyn Fn(&A) -> T + Send + Sync>,
+    /// The fixed value, or `None` for a callback.
+    pub(crate) Option<T>,
+);
 
 impl<A, T> fmt::Debug for Rule<A, T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -148,32 +164,33 @@ impl<A, T> fmt::Debug for Rule<A, T> {
 
 impl<A> From<bool> for Rule<A, bool> {
     fn from(value: bool) -> Self {
-        Self(Box::new(move |_| value))
+        Self(Box::new(move |_| value), Some(value))
     }
 }
 
 impl<A> From<u64> for Rule<A, u64> {
     fn from(value: u64) -> Self {
-        Self(Box::new(move |_| value))
+        Self(Box::new(move |_| value), Some(value))
     }
 }
 
 impl<A> From<Direction> for Rule<A, Direction> {
     fn from(direction: Direction) -> Self {
-        Self(Box::new(move |_| direction))
+        Self(Box::new(move |_| direction), Some(direction))
     }
 }
 
 #[cfg(feature = "database")]
 impl<A> From<Condition> for Rule<A, Condition> {
     fn from(condition: Condition) -> Self {
-        Self(Box::new(move |_| condition.clone()))
+        let fixed = condition.clone();
+        Self(Box::new(move |_| condition.clone()), Some(fixed))
     }
 }
 
 impl<A, T, F: Fn(&A) -> T + Send + Sync + 'static> From<F> for Rule<A, T> {
     fn from(rule: F) -> Self {
-        Self(Box::new(rule))
+        Self(Box::new(rule), None)
     }
 }
 
@@ -192,7 +209,7 @@ impl<A, I: IntoIterator> IntoItems<A, I, ()> for I {
         collect: fn(I) -> laravel::Result<T>,
     ) -> Rule<A, laravel::Result<T>> {
         let items = collect(self).unwrap_or_else(|error| panic!("{error}"));
-        Rule(Box::new(move |_| Ok(items.clone())))
+        Rule(Box::new(move |_| Ok(items.clone())), None)
     }
 }
 
@@ -203,7 +220,7 @@ impl<A, I: IntoIterator + 'static, F: Fn(&A) -> I + Send + Sync + 'static> IntoI
         self,
         collect: fn(I) -> laravel::Result<T>,
     ) -> Rule<A, laravel::Result<T>> {
-        Rule(Box::new(move |access| collect(self(access))))
+        Rule(Box::new(move |access| collect(self(access))), None)
     }
 }
 
@@ -234,6 +251,9 @@ pub struct Resource<M: Model, A> {
     pub(crate) actions: Actions,
     version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
+    attribute_cases: Option<data_source::AttributeCases>,
+    record_title_attribute: Option<AttributeName>,
+    data_source: Option<data_source::Exposure<M, A>>,
 }
 
 #[cfg(feature = "database")]
@@ -269,6 +289,9 @@ impl<M: Model, A> Resource<M, A> {
             actions: Actions::default(),
             version: None,
             api: None,
+            attribute_cases: None,
+            record_title_attribute: None,
+            data_source: None,
         }
     }
 
@@ -666,6 +689,18 @@ impl<M: Model, A> Resource<M, A> {
         )
     }
 
+    pub(crate) fn readable_names(&self, access: &A, model: &M) -> laravel::Result<Vec<String>>
+    where
+        M: Serialize,
+    {
+        let attributes = Attributes::selected(self.readable_attributes(), access, None, |_| false)?;
+        Ok(project(model, &attributes.fields)?
+            .attributes
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect())
+    }
+
     /// Configures the default list, whose settings named lists inherit.
     #[must_use]
     pub fn list(mut self, list: RecordList<A>) -> Self {
@@ -787,6 +822,7 @@ impl<M: Model, A> Resource<M, A> {
             key,
             use_write_connection: false,
             only: None,
+            api: false,
         }
     }
 
@@ -1053,6 +1089,7 @@ pub struct Find<'a, M: Model, A> {
     key: M::Key,
     use_write_connection: bool,
     only: Option<Vec<AttributeName<&'a str>>>,
+    api: bool,
 }
 
 #[cfg(feature = "database")]
@@ -1065,6 +1102,13 @@ impl<'a, M: Model, A> Find<'a, M, A> {
 
     pub(crate) fn use_write_connection(mut self) -> Self {
         self.use_write_connection = true;
+        self
+    }
+
+    /// Also leaves out the attributes the caller may not view without a record, as the API
+    /// describes the record.
+    pub(crate) fn for_api(mut self) -> Self {
+        self.api = true;
         self
     }
 }
@@ -1084,13 +1128,20 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
                 return Ok(None);
             };
 
-            let attributes = Attributes::selected(
+            let mut attributes = Attributes::selected(
                 self.resource.readable_attributes(),
                 self.access,
                 self.only.as_deref(),
                 |_| false,
             )?;
+            if self.api {
+                let denied = SelectedField::denied(&attributes.fields, None).await?;
+                attributes
+                    .fields
+                    .retain(|field| !denied.contains(field.column.field));
+            }
             let mut record = project(&model, &attributes.fields)?;
+            SelectedField::hide_denied(&attributes.fields, &model, &mut record.attributes).await?;
             record.read_identifier = self.resource.read_identifier(self.access, &model)?;
             Ok(Some(record))
         })

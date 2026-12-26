@@ -27,7 +27,7 @@ trait EvaluatesResourceCallbacks
         foreach (new ReflectionFunction($callback)->getParameters() as $parameter) {
             $name = $parameter->getName();
 
-            if (isset($context[$name])) {
+            if (array_key_exists($name, $context)) {
                 $arguments[$name] = $context[$name];
 
                 continue;

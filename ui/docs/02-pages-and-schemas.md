@@ -75,6 +75,14 @@ An `inbox` contains `inbox-item` components. Each item's `InboxItemProps` suppli
 
 The browser filters the items by assignee type and ID. **Mine** includes people and groups with `mine: true`. Only send items the viewer may see, including items outside **Mine**.
 
+### Rendering a collaboration center
+
+The `collaboration-center` component receives `CollaborationCenterProps` with `counts` for all four tabs and the first page of **Joined** in `items`. **Joined** and **Following** show one item per discussion, while **Unread** and **Mentions** show individual messages.
+
+Each item links to the discussion using its `url` without marking the message as read. Send a plain-text `preview` and an `occurredAt` timestamp, or `null` for both when a followed discussion has no messages.
+
+Changing tabs or pages calls `getDiscussions` with `tab` (`joined`, `following`, `unread` or `mentions`) and `page` (starting at `1`, with 25 items per page). Return the same props, limiting both counts and items to discussions the viewer can still access.
+
 ### Rendering simple pages
 
 When `page.simple` is `true`, Filament renders the schema without the topbar or page header. Both submission modes work with either layout.
@@ -202,6 +210,10 @@ Components due together share a request within their page, form or mounted modal
 
 `TimelineProps.sources` contains one `TimelineSourcePage` per visible source. Each page supplies a `key`, renderer `type`, source `props`, `entries` and a `nextCursor` or `null`. An entry's `id` is unique within its source. The `text` renderer displays `entry.data.text` as plain text.
 
+The `history` renderer shows the source, requester, actor, group, reason and changed fields. When the server omits both `before` and `after`, the renderer shows only that the field changed. A single omitted side is unavailable, while `null` and an empty string are distinct values.
+
+For sources that can change records or permissions between pages, set `props.scope` to a stable string identifying the current scope. When the scope changes during pagination, the timeline drops previous results and requests the first page again.
+
 The timeline sorts entries by `occurredAt` (newest first), then source key and entry ID. To link to an entry on a page, use a URL fragment such as `#timeline=timeline&source=projects&entry=opened` with the absolute component key, source key and entry ID. The mounted timeline requests the entry from its source and focuses it only if the server returns it.
 
 ## Rendering schemas
@@ -259,6 +271,57 @@ export function Directory({ directory }: { directory: EmbeddedSchema }) {
 Each copy keeps its own table state and field values. Edits stay local, even for `live` fields. Give each copy a stable React `key` when rendering a list. Fetch the schema again when reopening it.
 
 Use [`useComponentMethod().call()`](custom-components#calling-methods-on-the-server) in a custom renderer just as on a panel page. A searchable select sends its own form's current values with the search. Embedded schemas support reads only, so omit submit buttons, uploads and actions that change data.
+
+### Building a schema in the browser
+
+You may build a schema in the browser and read its records from a data source ([Laravel PHP](../../laravel-php/docs/08-resources/04-data-sources.md), [Laravel Rust](../../laravel-rust/docs/08-resources/04-data-sources.md) or [Laravel Go](../../laravel-go/docs/08-resources/04-data-sources.md)). Pass `dataMethods()` to `<Schema>`'s `methods`, binding each component by its `key` to a source's same-origin path. A lazy-loaded `table` requests only its columns as it loads, sorts, filters and pages. A `select` with `searchesPages` browses the source's options, valued by record key and labelled by record title.
+
+```tsx
+import {
+    dataMethods,
+    Schema,
+    type SchemaComponent,
+} from '@filament-hq/ui/react'
+import { useMemo } from 'react'
+
+export function ProjectBrowser({
+    schema,
+    projects,
+}: {
+    schema: SchemaComponent[]
+    projects: string
+}) {
+    const methods = useMemo(
+        () =>
+            dataMethods(schema, {
+                projects: { url: projects },
+                'assignment.project': { url: projects, list: 'briefed' },
+            }),
+        [schema, projects],
+    )
+
+    return <Schema schema={schema} methods={methods} />
+}
+```
+
+Place selects in a `form` and give them their absolute key, such as `assignment.project` inside the form keyed `assignment`. A `table` shows each value as text. Use `readData()` for any other read, such as one record for an infolist. It throws a `MethodError` with the status when the source rejects the request:
+
+```tsx
+import { readData } from '@filament-hq/ui/react'
+
+export async function projectName(projects: string, key: string) {
+    const { record } = await readData(projects, {
+        key,
+        attributes: ['name'],
+    })
+
+    return record.attributes.name
+}
+```
+
+To show a select's existing value, request its label with `readData(projects, { list: 'briefed', optionLabels: [key] })` and pass the result's `optionLabels` to the select's `optionLabels` prop.
+
+Use only paths your server provides. Never accept a URL from a user or model.
 
 ### Addressing components and field values
 

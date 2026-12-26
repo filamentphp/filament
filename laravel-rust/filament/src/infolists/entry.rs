@@ -1,3 +1,5 @@
+#[cfg(feature = "database")]
+use std::any::TypeId;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -12,7 +14,9 @@ use crate::forms::BoxFuture;
 use crate::props::{Prop, Props, browser_number, non_empty};
 use crate::resources::{AttributeName, IntoRequirements};
 use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent, NodeProps};
-use crate::{Alignment, Context};
+#[cfg(feature = "database")]
+use crate::subject::Instance;
+use crate::{Alignment, Attribute, Attributes, Context};
 
 #[cfg(feature = "database")]
 pub(crate) trait ReadDisplay: Send + Sync {
@@ -21,6 +25,9 @@ pub(crate) trait ReadDisplay: Send + Sync {
         context: &'a Context,
         names: Option<&'a [AttributeName<&'a str>]>,
     ) -> BoxFuture<'a, Value>;
+
+    /// The record's type and the record, for access checks. It never reaches the browser.
+    fn record<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, (TypeId, Instance)>;
 }
 
 #[cfg(feature = "database")]
@@ -132,6 +139,28 @@ impl Entry {
     pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
         self.settings.presentation.label(label.into());
         self
+    }
+
+    /// Adds the entry settings to a custom component as [`Entry::custom`] does, selecting the
+    /// field name of the attribute that `case` describes, with the attribute's label.
+    ///
+    /// # Panics
+    ///
+    /// Panics if any segment of the name or the generated label is blank.
+    #[must_use]
+    pub fn custom_from_attribute(case: impl Attributes, component: CustomComponent) -> Self {
+        let attribute = Arc::new(case.attribute());
+        let mut entry = Self::custom(attribute.name(), component);
+        super::authorize_view(&mut entry.component, &attribute);
+        entry.settings.presentation.apply_attribute(attribute);
+        entry
+    }
+
+    /// The attribute definition [`Entry::custom_from_attribute`] built the entry from, or
+    /// `None` for an entry built with a path.
+    #[must_use]
+    pub fn attribute_case(&self) -> Option<&Attribute> {
+        self.settings.presentation.attribute_case.as_deref()
     }
 
     /// Sets the hint shown instead of a null value, without changing the value.
@@ -426,6 +455,13 @@ macro_rules! entry_builders {
             pub fn without_requires(mut self) -> Self {
                 self.component = self.component.without_requires();
                 self
+            }
+
+            /// The attribute definition `from_attribute()` built the entry from, or `None`
+            /// for an entry built with a path.
+            #[must_use]
+            pub fn attribute_case(&self) -> Option<&$crate::Attribute> {
+                self.component.attribute_case()
             }
 
             /// Adds an action beside the hint, or a closure that works it out. Each call adds

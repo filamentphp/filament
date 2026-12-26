@@ -4,6 +4,10 @@ import { useLayoutEffect } from 'react'
 import type { Notification, Page as PageData, Panel } from '../../core/contract'
 import { MethodsUrlContext } from '../call-method'
 import { DisclosureScope } from '../disclosure'
+import {
+    ErrorNotificationsContext,
+    notifyRequestFailure,
+} from '../error-notifications'
 import { sendNotification } from '../notification-queue'
 import { Notifications } from '../notifications'
 import { PageHeader, PanelLayout } from '../panel-layout'
@@ -32,6 +36,28 @@ export default function Page({ panel, page }: PageProps) {
             }),
         [scope],
     )
+    const errorNotifications = page.errorNotifications
+    useLayoutEffect(() => {
+        if (!errorNotifications) return
+        const removeHttpException = router.on('httpException', (event) => {
+            // An Inertia response with an error status still renders its page.
+            if (event.detail.response.headers['x-inertia']) return
+            if (
+                notifyRequestFailure(
+                    errorNotifications,
+                    event.detail.response.status,
+                )
+            )
+                event.preventDefault()
+        })
+        const removeNetworkError = router.on('networkError', () => {
+            notifyRequestFailure(errorNotifications, undefined)
+        })
+        return () => {
+            removeHttpException()
+            removeNetworkError()
+        }
+    }, [errorNotifications])
     const Layout = page.simple ? SimpleLayout : PanelLayout
     const content = (
         <Schema
@@ -43,26 +69,30 @@ export default function Page({ panel, page }: PageProps) {
 
     return (
         <Notifications {...panel.notifications} scope={scope}>
-            <Layout panel={panel} page={page}>
-                <MethodsUrlContext.Provider
-                    key={page.methodsUrl}
-                    value={page.methodsUrl}
-                >
-                    <DisclosureScope
-                        panelId={panel.id}
-                        pageUrl={page.methodsUrl}
+            <ErrorNotificationsContext.Provider value={errorNotifications}>
+                <Layout panel={panel} page={page}>
+                    <MethodsUrlContext.Provider
+                        key={page.methodsUrl}
+                        value={page.methodsUrl}
                     >
-                        {page.simple ? (
-                            content
-                        ) : (
-                            <PresenceScope>
-                                <PageHeader page={page} />
-                                <div className="fi-page-content">{content}</div>
-                            </PresenceScope>
-                        )}
-                    </DisclosureScope>
-                </MethodsUrlContext.Provider>
-            </Layout>
+                        <DisclosureScope
+                            panelId={panel.id}
+                            pageUrl={page.methodsUrl}
+                        >
+                            {page.simple ? (
+                                content
+                            ) : (
+                                <PresenceScope>
+                                    <PageHeader page={page} />
+                                    <div className="fi-page-content">
+                                        {content}
+                                    </div>
+                                </PresenceScope>
+                            )}
+                        </DisclosureScope>
+                    </MethodsUrlContext.Provider>
+                </Layout>
+            </ErrorNotificationsContext.Provider>
         </Notifications>
     )
 }

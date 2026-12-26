@@ -18,6 +18,7 @@
 @import './select.css' layer(filament.components);
 @import './repeater.css' layer(filament.components);
 @import './key-value.css' layer(filament.components);
+@import './rule-builder.css' layer(filament.components);
 @import './modal.css' layer(filament.components);
 @import './width.css' layer(filament.components);
 @import './badge.css' layer(filament.components);
@@ -46,6 +47,8 @@
 @import './key-value-entry.css' layer(filament.components);
 @import './table.css' layer(filament.components);
 @import './inbox.css' layer(filament.components);
+@import './collaboration-center.css' layer(filament.components);
 @import './timeline.css' layer(filament.components);
 @import './unordered-list.css' layer(filament.components);
 @import './discussion.css' layer(filament.components);
+@import './proposals.css' layer(filament.components);

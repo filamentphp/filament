@@ -1,0 +1,62 @@
+package pages
+
+import (
+	"strconv"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/proposals"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+
+	"app/models"
+)
+
+func Products(products *filament.Resource[models.Product]) *filament.Page {
+	correct, err := actions.Lookup(products, "correct")
+	if err != nil {
+		panic(err)
+	}
+	product := filament.NewSubject[models.Product]().ResolveUsing(func(ctx *filament.Context) (*models.Product, error) {
+		query, err := ctx.NewQuery[models.Product]()
+		if err != nil {
+			return nil, err
+		}
+		record, err := query.WhereEq("name", "Oak desk lamp").First(ctx)
+
+		return &record, err
+	})
+
+	return filament.NewPage("products").Content([]filament.Component{
+		schemas.NewSection(func(ctx *filament.Context) (string, error) {
+			record, err := ctx.Subject[models.Product]()
+			if err != nil || record == nil {
+				return "", err
+			}
+
+			return record.Name, nil
+		}).Key("product").Subject(product).
+			Description("Anyone can suggest a correction. Only price managers can apply it.").
+			Schema([]filament.Component{
+				infolists.NewTextEntry("price").Prefix("£").State(productState(func(product *models.Product) any {
+					return strconv.FormatFloat(product.Price, 'f', 2, 64)
+				})),
+				infolists.NewTextEntry("stock").Label("In stock").State(productState(func(product *models.Product) any {
+					return product.Stock
+				})),
+				correct.Suggest(),
+				schemas.NewTimeline().Sources([]filament.TimelineSource{proposals.ForRecord(products)}),
+			}),
+	})
+}
+
+func productState(read func(*models.Product) any) func(*filament.Context) (any, error) {
+	return func(ctx *filament.Context) (any, error) {
+		product, err := ctx.Subject[models.Product]()
+		if err != nil || product == nil {
+			return nil, err
+		}
+
+		return read(product), nil
+	}
+}

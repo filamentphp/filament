@@ -4,6 +4,8 @@ namespace Filament\Tests\DatabaseNotifications;
 
 use Filament\Context;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Forms\Get;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Notifications\DatabaseNotifications;
 use Filament\Notifications\Notification;
@@ -162,7 +164,7 @@ it('rebuilds a nested source for the recipient and excludes revoked references f
         ->hidden(static fn (#[RouteParameter] string $filamentPage): bool => $filamentPage !== 'projects');
     $owner = match ($location) {
         'header' => Form::make('details')->header([$source]),
-        'form' => Form::make('details')->schema([$source]),
+        'form' => Form::make('details')->schema([$source, TextInput::make('visibility')]),
         default => Section::make()->key('details')->schema([$source]),
     };
     $key = $location === 'header' ? 'details.header.timeline' : 'details.timeline';
@@ -194,6 +196,13 @@ it('rebuilds a nested source for the recipient and excludes revoked references f
     $owner->hidden();
     $call('getNotifications')->assertOk()->assertJsonCount(0, 'result.items')->assertJsonPath('result.unreadCount', 0);
     $owner->hidden(false);
+    if ($location === 'form') {
+        $source->hidden(static fn (Get $get): bool => $get('visibility') === 'private');
+        $owner->fillUsing(static fn (): array => ['visibility' => 'private']);
+        $call('getNotifications')->assertOk()->assertJsonCount(0, 'result.items')->assertJsonPath('result.unreadCount', 0);
+        $owner->fillUsing(static fn (): array => ['visibility' => 'shared']);
+        $call('getNotifications')->assertOk()->assertJsonPath('result.unreadCount', 1);
+    }
     foreach ([400, 422, 503] as $status) {
         $source->hidden(static fn () => abort($status));
         $response = $call('getNotifications');

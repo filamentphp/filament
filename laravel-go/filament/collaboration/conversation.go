@@ -14,6 +14,7 @@ import (
 	"go.laravel.com/web"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/audience"
 	"github.com/filamentphp/filament-laravel-go/internal/collaboration"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 )
@@ -55,7 +56,7 @@ func (c *conversation[U]) page(ctx *filament.Context, cursor, focus *string) (*f
 			}
 			names[identity] = nil
 			if user != nil {
-				names[identity] = new(collaboration.DisplayName(user))
+				names[identity] = new(audience.DisplayName(user))
 			}
 		}
 		mentions := []string{}
@@ -110,7 +111,7 @@ func (c *conversation[U]) candidates(ctx *filament.Context, input any) ([]candid
 	options := []candidate{}
 	seen := map[string]bool{c.store.identity: true}
 	for _, user := range users {
-		identity := collaboration.Identity(user)
+		identity := audience.Identity(user)
 		if seen[identity] {
 			continue
 		}
@@ -126,7 +127,7 @@ func (c *conversation[U]) candidates(ctx *filament.Context, input any) ([]candid
 		if err != nil {
 			return nil, err
 		}
-		options = append(options, candidate{Key: key, Name: collaboration.DisplayName(participant), identity: identity})
+		options = append(options, candidate{Key: key, Name: audience.DisplayName(participant), identity: identity})
 		if len(options) == 20 {
 			break
 		}
@@ -161,7 +162,7 @@ func (c *conversation[U]) post(ctx *filament.Context, arguments map[string]any) 
 		}
 	}
 
-	id, err := c.store.post(ctx, strings.TrimSpace(body), replyTo, mentions)
+	id, err := c.store.post(ctx, c.discussion.Key(), strings.TrimSpace(body), replyTo, mentions)
 	if err != nil {
 		return nil, err
 	}
@@ -252,6 +253,9 @@ func (c *conversation[U]) follow(ctx *filament.Context, arguments map[string]any
 	if !following {
 		_, err := c.store.following().Delete(ctx)
 
+		return nil, err
+	}
+	if _, err := c.store.saveOrigin(ctx, c.discussion.Key()); err != nil {
 		return nil, err
 	}
 	_, err := c.store.following().InsertOrIgnore(ctx, db.Values{"scope": c.store.key, "participant": c.store.participant, "identity": c.store.identity})

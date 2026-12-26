@@ -7,7 +7,13 @@ import { expect } from 'playwright/test'
 
 import { addTheme } from './fixtures/accessibility.mjs'
 
-async function renderPage(context, schema, notifications, notificationScope) {
+async function renderPage(
+    context,
+    schema,
+    notifications,
+    notificationScope,
+    errorNotifications,
+) {
     const browser = await chromium.launch()
     context.after(() => browser.close())
     const page = await browser.newPage()
@@ -96,6 +102,7 @@ async function renderPage(context, schema, notifications, notificationScope) {
                     simple: url === '?id=3',
                     heading: `${name} ${++visit}`,
                     methodsUrl: `/methods${url}`,
+                    errorNotifications,
                     schema: schema ?? [
                         {
                             type: 'form',
@@ -143,6 +150,39 @@ async function renderPage(context, schema, notifications, notificationScope) {
     await page.addScriptTag({ content: bundle.outputFiles[0].text })
     return { page, bundle }
 }
+
+test('Inertia Back rechecks collaboration access before showing cached previews and counts', async (context) => {
+    const { page } = await renderPage(context, [
+        {
+            type: 'collaboration-center',
+            key: 'collaborationCenter',
+            props: {
+                counts: { joined: 1, following: 0, unread: 0, mentions: 0 },
+                items: [
+                    {
+                        title: 'Projects',
+                        preview: 'Private update',
+                        url: '/projects/7',
+                        read: true,
+                        occurredAt: '2026-04-22T10:00:00Z',
+                    },
+                ],
+            },
+        },
+    ])
+    await expect(page.getByText('Private update')).toBeVisible()
+    await page.evaluate(() => window.visit('/edit?id=2'))
+    await expect(page.getByRole('heading')).toHaveText('Grace 2')
+    const pending = Promise.withResolvers()
+    await page.route('**/methods?id=1', (route) => pending.resolve(route))
+    await page.goBack()
+    await expect(page.getByRole('heading')).toHaveText('Ada 1')
+    await expect(page.getByRole('status')).toContainText('Loading discussions')
+    await expect(page.getByText('Private update')).toHaveCount(0)
+    await expect(page.getByRole('tablist')).not.toContainText('1')
+    await (await pending.promise).fulfill({ status: 403 })
+    await expect(page.getByRole('tablist')).toHaveCount(0)
+})
 
 test('a theme change carries flash and open popups alongside early destination messages', async (context) => {
     const { page, bundle } = await renderPage(context)
@@ -202,7 +242,10 @@ test('persistent panel pop-ups stay with their recipient and tenant', async (con
         context,
         [],
         [{ title: 'Private import', persistent: true }],
-        (url) => ({ scope: url === '?id=2' ? 'south' : 'north', unreadCount: 0 }),
+        (url) => ({
+            scope: url === '?id=2' ? 'south' : 'north',
+            unreadCount: 0,
+        }),
     )
     const message = page.getByRole('listitem', { name: 'Private import' })
     await expect(message).toBeVisible()
@@ -370,4 +413,91 @@ test('preserved visits keep drafts only for the same methods URL', async (contex
     const saved = page.waitForRequest('**/methods?id=3')
     await page.getByRole('button', { name: 'Save' }).click()
     expect((await saved).postDataJSON().state).toEqual({ name: 'Asha' })
+})
+
+test("failed visits and table loads show the page's error notifications", async (context) => {
+    const { page } = await renderPage(
+        context,
+        [
+            {
+                type: 'table',
+                key: 'projects',
+                props: {
+                    columns: [{ name: 'name', label: 'Name', sortable: true }],
+                    records: [
+                        {
+                            key: '1',
+                            cells: [
+                                {
+                                    type: 'text-column',
+                                    props: { state: 'Oak' },
+                                },
+                            ],
+                        },
+                    ],
+                    filters: [],
+                    page: 1,
+                    perPage: 5,
+                    paginationPageOptions: [5],
+                    sort: null,
+                    direction: 'asc',
+                    total: 1,
+                },
+            },
+        ],
+        undefined,
+        undefined,
+        {
+            404: { title: 'Page not found', body: 'Check the address.' },
+            403: { hidden: true },
+            503: { disabled: true },
+            '': { title: 'Error while loading page' },
+        },
+    )
+    const popups = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByRole('listitem')
+    const errorPage = page.locator('iframe')
+    for (const [path, status] of [
+        ['/forbidden', 403],
+        ['/broken', 500],
+        ['/down', 503],
+    ])
+        await page.route(`**${path}`, (route) =>
+            route.fulfill({ status, body: `<h1>${status}</h1>` }),
+        )
+    await page.route('**/offline', (route) => route.abort())
+
+    const expectOnly = async (text) => {
+        await expect(popups).toHaveText(text)
+        for (const button of await page
+            .getByRole('button', { name: 'Dismiss notification' })
+            .all())
+            await button.click()
+        await expect(popups).toHaveCount(0)
+    }
+
+    // The test server answers `/missing` with a 404.
+    await page.evaluate(() => window.visit('/missing'))
+    await expectOnly(['Page not foundCheck the address.'])
+    await page.evaluate(() => window.visit('/forbidden'))
+    await page.evaluate(() => window.visit('/broken'))
+    await expectOnly(['Error while loading page'])
+    await page.evaluate(() => window.visit('/offline'))
+    await expectOnly(['Error while loading page'])
+
+    // A table keeps its own text unless the page has one for the status.
+    for (const [status, text] of [
+        [404, 'Page not foundCheck the address.'],
+        [500, 'Could not load records. Try again.'],
+    ]) {
+        await page.route('**/methods**', (route) => route.fulfill({ status }))
+        await page.getByRole('button', { name: 'Name' }).click()
+        await expectOnly([text])
+    }
+
+    await expect(errorPage).toHaveCount(0)
+    await page.evaluate(() => window.visit('/down'))
+    await expect(errorPage).toBeVisible()
+    await expect(popups).toHaveCount(0)
 })

@@ -4,22 +4,26 @@ mod common;
 
 use std::any::TypeId;
 
-use filament::forms::{Form, SelectOption};
+use filament::forms::{Field, Form, Repeater, Select, SelectOption, TextInput};
+use filament::infolists::TextEntry;
 use filament::props::Prop;
-use filament::{Attribute, Attributes, Context, HasLabel};
+use filament::resources::filters::{SelectFilter, TextFilter};
+use filament::schemas::Component;
+use filament::tables::{Table, TextColumn};
+use filament::{Attribute, Attributes, Context, HasLabel, Page, Panel};
 #[cfg(feature = "database")]
-use filament::{Subject, forms::TextInput, persistence::ModelPersistence};
-use laravel::Enum;
+use filament::{Subject, persistence::ModelPersistence};
 use laravel::auth::Access;
 use laravel::model::model;
 use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::Rule;
+use laravel::{Application, Enum};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use common::PAGE;
+use common::{METHODS, PAGE, Submission, Submitted};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -150,7 +154,6 @@ fn native_identifier_and_timestamp_columns_retain_their_types() {
 #[cfg(feature = "database")]
 #[laravel::test]
 async fn a_renamed_column_keeps_its_persistence_binding_under_the_rust_field_name() {
-    let total = OrderAttribute::Total.attribute();
     assert_eq!(Order::total.name(), "total_cents");
     let app = common::form_app(
         Form::new("settings")
@@ -161,7 +164,7 @@ async fn a_renamed_column_keeps_its_persistence_binding_under_the_rust_field_nam
                 })
             }))
             .persistence(ModelPersistence::<Order>::new().authorize_using(|_, _| async { Ok(()) }))
-            .schema([TextInput::new(total.field_name()).numeric()]),
+            .schema([TextInput::from_attribute(OrderAttribute::Total).numeric()]),
     );
     app.get(PAGE)
         .await
@@ -240,11 +243,15 @@ async fn callbacks_are_lazy_and_authorization_distinguishes_denials_from_errors(
             assert!(attribute.sortable.resolve(&context).await?);
             assert!(!attribute.searchable.resolve(&context).await?);
             assert_eq!(
-                attribute.view_authorization_response(&context).await?,
+                attribute
+                    .view_authorization_response(None::<&Order>)
+                    .await?,
                 Access::deny_as_not_found()
             );
             assert_eq!(
-                attribute.update_authorization_response(&context).await?,
+                attribute
+                    .update_authorization_response(None::<&Order>)
+                    .await?,
                 Access::deny(PAGE)
             );
             let attribute = attribute
@@ -252,13 +259,13 @@ async fn callbacks_are_lazy_and_authorization_distinguishes_denials_from_errors(
                 .authorize_update(|_| async { Err(laravel::Error::msg("unavailable")) });
             assert!(
                 attribute
-                    .view_authorization_response(&context)
+                    .view_authorization_response(None::<&Order>)
                     .await?
                     .allowed()
             );
             assert!(
                 attribute
-                    .update_authorization_response(&context)
+                    .update_authorization_response(None::<&Order>)
                     .await
                     .is_err()
             );
@@ -266,4 +273,921 @@ async fn callbacks_are_lazy_and_authorization_distinguishes_denials_from_errors(
         }),
     );
     app.get(PAGE).await.assert_ok();
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum InvoiceAttribute {
+    Total,
+    Status,
+    Country,
+}
+
+impl Attributes for InvoiceAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            // Laravel Rust has no `numeric` or `integer` rule. `decimal_between()` also accepts
+            // only numbers, and `decimal(0)` accepts only whole numbers.
+            Self::Total => Attribute::new("total")
+                .label("Invoice total")
+                .rules([Rule::decimal_between(0, 2)])
+                .rules([Rule::min_value(0)])
+                .rules_when([Rule::max_value(1000)], |_: Context| async { Ok(true) })
+                .rules_when([Rule::decimal(0)], false)
+                .sortable(true),
+            Self::Status => Attribute::new("status")
+                .label("Payment status")
+                .options([("pending", "Pending"), ("paid", "Paid")]),
+            Self::Country => Attribute::new("country"),
+        }
+    }
+}
+
+/// The section of `conformance/attribute-components.json` that lists components of one kind.
+fn expected(kind: &str) -> Value {
+    let expected: Value = serde_json::from_str(include_str!(
+        "../../../conformance/attribute-components.json"
+    ))
+    .unwrap();
+    expected[kind].clone()
+}
+
+fn case(attribute: Option<&Attribute>) -> Value {
+    json!(attribute.map(Attribute::name))
+}
+
+/// An app with one page, `/admin/invoices`, holding `content`.
+fn invoices(content: Vec<Component>) -> Application {
+    common::app([Panel::new("admin").pages([Page::new("invoices").content(content)])])
+}
+
+async fn rendered(app: &Application) -> Value {
+    app.get("/admin/invoices")
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json()["props"]["page"]["schema"]
+        .clone()
+}
+
+/// The result of loading the records of the table `table` on `/admin/invoices`.
+async fn records(app: &Application, table: &str) -> Value {
+    app.post("/admin/invoices")
+        .json(common::call(table, "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .json()["result"]
+        .clone()
+}
+
+fn table(key: &str) -> Table {
+    Table::new()
+        .key(key)
+        .records(|_, _| async { Ok(Vec::new()) })
+}
+
+#[laravel::test]
+async fn fields_built_from_an_attribute_take_its_label_rules_and_options_unless_overridden() {
+    let expected = expected("fields");
+    let fields: [(&str, Value, Component); 4] = [
+        {
+            let field = TextInput::from_attribute(InvoiceAttribute::Total);
+            ("create", case(field.base().attribute_case()), field.into())
+        },
+        {
+            let field = TextInput::from_attribute(InvoiceAttribute::Total)
+                .label("Refund amount")
+                .rules([Rule::max_value(100)]);
+            ("refund", case(field.base().attribute_case()), field.into())
+        },
+        {
+            let field = TextInput::new("total");
+            ("plain", case(field.base().attribute_case()), field.into())
+        },
+        {
+            let field = Select::from_attribute(InvoiceAttribute::Status);
+            ("status", case(field.base().attribute_case()), field.into())
+        },
+    ];
+    let mut cases = Vec::new();
+    let mut forms = Vec::new();
+    for (form, case, field) in fields {
+        cases.push((form, case));
+        forms.push(
+            Form::new(form)
+                .schema([field])
+                .submit_using(|_, _: Value| async { Ok(()) })
+                .into(),
+        );
+    }
+    let app = invoices(forms);
+    let page = rendered(&app).await;
+
+    let mut actual = Vec::new();
+    for (index, (form, case)) in cases.into_iter().enumerate() {
+        let field = &page[index]["schema"][0];
+        let name = field["props"]["name"].as_str().unwrap();
+        let (mut valid, mut invalid) = (Vec::new(), Vec::new());
+        for value in [&expected[index]["valid"], &expected[index]["invalid"]]
+            .into_iter()
+            .flat_map(|values| values.as_array().unwrap())
+        {
+            let errors = app
+                .post("/admin/invoices")
+                .json(common::submit_to(form, json!({ name: value })))
+                .await
+                .assert_ok()
+                .json()["errors"]
+                .clone();
+            if errors.is_null() {
+                valid.push(value.clone());
+            } else {
+                invalid.push(value.clone());
+            }
+        }
+        actual.push(json!({
+            "form": form,
+            "description": expected[index]["description"],
+            "case": case,
+            "label": field["props"]["label"],
+            "valid": valid,
+            "invalid": invalid,
+        }));
+    }
+    assert_eq!(Value::Array(actual), expected);
+}
+
+#[laravel::test]
+async fn columns_built_from_an_attribute_take_its_label_and_fixed_sortability() {
+    let expected = expected("columns");
+    let columns = [
+        TextColumn::from_attribute(InvoiceAttribute::Total),
+        TextColumn::from_attribute(InvoiceAttribute::Total).label("Amount"),
+        TextColumn::new("total"),
+    ];
+    let cases: Vec<Value> = columns
+        .iter()
+        .map(|column| case(column.attribute_case()))
+        .collect();
+    // Each column has its own table, since a table sorts by a field name.
+    let app = invoices(
+        columns
+            .into_iter()
+            .enumerate()
+            .map(|(index, column)| table(&format!("column{index}")).columns([column]).into())
+            .collect(),
+    );
+
+    let mut actual = Vec::new();
+    for (index, case) in cases.into_iter().enumerate() {
+        let column = &records(&app, &format!("column{index}")).await["columns"][0];
+        actual.push(json!({
+            "description": expected[index]["description"],
+            "case": case,
+            "label": column["label"],
+            "sortable": column["sortable"],
+        }));
+    }
+    assert_eq!(Value::Array(actual), expected);
+}
+
+#[laravel::test]
+async fn entries_built_from_an_attribute_take_its_label() {
+    let expected = expected("entries");
+    let entry = TextEntry::from_attribute(InvoiceAttribute::Status);
+    let case = case(entry.attribute_case());
+    let page = rendered(&invoices(vec![entry.into()])).await;
+
+    assert_eq!(
+        json!([{
+            "description": expected[0]["description"],
+            "case": case,
+            "label": page[0]["props"]["label"],
+        }]),
+        expected
+    );
+}
+
+#[laravel::test]
+async fn filters_built_from_an_attribute_keep_it_and_take_its_fixed_options() {
+    let expected = expected("filters");
+    let select_filter = SelectFilter::from_attribute(InvoiceAttribute::Status);
+    let text_filter = TextFilter::from_attribute(InvoiceAttribute::Country);
+    // Inherited filters reach a list as clones.
+    let cases = [
+        case(select_filter.clone().attribute_case()),
+        case(text_filter.clone().attribute_case()),
+    ];
+    let app = invoices(vec![
+        // A table filters only the fields its columns bind.
+        table("filters")
+            .columns((TextColumn::new("status"), TextColumn::new("country")))
+            .filters((select_filter, text_filter))
+            .into(),
+    ]);
+    let controls = records(&app, "filters").await["filters"].clone();
+    assert_eq!(
+        controls
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|control| control["type"].clone())
+            .collect::<Vec<_>>(),
+        ["select", "text-input"]
+    );
+
+    let actual: Vec<Value> = cases
+        .into_iter()
+        .enumerate()
+        .map(|(index, case)| {
+            let control = &controls[index];
+            let options = (control["type"] == "select").then(|| {
+                control["props"]["options"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|option| option["value"].clone())
+                    .collect::<Vec<_>>()
+            });
+            json!({
+                "description": expected[index]["description"],
+                "case": case,
+                "options": options,
+            })
+        })
+        .collect();
+    assert_eq!(Value::Array(actual), expected);
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum PaymentAttribute {
+    Method,
+    Region,
+}
+
+impl Attributes for PaymentAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            Self::Method => Attribute::new("method").options([
+                SelectOption::new("card", "Card"),
+                SelectOption::new("cash", "Cash").disabled(true),
+            ]),
+            Self::Region => Attribute::new("region")
+                .options(|_| async { Ok(vec![SelectOption::new("north", "North")]) }),
+        }
+    }
+}
+
+#[laravel::test]
+async fn select_filters_from_an_attribute_leave_out_disabled_options_and_uncopied_callbacks() {
+    let app = invoices(vec![
+        table("payments")
+            .columns((TextColumn::new("method"), TextColumn::new("region")))
+            .filters((
+                SelectFilter::from_attribute(PaymentAttribute::Method),
+                SelectFilter::from_attribute(PaymentAttribute::Region),
+            ))
+            .into(),
+    ]);
+    let controls = records(&app, "payments").await["filters"].clone();
+    assert_eq!(
+        controls[0]["props"]["options"],
+        json!([{"value": "card", "label": "Card"}])
+    );
+    assert_eq!(controls[1]["type"], "select");
+    assert_eq!(controls[1]["props"]["options"], json!([]));
+
+    app.post("/admin/invoices")
+        .json(common::call(
+            "payments",
+            "getRecords",
+            json!({"filters": {"region": "north"}}),
+            json!({}),
+        ))
+        .await
+        .assert_status(422);
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum ShippingAttribute {
+    Cost,
+}
+
+impl Attributes for ShippingAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("cost")
+            .label(|context: Context| async move {
+                let currency = context.request().header("X-Currency").unwrap_or("GBP");
+                Ok(format!("Cost in {currency}"))
+            })
+            .rules(|context: Context| async move {
+                let limit: u64 = context
+                    .request()
+                    .header("X-Limit")
+                    .map_or(Ok(10), str::parse)?;
+                Ok(vec![Rule::max_value(limit)])
+            })
+    }
+}
+
+#[laravel::test]
+async fn an_attributes_callbacks_run_again_for_each_request() {
+    let field = TextInput::from_attribute(ShippingAttribute::Cost);
+    let attribute = field.base().attribute_case().unwrap();
+    assert_eq!(attribute.name(), "cost");
+    assert!(attribute.label.as_ref().unwrap().value().is_none());
+    let app = common::form_app(Submitted::default().form().schema([field]));
+
+    for (currency, label) in [(Some("EUR"), "Cost in EUR"), (None, "Cost in GBP")] {
+        let mut request = app.get(PAGE);
+        if let Some(currency) = currency {
+            request = request.header("X-Currency", currency);
+        }
+        request
+            .await
+            .assert_ok()
+            .assert_inertia()
+            .equals("page.schema.0.schema.0.props.label", label);
+    }
+    app.post(PAGE)
+        .header("X-Limit", "20")
+        .json(common::submit(json!({"cost": "15"})))
+        .await
+        .assert_submitted();
+    app.post(PAGE)
+        .json(common::submit(json!({"cost": "15"})))
+        .await
+        .assert_errors(&["cost"]);
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum LockedAttribute {
+    Lines,
+}
+
+impl Attributes for LockedAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("lines").authorize_update(Access::deny("Locked."))
+    }
+}
+
+#[laravel::test]
+async fn an_update_denied_repeater_accepts_its_unchanged_item_keys() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({"lines": [{"name": "Gift wrap"}]})) })
+            .schema((
+                Repeater::from_attribute(LockedAttribute::Lines).schema([TextInput::new("name")]),
+                TextInput::new("note"),
+            )),
+    );
+
+    // The browser holds the repeater as its item keys.
+    app.post(METHODS)
+        .json(common::submit(
+            json!({"lines": ["0"], "lines.0.name": "Gift wrap", "note": "Changed"}),
+        ))
+        .await
+        .assert_submitted();
+    let response = app
+        .post(METHODS)
+        .json(common::submit(json!({
+            "lines": ["0", "new"],
+            "lines.0.name": "Gift wrap",
+            "lines.new.name": "Rush",
+            "note": "Added",
+        })))
+        .await;
+    assert_eq!(
+        response.assert_ok().json()["errors"],
+        json!({"lines": "Locked."})
+    );
+}
+
+/// The cases in `conformance/attribute-access.json`: forms, an infolist, a table and the resource
+/// API built from an attribute apply its view and update decisions.
+#[cfg(feature = "database")]
+mod access {
+    use filament::expression::state;
+    use filament::forms::{Form, TextInput};
+    use filament::infolists::TextEntry;
+    use filament::persistence::ModelPersistence;
+    use filament::query_builder::{Constraint, IsFilledOperator, TextConstraint};
+    use filament::resources::filters::{QueryBuilder, TextFilter};
+    use filament::resources::{Api, Attribute as ResourceAttribute, RecordList, Resource};
+    use filament::schemas::{Component, Section};
+    use filament::tables::TextColumn;
+    use filament::{Attribute, Attributes, Context, Page, Panel, Schema, Subject};
+    use laravel::auth::{self, Access};
+    use laravel::db::{self, values};
+    use laravel::hash::PasswordHash;
+    use laravel::model::model;
+    use laravel::testing::prelude::*;
+    use laravel::{Application, Enum};
+    use serde::{Deserialize, Serialize};
+    use serde_json::Value;
+    use url::form_urlencoded;
+
+    use super::common;
+
+    // A migration creates the table before each test's transaction starts, since MySQL commits a transaction that
+    // creates a table.
+    db::migrations!(fn access_orders = "tests/fixtures/attributes");
+
+    const API: &str = "application/vnd.api+json";
+
+    #[model]
+    struct AccessOrder {
+        id: u64,
+        status: String,
+        total: i64,
+        note: Option<String>,
+    }
+
+    #[derive(Clone, auth::Authenticatable)]
+    struct Staff {
+        id: u64,
+        role: String,
+        password: Option<PasswordHash>,
+        remember_token: Option<auth::RememberToken>,
+    }
+
+    #[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+    enum AccessOrderAttribute {
+        Total,
+        Note,
+        Status,
+    }
+
+    async fn role(context: &Context) -> laravel::Result<String> {
+        let staff = context.request().user::<Staff>().await?;
+        Ok(staff.map_or_else(String::new, |staff| staff.role))
+    }
+
+    impl Attributes for AccessOrderAttribute {
+        fn attribute(self) -> Attribute {
+            match self {
+                Self::Total => Attribute::new(AccessOrder::total)
+                    .authorize_view(|context: Context| async move {
+                        let role = role(&context).await?;
+                        let order = context.subject::<AccessOrder>()?;
+                        let disputed = order
+                            .as_ref()
+                            .is_some_and(|order| order.status == "disputed");
+                        Ok(Access::from(
+                            role != "guest"
+                                && !(role == "auditor" && order.is_none())
+                                && (!disputed || role == "finance" || role == "auditor"),
+                        ))
+                    })
+                    .authorize_update(|context: Context| async move {
+                        Ok(
+                            if role(&context).await? == "finance"
+                                && context.panel_id() == Some("admin")
+                            {
+                                Access::allow()
+                            } else {
+                                Access::deny("Only finance can change totals.")
+                            },
+                        )
+                    }),
+                Self::Note => Attribute::new(AccessOrder::note),
+                Self::Status => Attribute::new(AccessOrder::status)
+                    .options([("paid", "Paid"), ("disputed", "Disputed")]),
+            }
+        }
+    }
+
+    fn editor(key: &str, id: u64) -> Component {
+        Form::new(key)
+            .subject(
+                Subject::of::<AccessOrder>()
+                    .resolve_using(move |_| async move { AccessOrder::find_or_fail(id).await }),
+            )
+            .persistence(
+                ModelPersistence::<AccessOrder>::new().authorize_using(|_, _| async { Ok(()) }),
+            )
+            .schema([
+                TextInput::from_attribute(AccessOrderAttribute::Total)
+                    .disabled(false)
+                    .visible(state("note").is_filled()),
+                TextInput::from_attribute(AccessOrderAttribute::Note),
+            ])
+            .into()
+    }
+
+    fn app() -> Application {
+        let orders = Resource::<AccessOrder, Staff>::new(AccessOrder::query)
+            .slug("orders")
+            .table(|table| {
+                table
+                    .columns([
+                        TextColumn::from_attribute(AccessOrderAttribute::Total).sortable(true),
+                        TextColumn::new(AccessOrder::note),
+                    ])
+                    .default_sort(AccessOrder::total)
+                    .filters([TextFilter::from_attribute(AccessOrderAttribute::Total)
+                        .attribute(AccessOrder::note)])
+            })
+            .api(true);
+        let content = vec![
+            editor("order1", 1),
+            editor("order2", 2),
+            Section::new("Disputed")
+                .schema(
+                    Schema::new((
+                        TextEntry::from_attribute(AccessOrderAttribute::Total),
+                        TextEntry::new("note"),
+                    ))
+                    .subject(orders.get_record_subject(2)),
+                )
+                .into(),
+            orders.get_table().key("orders").into(),
+        ];
+        common::configure([Panel::new("admin")
+            .open_api(true)
+            .pages([Page::new("orders").content(content)])
+            .resources([orders])])
+        .with_migrations(access_orders())
+        .create()
+    }
+
+    async fn seed(orders: &Value) -> laravel::Result<()> {
+        for order in orders.as_array().unwrap() {
+            db::table("access_orders")
+                .insert(values! {
+                    id: order["id"].as_u64().unwrap(),
+                    status: order["status"].as_str().unwrap(),
+                    total: order["total"].as_i64().unwrap(),
+                    note: order["note"].as_str().unwrap(),
+                })
+                .await?;
+        }
+        Ok(())
+    }
+
+    #[laravel::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "compare the same caller’s table, OpenAPI parameters and list requests"
+    )]
+    async fn query_builder_checks_the_callers_list_and_the_constraints_own_case()
+    -> laravel::Result<()> {
+        let orders = Resource::<AccessOrder, Staff>::new(AccessOrder::query)
+            .slug("orders")
+            .attributes([
+                ResourceAttribute::new(AccessOrder::note),
+                ResourceAttribute::new(AccessOrder::total)
+                    .readable(|staff: &Staff| staff.role == "finance"),
+                ResourceAttribute::new(AccessOrder::status),
+            ])
+            .table(|table| {
+                table.columns([
+                    TextColumn::from_attribute(AccessOrderAttribute::Total),
+                    TextColumn::from_attribute(AccessOrderAttribute::Status),
+                    TextColumn::new(AccessOrder::note),
+                ])
+            })
+            .list(
+                RecordList::new().filters([
+                    QueryBuilder::new(),
+                    QueryBuilder::named("custom").constraints([
+                        TextConstraint::new("message").attribute(AccessOrder::note),
+                        TextConstraint::new("amount").attribute(AccessOrder::total),
+                        TextConstraint::from_attribute(AccessOrderAttribute::Total)
+                            .attribute(AccessOrder::note),
+                        TextConstraint::new("state").attribute(AccessOrder::status),
+                    ]),
+                ]),
+            )
+            .api(Api::new().only((AccessOrder::note, AccessOrder::total)));
+        let app = common::configure([Panel::new("admin")
+            .open_api(true)
+            .pages([Page::new("orders").content([orders.get_table()])])
+            .resources([orders])])
+        .with_migrations(access_orders())
+        .create();
+        let cases: Value =
+            serde_json::from_str(include_str!("../../../conformance/attribute-access.json"))?;
+        app.scope(|| seed(&cases["orders"])).await?;
+        for caller in cases["queryBuilder"].as_array().unwrap() {
+            let role = caller["role"].as_str().unwrap();
+            let staff = Staff {
+                id: 1,
+                role: role.to_owned(),
+                password: None,
+                remember_token: None,
+            };
+            let page = app
+                .get("/admin/orders")
+                .header("X-Inertia", "true")
+                .acting_as(&staff)
+                .await
+                .assert_ok()
+                .json();
+            let filters = &page["props"]["page"]["schema"][0]["props"]["filters"];
+            let names = |index: usize| {
+                filters[index]["props"]["constraints"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|item| item["name"].as_str().unwrap())
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(names(0), ["note"]);
+            assert_eq!(json!(names(1)), caller["table"], "{role}");
+
+            let document = app
+                .get("/api/admin/openapi.json")
+                .acting_as(&staff)
+                .await
+                .assert_ok()
+                .json();
+            let parameter = document["paths"]["/api/admin/orders"]["get"]["parameters"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|parameter| parameter["name"] == "filter[custom]")
+                .unwrap();
+            assert_eq!(
+                parameter["content"]["application/json"]["schema"]["type"],
+                "object"
+            );
+            assert_eq!(parameter["x-constraints"], caller["api"], "{role}");
+
+            for read in caller["reads"].as_array().unwrap() {
+                let group = json!({"boolean":"and","rules":[{
+                    "constraint": read["constraint"],
+                    "operator": "equals",
+                    "settings": {"text": read["text"]}
+                }]});
+                let query = form_urlencoded::Serializer::new(String::new())
+                    .append_pair("filter[custom]", &group.to_string())
+                    .finish();
+                let response = app
+                    .get(format!("/api/admin/orders?{query}"))
+                    .header("Accept", API)
+                    .acting_as(&staff)
+                    .await;
+                assert_eq!(response.status().as_u16(), read["status"], "{role}: {read}");
+                if let Some(id) = read["id"].as_str() {
+                    response
+                        .assert_json_path("meta.total", 1)
+                        .assert_json_path("data.0.id", id);
+                } else {
+                    response.assert_json_path("errors.0.source.parameter", "filter[custom]");
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[laravel::test]
+    async fn query_builder_infers_nullable_strings_and_matches_literal_text() -> laravel::Result<()>
+    {
+        let app = common::configure([])
+            .with_migrations(access_orders())
+            .create();
+        app.scope(async || {
+            let notes = [
+                None,
+                Some(""),
+                Some("0"),
+                Some("Save 20%!_\\"),
+                Some("Save 200!a\\"),
+            ];
+            for (index, note) in notes.into_iter().enumerate() {
+                db::table("access_orders")
+                    .insert(values! { id: index as u64 + 1, status: "paid", total: 0, note: note })
+                    .await?;
+            }
+            let orders = Resource::new(AccessOrder::query)
+                .attributes([
+                    ResourceAttribute::new(AccessOrder::note),
+                    ResourceAttribute::new(AccessOrder::total),
+                ])
+                .list(
+                    RecordList::new().filters([
+                        QueryBuilder::new(),
+                        QueryBuilder::named("amount")
+                            .constraints([Constraint::new(AccessOrder::total)
+                                .operators([IsFilledOperator::new().cast_to_string(true)])]),
+                    ]),
+                );
+            let filled =
+                json!({"boolean":"and","rules":[{"constraint":"total","operator":"isFilled"}]});
+            assert_eq!(
+                orders.paginate(&()).filter("amount", filled).await?.total(),
+                5
+            );
+
+            for (operator, settings, expected) in [
+                ("isFilled.inverse", json!({}), vec![1, 2]),
+                ("isFilled", json!({}), vec![3, 4, 5]),
+                ("equals", json!({"text":"0"}), vec![3]),
+                ("contains", json!({"text":" %!_\\ "}), vec![4]),
+                ("equals", json!({"text":"Save 20%!_\\"}), vec![4]),
+            ] {
+                let group = json!({"boolean":"and","rules":[
+                    {"constraint":"note","operator":operator,"settings":settings}
+                ]});
+                let page = orders.paginate(&()).filter("queryBuilder", group).await?;
+                let keys = page
+                    .items()
+                    .iter()
+                    .map(|record| record.key)
+                    .collect::<Vec<_>>();
+                assert_eq!(keys, expected);
+            }
+            for (constraint, text) in [("total", "0"), ("note", "  ")] {
+                let group = json!({"boolean":"and","rules":[
+                    {"constraint":constraint,"operator":"equals","settings":{"text":text}}
+                ]});
+                assert!(
+                    orders
+                        .paginate(&())
+                        .filter("queryBuilder", group)
+                        .await
+                        .is_err()
+                );
+            }
+            Ok(())
+        })
+        .await
+    }
+
+    #[laravel::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each caller visits every component and API route of one seeded app"
+    )]
+    async fn an_attributes_decisions_apply_to_components_and_the_resource_api()
+    -> laravel::Result<()> {
+        let cases: Value =
+            serde_json::from_str(include_str!("../../../conformance/attribute-access.json"))?;
+        for caller in cases["callers"].as_array().unwrap() {
+            let role = caller["role"].as_str().unwrap();
+            let staff = Staff {
+                id: 1,
+                role: role.to_owned(),
+                password: None,
+                remember_token: None,
+            };
+            let app = app();
+            app.scope(|| seed(&cases["orders"])).await?;
+
+            let page = app
+                .get("/admin/orders")
+                .header("X-Inertia", "true")
+                .acting_as(&staff)
+                .await
+                .assert_ok()
+                .json();
+            let schema = &page["props"]["page"]["schema"];
+            for (index, expected) in caller["fields"].as_array().unwrap().iter().enumerate() {
+                let total = &schema[index]["schema"][0];
+                let actual = json!({
+                    "order": expected["order"],
+                    "visible": total["hidden"] != true,
+                    "disabled": total["props"]["disabled"].as_bool().unwrap_or(true),
+                });
+                assert_eq!(actual, *expected, "{role}");
+                let state = &schema[index]["props"]["state"];
+                assert_eq!(
+                    state.get("total").is_some(),
+                    expected["visible"] == true,
+                    "{role}"
+                );
+            }
+
+            // The infolist shows the disputed order.
+            let disputed = &schema[2]["schema"];
+            assert_eq!(
+                disputed[0]["hidden"] != true,
+                caller["fields"][1]["visible"] == true,
+                "{role}"
+            );
+            let total = if caller["fields"][1]["visible"] == true {
+                cases["orders"][1]["total"].clone()
+            } else {
+                Value::Null
+            };
+            assert_eq!(disputed[0]["props"]["state"], total, "{role}");
+            assert_eq!(disputed[1]["props"]["state"], "Late", "{role}");
+            if caller["fields"][1]["visible"] != true {
+                assert!(!page.to_string().contains("900"), "{role}");
+            }
+
+            let table = app
+                .post("/admin/orders")
+                .acting_as(&staff)
+                .json(common::call("orders", "getRecords", json!({}), json!({})))
+                .await
+                .assert_ok()
+                .json()["result"]
+                .clone();
+            let columns: Vec<&Value> = table["columns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|column| &column["name"])
+                .collect();
+            assert_eq!(json!(columns), caller["columns"], "{role}");
+            let position = columns.iter().position(|name| *name == "total");
+            let cells: Vec<Value> = table["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| {
+                    position.map_or(Value::Null, |position| {
+                        record["cells"][position]["props"]["state"].clone()
+                    })
+                })
+                .collect();
+            assert_eq!(json!(cells), caller["cells"], "{role}");
+
+            for record in caller["records"].as_array().unwrap() {
+                let attributes = app
+                    .get(format!("/api/admin/orders/{}", record["order"]))
+                    .header("Accept", API)
+                    .acting_as(&staff)
+                    .await
+                    .assert_ok()
+                    .json()["data"]["attributes"]
+                    .clone();
+                assert_eq!(attributes, record["attributes"], "{role}");
+            }
+            // The filter matches notes, so only the attribute's view decision can refuse it.
+            for query in ["sort=total", "filter[total]=Gift"] {
+                app.get(format!("/api/admin/orders?{query}"))
+                    .header("Accept", API)
+                    .acting_as(&staff)
+                    .await
+                    .assert_status(
+                        u16::try_from(caller["selectionStatus"].as_u64().unwrap()).unwrap(),
+                    );
+            }
+            let paths = app
+                .get("/api/admin/openapi.json")
+                .acting_as(&staff)
+                .await
+                .assert_ok()
+                .json()["paths"]
+                .clone();
+            for path in ["/api/admin/orders/{key}", "/api/admin/orders"] {
+                let data = &paths[path]["get"]["responses"]["200"]["content"][API]["schema"]["properties"]
+                    ["data"];
+                let data = if data["items"].is_null() {
+                    data
+                } else {
+                    &data["items"]
+                };
+                let names: Vec<&String> = data["properties"]["attributes"]["properties"]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .collect();
+                assert_eq!(json!(names), caller["openApi"], "{role} {path}");
+            }
+
+            for submission in caller["submissions"].as_array().unwrap() {
+                let id = submission["order"].as_u64().unwrap();
+                let index = usize::try_from(id - 1).unwrap();
+                let sent = &schema[index]["props"]["state"]["total"];
+                // Send the total in the representation the browser received, as a disabled
+                // field does.
+                let total = match &submission["total"] {
+                    Value::Null => sent.clone(),
+                    total if sent.is_string() => json!(total.to_string()),
+                    total => total.clone(),
+                };
+                let response = app
+                    .post("/admin/orders")
+                    .acting_as(&staff)
+                    .json(common::submit_to(
+                        &format!("order{id}"),
+                        json!({"total": total, "note": "Changed"}),
+                    ))
+                    .await
+                    .assert_ok()
+                    .json();
+                assert_eq!(response["errors"]["total"], submission["error"], "{role}");
+                let stored = app
+                    .scope(|| async move { AccessOrder::find_or_fail(id).await })
+                    .await?;
+                let note = if submission["error"].is_null() {
+                    "Changed"
+                } else {
+                    cases["orders"][index]["note"].as_str().unwrap()
+                };
+                assert_eq!(
+                    (json!(stored.total), stored.note.as_deref()),
+                    (submission["stored"].clone(), Some(note)),
+                    "{role}"
+                );
+            }
+        }
+        Ok(())
+    }
 }

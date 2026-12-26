@@ -28,6 +28,8 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
+	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/routing"
 	"go.laravel.com/validation"
@@ -39,10 +41,57 @@ import (
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/collaboration"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/history"
 	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/realtime"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 )
+
+func historyConformancePanel() *filament.Panel {
+	posts := filament.NewResource[persistedArticle]().Slug("posts").Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("title").Readable(func(ctx context.Context) (bool, error) {
+			return ctx.(*filament.Context).Request().Header.Get("X-Hide-Title") == "", nil
+		}),
+		filament.NewAttribute("owner"),
+	})
+
+	return filament.NewPanel("admin").Resources(posts).Pages(filament.NewPage("history").Content([]filament.Component{
+		schemas.NewTimeline().Subject(filament.NewSubject[persistedArticle]().ResolveUsing(func(ctx *filament.Context) (*persistedArticle, error) {
+			post, err := model.Find[persistedArticle](ctx, 7)
+			return &post, err
+		})).Sources([]filament.TimelineSource{
+			history.Record(posts).AuthorizeUsing(func(ctx *filament.Context, _ *persistedArticle) error {
+				return auth.Allow(ctx.Request().Header.Get("X-Hide-History") == "")
+			}),
+		}),
+	}))
+}
+
+func seedHistory(ctx context.Context) error {
+	post := &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}
+	if err := model.Create(event.Muted(ctx), post); err != nil {
+		return err
+	}
+	err := history.NewChange("import").PerformedBy(history.Process("catalog")).Group("batch-7").Reason("New brief").Run(ctx, func(ctx context.Context) error {
+		return model.Update(ctx, post, db.Values{"title": "Revised", "owner": "private"})
+	})
+	if err != nil {
+		return err
+	}
+	rollback := errors.New("rollback")
+	err = db.Transaction(ctx, func(ctx context.Context) error {
+		if err := model.Update(ctx, post, db.Values{"title": "Rolled back"}); err != nil {
+			return err
+		}
+
+		return rollback
+	})
+	if errors.Is(err, rollback) {
+		return nil
+	}
+
+	return err
+}
 
 type conformanceTimelineSource string
 
@@ -591,6 +640,7 @@ func conformanceFixture() *filament.Panel {
 			schemas.NewTimeline().Sources([]filament.TimelineSource{
 				collaboration.ForPage[panelUser]().AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil }),
 			}),
+			schemas.NewCollaborationCenter(),
 		}),
 		filament.NewPage("timeline").Content([]filament.Component{
 			schemas.NewTimeline().Sources([]filament.TimelineSource{
@@ -3546,8 +3596,23 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 					)),
 				).Columns(2))
 			})
-			updates := realtime.New().Observe[persistedArticle]().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
-			client := newApp(t, true, conformanceFixture(), navigationConformancePanel(), staff, projects, updates, conformanceRoutes{}).WithoutRedirects()
+			panel := conformanceFixture()
+			updates := realtime.New().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
+			changes := history.New()
+			plugins := filament.NewPanel("plugins").Plugin(newConformancePlugin().Currency("GBP")).Pages(filament.NewPage("overview"))
+			isHistory := strings.HasPrefix(filepath.ToSlash(name), "cases/history/")
+			if isHistory {
+				panel = historyConformancePanel()
+				changes.Observe(history.NewTracking[persistedArticle]().Fields("title").WithoutValues("owner"))
+			} else {
+				updates.Observe[persistedArticle]()
+			}
+			client := newApp(t, true, panel, navigationConformancePanel(), staff, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
+			if isHistory {
+				if err := seedHistory(client.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			var uploaded, realtimeScope, editBaseline, detailsBaseline, comparison string
 			if strings.HasPrefix(filepath.ToSlash(name), "cases/persistence/") {
 				if err := model.Create(client.Context(), &persistedArticle{ID: 7, Title: "Original", Owner: "not for the browser"}); err != nil {
@@ -3884,6 +3949,37 @@ func conforms(contract map[string]*jsonschema.Schema, name string, value any, at
 	}
 
 	return problems
+}
+
+// conformancePlugin adds a page that shows the panel's currency, as a billing
+// module's plugin would.
+type conformancePlugin struct {
+	currency string
+}
+
+var _ filament.Plugin = (*conformancePlugin)(nil)
+
+func newConformancePlugin() *conformancePlugin {
+	return &conformancePlugin{currency: "USD"}
+}
+
+func (p *conformancePlugin) Currency(currency string) *conformancePlugin {
+	p.currency = currency
+
+	return p
+}
+
+func (p *conformancePlugin) Register(panel *filament.Panel) {
+	panel.Pages(filament.NewPage("revenue").Content(filament.NewSchema(
+		schemas.NewText(func(ctx *filament.Context) (string, error) {
+			plugin, ok := filament.CurrentPlugin[*conformancePlugin](ctx)
+			if !ok {
+				return "", errors.New("the panel has no conformance plugin")
+			}
+
+			return "Revenue in " + plugin.currency, nil
+		}),
+	)))
 }
 
 func navigationConformancePanel() *filament.Panel {

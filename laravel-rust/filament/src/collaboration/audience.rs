@@ -16,6 +16,9 @@ use crate::panel::tenancy::Verified;
 #[derive(Clone)]
 pub(crate) struct PageSlug(pub(crate) String);
 
+#[derive(Clone)]
+pub(crate) struct Participant(pub(crate) String);
+
 pub(crate) type Policy<User> = Arc<dyn Fn(Context, User) -> CallbackFuture<Access> + Send + Sync>;
 pub(crate) type Target = fn(&Context, &str) -> laravel::Result<Option<Value>>;
 
@@ -48,11 +51,14 @@ pub(crate) fn record_identity<M: Model>(
         return Ok(None);
     }
     // The logical database survives moving servers, so hosts, ports and credentials stay out.
+    // Typed options exist only for the drivers the application enables, so they leave the
+    // connection name to identify the database.
     let database = match &connection.configuration().source {
         Source::Url(url) => database_identity(url)?,
-        Source::Sqlite(options) => json!([options.filename, options.in_memory]),
-        Source::Postgres(options) => json!([options.database]),
-        Source::MySql(options) | Source::MariaDb(options) => json!([options.database]),
+        #[allow(
+            unreachable_patterns,
+            reason = "an application without database drivers has only URL sources"
+        )]
         _ => Value::Null,
     };
     Ok(Some(json!([

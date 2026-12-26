@@ -1,0 +1,45 @@
+.fi-proposal {
+    @apply text-fi-body text-fi-text grid min-w-0 gap-3;
+}
+
+.fi-proposal-meta {
+    @apply text-fi-muted text-fi-caption m-0 flex flex-wrap items-center gap-2;
+}
+
+.fi-proposal-author {
+    @apply text-fi-text text-fi-tight font-medium;
+}
+
+.fi-proposal-changes {
+    @apply m-0 grid gap-2;
+}
+
+.fi-proposal-change {
+    @apply grid min-w-0 gap-0.5;
+
+    & dt {
+        @apply text-fi-muted text-fi-caption;
+    }
+
+    & dd {
+        @apply m-0 flex flex-wrap items-baseline gap-2 tabular-nums;
+
+        overflow-wrap: anywhere;
+    }
+
+    & strong {
+        @apply font-semibold;
+    }
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+}
+
+.fi-proposal-conflict {
+    @apply text-fi-caption text-fi-muted;
+}
+
+.fi-proposal-actions {
+    @apply flex flex-wrap items-center gap-2;
+}

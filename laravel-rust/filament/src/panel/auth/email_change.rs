@@ -334,7 +334,10 @@ async fn fulfill<User: Authenticatable + Model>(
         return Err(laravel::abort(403));
     }
     rate_limit::attempt(
-        &format!("filament:auth:email-change:{identity}:{}", request.ip_network()),
+        &format!(
+            "filament:auth:email-change:{identity}:{}",
+            request.ip_network()
+        ),
         Limit::per_minute(6),
     )
     .await??;

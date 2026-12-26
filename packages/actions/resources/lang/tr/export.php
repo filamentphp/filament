@@ -86,7 +86,7 @@ return [
 
         'started' => [
             'title' => 'Dışa aktarım başladı',
-            'body' => 'Dışa aktarım başladı ve :count satır arka planda işlenecek.',
+            'body' => 'Dışa aktarım başladı ve :count satır arka planda işlenecek. İşlem tamamlandığında indirme bağlantısını içeren bir bildirim alacaksınız.',
         ],
 
     ],

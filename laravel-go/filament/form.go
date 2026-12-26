@@ -86,6 +86,9 @@ type formSettings struct {
 	disabled                Prop[bool]
 	extraAttributes         []Prop[map[string]string]
 	afterUpdated            func(ctx *Context) error
+
+	// openedFrom holds the stored baseline and draft a protected form opens with.
+	openedFrom *[2]map[string]any
 }
 
 // Key replaces the key that addresses the form and, after it, the components
@@ -542,6 +545,7 @@ type formProps struct {
 	ExtraAttributes     map[string]any        `json:"extraAttributes,omitempty"`
 	State               map[string]any        `json:"state"`
 	EditBaseline        string                `json:"editBaseline,omitempty"`
+	BaselineState       map[string]any        `json:"baselineState,omitempty"`
 	Realtime            *realtimeSubscription `json:"realtime,omitempty"`
 	SubmitActionLabel   any                   `json:"submitActionLabel"`
 	SuccessNotification *popup                `json:"successNotification,omitempty"`
@@ -622,7 +626,15 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 			return wireNode{}, err
 		}
 	}
-	state, err := f.initialState(ctx, key)
+	// A protected form opened from stored values compares the draft with the
+	// baseline. After a save, the form reloads its subject's values instead.
+	opened := f.openedFrom != nil && f.protectAgainstConflicts && bound.subjectInstance() != nil
+	var state *FormState
+	if opened {
+		state, err = f.initialStateFrom(ctx, key, f.openedFrom[0])
+	} else {
+		state, err = f.initialState(ctx, key)
+	}
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -684,6 +696,21 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	if err != nil {
 		return wireNode{}, err
 	}
+	var baselineState map[string]any
+	if opened {
+		draft, err := f.initialStateFrom(ctx, key, f.openedFrom[1])
+		if err != nil {
+			return wireNode{}, err
+		}
+		drafted, err := f.tree(ctx, key, draft)
+		if err != nil {
+			return wireNode{}, err
+		}
+		baselineState = held
+		if held, err = flat(ctx, drafted, draft); err != nil {
+			return wireNode{}, err
+		}
+	}
 	surfaces, err := f.surfaces.render(settings)
 
 	return wireNode{
@@ -691,7 +718,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 		Key:        key,
 		ColumnSpan: f.columnSpan,
 		Props: formProps{
-			ExtraAttributes: attributes, State: held, EditBaseline: baseline, Realtime: updates,
+			ExtraAttributes: attributes, State: held, EditBaseline: baseline, BaselineState: baselineState, Realtime: updates,
 			SubmitActionLabel: wire.TextOrNull(submitActionLabel), SubmitDirectly: f.submitDirectly,
 			SuccessNotification: successNotification, FailureNotification: failureNotification,
 			LocalItems: f.localItems(ctx, resolved, children),
@@ -715,6 +742,15 @@ func (f *formSettings) submitOnce(ctx context.Context, key string, input map[str
 	}
 
 	return err
+}
+
+// changedValue reports whether the value the browser sent differs from the
+// form's, comparing them as JSON so a number's Go type doesn't matter.
+func changedValue(sent, held any) bool {
+	sent, sentErr := normalize(sent)
+	held, heldErr := normalize(held)
+
+	return sentErr != nil || heldErr != nil || !reflect.DeepEqual(sent, held)
 }
 
 // handleSubmit validates state and passes the values of the enabled, visible
@@ -836,6 +872,30 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		fieldResolved, err := field.resolve(here, state)
 		if err != nil {
 			return nil, err
+		}
+
+		// The form keeps the stored value, but a request that changes it is refused rather than ignored.
+		if fieldResolved.updateDenied {
+			sent, ok := getPath(request.State, entry.path)
+			held := state.Get(entry.path)
+			// The browser holds a collection as its item keys.
+			if field.itemSchema != nil {
+				ok = ok && !slices.Equal(itemKeys(sent), itemKeys(held))
+			} else {
+				ok = ok && changedValue(sent, held)
+			}
+			if ok {
+				denial, err := componentAttributeDenial(here, field.attributeCase, true)
+				if err != nil {
+					return nil, err
+				}
+				if denial != nil {
+					invalid[entry.path] = denial.Error()
+					skipped = append(skipped, index)
+
+					continue
+				}
+			}
 		}
 
 		if fieldResolved.disabled || fieldResolved.hidden {

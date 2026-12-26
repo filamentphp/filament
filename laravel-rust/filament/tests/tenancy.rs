@@ -9,15 +9,17 @@ use std::sync::{Arc, Mutex};
 
 use filament::actions::{Action, ActionFailed, DeleteAction, StaleRecord};
 use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
+use filament::history::Tracking;
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
+use filament::query_builder::{Operator, TextConstraint};
 use filament::realtime;
-use filament::resources::filters::Filter;
+use filament::resources::filters::{Filter, QueryBuilder};
 use filament::resources::pages::ListRecords;
-use filament::resources::{Record, RecordList, Resource};
-use filament::schemas::{Method, Section, Text};
+use filament::resources::{Attribute, Record, RecordList, Resource};
+use filament::schemas::{Method, Section, Text, Timeline};
 use filament::tables::{Table, TextColumn};
-use filament::{Context, HasTenants, Page, Panel, Realtime, Schema, Subject, Upload};
+use filament::{Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload};
 use laravel::auth::Access;
 use laravel::config::broadcasting::Reverb;
 use laravel::db::{self, Builder, values};
@@ -34,6 +36,7 @@ use serde_json::Value;
 use common::Submission;
 
 db::migrations!(fn migrations = "tests/fixtures/tenancy");
+db::migrations!(fn history_migrations = "tests/fixtures/history");
 
 #[model]
 struct Organization {
@@ -194,6 +197,69 @@ async fn seed_projects() -> laravel::Result<Value> {
             .await?;
     }
     Ok(cases)
+}
+
+#[laravel::test]
+async fn history_rechecks_the_resource_tenant_even_for_a_bound_subject() -> laravel::Result<()> {
+    let projects =
+        Resource::<_, User>::new(Project::query).attributes([Attribute::new(Project::name)]);
+    let shared = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false)
+        .attributes([Attribute::new(Project::name)]);
+    let timeline = |slug| {
+        Timeline::new()
+            .key(slug)
+            .subject(
+                Subject::of::<Project>()
+                    .resolve_using(|_| async { Project::find_or_fail(11).await }),
+            )
+            .sources([History::record::<Project, User>(slug)])
+    };
+    let workspace = panel()
+        .resources([projects, shared])
+        .pages([Page::new("history").content([timeline("projects"), timeline("catalogue")])]);
+    let app = common::configure([])
+        .with_providers(|providers| {
+            providers.add(workspace);
+            providers
+                .add(History::new().observe::<Project>(Tracking::new().fields([Project::name])));
+        })
+        .with_migrations(migrations())
+        .with_migrations(history_migrations())
+        .create();
+    app.scope(async || {
+        seed_projects().await?;
+        Project::find_or_fail(11)
+            .await?
+            .update()
+            .name("North")
+            .await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+
+    let mut scopes = Vec::new();
+    for tenant in ["north", "south"] {
+        let response = app
+            .get(format!("/app/{tenant}/history"))
+            .acting_as(&member())
+            .header("X-Inertia", "true")
+            .await
+            .assert_ok()
+            .json();
+        let schema = &response["props"]["page"]["schema"];
+        let projects = &schema[0]["props"]["sources"];
+        assert_eq!(
+            projects.as_array().unwrap().len(),
+            usize::from(tenant == "north")
+        );
+        let shared = &schema[1]["props"]["sources"][0];
+        assert_eq!(shared["entries"][0]["data"]["fields"][0]["after"], "North");
+        scopes.push(shared["props"]["scope"].clone());
+    }
+    assert_ne!(scopes[0], scopes[1]);
+    Ok(())
 }
 
 async fn methods_url(app: &Application, path: &str) -> String {
@@ -2170,6 +2236,79 @@ async fn scopes_resource_tables_to_the_current_tenant_unless_the_resource_opts_o
                 .json(&read)
                 .await
                 .assert_not_found();
+        }
+    }
+}
+
+#[laravel::test]
+async fn query_builder_operators_receive_the_current_tenants_projects() -> laravel::Result<()> {
+    let observed = Arc::new(Mutex::new(Vec::new()));
+    let captured = observed.clone();
+    let first = Operator::new("first").base_query(move |_, query: Builder<Project>, _| {
+        captured.lock().unwrap().push(query.clone());
+        query.filter(Project::id.eq(11))
+    });
+    let projects = || {
+        Resource::<_, User>::new(Project::query)
+            .attributes([Attribute::new(Project::name)])
+            .list(RecordList::new().filters([QueryBuilder::new().constraints([
+                TextConstraint::new(Project::name).push_operators([first.clone()]),
+            ])]))
+            .api(true)
+    };
+    let app = app([panel().resources([
+        projects().slug("catalogue").scope_to_tenant(false),
+        projects(),
+    ])]);
+    app.scope(seed_projects).await?;
+    let rules = json!({"boolean":"or","rules":[
+        {"constraint":"name","operator":"first"},
+        {"constraint":"name","operator":"equals","settings":{"text":"Launch"}}
+    ]});
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("filter[queryBuilder]", &rules.to_string())
+        .finish();
+    for (path, expected) in [
+        ("north/projects", vec![11, 13]),
+        ("south/projects", vec![12]),
+        ("north/catalogue", vec![11, 12, 13]),
+    ] {
+        app.get(format!("/api/app/{path}?{query}"))
+            .acting_as(&member())
+            .header("Accept", "application/vnd.api+json")
+            .await
+            .assert_ok()
+            .assert_json_count_at("data", expected.len());
+        let scoped = observed.lock().unwrap().pop().unwrap();
+        let ids = app
+            .scope(async || scoped.order_by(Project::id.asc()).pluck(Project::id).await)
+            .await?;
+        assert_eq!(ids, expected);
+    }
+    Ok(())
+}
+
+#[laravel::test]
+async fn serves_data_requests_under_the_tenant_route_without_a_page_continuation() {
+    let app =
+        app([panel().resources([Resource::<_, User>::new(Project::query).data_source(true)])]);
+    let cases = app.scope(seed_projects).await.unwrap();
+    for visit in cases["visits"].as_array().unwrap() {
+        let (parent, _) = visit["path"].as_str().unwrap().rsplit_once('/').unwrap();
+        let response = app
+            .post(format!("{parent}/_data/projects"))
+            .acting_as(&member())
+            .json(json!({}))
+            .await;
+        response.assert_status(u16::try_from(visit["status"].as_u64().unwrap()).unwrap());
+        if visit["status"] == 200 {
+            let keys: Vec<_> = response.json()["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| json!(record["key"].as_str().unwrap().parse::<u64>().unwrap()))
+                .collect();
+            assert_eq!(Value::Array(keys), visit["projects"]);
         }
     }
 }

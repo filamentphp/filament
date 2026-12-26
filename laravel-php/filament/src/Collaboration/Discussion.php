@@ -91,6 +91,20 @@ class Discussion implements ResolvesDatabaseNotifications, TimelineSource
         return 'discussion';
     }
 
+    /**
+     * @internal
+     *
+     * @param  Closure(): ?string  $heading
+     */
+    public function getDiscussionTitle(string $pageTitle, ?string $record, Closure $heading): string
+    {
+        if ($this->forRecord) {
+            $pageTitle .= $record === null ? ' · ' . ($heading() ?? 'Record discussion') : ' #' . $record;
+        }
+
+        return $this->name === null ? $pageTitle : $pageTitle . ' · ' . $this->name;
+    }
+
     public function getPage(Context $context, ?string $cursor, ?string $focus): ?TimelinePage
     {
         $conversation = $this->getConversation($context);

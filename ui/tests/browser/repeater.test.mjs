@@ -732,6 +732,11 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
     const button = (name) => page.getByRole('button', { name })
     const names = page.getByRole('textbox')
     const rows = page.getByRole('listitem')
+    const notifications = page
+        .getByRole('region', { name: 'Notifications' })
+        .getByRole('listitem')
+    const refused =
+        'This change could not be applied. It may no longer be available.'
     await expect(page.getByText('Nobody')).toBeVisible()
     await button('Add to members').click()
     await expect(names.first()).toBeFocused()
@@ -747,18 +752,16 @@ test('`RepeaterField` edits an empty list and its preview locally and submits on
     await names.nth(1).fill('Grace')
     await button('Move up item 2').click()
     await expect(rows).toContainText(['Grace', 'Ada', 'Literal'])
+    // The members limit is 3, so the browser refuses a fourth item.
     await button('Add to API users').click()
     await expect(names).toHaveCount(3)
+    await expect(notifications).toHaveText([refused])
     await button('Delete item 2').click()
     await expect(rows).toContainText(['Grace', 'Literal'])
     await expect(names).toHaveCount(2)
     assert.deepEqual(requests, [])
     await button('Save').click()
-    await expect(
-        page
-            .getByRole('region', { name: 'Notifications' })
-            .getByRole('listitem'),
-    ).toHaveText(['Saved'])
+    await expect(notifications).toHaveText(['Saved', refused])
     const [first, second] = requests[0].state.members
     assert.notEqual(first, second)
     assert.deepEqual(requests, [

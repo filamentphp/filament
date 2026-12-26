@@ -1,10 +1,12 @@
 pub mod billing;
+pub mod collaboration_center;
 pub mod contact;
 pub mod dashboard;
 pub mod discussions;
 pub mod empty_states;
 pub mod file_uploads;
 pub mod icons;
+pub mod products;
 pub mod projects;
 pub mod publishing;
 pub mod sections;

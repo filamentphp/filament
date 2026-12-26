@@ -4,6 +4,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use laravel::model::{Field, Model};
+use serde_json::{Map, Value};
 
 use super::{AttributeName, Rule};
 use crate::tables::Table;
@@ -14,6 +15,8 @@ pub struct Attribute<A> {
     field: AttributeName,
     readable: Rule<A, bool>,
     pub(crate) sortable: Option<Arc<Rule<A, bool>>>,
+    /// The definition of a column built with `from_attribute()` that inferred this attribute.
+    pub(crate) case: Option<Arc<crate::Attribute>>,
 }
 
 impl<A> Attribute<A> {
@@ -24,6 +27,7 @@ impl<A> Attribute<A> {
             field: name.into(),
             readable: true.into(),
             sortable: None,
+            case: None,
         }
     }
 
@@ -90,6 +94,9 @@ impl<A> From<Attribute<A>> for AttributeGroup<A> {
 
 type Select<A> = Box<dyn Fn(&A) -> Vec<AttributeGroup<A>> + Send + Sync>;
 
+/// An attribute's name, with its group's read rule and its own.
+pub(super) type DeclaredAttribute<'a, A> = (&'static str, &'a Rule<A, bool>, &'a Rule<A, bool>);
+
 /// Fixed or caller-dependent attributes for [`Resource::attributes`](super::Resource::attributes).
 pub struct Attributes<A> {
     fixed: Vec<AttributeGroup<A>>,
@@ -105,6 +112,7 @@ pub(super) struct Selected<M: Model> {
 pub(super) struct SelectedField<M: Model> {
     pub column: &'static Field<M>,
     pub value_type: Option<TypeId>,
+    pub case: Option<Arc<crate::Attribute>>,
 }
 
 impl<A> Attributes<A> {
@@ -129,7 +137,7 @@ impl<A> Attributes<A> {
             {
                 sortable.insert(name);
             }
-            fields.push(SelectedField::new(attribute.field)?);
+            fields.push(SelectedField::new(attribute.field)?.with_case(attribute.case.clone()));
             Ok(())
         })?;
         Ok(Selected { fields, sortable })
@@ -175,14 +183,34 @@ impl<A> Attributes<A> {
         Ok(())
     }
 
+    /// Each declared attribute's name, with its group's read rule and its own, or `None` when
+    /// a callback selects the attributes.
+    pub(super) fn declared<M: Model>(&self) -> Option<Vec<DeclaredAttribute<'_, A>>> {
+        if self.using.is_some() {
+            return None;
+        }
+        Some(
+            self.fixed
+                .iter()
+                .flat_map(|group| {
+                    group.attributes.iter().filter_map(move |attribute| {
+                        attribute.field.resolve::<M>().ok()?;
+                        Some((attribute.field.name, &group.readable, &attribute.readable))
+                    })
+                })
+                .collect(),
+        )
+    }
+
+    /// The readable attributes' names, each with the definition it was inferred from.
     pub(super) fn names<M: Model>(
         &self,
         access: &A,
         only: Option<&[AttributeName<&str>]>,
-    ) -> laravel::Result<Vec<AttributeName>> {
+    ) -> laravel::Result<Vec<(AttributeName, Option<Arc<crate::Attribute>>)>> {
         let mut names = Vec::new();
         Self::readable::<M>(Some(self), access, only, |attribute| {
-            names.push(attribute.field);
+            names.push((attribute.field, attribute.case.clone()));
             Ok(())
         })?;
         Ok(names)
@@ -204,7 +232,47 @@ impl<M: Model> SelectedField<M> {
         Ok(Self {
             column,
             value_type: attribute.value_type,
+            case: None,
         })
+    }
+
+    pub(super) fn with_case(mut self, case: Option<Arc<crate::Attribute>>) -> Self {
+        self.case = case;
+        self
+    }
+
+    /// The names of the fields whose attribute definition doesn't let the caller view `record`,
+    /// or any record without one.
+    pub(super) async fn denied(
+        fields: &[Self],
+        record: Option<&M>,
+    ) -> laravel::Result<BTreeSet<&'static str>> {
+        let mut denied = BTreeSet::new();
+        let mut shared = None;
+        for field in fields {
+            let Some(case) = &field.case else {
+                continue;
+            };
+            let access = match record {
+                Some(record) => case.view_access_for(record, &mut shared).await?,
+                None => case.view_authorization_response(None::<&M>).await?,
+            };
+            if !access.allowed() {
+                denied.insert(field.column.field);
+            }
+        }
+        Ok(denied)
+    }
+
+    /// Removes the values of `record` that the caller may not view.
+    pub(super) async fn hide_denied(
+        fields: &[Self],
+        record: &M,
+        values: &mut Map<String, Value>,
+    ) -> laravel::Result<()> {
+        let denied = Self::denied(fields, Some(record)).await?;
+        values.retain(|name, _| !denied.contains(name.as_str()));
+        Ok(())
     }
 }
 

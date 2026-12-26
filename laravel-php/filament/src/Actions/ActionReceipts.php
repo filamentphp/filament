@@ -15,6 +15,9 @@ use stdClass;
  */
 class ActionReceipts
 {
+    /** @internal The JSON Schema pattern of a request ID, which also can't be `.` or `..`. */
+    public const string REQUEST_ID_PATTERN = '^[A-Za-z0-9._:-]{1,255}$';
+
     private function table(): Builder
     {
         // @phpstan-ignore filament.directQuery (Caller lookups use the scoped request key. Workers use the server-issued UUID.)
@@ -149,7 +152,7 @@ class ActionReceipts
     /** @internal */
     public static function isValidRequestId(string $requestId): bool
     {
-        return ! in_array($requestId, ['.', '..'], true) && preg_match('/\A[A-Za-z0-9._:-]{1,255}\z/', $requestId) === 1;
+        return ! in_array($requestId, ['.', '..'], true) && preg_match('/' . self::REQUEST_ID_PATTERN . '/D', $requestId) === 1;
     }
 
     private function requestKey(mixed $scope, string $requestId): string

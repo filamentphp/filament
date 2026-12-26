@@ -38,6 +38,8 @@ Filament groups each `Query()` callback's conditions so that an `OrWhere()` stay
 
 Use `NewTextFilter()` for an exact match on a readable attribute, or `NewSelectFilter()` to [limit the available values](../resources/overview#filtering-and-sorting-a-list).
 
+To let users combine conditions with AND and OR, add a [query builder](query-builder) to the table.
+
 ## Using a toggle instead of a checkbox
 
 Use `Toggle()` instead of a checkbox and `Default(true)` to enable the filter when the table first loads:

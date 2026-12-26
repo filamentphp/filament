@@ -73,7 +73,7 @@ class PostResource extends Resource
                 Action::make('randomize_title')
                     ->databaseTransaction()
                     ->action(action: function (Post $record): void {
-                        DB::afterCommit(function (): void {
+                        DB::afterCommit(function (): never {
                             throw new RuntimeException('This exception, happening after the successful commit of the current transaction, should not trigger a rollback by Filament.');
                         });
 
