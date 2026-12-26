@@ -96,7 +96,6 @@ fn fields() -> [Select; 2] {
                 Ok(format!("{} ({})", record.name, record.email))
             }),
         Select::new("tags")
-            .multiple(true)
             .relationship(Post::tags, "name")
             .relationship_modify_query_using(|_, query: Builder<Tag>, _| async move {
                 Ok(query
@@ -307,18 +306,15 @@ async fn relationship_choices_fill_search_and_sync_only_accessible_links() {
         let page = response.assert_ok().assert_inertia();
         let form = page.prop("page.schema.0").unwrap();
         assert_eq!(form["props"]["state"], case["create"]);
-        let fields = &form["schema"];
-        assert_eq!(fields[0]["props"]["options"], json!([]));
-        assert_eq!(
-            fields[0]["props"]["optionLabels"]["1"],
-            "Ada (ada@example.test)"
-        );
-        assert_eq!(fields[1]["props"]["searchesPages"], true);
-        assert_eq!(fields[1]["props"]["options"], json!([]));
-        assert_eq!(
-            fields[1]["props"]["optionLabels"],
-            json!({"1":"Amber","2":"Blue"})
-        );
+        let author = &form["schema"][0]["props"];
+        assert_eq!(author["options"], json!([]));
+        assert_eq!(author["optionLabels"]["1"], "Ada (ada@example.test)");
+        let tags = &form["schema"][1]["props"];
+        assert_eq!(tags["multiple"], true);
+        assert_eq!(tags["searchable"], true);
+        assert_eq!(tags["searchesPages"], true);
+        assert_eq!(tags["options"], json!([]));
+        assert_eq!(tags["optionLabels"], json!({"1":"Amber","2":"Blue"}));
         let state = case["create"].clone();
         let read = async |component, search, page| {
             app.post(METHODS)
@@ -895,37 +891,12 @@ async fn a_relationship_without_a_title_requires_a_record_label() {
 }
 
 #[laravel::test]
-async fn a_belongs_to_many_relationship_makes_the_select_multiple_until_multiple_is_set() {
-    let tags = || {
+async fn an_explicit_multiple_setting_must_match_the_relationship() {
+    for mismatch in [
         Select::new("tags")
             .relationship(Post::tags, Tag::name)
             .authorize_option_using(|_, record: Tag| async move { Ok(record.allowed) })
-            .pivot_data(json!({"role":"editor"}))
-    };
-    let app = edit_app(Form::new("settings").schema([tags()]));
-    app.scope(async || {
-        seed().await.unwrap();
-        Post::create().await.unwrap();
-        app.get(PAGE)
-            .await
-            .assert_ok()
-            .assert_inertia()
-            .equals("page.schema.0.schema.0.props.multiple", true)
-            .equals("page.schema.0.schema.0.props.searchable", true);
-        app.post(METHODS)
-            .json(common::submit(json!({"tags":["1","4"]})))
-            .await
-            .assert_errors(&["tags"]);
-        app.post(METHODS)
-            .json(common::submit(json!({"tags":["1","2"]})))
-            .await
-            .assert_submitted();
-        assert_eq!(links().await, json!([[1, "editor"], [2, "editor"]]));
-    })
-    .await;
-
-    for mismatch in [
-        tags().multiple(false),
+            .multiple(false),
         Select::new(Post::author_id)
             .multiple(true)
             .relationship(Post::author, User::name)

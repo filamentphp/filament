@@ -20,6 +20,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Button;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\EmptyState;
 use Filament\Schemas\Components\Flex;
@@ -615,7 +616,7 @@ it('overrides only the configured child layout settings regardless of `schema()`
 });
 
 it('rejects child layout settings on components without children', function (): void {
-    foreach ([Text::make('Title'), EmptyState::make('No results'), TextInput::make('name'), Select::make('country')] as $component) {
+    foreach ([Text::make('Title'), EmptyState::make('No results'), Callout::make('Note'), TextInput::make('name'), Select::make('country')] as $component) {
         expect(fn () => $component->columns(2))->toThrow(LogicException::class);
         expect(fn () => $component->dense())->toThrow(LogicException::class);
         expect(fn () => $component->schema(Schema::make()->columns(2)))->toThrow(LogicException::class);
@@ -753,14 +754,46 @@ it('rejects children and schema callbacks on text without evaluating them', func
     }
 });
 
-it('only accepts components in the footer of an empty state', function (): void {
+it('only accepts components in the slots of an empty state or a callout', function (Component $component, array $slots): void {
     $fields = [TextInput::make('note')->required()];
-    $state = EmptyState::make('No results');
 
-    expect(fn () => $state->schema($fields))->toThrow(LogicException::class)
-        ->and(fn () => $state->schema(static fn (): never => throw new RuntimeException('Leaf schema evaluated')))->toThrow(LogicException::class)
-        ->and(fn () => $state->slot('header', $fields))->toThrow(LogicException::class)
-        ->and($state->slot('footer', $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+    expect(fn () => $component->schema($fields))->toThrow(LogicException::class)
+        ->and(fn () => $component->schema(static fn (): never => throw new RuntimeException('Leaf schema evaluated')))->toThrow(LogicException::class)
+        ->and(fn () => $component->slot('header', $fields))->toThrow(LogicException::class);
+
+    foreach ($slots as $slot) {
+        expect((clone $component)->slot($slot, $fields)->getSlots()[0]->getSchema()->getComponents())->toBe($fields);
+    }
+})->with([
+    'empty state' => [fn (): EmptyState => EmptyState::make('No results'), ['footer']],
+    'callout' => [fn (): Callout => Callout::make('Note'), ['footer', 'controls']],
+]);
+
+it('isolates `Callout` footer alignment and action configuration callbacks from each other', function (): void {
+    $context = new Context(Request::create('/'), new FormState(['name' => 'Ada']));
+    $edit = static function (Get $get, Set $set): Action {
+        $name = $get('name');
+        $set('name', 'Grace');
+
+        return Action::make('edit')->label("Edit {$name}")->url('/edit');
+    };
+    $view = static fn (Get $get): Action => Action::make('view')->label("View {$get('name')}")->url('/view');
+
+    $nodes = Schema::render([
+        Callout::make('Profile')
+            ->footerActionsAlignment(static function (Set $set): Alignment {
+                $set('name', 'Ben');
+
+                return Alignment::End;
+            })
+            ->actions([$edit])
+            ->footerActions([$view])
+            ->controlActions([$edit, $view]),
+    ], $context);
+
+    expect(data_get($nodes, '0.schema.0.schemaLayout.alignment'))->toBe('end')
+        ->and(data_get($nodes, '0.schema.*.schema.*.props.label'))->toBe(['Edit Ada', 'View Ada', 'Edit Ada', 'View Ada'])
+        ->and($context->get('name'))->toBe('Ada');
 });
 
 it('renders action triggers and executes their own actions without a form', function (): void {

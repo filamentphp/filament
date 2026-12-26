@@ -7,6 +7,7 @@ use App\Filament\Auth\EmailVerificationPrompt;
 use App\Filament\Auth\Login;
 use App\Filament\Auth\Register;
 use App\Filament\Billing;
+use App\Filament\Callouts;
 use App\Filament\Contact;
 use App\Filament\CountryAttribute;
 use App\Filament\Dashboard;
@@ -92,6 +93,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->pages([
                 Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
                 Sections::class,
+                Callouts::class,
                 EmptyStates::class,
                 Icons::class,
                 Contact::class,

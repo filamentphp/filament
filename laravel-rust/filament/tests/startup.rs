@@ -9,7 +9,9 @@ use filament::actions::Action;
 use filament::expression::{state, when};
 use filament::forms::{Form, Repeater, Select, SelectOption, SelectOptions, TextInput};
 use filament::infolists::TextEntry;
-use filament::schemas::{Breakpoint, Component, CustomComponent, EmptyState, Section, Span, Text};
+use filament::schemas::{
+    Breakpoint, Callout, Component, CustomComponent, EmptyState, Section, Span, Text,
+};
 use filament::tables::{Table, TextColumn};
 use filament::{Context, Page, Panel, Schema};
 use laravel::testing::prelude::*;
@@ -283,6 +285,23 @@ fn an_empty_state_rejects_slots_other_than_its_footer() {
     let _ = Component::from(
         EmptyState::new("No results")
             .footer("Try again")
+            .slot("header", [TextInput::new("note").required(true)]),
+    );
+}
+
+#[test]
+#[should_panic(expected = "callout does not support child schemas")]
+fn a_callout_rejects_children_outside_its_footer_and_controls() {
+    let _ = Component::from(Callout::new("Note").schema([TextInput::new("note").required(true)]));
+}
+
+#[test]
+#[should_panic(expected = "callout does not support child schemas")]
+fn a_callout_rejects_slots_other_than_its_footer_and_controls() {
+    let _ = Component::from(
+        Callout::new("Note")
+            .footer("Try again")
+            .controls("2 GB")
             .slot("header", [TextInput::new("note").required(true)]),
     );
 }

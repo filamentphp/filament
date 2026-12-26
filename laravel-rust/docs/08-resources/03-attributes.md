@@ -17,6 +17,7 @@ pub struct Order {
     pub id: u64,
     pub total: i64,
     pub status: String,
+    pub notes: String,
     pub country: String,
     pub city: String,
 }
@@ -25,6 +26,7 @@ pub struct Order {
 pub enum OrderAttribute {
     Total,
     Status,
+    Notes,
     Country,
     City,
 }
@@ -40,6 +42,9 @@ impl Attributes for OrderAttribute {
                 .description("Amount in cents"),
             Self::Status => Attribute::new(Order::status)
                 .options([("pending", "Pending"), ("paid", "Paid")]),
+            Self::Notes => Attribute::new(Order::notes)
+                .label("Delivery notes")
+                .rules([Rule::max_length(500)]),
             Self::Country => Attribute::new(Order::country),
             Self::City => Attribute::new(Order::city)
                 .depends_on([Order::country])
@@ -121,7 +126,7 @@ Use `options()` to override inferred choices or `without_options()` to restore i
 Pass a variant to `from_attribute()` to build a field, table column, infolist entry, text filter or select filter with the attribute's field name and settings:
 
 ```rust
-use filament::forms::TextInput;
+use filament::forms::{TextInput, Textarea};
 use filament::infolists::TextEntry;
 use filament::resources::filters::SelectFilter;
 use filament::tables::{Table, TextColumn};
@@ -129,6 +134,9 @@ use filament::tables::{Table, TextColumn};
 use crate::attributes::OrderAttribute;
 
 TextInput::from_attribute(OrderAttribute::Total);
+
+Textarea::from_attribute(OrderAttribute::Notes)
+    .autosize(true);
 
 Table::new()
     .columns([TextColumn::from_attribute(OrderAttribute::Total)])

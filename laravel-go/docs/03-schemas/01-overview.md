@@ -22,6 +22,7 @@ filament.NewPage("dashboard").
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
+- [Callouts](callouts) highlight instructions or feedback.
 - [Empty states](empty-states) explain why there's no content and what to do next.
 - [Inbox](inbox) shows outstanding work by person or group.
 - The [collaboration center](collaboration-center) brings page and record discussions together.

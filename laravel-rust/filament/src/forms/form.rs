@@ -938,16 +938,7 @@ impl Form {
         Ok(Node {
             kind: "form".to_owned(),
             key: Some(key.to_owned()).filter(|key| !key.is_empty()),
-            hidden: false,
-            hidden_when: None,
-            grow: None,
-            grow_when: None,
-            realtime: None,
-            polling_interval: None,
-            lazy_loaded: None,
-            items_from: None,
             surfaces,
-            expressions: Map::new(),
             props,
             schema,
             schema_layout: self
@@ -955,6 +946,7 @@ impl Form {
                 .layout
                 .with_overrides(self.columns.as_ref(), self.spacing),
             column_span: self.column_span.clone(),
+            ..Node::default()
         })
     }
 

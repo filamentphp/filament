@@ -158,7 +158,12 @@ async fn query_builder_attribute_labels_follow_each_applied_rule_not_the_picker(
                 .label("Project")
                 .attribute_label(|_: &Context, rule: &OperatorContext| {
                     assert_eq!(rule.settings["text"], "Ash");
-                    if rule.is_inverse { "Excluded" } else { "Included" }.to_owned()
+                    if rule.is_inverse {
+                        "Excluded"
+                    } else {
+                        "Included"
+                    }
+                    .to_owned()
                 }),
             TextConstraint::new("title")
                 .attribute("name")
@@ -340,13 +345,10 @@ async fn the_default_empty_state_resolves_a_heading_callback_with_the_draft() {
     let app = common::form_app(
         Form::new("settings").schema((TextInput::new("status").default("active"), table)),
     );
-    app.get(common::PAGE)
-        .await
-        .assert_inertia()
-        .equals(
-            "page.schema.0.schema.1.schema.0.schema.0.props.heading",
-            "No active projects",
-        );
+    app.get(common::PAGE).await.assert_inertia().equals(
+        "page.schema.0.schema.1.schema.0.schema.0.props.heading",
+        "No active projects",
+    );
     app.post(common::PAGE)
         .json(common::call(
             "settings.table",

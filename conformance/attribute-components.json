@@ -31,6 +31,14 @@
             "label": "Payment status",
             "valid": ["paid"],
             "invalid": ["refunded"]
+        },
+        {
+            "form": "notes",
+            "description": "A textarea with a minimum of 3 characters from the attribute and a maximum of 12 from the field.",
+            "case": "notes",
+            "label": "Payment notes",
+            "valid": ["Paid\nin full"],
+            "invalid": ["OK", "Paid in full."]
         }
     ],
     "columns": [

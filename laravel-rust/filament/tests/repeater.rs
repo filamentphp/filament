@@ -419,24 +419,6 @@ async fn table_from_schema_builds_headers_from_fixed_fields_without_items_until_
 #[laravel::test]
 async fn customized_item_buttons_start_from_the_built_in_look_and_the_customization_can_replace_it()
 {
-    let page = common::form_app(
-        Form::new("settings")
-            .fill_using(|_| async { Ok(json!({"members": [{"name": "Ada"}]})) })
-            .schema([Repeater::new("members")
-                .cloneable(true)
-                .reorderable_with_buttons(true)
-                .reorder_action(|action: Action| action.label("Drag"))
-                .move_up_action(|action: Action| action.label("Raise"))
-                .clone_action(|action: Action| action.link().color(filament::Color::Primary))
-                .delete_action(|action: Action| action.label("Remove"))
-                .schema([TextInput::new("name")])]),
-    )
-    .get(PAGE)
-    .header("X-Inertia", "true")
-    .await
-    .assert_ok()
-    .json();
-
     fn collect(node: &Value, buttons: &mut Map<String, Value>) {
         if let Some(name) = node["key"]
             .as_str()
@@ -459,6 +441,24 @@ async fn customized_item_buttons_start_from_the_built_in_look_and_the_customizat
             collect(child, buttons);
         }
     }
+
+    let page = common::form_app(
+        Form::new("settings")
+            .fill_using(|_| async { Ok(json!({"members": [{"name": "Ada"}]})) })
+            .schema([Repeater::new("members")
+                .cloneable(true)
+                .reorderable_with_buttons(true)
+                .reorder_action(|action: Action| action.label("Drag"))
+                .move_up_action(|action: Action| action.label("Raise"))
+                .clone_action(|action: Action| action.link().color(filament::Color::Primary))
+                .delete_action(|action: Action| action.label("Remove"))
+                .schema([TextInput::new("name")])]),
+    )
+    .get(PAGE)
+    .header("X-Inertia", "true")
+    .await
+    .assert_ok()
+    .json();
     let mut buttons = Map::new();
     collect(&page["props"]["page"]["schema"][0], &mut buttons);
 

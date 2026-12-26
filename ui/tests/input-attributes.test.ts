@@ -3,7 +3,7 @@ import { test } from 'node:test'
 
 import { withInputAttributes } from '../react/input-attributes.ts'
 
-test('`withInputAttributes()` keeps the input’s own props, joins classes and drops event handlers', () => {
+test('`withInputAttributes()` keeps the input’s own props, joins classes and styles and drops event handlers', () => {
     assert.deepEqual(
         withInputAttributes(
             {
@@ -20,7 +20,11 @@ test('`withInputAttributes()` keeps the input’s own props, joins classes and d
                 onclick: 'alert(1)',
                 onFocus: 'alert(2)',
             },
-            { id: 'title', className: 'fi-input' },
+            {
+                id: 'title',
+                className: 'fi-input',
+                style: { textAlign: 'left', minHeight: '3lh' },
+            },
         ),
         {
             className: 'font-mono fi-input',
@@ -32,8 +36,18 @@ test('`withInputAttributes()` keeps the input’s own props, joins classes and d
             hidden: true,
             multiple: true,
             'data-empty': '',
-            style: { textAlign: 'right', '--fi-gap': '2px' },
+            style: { textAlign: 'left', '--fi-gap': '2px', minHeight: '3lh' },
         },
+    )
+})
+
+test('`withInputAttributes()` keeps the extra style when the input sets none', () => {
+    assert.deepEqual(
+        withInputAttributes(
+            { style: 'max-height: 20rem' },
+            { id: 'notes', style: undefined },
+        ),
+        { id: 'notes', style: { maxHeight: '20rem' } },
     )
 })
 

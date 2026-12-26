@@ -69,13 +69,17 @@ func (h *hintBase[Self]) HintAction(action ActionGroupItem) Self {
 // earlier ones: a list, or a callback that works them out from ctx each time
 // the page renders or runs a method.
 func (h *hintBase[Self]) HintActions[V []ActionGroupItem | func(ctx *Context) ([]ActionGroupItem, error)](actions V) Self {
-	setting := NewProp[[]ActionGroupItem](actions)
-	if fixedActions, ok := any(actions).([]ActionGroupItem); ok {
-		setting = fixed(slices.Clone(fixedActions))
-	}
-	h.hintActions = append(h.hintActions, setting)
+	h.hintActions = append(h.hintActions, actionsSetting(actions))
 
 	return h.owner
+}
+
+func actionsSetting[V []ActionGroupItem | func(ctx *Context) ([]ActionGroupItem, error)](actions V) Prop[[]ActionGroupItem] {
+	if fixedActions, ok := any(actions).([]ActionGroupItem); ok {
+		return fixed(slices.Clone(fixedActions))
+	}
+
+	return NewProp[[]ActionGroupItem](actions)
 }
 
 func newHintBase[Self any](owner Self) hintBase[Self] {

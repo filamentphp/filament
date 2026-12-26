@@ -264,12 +264,11 @@ impl Entry {
     ) -> laravel::Result<Option<LazyTarget>> {
         if let Some(lazy) = self.lazy_loaded_state() {
             let resolved;
-            let metadata = match metadata {
-                Some(metadata) => metadata,
-                None => {
-                    resolved = lazy.metadata(&at.with_state(state.snapshot())).await?;
-                    &resolved
-                }
+            let metadata = if let Some(metadata) = metadata {
+                metadata
+            } else {
+                resolved = lazy.metadata(&at.with_state(state.snapshot())).await?;
+                &resolved
             };
             if lazy.condition.resolve_in(metadata, state).await? {
                 return Ok(Some(LazyTarget::State));
@@ -1572,8 +1571,8 @@ impl Tree {
                     return Err(laravel::abort(422));
                 }
             }
-            let requested: Vec<(&str, Option<&str>)> = keys
-                .iter()
+            let requested: Vec<_> = keys
+                .into_iter()
                 .map(|key| {
                     key.rsplit_once(RESULT)
                         .filter(|(_, digest)| {
@@ -1582,14 +1581,14 @@ impl Tree {
                                     .bytes()
                                     .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
                         })
-                        .map_or((*key, None), |(base, digest)| (base, Some(digest)))
+                        .map_or((key, key, None), |(base, digest)| (key, base, Some(digest)))
                 })
                 .collect();
-            let bases: Vec<&str> = requested.iter().map(|(base, _)| *base).collect();
+            let bases: Vec<&str> = requested.iter().map(|(_, base, _)| *base).collect();
             let targets = self.load_targets(&bases, context, state).await?;
 
             let Some(group) = group else {
-                let (base, digest) = requested[0];
+                let (_, base, digest) = requested[0];
                 let target = targets
                     .get(base)
                     .filter(|_| digest.is_none())
@@ -1621,76 +1620,88 @@ impl Tree {
                 ));
             };
 
-            let mut members = Vec::with_capacity(keys.len());
-            let mut result_keys = HashSet::with_capacity(keys.len());
-            let mut loader: Option<LazyLoadedStateGroup> = None;
-            for (key, (base, digest)) in keys.iter().zip(&requested) {
-                let target = targets.get(*base).ok_or_else(|| laravel::abort(404))?;
-                let (tree, context, state) = target.parts(self, context, state);
-                let entry = &tree.entries[target.index];
-                if !tree.usable(target.index, context, state, false).await? {
-                    return Err(laravel::abort(404));
-                }
-                let at = tree.at(context, target.index);
-                let Some(lazy) = entry.lazy_loaded_state().cloned() else {
-                    return Err(laravel::abort(404));
-                };
-                let here = at.with_state(state.snapshot());
-                let metadata = lazy.metadata(&here).await?;
-                if !matches!(
-                    entry.lazy_target(&at, state, Some(&metadata)).await?,
-                    Some(LazyTarget::State)
-                ) {
-                    return Err(laravel::abort(404));
-                }
-                let Some(member) = lazy.group() else {
-                    return Err(laravel::abort(404));
-                };
-                if member.identifier(&metadata).await? != group {
-                    return Err(laravel::abort(404));
-                }
-                loader.get_or_insert_with(|| member.clone());
-                let result_key = lazy.result_key(&metadata).await?;
-                // A grouped entry in a display row only loads for the record it was rendered for.
-                let bound = entry.defaults.display_only.then(|| sha256_hex(&result_key));
-                if bound.as_deref() != *digest {
-                    return Err(laravel::abort(404));
-                }
-                if !result_keys.insert(result_key.clone()) {
-                    return Err(laravel::Error::msg(format!(
-                        "more than one lazy-loaded state group member has the result key `{result_key}`"
-                    )));
-                }
-                members.push((*key, target, result_key, here, metadata, lazy));
-            }
-
-            // Records are read only after every member has passed its checks.
-            let mut records = BTreeMap::new();
-            let mut subjects = Vec::with_capacity(members.len());
-            for (_, _, result_key, here, metadata, lazy) in &members {
-                let record = lazy.record(here, metadata).await?;
-                subjects.push(record.subject.clone());
-                records.insert(result_key.clone(), record);
-            }
-            let first = records[&members[0].2].clone();
-            let mut values = loader
-                .expect("a grouped request has members")
-                .load(first, records)
-                .await?;
-
-            let mut nodes = Vec::with_capacity(members.len());
-            for ((key, target, result_key, ..), subject) in members.iter().zip(subjects) {
-                let (tree, context, state) = target.parts(self, context, state);
-                let value = values.remove(result_key).unwrap_or_default();
-                let loaded = Some(Arc::new((value, subject)));
-                let mut node = tree
-                    .render_node(target.index, context, state, None, true, loaded)
-                    .await?;
-                node.key = Some((*key).to_owned());
-                nodes.push(node);
-            }
-            Ok(json!(nodes))
+            self.load_group(group, &requested, &targets, context, state)
+                .await
         })
+    }
+
+    async fn load_group(
+        &self,
+        group: &str,
+        requested: &[(&str, &str, Option<&str>)],
+        targets: &HashMap<String, LoadTarget>,
+        context: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Value> {
+        let mut members = Vec::with_capacity(requested.len());
+        let mut result_keys = HashSet::with_capacity(requested.len());
+        let mut loader: Option<LazyLoadedStateGroup> = None;
+        for (key, base, digest) in requested {
+            let target = targets.get(*base).ok_or_else(|| laravel::abort(404))?;
+            let (tree, context, state) = target.parts(self, context, state);
+            let entry = &tree.entries[target.index];
+            if !tree.usable(target.index, context, state, false).await? {
+                return Err(laravel::abort(404));
+            }
+            let at = tree.at(context, target.index);
+            let Some(lazy) = entry.lazy_loaded_state().cloned() else {
+                return Err(laravel::abort(404));
+            };
+            let here = at.with_state(state.snapshot());
+            let metadata = lazy.metadata(&here).await?;
+            if !matches!(
+                entry.lazy_target(&at, state, Some(&metadata)).await?,
+                Some(LazyTarget::State)
+            ) {
+                return Err(laravel::abort(404));
+            }
+            let Some(member) = lazy.group() else {
+                return Err(laravel::abort(404));
+            };
+            if member.identifier(&metadata).await? != group {
+                return Err(laravel::abort(404));
+            }
+            loader.get_or_insert_with(|| member.clone());
+            let result_key = lazy.result_key(&metadata).await?;
+            // A grouped entry in a display row only loads for the record it was rendered for.
+            let bound = entry.defaults.display_only.then(|| sha256_hex(&result_key));
+            if bound.as_deref() != *digest {
+                return Err(laravel::abort(404));
+            }
+            if !result_keys.insert(result_key.clone()) {
+                return Err(laravel::Error::msg(format!(
+                    "more than one lazy-loaded state group member has the result key `{result_key}`"
+                )));
+            }
+            members.push((*key, target, result_key, here, metadata, lazy));
+        }
+
+        // Records are read only after every member has passed its checks.
+        let mut records = BTreeMap::new();
+        let mut subjects = Vec::with_capacity(members.len());
+        for (_, _, result_key, here, metadata, lazy) in &members {
+            let record = lazy.record(here, metadata).await?;
+            subjects.push(record.subject.clone());
+            records.insert(result_key.clone(), record);
+        }
+        let first = records[&members[0].2].clone();
+        let mut values = loader
+            .expect("a grouped request has members")
+            .load(first, records)
+            .await?;
+
+        let mut nodes = Vec::with_capacity(members.len());
+        for ((key, target, result_key, ..), subject) in members.iter().zip(subjects) {
+            let (tree, context, state) = target.parts(self, context, state);
+            let value = values.remove(result_key).unwrap_or_default();
+            let entry_state = Some(Arc::new((value, subject)));
+            let mut node = tree
+                .render_node(target.index, context, state, None, true, entry_state)
+                .await?;
+            node.key = Some((*key).to_owned());
+            nodes.push(node);
+        }
+        Ok(json!(nodes))
     }
 
     /// The components with `keys` that a load request can reach in this tree, including
@@ -1778,16 +1789,83 @@ impl Tree {
     async fn group_state(
         lazy: &LazyLoadedState,
         group: &LazyLoadedStateGroup,
-        here: &Context,
-        metadata: &Context,
-    ) -> laravel::Result<Arc<LoadedState>> {
-        let key = lazy.result_key(metadata).await?;
-        let record = lazy.record(here, metadata).await?;
+        at: &Context,
+        state: &FormState,
+    ) -> laravel::Result<Option<Arc<LoadedState>>> {
+        let here = at.with_state(state.snapshot());
+        let metadata = lazy.metadata(&here).await?;
+        if !lazy.condition.resolve_in(&metadata, state).await? {
+            return Ok(None);
+        }
+        let key = lazy.result_key(&metadata).await?;
+        let record = lazy.record(&here, &metadata).await?;
         let subject = record.subject.clone();
         let mut values = group
             .load(record.clone(), BTreeMap::from([(key.clone(), record)]))
             .await?;
-        Ok(Arc::new((values.remove(&key).unwrap_or_default(), subject)))
+        Ok(Some(Arc::new((
+            values.remove(&key).unwrap_or_default(),
+            subject,
+        ))))
+    }
+
+    /// Whether the placeholder replaces the node itself. A deferred child schema still
+    /// needs its parent to render around it.
+    async fn render_placeholder(
+        &self,
+        node: &CustomComponent,
+        index: usize,
+        at: &Context,
+        context: &Context,
+        state: &FormState,
+        result: &mut Node,
+    ) -> laravel::Result<bool> {
+        let entry = &self.entries[index];
+        let lazy = node.lazy_loaded_state.as_ref();
+        let metadata = match lazy {
+            Some(lazy) => Some(lazy.metadata(&at.with_state(state.snapshot())).await?),
+            None => None,
+        };
+        let Some(target) = entry.lazy_target(at, state, metadata.as_ref()).await? else {
+            return Ok(false);
+        };
+        let mut loading = self
+            .loading_placeholder(target, node, index, at, context, state)
+            .await?;
+        if let (LazyTarget::State, Some(lazy), Some(metadata)) = (target, lazy, &metadata) {
+            // Dynamic schemas and display rows escape the startup check.
+            if context.submits_directly {
+                return Err(laravel::Error::msg(
+                    "lazy-loaded entry state requires an ordinary page or form",
+                ));
+            }
+            loading["entry"] = lazy.label(metadata).await?;
+            if let Some(group) = lazy.group() {
+                loading["group"] = json!(group.identifier(metadata).await?);
+                // A grouped entry in a display row only loads for this record.
+                if entry.defaults.display_only {
+                    let digest = sha256_hex(lazy.result_key(metadata).await?);
+                    result.key = result
+                        .key
+                        .take()
+                        .map(|key| format!("{key}{RESULT}{digest}"));
+                }
+            }
+            // Slots and the schema can hold fields, which stay part of the form unless
+            // the schema is deferred too.
+            let children = if entry.schema_deferred(at, state).await? {
+                let fields = self.deferred_fields(node, index, context, state).await?;
+                if !fields.is_empty() {
+                    loading["fields"] = json!(fields);
+                }
+                &entry.children[..node.slots.len()]
+            } else {
+                &entry.children
+            };
+            result.schema = self.render_all(children, context, state).await?;
+        }
+        result.lazy_loaded = Some(loading);
+        Ok(!matches!(target, LazyTarget::Schema))
     }
 
     async fn loading_placeholder(
@@ -1950,66 +2028,18 @@ impl Tree {
                 .await?;
 
                 let mut loaded_state = loaded_state;
-                let here = at.with_state(state.snapshot());
-                let lazy = node
-                    .lazy_loaded_state
-                    .as_ref()
-                    .filter(|lazy| loaded_state.is_none() && (!loaded || lazy.group().is_some()));
-                let metadata = match lazy {
-                    Some(lazy) => Some(lazy.metadata(&here).await?),
-                    None => None,
-                };
-                if !loaded
-                    && let Some(target) = entry.lazy_target(&at, state, metadata.as_ref()).await?
-                {
-                    let mut loading = self
-                        .loading_placeholder(target, node, index, &at, context, state)
-                        .await?;
-                    if let (LazyTarget::State, Some(lazy), Some(metadata)) =
-                        (target, lazy, &metadata)
+                if !loaded {
+                    if self
+                        .render_placeholder(node, index, &at, context, state, &mut result)
+                        .await?
                     {
-                        // A dynamic schema escapes the startup check, as do the rows of
-                        // display items.
-                        if context.submits_directly {
-                            return Err(laravel::Error::msg(
-                                "lazy-loaded entry state requires an ordinary page or form",
-                            ));
-                        }
-                        loading["entry"] = lazy.label(metadata).await?;
-                        if let Some(group) = lazy.group() {
-                            loading["group"] = json!(group.identifier(metadata).await?);
-                            // A grouped entry in a display row only loads for this record.
-                            if entry.defaults.display_only {
-                                let digest = sha256_hex(lazy.result_key(metadata).await?);
-                                result.key = result.key.map(|key| format!("{key}{RESULT}{digest}"));
-                            }
-                        }
-                        // Slots and the schema can hold fields, which stay part of the form unless
-                        // the schema is deferred too.
-                        let children = if entry.schema_deferred(&at, state).await? {
-                            let fields = self.deferred_fields(node, index, context, state).await?;
-                            if !fields.is_empty() {
-                                loading["fields"] = json!(fields);
-                            }
-                            &entry.children[..node.slots.len()]
-                        } else {
-                            &entry.children
-                        };
-                        result.schema = self.render_all(children, context, state).await?;
-                    }
-                    result.lazy_loaded = Some(loading);
-                    if !matches!(target, LazyTarget::Schema) {
                         return Ok(result);
                     }
-                } else if loaded
-                    && let Some(lazy) = lazy
+                } else if loaded_state.is_none()
+                    && let Some(lazy) = &node.lazy_loaded_state
                     && let Some(group) = lazy.group()
-                    && let Some(metadata) = &metadata
-                    && lazy.condition.resolve_in(metadata, state).await?
                 {
-                    // A poll or real-time update still works out a grouped entry's state
-                    // through its group.
-                    loaded_state = Some(Self::group_state(lazy, group, &here, metadata).await?);
+                    loaded_state = Self::group_state(lazy, group, &at, state).await?;
                 }
 
                 if result.lazy_loaded.is_none() {

@@ -29,6 +29,15 @@
                 "type": "string",
                 "minLength": 1
             },
+            "summary": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 20
+            },
+            "remarks": {
+                "type": ["string", "null"],
+                "maxLength": 5
+            },
             "status": {
                 "type": "string",
                 "enum": ["open", "closed", "archived"]
@@ -109,6 +118,8 @@
             "billable": false,
             "pair": ["x", "y", "z"],
             "title": "Launch",
+            "summary": "上\n线",
+            "remarks": "",
             "layout": "grid"
         },
         {
@@ -120,6 +131,7 @@
             "nickname": "Sam",
             "rate": null,
             "contact": null,
+            "remarks": null,
             "region": null,
             "tags": null,
             "priority": null,
@@ -237,6 +249,15 @@
             "pair": ["x", "y"],
             "notify": true,
             "title": null
+        },
+        {
+            "seats": 3,
+            "code": "A1B2",
+            "status": "open",
+            "reviewers": ["ana"],
+            "nickname": "Sam",
+            "pair": ["x", "y"],
+            "summary": "上线"
         }
     ],
     "unrestricted": [

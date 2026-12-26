@@ -524,6 +524,34 @@ async fn a_group_rejects_ambiguous_and_missing_result_keys() {
 }
 
 #[laravel::test]
+async fn entries_infer_keys_only_when_needed_and_respect_overrides() {
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content((
+        TextEntry::new("plain"),
+        TextEntry::new("slotted").below_label("Note"),
+        TextEntry::new("named")
+            .key("custom")
+            .lazy_loaded_state(true),
+        TextEntry::new("eager")
+            .state(3)
+            .lazy_loaded_state_group(LazyLoadedStateGroup::new("metrics"))
+            .lazy_loaded_state_key("score")
+            .without_lazy_loaded_state_group(),
+    ))])]);
+    let page = app
+        .get(PAGE)
+        .header("X-Inertia", "true")
+        .await
+        .assert_ok()
+        .json();
+    let schema = &page["props"]["page"]["schema"];
+    assert!(schema[0]["key"].is_null());
+    assert_eq!(schema[1]["key"], "slotted");
+    assert_eq!(schema[2]["key"], "custom");
+    assert!(schema[3]["key"].is_null());
+    assert_eq!(schema[3]["props"]["state"], 3);
+}
+
+#[laravel::test]
 async fn grouped_state_loads_only_with_its_group_and_a_poll_reads_it_through_the_group() {
     let calls = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&calls);
@@ -540,21 +568,11 @@ async fn grouped_state_loads_only_with_its_group_and_a_poll_reads_it_through_the
             .lazy_loaded_state_group(metrics.clone())
             .poll(Duration::from_secs(10)),
         TextEntry::new("flag")
-            .lazy_loaded_state_group(metrics.clone())
+            .lazy_loaded_state_group(metrics)
             .lazy_loaded_state(|context: Context| async move {
                 Ok(context.request().header("x-eager").is_none())
             }),
         TextEntry::new("total").state(5).lazy_loaded_state(true),
-        TextEntry::new("plain"),
-        TextEntry::new("slotted").below_label("Note"),
-        TextEntry::new("named")
-            .key("custom")
-            .lazy_loaded_state(true),
-        TextEntry::new("eager")
-            .state(3)
-            .lazy_loaded_state_group(metrics)
-            .lazy_loaded_state_key("score")
-            .without_lazy_loaded_state_group(),
     ))])]);
     let page = app
         .get(PAGE)
@@ -563,22 +581,9 @@ async fn grouped_state_loads_only_with_its_group_and_a_poll_reads_it_through_the
         .assert_ok()
         .json();
     let schema = &page["props"]["page"]["schema"];
-    let keys: Vec<&Value> = (0..6)
-        .map(|index| schema[index].get("key").unwrap_or(&Value::Null))
-        .collect();
-    assert_eq!(
-        keys,
-        [
-            &json!("score"),
-            &json!("flag"),
-            &json!("total"),
-            &Value::Null,
-            &json!("slotted"),
-            &json!("custom")
-        ]
-    );
-    assert!(schema[6].get("key").is_none_or(Value::is_null));
-    assert_eq!(schema[6]["props"]["state"], 3);
+    assert_eq!(schema[0]["key"], "score");
+    assert_eq!(schema[1]["key"], "flag");
+    assert_eq!(schema[2]["key"], "total");
     assert_eq!(schema[2]["lazyLoaded"]["target"], "component");
     assert!(schema[2]["lazyLoaded"].get("group").is_none());
     let group = schema[0]["lazyLoaded"]["group"].clone();

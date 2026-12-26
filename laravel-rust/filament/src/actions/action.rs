@@ -36,12 +36,12 @@ use crate::forms::Form;
 use crate::forms::{InputDescription, describe_input};
 use crate::notifications::Notification;
 use crate::props::{Prop, Props, default_label, non_empty};
-#[cfg(feature = "database")]
-use crate::schemas::{Inner, Modal};
 use crate::schemas::{
     Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
     RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers,
 };
+#[cfg(feature = "database")]
+use crate::schemas::{Inner, Modal};
 use crate::tree::lock;
 use crate::{Color, Context};
 

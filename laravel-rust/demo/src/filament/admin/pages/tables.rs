@@ -61,8 +61,9 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
                 StatusColumn::new("status"),
                 TextColumn::new("team"),
             ))
-            .filters([SelectFilter::new("status")
-                .options([("open", "Open"), ("closed", "Closed")])])
+            .filters(
+                [SelectFilter::new("status").options([("open", "Open"), ("closed", "Closed")])],
+            )
             .default_sort("name")
             .paginated([5, 10, 25])
             .default_pagination_page_option(5)

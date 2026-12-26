@@ -1,0 +1,23 @@
+.fi-fo-textarea {
+    @apply overflow-hidden;
+
+    & textarea {
+        @apply w-full resize-y;
+    }
+
+    /* `rows` sets the minimum height while autosizing. */
+    &.fi-autosizable textarea {
+        @apply resize-none;
+
+        min-height: calc(
+            var(--fi-textarea-rows, 2) * 1lh + var(--fi-control-padding-block) *
+                2
+        );
+    }
+}
+
+.fi-fo-textarea-wrp.fi-fo-field-has-inline-label .fi-fo-field-label-col {
+    @media (width >= 40rem) {
+        @apply pt-fi-control-block;
+    }
+}

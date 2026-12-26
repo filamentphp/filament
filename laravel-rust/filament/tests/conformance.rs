@@ -42,19 +42,19 @@ use filament::expression::{all, any, case, state, switch, value, when};
 use filament::forms::{
     BoxFuture, Checkbox, Field, FieldBase, FileUpload, FileUploadPanelLayout, Form, Hidden,
     InputType, KeyValue, Radio, Repeater, ResolvedField, Select, SelectOption, SelectOptionPage,
-    SelectOptions, TextInput, Toggle,
+    SelectOptions, TextInput, Textarea, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, CollaborationCenter, Component, CustomComponent, EmptyState, Flex,
-    HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text,
-    Timeline, UnorderedList,
+    Breakpoint, Button, Callout, Center, CollaborationCenter, Component, CustomComponent,
+    EmptyState, Flex, HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal, Section, Span,
+    TableColumn, Text, Timeline, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
-    IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Subject, TextSize, Upload,
+    IconPosition, IconSize, Page, Panel, Plugin, Realtime, Schema, Size, Subject, TextSize, Upload,
     Width,
 };
 use laravel::Enum as _;
@@ -536,6 +536,7 @@ fn fixture() -> Panel {
         section_collapse(),
         unordered_list(),
         text_presentation(),
+        callouts(),
         empty_states(),
         icons(),
         Page::new("repeater-simple-invalid").content([Form::new("form").schema([Section::new(
@@ -2158,8 +2159,43 @@ fn text_input_cleanup_form() -> Form {
     )
 }
 
-/// The page for the `text-input` cases, whose models' datalist follows the manufacturer beside
-/// them.
+fn textarea_form() -> Form {
+    recording(
+        "textarea",
+        vec![
+            Textarea::new("description")
+                .rows(3)
+                .cols(60)
+                .autosize(true)
+                .disable_grammarly(true)
+                .autocomplete("off")
+                .extra_input_attributes([("spellcheck", "false")])
+                .autofocus(true)
+                .live(true)
+                .strip_characters("#")
+                .trim(true)
+                .min_length(2)
+                .max_length(4)
+                .into(),
+            Textarea::new("reference")
+                .read_only(true)
+                .length(2)
+                .validation_messages([("size", "Use two characters.")])
+                .placeholder(|context: Context| async move {
+                    Ok(context.get_string("description").unwrap_or_default())
+                })
+                .autosize(state("description").is("short"))
+                .into(),
+            Repeater::new("notes")
+                .default_items(0)
+                .schema([Textarea::new("body").trim(true).max_length(3)])
+                .into(),
+        ],
+    )
+}
+
+/// The page for the `text-input` and `textarea` cases. The models' datalist follows the
+/// manufacturer beside them.
 fn text_inputs() -> Page {
     let models = || {
         TextInput::new("model").datalist(|context: Context| async move {
@@ -2232,6 +2268,7 @@ fn text_inputs() -> Page {
                     .schema((TextInput::new("manufacturer").live(true), models())),
             ],
         ),
+        textarea_form(),
     ))
 }
 
@@ -3005,6 +3042,74 @@ fn sections() -> Page {
     ))
 }
 
+fn callouts() -> Page {
+    Page::new("callouts").content((
+        Callout::new("Read this first"),
+        Callout::new("")
+            .description("Save your work.")
+            .warning()
+            .without_color(),
+        Callout::new("Removed")
+            .heading_level(HeadingLevel::H3)
+            .danger()
+            .status("")
+            .footer("Old")
+            .without_footer()
+            .controls("Old")
+            .without_controls(),
+        Callout::new("Storage almost full")
+            .key("storage")
+            .controls("2 GB left")
+            .actions([ActionGroup::new("plans").actions([Action::new("upgrade").url("/plans")])]),
+        Callout::new("Need help?")
+            .key("support")
+            .heading_level(|_| async { Ok(HeadingLevel::H2) })
+            .footer("Contact support")
+            .actions([Action::new("ignored")]),
+        Callout::new("Trial ending")
+            .key("trial")
+            .info()
+            .actions([Action::new("upgrade")
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Upgraded") }))])
+            .footer_actions(|_| async { Ok([Action::new("compare").button().url("/plans")]) })
+            .footer_actions_alignment(when(all([]), Alignment::Right, Alignment::Center))
+            .control_actions([Action::new("dismiss")
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Dismissed") }))])
+            .control_actions([Action::new("delete")
+                .authorize(false)
+                .action(Method::write(|_, _: IgnoredAny| async { Ok("Deleted") }))]),
+        Callout::new("Old")
+            .key("backup")
+            .danger()
+            .success()
+            .heading(HtmlString::new("Backup <strong>complete</strong>"))
+            .description(|_: Context| async { Ok(HtmlString::new("Saved <em>today</em>.")) })
+            .icon(Heroicon::Clock)
+            .icon_color(Color::Indigo)
+            .icon_size(IconSize::Small)
+            .color(Color::Primary)
+            .actions([Action::new("old")])
+            .footer(|_| async {
+                Ok(Schema::between((
+                    CustomComponent::new("help", ()),
+                    Action::new("view").url("/backups"),
+                )))
+            })
+            .controls(CustomComponent::new("details", ())),
+        Form::new("profile").schema((
+            TextInput::new("name").default("Ada"),
+            Callout::new(|context: Context| async move {
+                Ok(format!(
+                    "Name: {}",
+                    context.get_string("name").unwrap_or_default()
+                ))
+            })
+            .status(when(state("name").is_filled(), "success", "danger"))
+            .extra_attributes([("role", "status")]),
+        )),
+    ))
+}
+
 fn empty_states() -> Page {
     Page::new("empty-states").content((
         EmptyState::new("No results").footer("Old").without_footer(),
@@ -3287,7 +3392,7 @@ fn entry_wrapper() -> Page {
                     .suffix_action(Action::new("inspect").icon(Heroicon::MagnifyingGlass))
                     .prefix_actions(|_: Context| async { Ok([Action::new("first").button()]) })
                     .suffix_action(Action::new("open").button())
-                    .prefix_action(Action::new("second").button())
+                    .prefix_action(Action::new("second").trigger(Button::new().size(Size::Large)))
                     .helper_text(|context: Context| async move {
                         let length = context.entry_state().as_str().map_or(0, str::len);
                         Ok(format!("Length: {length}"))
@@ -3474,6 +3579,7 @@ fn field_wrapper() -> Page {
             .above_content([
                 Component::from(Action::new("expand")),
                 ActionGroup::new("tools")
+                    .button()
                     .actions([Action::new("export")])
                     .into(),
             ])

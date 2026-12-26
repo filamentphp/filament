@@ -245,6 +245,10 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `query-builder::add-rule-action` | `heroicon-m-plus` | Button to add a rule |
 | `query-builder::constraints.text` | `heroicon-m-language` | Text constraint in the query builder |
 | `query-builder::or-group.add-group-action` | `heroicon-m-rectangle-stack` | Button to add a group of rules |
+| `schema::components.callout.danger` | `heroicon-o-x-circle` | Danger callout |
+| `schema::components.callout.info` | `heroicon-o-information-circle` | Info callout |
+| `schema::components.callout.success` | `heroicon-o-check-circle` | Success callout |
+| `schema::components.callout.warning` | `heroicon-o-exclamation-circle` | Warning callout |
 | `section.collapse-button` | `heroicon-m-chevron-down` | Button to collapse a section |
 | `tables::actions.filter` | `heroicon-m-funnel` | Button to open table filters |
 | `tables::empty-state` | `heroicon-o-inbox` | Empty table |

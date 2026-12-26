@@ -2,6 +2,7 @@
 
 mod badge;
 mod button;
+mod callout;
 mod center;
 #[cfg(feature = "database")]
 mod collaboration_center;
@@ -59,6 +60,7 @@ use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
 pub use badge::Badge;
 pub use button::Button;
+pub use callout::Callout;
 pub use center::Center;
 #[cfg(feature = "database")]
 pub use collaboration_center::CollaborationCenter;

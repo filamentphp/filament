@@ -29,6 +29,7 @@ import { Action } from './action'
 import { ActionGroup } from './action-group'
 import { Button } from './button'
 import { EmbeddedSchemaContext, MethodsUrlContext } from './call-method'
+import { Callout } from './callout'
 import { Center } from './center'
 import { CheckboxField } from './checkbox'
 import { CollaborationCenter } from './collaboration-center'
@@ -80,6 +81,7 @@ import { MethodTransportContext, RefreshScopeContext } from './surface-context'
 import { Table, TextColumn } from './table'
 import { Text } from './text'
 import { convertTextInputValue, TextInputField } from './text-input'
+import { TextareaField } from './textarea'
 import { Timeline } from './timeline'
 import { ToggleField } from './toggle'
 import { UnorderedList } from './unordered-list'
@@ -138,6 +140,12 @@ export const builtInRenderers: {
             props: SchemaComponentProps['simple-header'],
             { children }: ComponentRendererContext,
         ) => <SimpleHeader {...props}>{children}</SimpleHeader>,
+        { layoutOnly: true },
+    ),
+    callout: Object.assign(
+        ((props, { slots }) => (
+            <Callout {...props} slots={slots} />
+        )) satisfies ComponentRenderer<SchemaComponentProps['callout']>,
         { layoutOnly: true },
     ),
     'empty-state': Object.assign(
@@ -268,6 +276,9 @@ export const builtInRenderers: {
         )) satisfies ComponentRenderer<SchemaComponentProps['text-input']>,
         { convertValue: convertTextInputValue },
     ),
+    textarea: ((props, { slots }) => (
+        <TextareaField {...props} slots={slots} />
+    )) satisfies ComponentRenderer<SchemaComponentProps['textarea']>,
     hidden: (props) => <HiddenField {...props} />,
     checkbox: ((props, { slots }) => (
         <CheckboxField {...props} slots={slots} />

@@ -23,7 +23,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use filament::actions::{
     Action, ActionApi, ActionReceipt, ActionReceipts, ResultContext, StaleRecord,
 };
-use filament::forms::{Checkbox, Radio, Repeater, Select, SelectOption, TextInput, Toggle};
+use filament::forms::{
+    Checkbox, Radio, Repeater, Select, SelectOption, TextInput, Textarea, Toggle,
+};
 use filament::query_builder::{Constraint, Operator, TextConstraint};
 use filament::resources::filters::{
     BaseFilter, Filter, Indicator, QueryBuilder, SelectFilter, TextFilter,
@@ -754,6 +756,13 @@ async fn inferred_input_describes_the_fixed_settings_of_each_kind_of_field() {
                 .required(true)
                 .default("Untitled")
                 .into(),
+            Textarea::new("summary")
+                .min_length(3)
+                .max_length(20)
+                .required(true)
+                .default("Draft")
+                .into(),
+            Textarea::new("remarks").min_length(2).max_length(5).into(),
             Select::new("status")
                 .options([
                     ("open", "Open"),
@@ -2397,8 +2406,7 @@ async fn a_bound_table_resolves_its_named_list_once_and_rechecks_the_page_when_o
                 "closed",
             );
         assert_eq!(calls.load(Ordering::Relaxed), 1);
-        let call =
-            |method, arguments| common::call("projects:active", method, arguments, json!({}));
+        let call = |method, input| common::call("projects:active", method, input, json!({}));
         app.post(common::PAGE)
             .acting_as(&user)
             .json(call(

@@ -40,6 +40,7 @@ import {
 import { Icon } from './icon'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper, inputClassName } from './input-wrapper'
+import { limitTextLength, textLengthError } from './text-length'
 import { withTooltip } from './tooltip'
 
 /** The input types the server validates; an expression may work out another, which shows as text, as the server treats it. */
@@ -208,34 +209,13 @@ export function TextInput({
         copyMessage,
     })
 
-    const commit = (nextValue: string) => {
-        const input = inputRef.current
-
-        // HTML length attributes count UTF-16 units. Limit the insertion, keeping
-        // the text after the caret intact, including when pasting over a selection.
-        if (input && maxLength !== undefined && nextValue.length > maxLength) {
-            const limit = Math.max(maxLength, Array.from(committedValue).length)
-            const excess = Array.from(nextValue).length - limit
-
-            if (excess > 0) {
-                // Email inputs don't expose the caret. Reject the edit rather
-                // than risk removing part of the existing address.
-                if (input.selectionStart === null && committedValue) {
-                    input.value = committedValue
-                    return
-                }
-
-                const end = input.selectionStart ?? nextValue.length
-                const before = Array.from(nextValue.slice(0, end))
-                const prefix = before.slice(0, -excess).join('')
-                nextValue = prefix + nextValue.slice(end)
-                input.value = nextValue
-                if (input.selectionStart !== null) {
-                    input.setSelectionRange(prefix.length, prefix.length)
-                }
-            }
-        }
-
+    const commit = (text: string) => {
+        const nextValue = limitTextLength(
+            inputRef.current,
+            committedValue,
+            text,
+            maxLength,
+        )
         if (nextValue === committedValue) return
 
         if (value === undefined) {
@@ -247,14 +227,8 @@ export function TextInput({
     const changeValue = composition === null ? commit : setComposition
 
     useLayoutEffect(() => {
-        const length =
-            minLength || maxLength ? Array.from(inputValue).length : 0
         inputRef.current?.setCustomValidity(
-            minLength && length && length < minLength
-                ? `Use at least ${minLength} characters.`
-                : maxLength && length > maxLength
-                  ? `Use at most ${maxLength} characters.`
-                  : '',
+            textLengthError(inputValue, minLength, maxLength),
         )
     }, [inputRef, inputValue, isRevealable, maxLength, minLength])
 

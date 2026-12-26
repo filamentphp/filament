@@ -288,6 +288,7 @@ export interface SchemaComponentProps {
     'inbox-item': InboxItemProps
     'collaboration-center': CollaborationCenterProps
     'simple-header': SimpleHeaderProps
+    callout: CalloutProps
     'empty-state': EmptyStateProps
     /** A named child schema. Its key and state scope include the slot name. */
     slot: {
@@ -312,6 +313,7 @@ export interface SchemaComponentProps {
     'unordered-list': UnorderedListProps
     form: FormProps
     'text-input': TextInputFieldProps
+    textarea: TextareaFieldProps
     hidden: FieldProps
     checkbox: CheckboxFieldProps
     toggle: ToggleFieldProps
@@ -659,6 +661,23 @@ export interface SectionProps extends DisclosureProps {
     divided?: boolean
     /** Draws the section as a card. Defaults to true. */
     contained?: boolean
+}
+
+/** A `callout` can put actions and other components in its `footer` and `controls` slots. */
+export interface CalloutProps {
+    extraAttributes?: ExtraAttributes
+    heading: TextContent | null
+    description: TextContent | null
+    /** Defaults to `h2`. */
+    headingLevel?: HeadingLevel
+    /** Sets the default colors and, for danger, info, success and warning, the icon. */
+    status?: string | null
+    /** Omit to use the status color. Set to null for a neutral background. */
+    color?: Color | null
+    icon?: string | null
+    iconColor?: Color | null
+    /** Defaults to `lg`. */
+    iconSize?: 'sm' | 'md' | 'lg' | null
 }
 
 /** An `empty-state` can put actions and other components in its `footer` slot. */
@@ -1367,6 +1386,22 @@ export interface AffixProps {
     inlinePrefix: boolean
     /** Shows the suffix inside the input, without a divider. */
     inlineSuffix: boolean
+}
+
+/** The `props` of a `textarea` component. */
+export interface TextareaFieldProps extends FieldProps {
+    placeholder: string | null
+    /** Let the server clean up the raw text before applying length limits. */
+    hasStateCleanup?: boolean
+    maxLength: TextInputLength | null
+    minLength: TextInputLength | null
+    autocomplete: string | null
+    readOnly: boolean
+    /** Initial rows, or the minimum while autosizing. Defaults to two. */
+    rows: number | null
+    cols: number | null
+    autosize: boolean
+    grammarlyDisabled: boolean
 }
 
 /** The `props` of a `text-input` component. */

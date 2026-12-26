@@ -221,6 +221,10 @@ impl ItemSelector {
 /// Authentication alone does not grant access to a record. Authorize the user before querying
 /// with values from the form.
 #[derive(Clone, Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "form submission, read-only projections, disabled ancestors and menu placement are independent"
+)]
 pub struct Context {
     pub(crate) panel: Arc<Settings>,
     #[cfg(feature = "database")]
