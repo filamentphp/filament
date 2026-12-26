@@ -497,7 +497,7 @@ func TestPagesGetTheirErrorNotificationsByStatusCodeOutsideDebugMode(t *testing.
 			stack.Web.Append(inertia.Middleware{})
 		},
 		Views: fstest.MapFS{"app.html": {Data: []byte(rootView)}},
-	}, laraveltest.Env(map[string]string{"APP_DEBUG": "false"})).WithHeader("X-Inertia", "true")
+	}, laraveltest.Env(map[string]string{"APP_DEBUG": "false", "DATABASE_URL": ""})).WithHeader("X-Inertia", "true")
 
 	client.Get("/admin/dashboard").AssertJSONPath("props.page.errorNotifications", map[string]any{
 		"":    map[string]any{"title": "An error occurred", "body": "Please try again."},

@@ -39,34 +39,77 @@ type Notification struct {
 	tenant  any
 }
 
+// NewNotification creates an empty notification.
 func NewNotification() *Notification { return &Notification{} }
 
+// ID sets the notification's ID. A blank ID is ignored.
 func (n *Notification) ID(id string) *Notification {
 	n.message.ID = id
 	if strings.TrimSpace(id) == "" {
 		n.message.ID = ""
 	}
+
 	return n
 }
 
+// Title sets the heading. An HTMLString renders as HTML.
 func (n *Notification) Title[T string | HTMLString](title T) *Notification {
 	n.message.Title = title
+
 	return n
 }
+
+// Body sets the text below the title. An HTMLString renders as HTML.
 func (n *Notification) Body[T string | HTMLString](body T) *Notification {
 	n.message.Body = body
+
 	return n
 }
-func (n *Notification) Status(status string) *Notification  { n.message.Status = status; return n }
-func (n *Notification) Success() *Notification              { return n.Status("success") }
-func (n *Notification) Info() *Notification                 { return n.Status("info") }
-func (n *Notification) Warning() *Notification              { return n.Status("warning") }
-func (n *Notification) Danger() *Notification               { return n.Status("danger") }
-func (n *Notification) Icon(icon string) *Notification      { n.message.Icon = icon; return n }
-func (n *Notification) IconColor(color Color) *Notification { n.message.IconColor = color; return n }
-func (n *Notification) Color(color Color) *Notification     { n.message.Color = color; return n }
+
+// Status sets the status, such as "success" or "danger", which picks the default icon and color.
+func (n *Notification) Status(status string) *Notification {
+	n.message.Status = status
+
+	return n
+}
+
+// Success sets the "success" status.
+func (n *Notification) Success() *Notification { return n.Status("success") }
+
+// Info sets the "info" status.
+func (n *Notification) Info() *Notification { return n.Status("info") }
+
+// Warning sets the "warning" status.
+func (n *Notification) Warning() *Notification { return n.Status("warning") }
+
+// Danger sets the "danger" status.
+func (n *Notification) Danger() *Notification { return n.Status("danger") }
+
+// Icon replaces the status icon.
+func (n *Notification) Icon(icon string) *Notification {
+	n.message.Icon = icon
+
+	return n
+}
+
+// IconColor replaces the status icon color.
+func (n *Notification) IconColor(color Color) *Notification {
+	n.message.IconColor = color
+
+	return n
+}
+
+// Color tints the notification.
+func (n *Notification) Color(color Color) *Notification {
+	n.message.Color = color
+
+	return n
+}
+
+// Persistent keeps the popup open until the user closes it.
 func (n *Notification) Persistent(persistent bool) *Notification {
 	n.message.Persistent = persistent
+
 	return n
 }
 
@@ -75,6 +118,7 @@ func (n *Notification) MarshalJSON() ([]byte, error) {
 	if err := n.validate(); err != nil {
 		return nil, err
 	}
+
 	return json.Marshal(n.message.notificationContent)
 }
 
@@ -93,6 +137,7 @@ func (n *Notification) Send(request *web.Request) error {
 	session := request.Session()
 	messages, _ := session.Value[[]popup](notificationMailbox)
 	session.Put(notificationMailbox, append(messages, message))
+
 	return nil
 }
 
@@ -110,6 +155,7 @@ func (n *Notification) validate() error {
 			return errors.New("filament: invalid notification color")
 		}
 	}
+
 	return nil
 }
 
@@ -118,6 +164,7 @@ func pullNotifications(request *web.Request) []popup {
 		return nil
 	}
 	messages, _ := request.Session().Pull[[]popup](notificationMailbox)
+
 	return messages
 }
 
@@ -127,6 +174,7 @@ type notificationSetting interface {
 
 func notificationProp[V notificationSetting](setting V) Prop[popup] {
 	notification := NewProp[*Notification](setting)
+
 	return NewProp[popup](func(ctx *Context) (popup, error) {
 		value, err := notification.Resolve(ctx)
 		if err != nil {
@@ -135,6 +183,7 @@ func notificationProp[V notificationSetting](setting V) Prop[popup] {
 		if err := value.validate(); err != nil {
 			return popup{}, err
 		}
+
 		return value.message, nil
 	})
 }

@@ -127,11 +127,13 @@ func (p *Panel) NotificationDuration(milliseconds int) *Panel {
 	return p
 }
 
+// NotificationsAlignment sets the horizontal position of popup notifications.
 func (p *Panel) NotificationsAlignment(alignment Alignment) *Panel {
 	p.notifications.Alignment = alignment
 	return p
 }
 
+// NotificationsVerticalAlignment sets the vertical position of popup notifications.
 func (p *Panel) NotificationsVerticalAlignment(alignment VerticalAlignment) *Panel {
 	p.notifications.VerticalAlignment = alignment
 	return p
@@ -626,6 +628,7 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 	if messages := append(pullNotifications(r), pending...); len(messages) > 0 {
 		inertia.Flash(r, "filamentNotifications", messages)
 	}
+
 	return inertia.Render("filament/Page", inertia.Props{"panel": panel, "page": props})
 }
 
@@ -1048,6 +1051,7 @@ func (p *Panel) callMethod(page *Page, afterSubmit web.Handler) web.Handler {
 
 		notifications = pullNotifications(r)
 		response.Notifications = notifications
+
 		return web.JSON(response)
 	}
 }

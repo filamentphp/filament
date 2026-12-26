@@ -388,7 +388,10 @@ func (f *formSettings) submitCreate(ctx *Context, source *FormState, declared []
 		return nil
 	}
 	request.saved = true
-	saved.Context = ctx.Context
+	// Copy the context, since the transaction's rows may still read the old one.
+	after := *saved
+	after.Context = ctx.Context
+	saved = &after
 	success := &actionSuccess{}
 	response.ActionSuccess = success
 	notification, err := createdNotification(saved, action.options)

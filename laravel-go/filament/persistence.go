@@ -577,7 +577,7 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 			var started, completed bool
 			saved, err := db.TransactionValue(ctx, func(transaction context.Context) (*T, error) {
 				// Work after the commit, such as AfterSave, isn't part of the panel save.
-				transaction, end := panelSave(ctx, transaction)
+				transaction, end := panelSave(transaction, ctx)
 				defer end()
 				here := *rootPersistenceContext(ctx)
 				here.Context = transaction
@@ -627,7 +627,7 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 }
 
 // panelSave attributes the writes of a form save to the panel's signed-in user. An application's change takes precedence.
-func panelSave(ctx *Context, transaction context.Context) (context.Context, func()) {
+func panelSave(transaction context.Context, ctx *Context) (context.Context, func()) {
 	memo := memoOf(ctx)
 	for memo != nil && memo.owner != nil {
 		memo = memoOf(memo.owner)

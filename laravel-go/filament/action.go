@@ -312,15 +312,19 @@ func (a *ActionBase[Self]) OpenFromURL[V flagSetting](open V) Self {
 	return a.self
 }
 
+// SuccessNotification displays this notification after successful execution, replacing the success notification title.
 func (a *ActionBase[Self]) SuccessNotification[V notificationSetting](notification V) Self {
 	delete(a.options, "successNotificationTitle")
 	a.options.set("successNotification", notificationProp(notification))
+
 	return a.self
 }
 
+// FailureNotification displays this notification after failed execution, replacing the failure notification title.
 func (a *ActionBase[Self]) FailureNotification[V notificationSetting](notification V) Self {
 	delete(a.options, "failureNotificationTitle")
 	a.options.set("failureNotification", notificationProp(notification))
+
 	return a.self
 }
 
@@ -328,6 +332,7 @@ func (a *ActionBase[Self]) FailureNotification[V notificationSetting](notificati
 func (a *ActionBase[Self]) SuccessNotificationTitle[V textSetting](title V) Self {
 	delete(a.options, "successNotification")
 	a.options.set("successNotificationTitle", MapProp(NewProp[string](title), wire.TextOrNull))
+
 	return a.self
 }
 
@@ -343,6 +348,7 @@ func (a *ActionBase[Self]) WithoutSuccessNotificationTitle() Self {
 func (a *ActionBase[Self]) FailureNotificationTitle[V textSetting](title V) Self {
 	delete(a.options, "failureNotification")
 	a.options.set("failureNotificationTitle", MapProp(NewProp[string](title), wire.TextOrNull))
+
 	return a.self
 }
 

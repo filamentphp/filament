@@ -453,5 +453,6 @@ func (a *PanelLogin[U]) afterProfileSave(ctx *Context) error {
 			}
 		}
 	}
+
 	return notification.Send(ctx.Request())
 }
