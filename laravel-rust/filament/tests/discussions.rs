@@ -244,6 +244,10 @@ async fn inbox(app: &Application, user: &User, path: &str) -> Value {
 }
 
 #[laravel::test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "each delivery check needs the posts made at the start"
+)]
 async fn posts_notify_authorized_followers_and_mentions_once_after_commit() -> laravel::Result<()> {
     let (app, alice, bob) = setup().await;
     let url = methods(&app, &alice, "/app/north/projects").await;

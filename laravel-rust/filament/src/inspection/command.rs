@@ -29,6 +29,7 @@ pub(crate) struct InspectCommand {
 #[laravel::console::command]
 impl InspectCommand {
     async fn handle(self, console: &mut Console) -> laravel::Result<u8> {
+        // tenantquery:allow find: Look up a registered panel by its ID, not a model.
         let Some(panel) = InspectedPanels::find(&self.panel).await? else {
             console.error("There is no panel with that ID.");
             return Ok(1);

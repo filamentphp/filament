@@ -48,11 +48,14 @@ pub(crate) fn record_identity<M: Model>(
         return Ok(None);
     }
     // The logical database survives moving servers, so hosts, ports and credentials stay out.
+    // Typed options exist only for the drivers the application enables, so they leave the
+    // connection name to identify the database.
     let database = match &connection.configuration().source {
         Source::Url(url) => database_identity(url)?,
-        Source::Sqlite(options) => json!([options.filename, options.in_memory]),
-        Source::Postgres(options) => json!([options.database]),
-        Source::MySql(options) | Source::MariaDb(options) => json!([options.database]),
+        #[allow(
+            unreachable_patterns,
+            reason = "an application without database drivers has only URL sources"
+        )]
         _ => Value::Null,
     };
     Ok(Some(json!([

@@ -476,6 +476,10 @@ impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
     /// Asserts the form has errors: any error for `json!([])`, an error for each listed field,
     /// such as `json!(["name"])`, or an exact message for each field, such as
     /// `json!({"name": "The name field is required."})`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "callers pass `json!()` literals, like the other assertions"
+    )]
     pub fn assert_has_form_errors(self, keys: Value) -> Self {
         assert!(!self.errors().is_empty(), "expected validation errors");
         self.check_errors(&keys, true);
@@ -494,6 +498,10 @@ impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
 
     /// Asserts the listed fields, or the given messages, have no errors even when other fields
     /// failed validation. Takes the same values as [`Self::assert_has_form_errors`].
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "callers pass `json!()` literals, like the other assertions"
+    )]
     pub fn assert_has_no_form_errors_for(self, keys: Value) -> Self {
         self.check_errors(&keys, false);
         self

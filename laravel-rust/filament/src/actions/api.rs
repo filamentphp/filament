@@ -489,7 +489,7 @@ impl<F, A: Send + Sync + 'static, M: Model + Serialize, Args, R: Send + 'static>
                         }
                     } else if action.result_guard.is_some() {
                         let scope = (action.guard::<A, M>()?.deferred_scope)(&access);
-                        Some(Pending::fresh(
+                        Some(Pending::checking_freshness(
                             &resource.slug,
                             action.name(),
                             &serde_json::to_value(&key)?,
