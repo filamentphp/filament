@@ -174,12 +174,12 @@ func loadRelated[T any](ctx context.Context, models []T, rows []Record, fields m
 				for column, field := range columns {
 					name := read.name + "." + column
 					// The root record decides, as the related record is never loaded for checks.
-					if attribute := fields[name].attribute; attribute != nil && attribute.attributeCase != nil {
-						denial, err := attributeDenial(ctx, attribute.attributeCase, false, recordSubject(&models[index], nil))
+					if attribute := fields[name].attribute; attribute.checksView() {
+						allowed, err := resourceAllowed(attribute.ViewAuthorization(ctx, &models[index]))
 						if err != nil {
 							return err
 						}
-						if denial != nil {
+						if !allowed {
 							continue
 						}
 					}

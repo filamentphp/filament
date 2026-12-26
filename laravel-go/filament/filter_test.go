@@ -22,9 +22,11 @@ func TestFilterConditionsRespectResourceScopesAcrossTablesAPIAndSelections(t *te
 	})
 	var phases []string
 	projects := filament.NewResource[project]().Actions(archive).
+		Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).
 		ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
 			return query.WhereEq("organization_id", 7)
-		}).Table(tables.NewTable().Columns(tables.NewTextColumn("name")).Filters([]filament.ListFilter{
+		}).List(filament.NewRecordList().Filters([]filament.ListFilter{
 		filters.NewFilter("featured").Label(func(context.Context) (string, error) { return "Featured only", nil }).
 			Query[project](func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
 			phases = append(phases, "query")
@@ -149,7 +151,7 @@ func TestFilterIncompleteDefaultsStayInTheDraftUntilTheUserAppliesThem(t *testin
 }
 
 func TestFilterQueriesCanUseBaseJoinsAndRepeatedAPIOptions(t *testing.T) {
-	projects := filament.NewResource[project]().ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{}).ModifyQueryUsing(func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
 		return query.WhereEq("organization_id", 7)
 	}).List(filament.NewRecordList().Filters([]filament.ListFilter{
 		filters.NewFilter("cost").Form([]filament.Component{

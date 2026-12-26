@@ -71,7 +71,7 @@ func renameInspectedProject(ctx context.Context, record *project, input renameIn
 // inspection runs it without a caller.
 type inspectedProjectAttribute string
 
-var inspectedProjectAttributes = []inspectedProjectAttribute{"name"}
+const inspectedProjectName inspectedProjectAttribute = "name"
 
 func (a inspectedProjectAttribute) Attribute() *filament.Attribute {
 	return filament.NewAttribute(string(a)).AuthorizeView(func(ctx *filament.Context) error {
@@ -84,7 +84,7 @@ func staffPanel(rateLimit int, renameAPI bool) *filament.Panel {
 	isManager := func(ctx context.Context) bool { return auth.User[projectAccess](ctx).Manager }
 	projects := filament.NewResource[project]().
 		Attributes([]filament.ResourceAttribute{
-			filament.NewAttribute("name").Sortable(true),
+			filament.NewAttributeFromAttribute(inspectedProjectName).Sortable(true),
 			filament.NewAttribute("budget").Readable(func(ctx context.Context) (bool, error) { return isManager(ctx), nil }),
 		}).
 		Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).
@@ -92,7 +92,6 @@ func staffPanel(rateLimit int, renameAPI bool) *filament.Panel {
 		ReadIdentifierUsing(func(_ context.Context, record *project) (string, error) { return record.Name, nil }).
 		AuthorizeDeleteUsing(func(context.Context, *project) error { return nil }).
 		API(func(api *filament.API) { api.Lists("active") }).
-		AttributeCases(inspectedProjectAttributes).
 		DataSource(true)
 	projects.Actions(
 		actions.NewAction("rename").
@@ -209,6 +208,18 @@ func assertFacts(t *testing.T, want map[string]any, facts filament.InspectionFac
 			t.Errorf("%s: got %s, want %s", path, encoded, expected)
 		}
 	}
+}
+
+func TestInspectionOmitsAPIWhenNoRoutesAreExposed(t *testing.T) {
+	panel := filament.NewPanel("staff").Resources(
+		filament.NewResource[project]().Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).API(true),
+		filament.NewResource[project]().Slug("private").Attributes(apiProjectAttributes).API(filament.NewAPI().Record(false).DefaultList(false)),
+	)
+	facts, err := panel.Inspect().Facts(newClient(t, panel).Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertFacts(t, map[string]any{"interfaces.api": nil}, facts)
 }
 
 func TestInspectionShowsWhichInterfacesExposeEachReadAndActionWithoutReadingOrWritingRecords(t *testing.T) {
@@ -499,12 +510,13 @@ func TestInspectionReportsAPIListCallbacksWithoutRunningThem(t *testing.T) {
 	}, facts)
 
 	guarded := filament.NewResource[project]().
-		Table(tables.NewTable().Columns(tables.NewTextColumnFromAttribute(guardedProjectName))).
+		Attributes([]filament.HasAttribute{guardedProjectName}).
+		Table(tables.NewTable().Columns(tables.NewTextColumn("budget"))).
 		API(true)
 	related := filament.NewResource[project]().
 		Slug("related-projects").
 		Relationships(func(context.Context) ([]filament.Relationship, error) { panic("Relationships ran") }).
-		AttributeCases([]guardedProjectAttribute{guardedProjectName}).
+		Attributes([]filament.HasAttribute{guardedProjectName}).
 		DataSource(func(source *filament.DataSource) { source.Only("name", "organization.name") })
 	guardedPanel := filament.NewPanel("staff").Resources(guarded, related)
 	facts, err = guardedPanel.Inspect().Facts(newStaffApp(t, guardedPanel, &queries).Context())
@@ -534,7 +546,7 @@ func TestInspectionReportsRoutesWithoutTheHostOfADomainBoundPanel(t *testing.T) 
 		CanAccessPanel[tenantMember](true).
 		Tenant[organization]().
 		TenantDomain("{tenant:slug}.example.com").
-		Resources(filament.NewResource[project]().ScopeToTenant(false).API(true))
+		Resources(filament.NewResource[project]().ScopeToTenant(false).Attributes([]filament.HasAttribute{}).API(true))
 	var queries int
 	facts, err := panel.Inspect().Facts(newStaffApp(t, panel, &queries).Context())
 	if err != nil {

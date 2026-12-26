@@ -12,14 +12,16 @@ use App\Models\Project;
 use Filament\Resources\Resource;
 
 Resource::make(Project::class)
-    ->attributeCases(ProjectAttribute::class)
+    ->attributes(ProjectAttribute::class)
     ->recordTitleAttribute('name')
     ->dataSource();
 ```
 
 A data source is off by default. It requires a signed-in user who can access the panel and resource, and it reads through the [restricted resource query](overview#restricting-records). On a [tenant panel](../panels/tenancy), the URL includes the tenant the same way page URLs do. Give the browser the route's path, named `filament.{panel}.data.{slug}`, such as `route('filament.admin.data.projects', absolute: false)`.
 
-`attributeCases()` names the [attribute enum](attributes) whose cases the source may return. A caller receives only the attributes they [may view](attributes#restricting-access-to-an-attribute) and the resource [lets them read](overview#restricting-attributes). A value they may not view for one record is left out of that record, and asking a list for, or sorting by, an attribute they may not view without a record returns 422. Without attribute cases, a source returns record keys only. `recordTitleAttribute()` labels options by that attribute, falling back to the record key.
+`attributes()` names the [attribute enum](attributes) whose cases the source may return. In a manual list, only attributes built with [`fromAttribute()`](attributes#using-attributes-on-a-resource) supply default values. Without cases or related values, the source returns record keys only. `recordTitleAttribute()` labels options by that attribute, falling back to the record key.
+
+A caller receives only the attributes they [may view](attributes#restricting-access-to-an-attribute) and the resource [lets them read](overview#restricting-attributes). A value they may not view for one record is left out of that record, and asking a list for, or sorting by, an attribute they may not view without a record returns 422.
 
 ## Choosing values and lists
 
@@ -37,13 +39,17 @@ public function configureDataSource(DataSource $source): DataSource
 }
 ```
 
-A related value such as `brief.summary` names one attribute of a relationship you allow with `relationships()`. Only `only()` can add related values.
+A related value such as `brief.summary` names one attribute of a relationship you allow with `relationships()`. Add the path to `only()`, or to `recordOnly()` for a single record if `only()` isn't set. If you declare resource attributes manually, include the path there too.
 
-`record()`, `recordOnly()`, `defaultList()`, `lists()`, `modifyListUsing()` and `only()` work as they do for the [resource API](api#choosing-attributes-and-lists). The two stay independent, so enabling one doesn't publish the other. Pass a callback to `dataSource()` to adjust the settings for one panel, or `false` to disable it.
+`record()`, `recordOnly()`, `defaultList()`, `lists()`, `modifyListUsing()` and `only()` narrow reads as they do for the [resource API](api#choosing-attributes-and-lists). Unlike the API, a data source keeps the list's table defaults for filters, ordering and pagination.
+
+Enabling one interface doesn't publish the other. Pass a callback to `dataSource()` to adjust the settings for one panel, or `false` to disable it.
 
 ## Registering a standalone data source
 
-Register a named source that isn't backed by a model with `DataSource::make()` in a service provider's `boot()` method. This registers `POST /_data/countries`, named `filament.data.countries`, with the `web` middleware. Add your own middleware to restrict access:
+Register a named source that isn't backed by a model with `DataSource::make()` in a service provider's `boot()` method. A standalone source's `attributes()` accepts only an enum class.
+
+This registers `POST /_data/countries`, named `filament.data.countries`, with the `web` middleware. Add your own middleware to restrict access:
 
 ```php
 use App\Enums\CountryAttribute;
@@ -59,7 +65,7 @@ Route::middleware('auth')->group(static function (): void {
     ];
 
     DataSource::make('countries')
-        ->attributeCases(CountryAttribute::class)
+        ->attributes(CountryAttribute::class)
         ->recordTitleAttribute('name')
         ->list(RecordList::make()
             ->filters([SelectFilter::make('region')->options(['europe' => 'Europe', 'asia' => 'Asia'])])

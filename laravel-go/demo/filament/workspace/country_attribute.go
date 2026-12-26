@@ -9,7 +9,7 @@ const (
 	CountryRegion CountryAttribute = "region"
 )
 
-var CountryAttributes = []CountryAttribute{CountryName, CountryRegion}
+var CountryAttributes = []filament.HasAttribute{CountryName, CountryRegion}
 
 func (a CountryAttribute) Attribute() *filament.Attribute {
 	return filament.NewAttribute(string(a)).Sortable(a == CountryName)

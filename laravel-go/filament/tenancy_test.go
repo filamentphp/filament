@@ -1400,11 +1400,11 @@ func TestTenantAndResourceRestrictionsStayOutsideFilterBaseQueryAndQuery(t *test
 }
 
 func TestTenantResourceAPIAndOpenAPIDocumentUseTheTenantRoute(t *testing.T) {
-	table := tables.NewTable().Columns(tables.NewTextColumn("sponsor_id"))
+	attributes := []filament.ResourceAttribute{filament.NewAttribute("sponsor_id")}
 	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").OpenAPI(true).
 		Resources(
-			filament.NewResource[tenantProject]().Slug("projects").Table(table).API(true),
-			filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Table(table).API(true),
+			filament.NewResource[tenantProject]().Slug("projects").Attributes(attributes).API(true),
+			filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Attributes(attributes).API(true),
 		)
 	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}}).WithHeader("Accept", apiMediaType)
 	cases := seedTenants(t, client)

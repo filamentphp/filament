@@ -8,18 +8,23 @@ A data source lets views built in the browser read a resource's records. The bro
 
 ```rust
 use filament::resources::Resource;
+use laravel::Enum;
 
 use crate::models::{Project, ProjectAttribute, User};
 
 Resource::<_, User>::new(Project::query)
-    .attribute_cases::<ProjectAttribute>()
+    .attributes(ProjectAttribute::VARIANTS)
     .record_title_attribute(Project::name)
     .data_source(true)
 ```
 
 A data source is off by default. It requires a signed-in user who can access the panel and resource, and it reads through the [restricted resource query](overview#restricting-records). On a [tenant panel](../panels/tenancy), the URL includes the tenant the same way page URLs do. Give the browser the source's path, `/{panel}/_data/{slug}`, such as `/admin/_data/projects`.
 
-`attribute_cases()` names the [attribute enum](attributes) whose variants the source may return. A caller receives only the attributes they [may view](attributes#restricting-access-to-an-attribute) and the resource [lets them read](overview#restricting-attributes). A value they may not view for one record is left out of that record, and asking a list for, or sorting by, an attribute they may not view without a record returns 422. Without attribute cases, a source returns record keys only. `record_title_attribute()` labels options by that field, falling back to the record key. It accepts a field name or a model column.
+Pass the [attribute enum's variants](attributes) to `attributes()` on the resource. If you [declare attributes manually or with a callback](overview#restricting-attributes), the source uses only those built with `Attribute::from_attribute()`, not `Attribute::new()` or table columns.
+
+A caller receives only the attributes they [may view](attributes#restricting-access-to-an-attribute) and the resource lets them read. A value they may not view for one record is left out of that record, and asking a list for, or sorting by, an attribute they may not view without a record returns 422.
+
+Without variants or related values, a source returns record keys only. `record_title_attribute()` labels options by that field, falling back to the record key. It accepts a field name or a model column.
 
 ## Choosing values and lists
 
@@ -39,19 +44,25 @@ fn browser_projects(projects: Resource<Project, User>) -> Resource<Project, User
 }
 ```
 
-A related value such as `brief.summary` names one field of a relationship you allow with `relationships()`. Only `only()` can add related values.
+To offer a related value, name it in the source's `only()` and allow its relationship with `relationships()` on the resource. If you declare attributes manually or with a callback, also include the readable path, such as `Attribute::new("brief.summary")`, in that declaration.
 
-`record()`, `record_only()`, `default_list()`, `lists()`, `modify_list_using()` and `only()` work as they do for the [resource API](api#choosing-attributes-and-lists). The two stay independent, so enabling one doesn't publish the other. Pass a callback to `data_source()` on the resource you add to one panel to adjust the settings for that panel, or `false` to disable it.
+For lookups alone, you may name the path in `record_only()` instead. If you set both `only()` and `record_only()`, a lookup can return only values named in both.
+
+`record()`, `record_only()`, `default_list()`, `lists()`, `modify_list_using()` and `only()` narrow reads as they do for the [resource API](api#choosing-attributes-and-lists). Unlike the API, a data source keeps the list's table defaults for filters, ordering and pagination.
+
+Enabling one interface doesn't publish the other. Pass a callback to `data_source()` on the resource you add to one panel to adjust the settings for that panel, or `false` to disable it.
 
 ## Registering a standalone data source
 
-Register a named source that isn't backed by a model by calling `register()` on `DataSource::new()` in your application's web routes. This registers `POST /_data/countries`, the path to give the browser. Add your own middleware to restrict access:
+Register a named source that isn't backed by a model by calling `register()` on `DataSource::new()` in your application's web routes. A standalone source's `attributes()` accepts only enum variants.
+
+This registers `POST /_data/countries`, the path to give the browser. Add your own middleware to restrict access:
 
 ```rust
 use filament::resources::filters::SelectFilter;
 use filament::resources::{DataSource, DataSourceOptions, Record, RecordList};
 use filament::tables::Direction;
-use laravel::Application;
+use laravel::{Application, Enum};
 use laravel::auth::Authenticate;
 use serde_json::json;
 
@@ -82,7 +93,7 @@ Application::configure()
         routing.web(|route| {
             route.middleware(Authenticate).group(|route| {
                 DataSource::new("countries")
-                    .attribute_cases::<CountryAttribute>()
+                    .attributes(CountryAttribute::VARIANTS)
                     .record_title_attribute("name")
                     .list(RecordList::new()
                         .filters([SelectFilter::new("region")

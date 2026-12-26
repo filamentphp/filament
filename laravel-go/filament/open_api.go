@@ -49,6 +49,7 @@ func (p *Panel) openAPIDocument(r *web.Request) *web.Response {
 		if !allowed {
 			continue
 		}
+		api.resource = api.resource.apiReader()
 		for _, endpoint := range routes {
 			path := prefix + endpoint.path
 			operation, err := api.resource.openAPIOperation(ctx, api.API, endpoint, path)
@@ -145,7 +146,10 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 			continue
 		}
 		names = append(names, name)
-		properties[name] = r.openAPIProperty(api, name, field)
+		properties[name], err = api.openAPIProperty(ctx, field)
+		if err != nil {
+			return nil, err
+		}
 	}
 	parameters, err := openAPIParameters(ctx, path, r.slug, names, sorts, selection)
 	if err != nil {
@@ -167,19 +171,58 @@ func (r *Resource[T]) openAPIRecordProperties(ctx context.Context, api API) (map
 	properties := map[string]any{}
 	for name, field := range attributes {
 		if isJSONAPIAttribute(name) {
-			properties[name] = r.openAPIProperty(api, name, field)
+			properties[name], err = api.openAPIProperty(ctx, field)
+			if err != nil {
+				return nil, err
+			}
 		}
 	}
 
 	return properties, nil
 }
 
-func (r *Resource[T]) openAPIProperty(api API, name string, field resourceField) any {
-	if schema := api.attributeSchemas[name]; schema != nil {
-		return cloneValue(schema)
+func (a API) openAPIProperty(ctx context.Context, field resourceField) (any, error) {
+	if schema := a.attributeSchemas[field.Column]; schema != nil {
+		return cloneValue(schema), nil
 	}
 
-	return openAPIType(reflect.TypeFor[T]().FieldByIndex(field.Index).Type)
+	schema := openAPIType(field.columnType)
+	attribute := field.attribute
+	if attribute.description != nil {
+		description, err := attribute.description.Resolve(newContext(ctx, nil))
+		if err != nil {
+			return nil, err
+		}
+		schema["description"] = description
+	}
+	var options []SelectOption
+	if attribute.options != nil {
+		// A form-dependent set of choices can't describe all stored values.
+		options, _ = attribute.options.Value()
+	} else {
+		options = fieldOptions(field.columnType)
+	}
+	if values := openAPIOptionValues(options); len(values) > 0 {
+		if field.columnType.Kind() == reflect.Pointer {
+			values = append(values, nil)
+		}
+		schema["enum"] = values
+	}
+
+	return schema, nil
+}
+
+func openAPIOptionValues(options []SelectOption) []any {
+	var values []any
+	for _, option := range options {
+		if option.Options != nil {
+			values = append(values, openAPIOptionValues(option.Options)...)
+		} else {
+			values = append(values, option.Key())
+		}
+	}
+
+	return values
 }
 
 // describeAction adds the action's POST and, when it has receipts, its
@@ -391,6 +434,13 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 			schema["enum"] = accepted
 		}
 		query("filter["+filter.Name()+"]", schema)
+	}
+	searchable, err := selection.searchableAttributes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(searchable) > 0 {
+		query("searchTerm", map[string]any{"type": "string", "maxLength": maxSearchTermLength})
 	}
 	if len(sorts) > 0 {
 		schema := map[string]any{"type": "string", "enum": sorts}

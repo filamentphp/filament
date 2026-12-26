@@ -3,13 +3,13 @@
 namespace Filament\Resources\Concerns;
 
 use Closure;
-use Filament\Contracts\HasAttribute;
 use Filament\Http\ResourceController;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataRequest;
 use Filament\Resources\DataSource;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\Record;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Str;
 use LogicException;
@@ -19,24 +19,7 @@ trait HasDataSource
 {
     private ?DataSource $dataSource = null;
 
-    /** @var class-string<HasAttribute> | null */
-    protected ?string $attributeCases = null;
-
     protected ?string $recordTitleAttribute = null;
-
-    /** @param class-string<HasAttribute> | null $enum */
-    public function attributeCases(?string $enum): static
-    {
-        $this->attributeCases = $enum;
-
-        return $this;
-    }
-
-    /** @return class-string<HasAttribute> | null */
-    public function getAttributeCases(): ?string
-    {
-        return $this->attributeCases;
-    }
 
     public function recordTitleAttribute(?string $attribute): static
     {
@@ -113,7 +96,7 @@ trait HasDataSource
     {
         $model = app($this->getModel());
         $only = $request->key === null ? $source->getOnly() : $source->getRecordOnly();
-        $offered = $this->readableDataAttributes($model, $this->dataSourceAttributes($only));
+        $offered = $this->dataSourceAttributes($model, $only);
         $title = $this->getRecordTitleAttribute();
 
         $title = isset($offered[(string) $title]) && (($only === null) || in_array($title, $only, true)) ? $title : null;
@@ -211,9 +194,10 @@ trait HasDataSource
      * @param  list<string> | null  $only
      * @return array<string, Attribute>
      */
-    private function dataSourceAttributes(?array $only): array
+    private function dataSourceAttributes(Model $model, ?array $only): array
     {
-        $attributes = DataSource::attributesFromCases($this->getAttributeCases());
+        $declared = $this->hasDeclaredAttributes() ? $this->readableDisplayAttributes($model, null) : [];
+        $attributes = array_filter($declared, static fn (Attribute $attribute): bool => ($attribute->getAttributeCase() !== null) && ! str_contains($attribute->getName(), '.'));
         $relationships = null;
 
         foreach ($only ?? [] as $path) {
@@ -227,10 +211,17 @@ trait HasDataSource
                 throw new LogicException("Data source value [{$path}] needs a relationship listed in `relationships()`.");
             }
 
-            $attributes[$path] = Attribute::make($path);
+            // A manual declaration also restricts which relationship values are readable.
+            if (isset($declared[$path])) {
+                $attributes[$path] = $declared[$path];
+            } elseif (! $this->hasManualAttributes()) {
+                $attributes += $this->visibleAttributes($model, [$path => Attribute::make($path)]);
+            }
         }
 
-        return $attributes;
+        $columns = $this->getTableDefinition()->getColumns() ?? [];
+
+        return array_filter($attributes, static fn (string $name): bool => ! (isset($columns[$name]) && $columns[$name]->hasAggregate()), ARRAY_FILTER_USE_KEY);
     }
 
     /** @return array{key: string, attributes: object} */

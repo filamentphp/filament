@@ -8,6 +8,7 @@ use Filament\Actions\ActionReceipts;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
 use Filament\Panel;
+use Filament\Resources\Api;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\JsonResponse;
@@ -34,7 +35,7 @@ class ActionController
         if (is_string($requestId)) {
             abort_unless(ActionReceipts::isValidRequestId($requestId), 400);
 
-            return $this->receiptResponse($action, $requestId, $panel->getResourceApi($slug)->getRecordOnly());
+            return $this->receiptResponse($action, $requestId, $panel->getResourceApi($slug));
         }
 
         /** @var string $key */
@@ -124,7 +125,7 @@ class ActionController
         }
 
         if ($requestId !== null) {
-            return $this->receiptResponse($action, $requestId, $panel->getResourceApi($slug)->getRecordOnly(), submitted: true);
+            return $this->receiptResponse($action, $requestId, $panel->getResourceApi($slug), submitted: true);
         }
 
         // Even a validation exception from a result mapper may follow a committed write.
@@ -141,11 +142,10 @@ class ActionController
         return ($value instanceof stdClass || is_array($value)) ? array_map(static::toArrays(...), (array) $value) : $value;
     }
 
-    /** @param list<string> | null $only */
-    private function receiptResponse(Action $action, string $requestId, ?array $only, bool $submitted = false): JsonResponse
+    private function receiptResponse(Action $action, string $requestId, Api $api, bool $submitted = false): JsonResponse
     {
         try {
-            $receipt = $action->result($requestId);
+            $receipt = $action->resolveResult($requestId, $api);
         } catch (StaleRecord | ValidationException $exception) {
             return $this->unknown($exception);
         }
@@ -154,7 +154,7 @@ class ActionController
             return $this->response(['meta' => ['outcome' => 'accepted', 'requestId' => $requestId]], 202);
         }
 
-        $data = array_filter($receipt->data, static fn (string $name): bool => JsonApi::isAttribute($name) && ($only === null || in_array($name, $only, true)), ARRAY_FILTER_USE_KEY);
+        $data = array_filter($receipt->data, JsonApi::isAttribute(...), ARRAY_FILTER_USE_KEY);
 
         return $this->response(['meta' => ['outcome' => $receipt->outcome, ...($data === [] ? [] : ['result' => $data])]]);
     }

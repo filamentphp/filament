@@ -7,6 +7,7 @@ use Filament\Actions\ActionReceipt;
 use Filament\Actions\ActionReceipts;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
+use Filament\Resources\Api;
 use Filament\Resources\Resource;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\Access\Response;
@@ -193,6 +194,12 @@ trait HasActionReceipts
 
     public function result(string $requestId): ActionReceipt
     {
+        return $this->resolveResult($requestId, null);
+    }
+
+    /** @internal */
+    public function resolveResult(string $requestId, ?Api $api): ActionReceipt
+    {
         $resource = $this->receiptResource();
         $identity = $this->receiptIdentity($resource);
         [$receipt, $stored] = app(ActionReceipts::class)->find($identity['scope'], $requestId);
@@ -206,8 +213,8 @@ trait HasActionReceipts
         $record = $this->authorizeReceipt($resource, $key, $requestId, null);
         $data = $receipt->data;
 
-        if ($key !== null) {
-            $data = $record === null || $data === [] ? [] : $resource->filterActionResult($record, $data);
+        if (($key !== null) || ($api !== null)) {
+            $data = $record === null || $data === [] ? [] : $resource->filterActionResult($record, $data, $api);
         }
 
         return new ActionReceipt($requestId, $receipt->outcome, $data);

@@ -297,8 +297,7 @@ it('keeps explicit resource attributes authoritative and details out of table pr
 });
 
 it('narrows API reads by target before loading options and falls back only for an excluded valid default', function (): void {
-    $projects = Resource::make(Project::class)->table(Table::make()
-        ->columns([TextColumn::make('name'), TextColumn::make('budget')->sortable()])
+    $projects = Resource::make(Project::class)->attributes([Attribute::make('name'), Attribute::make('budget')->sortable()])->list(RecordList::make()
         ->filters([SelectFilter::make('cost')->attribute('budget')->options(static fn () => throw new LogicException)])
         ->defaultSort('budget', 'desc'));
 
@@ -309,7 +308,7 @@ it('narrows API reads by target before loading options and falls back only for a
         ->and(static fn () => $projects->paginateForApi($api, sort: 'budget'))->toThrow(InvalidSelection::class)
         ->and(static fn () => $projects->paginateForApi($api, filters: ['cost' => 60]))->toThrow(InvalidSelection::class);
 
-    $projects->list(RecordList::make()->only(['name']));
+    $projects->list(RecordList::make()->only(['name'])->defaultSort('budget'));
     expect(static fn () => $projects->paginateForApi($api))->toThrow(InvalidArgumentException::class, 'Invalid default sort.');
 });
 

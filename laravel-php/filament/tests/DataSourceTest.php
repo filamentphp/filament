@@ -84,7 +84,7 @@ function registerFixture(): void
         ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
         ->authorizeResourceUsing(static fn (Authenticatable $user): bool => $user->getAuthIdentifier() !== 3)
         ->relationships(['organization'])
-        ->attributeCases(ProjectAttribute::class)
+        ->attributes(ProjectAttribute::class)
         ->recordTitleAttribute('name')
         ->list(RecordList::make()->filters([$statuses, $cost])->defaultSort('name')->paginated([2, 5]))
         ->lists([
@@ -105,8 +105,12 @@ function registerFixture(): void
                 ->slug('directory')
                 ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
                 ->relationships(['organization'])
-                ->attributes([ResourceAttribute::make('name'), ResourceAttribute::make('status'), ResourceAttribute::make('budget')->readable(false), ResourceAttribute::make('organization.name')->readable(false)])
-                ->attributeCases(ProjectAttribute::class)
+                ->attributes([
+                    ResourceAttribute::fromAttribute(ProjectAttribute::Name),
+                    ResourceAttribute::fromAttribute(ProjectAttribute::Status),
+                    ResourceAttribute::fromAttribute(ProjectAttribute::Budget)->readable(false),
+                    ResourceAttribute::make('organization.name')->readable(false),
+                ])
                 ->recordTitleAttribute('name')
                 ->list(RecordList::make()->paginated([2, 5]))
                 ->lists(['statuses' => RecordList::make()->only(['status'])])
@@ -118,7 +122,7 @@ function registerFixture(): void
     $countries = fixture()['countries'];
 
     DataSource::make('countries')
-        ->attributeCases(CountryAttribute::class)
+        ->attributes(CountryAttribute::class)
         ->recordTitleAttribute('name')
         ->list(RecordList::make()
             ->filters([SelectFilter::make('region')->options(['europe' => 'Europe', 'asia' => 'Asia', 'americas' => 'Americas'])])
@@ -190,6 +194,26 @@ it('rejects a request that is not a JSON object', function (): void {
         ->assertStatus(422);
 });
 
+it('keeps `getAttributes()` restrictions when a panel supplies an enum', function (): void {
+    $projects = new class(Project::class) extends Resource
+    {
+        public function getAttributes(): array
+        {
+            return [
+                ResourceAttribute::fromAttribute(ProjectAttribute::Name),
+                ResourceAttribute::make('organization.name')->readable(false),
+            ];
+        }
+    };
+    $projects->attributes(ProjectAttribute::class)
+        ->relationships(['organization'])
+        ->dataSource(static fn (DataSource $source) => $source->only(['name', 'organization.name']));
+    Panel::make('admin')->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $this->postJson('/admin/_data/projects', ['key' => '1', 'attributes' => ['organization.name']])->assertUnprocessable();
+});
+
 it('requires a relationship the resource allows before a source can name its values', function (): void {
     Panel::make('admin')
         ->pages([])
@@ -210,7 +234,7 @@ it('keeps the API and table embedding separate from data requests', function ():
 
 it('labels options by key when the caller may never view a standalone source\'s title', function (): void {
     DataSource::make('populations')
-        ->attributeCases(CountryAttribute::class)
+        ->attributes(CountryAttribute::class)
         ->recordTitleAttribute('population')
         ->list(RecordList::make())
         ->records(static fn (?string $search): array => collect(fixture()['countries'])
@@ -229,7 +253,7 @@ it('labels options by key when the caller may never view a standalone source\'s 
 
 it('offers only the values and title a standalone source\'s list selects', function (): void {
     DataSource::make('regions')
-        ->attributeCases(CountryAttribute::class)
+        ->attributes(CountryAttribute::class)
         ->recordTitleAttribute('name')
         ->list(RecordList::make()->only(['region']))
         ->records(static fn (?string $search): array => collect(fixture()['countries'])

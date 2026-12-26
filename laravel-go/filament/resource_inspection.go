@@ -76,7 +76,14 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 			recordPages = appendPage(recordPages, page.slug)
 		}
 	}
-	api := r.resourceAPI()
+	var api API
+	for _, registered := range run.panel.apis {
+		if registered.resource == r {
+			api = registered.API
+			break
+		}
+	}
+	reader := r.withoutTable()
 	read := func(ui map[string]any, embedded map[string]any, route string, attributes func(context.Context) (map[string]resourceField, error), modifier func(context.Context, *RecordList) (*RecordList, error), modifierSource string) map[string]any {
 		facts := map[string]any{}
 		if embedded != nil {
@@ -92,7 +99,7 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 			return facts
 		}
 
-		exposed := map[string]any{"route": route, "attributes": r.inspectAttributes(run, attributes)}
+		exposed := map[string]any{"route": route, "attributes": reader.inspectAttributes(run, attributes)}
 		if modifier != nil {
 			exposed["modifyList"] = run.dynamic(modifierSource, nil)
 		}
@@ -109,7 +116,7 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 	slug := r.resourceSlug()
 	reads := map[string]any{
 		"record": withData(read(recordUI, nil, run.routes.route(slug+".show"), func(ctx context.Context) (map[string]resourceField, error) {
-			return r.inspectedFields(ctx, intersectAllowed(api.only, api.recordOnly))
+			return reader.inspectedFields(ctx, intersectAllowed(api.only, api.recordOnly))
 		}, nil, ""), r.inspectData(run, true, "")),
 	}
 	// The attributes a list read may return, without resolving the list, whose
@@ -118,7 +125,7 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 	listAttributes := func(name string) func(context.Context) (map[string]resourceField, error) {
 		return func(ctx context.Context) (map[string]resourceField, error) {
 			read := api.listRead(name)
-			definition := r.listDefinition(name)
+			definition := reader.listDefinition(name)
 			if definition == nil {
 				return nil, errors.New("filament: unknown resource list")
 			}
@@ -127,17 +134,10 @@ func (r *Resource[T]) inspectReads(run *inspectionRun, placements *inspectionPla
 				if err != nil {
 					return nil, err
 				}
-				definition = definition.narrowedBy(override, r.list, r.lists[name])
 				read.only = intersectAllowed(read.only, override.only)
 			}
 
-			fields, err := r.inspectedFields(ctx, definition.only)
-			if err != nil || read.only == nil {
-				return fields, err
-			}
-			maps.DeleteFunc(fields, func(field string, _ resourceField) bool { return !slices.Contains(read.only, field) })
-
-			return fields, nil
+			return reader.inspectedFields(ctx, intersectAllowed(definition.only, read.only))
 		}
 	}
 	if r.list != nil {
@@ -181,6 +181,9 @@ func (r *Resource[T]) inspectEmbedded(run *inspectionRun) map[string]any {
 // inspectAttributes describes the readable restriction of each attribute a
 // read may return, listing callbacks without running them.
 func (r *Resource[T]) inspectAttributes(run *inspectionRun, read func(context.Context) (map[string]resourceField, error)) any {
+	if r.attributes == nil {
+		return map[string]any{}
+	}
 	if r.attributesUsing {
 		return unknownFact("Attributes() builds the attributes in a callback.")
 	}
@@ -205,8 +208,6 @@ func (r *Resource[T]) declaredReadableFacts(run *inspectionRun, keep func(string
 	var definitions []ResourceAttribute
 	if r.attributes != nil {
 		definitions, _ = r.attributes(run.ctx)
-	} else if r.table != nil {
-		definitions = r.table.boundAttributes()
 	}
 	facts := map[string]any{}
 	for _, definition := range definitions {

@@ -251,7 +251,6 @@ pub struct Resource<M: Model, A> {
     pub(crate) actions: Actions,
     version: Option<Version<M, A>>,
     api: Option<api::Exposure<M, A>>,
-    attribute_cases: Option<data_source::AttributeCases>,
     record_title_attribute: Option<AttributeName>,
     data_source: Option<data_source::Exposure<M, A>>,
 }
@@ -289,7 +288,6 @@ impl<M: Model, A> Resource<M, A> {
             actions: Actions::default(),
             version: None,
             api: None,
-            attribute_cases: None,
             record_title_attribute: None,
             data_source: None,
         }
@@ -533,15 +531,24 @@ impl<M: Model, A> Resource<M, A> {
             .authorize()
     }
 
-    /// Replaces the attributes and groups with a fixed list or a callback evaluated per read.
+    /// Replaces the attributes with `ProjectAttribute::VARIANTS`, a list of attributes or
+    /// groups, or a callback evaluated per read. API reads require a declaration.
     #[must_use]
     pub fn attributes(mut self, attributes: impl Into<Attributes<A>>) -> Self {
         self.attributes = Some(attributes.into());
         self
     }
 
+    /// Removes API reads and restores table attribute inference for direct reads.
+    #[must_use]
+    pub fn without_attributes(mut self) -> Self {
+        self.attributes = None;
+        self
+    }
+
     /// Configures the table that [`get_table()`](Self::get_table) returns, which also supplies
-    /// the default attributes and list settings. The callback receives a table without columns.
+    /// the default attributes and list settings for direct reads, not the API. The callback
+    /// receives a table without columns.
     ///
     /// # Panics
     /// Panics when the table supplies its own records.
@@ -693,8 +700,8 @@ impl<M: Model, A> Resource<M, A> {
     where
         M: Serialize,
     {
-        let attributes = Attributes::selected(self.readable_attributes(), access, None, |_| false)?;
-        Ok(project(model, &attributes.fields)?
+        let fields = Attributes::record_fields(self.readable_attributes(), access, None)?;
+        Ok(project(model, &fields)?
             .attributes
             .into_iter()
             .map(|(name, _)| name)
@@ -1105,8 +1112,7 @@ impl<'a, M: Model, A> Find<'a, M, A> {
         self
     }
 
-    /// Also leaves out the attributes the caller may not view without a record, as the API
-    /// describes the record.
+    /// Reads only declared attributes that the caller may view without a record.
     pub(crate) fn for_api(mut self) -> Self {
         self.api = true;
         self
@@ -1128,20 +1134,19 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
                 return Ok(None);
             };
 
-            let mut attributes = Attributes::selected(
-                self.resource.readable_attributes(),
-                self.access,
-                self.only.as_deref(),
-                |_| false,
-            )?;
-            if self.api {
-                let denied = SelectedField::denied(&attributes.fields, None).await?;
-                attributes
-                    .fields
-                    .retain(|field| !denied.contains(field.column.field));
-            }
-            let mut record = project(&model, &attributes.fields)?;
-            SelectedField::hide_denied(&attributes.fields, &model, &mut record.attributes).await?;
+            let fields = if self.api {
+                self.resource
+                    .api_record_fields(self.access, self.only.as_deref())
+                    .await?
+            } else {
+                Attributes::record_fields(
+                    self.resource.readable_attributes(),
+                    self.access,
+                    self.only.as_deref(),
+                )?
+            };
+            let mut record = project(&model, &fields)?;
+            SelectedField::hide_denied(&fields, &model, &mut record.attributes).await?;
             record.read_identifier = self.resource.read_identifier(self.access, &model)?;
             Ok(Some(record))
         })

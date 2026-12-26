@@ -59,7 +59,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
 
         let api = self.enabled_api();
         let base = format!("/{}", self.slug);
-        let endpoints = api.map_or_else(Vec::new, |api| api.routes(&base, self.list.is_some()));
+        let endpoints = api.map_or_else(Vec::new, |api| api.routes(&base, self));
         let placements = exposure.placements;
         // The panel registers the data route only for an enabled data source.
         let data = self
@@ -68,7 +68,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         let read = |endpoint, ui| {
             let mut facts = self.read_fact(inspector, exposure, api, &endpoints, endpoint, ui);
             if let Some((source, route)) = &data
-                && let Some(data) = self.data_fact(inspector, source, route, endpoint)
+                && let Some(data) = self.data_fact(source, route, endpoint)
             {
                 facts["data"] = data;
             }
@@ -245,9 +245,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
     /// The attributes a read can return over the API, each with the rule that may allow reading
     /// it, without running the rules unless they resolve for the caller.
     fn attribute_facts(&self, inspector: &Inspector, api: &Api<A>, read: Endpoint) -> Value {
-        let (attributes, table) = self.readable_attributes();
-        let Some(declared) = attributes.map_or_else(|| Some(Vec::new()), Attributes::declared::<M>)
-        else {
+        let Some(declared) = self.attributes.as_ref().and_then(Attributes::declared::<M>) else {
             return unknown("attributes() selects the attributes in a callback.");
         };
         let (only, caps) = match read {
@@ -257,7 +255,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
                 [None, None],
             ),
             Endpoint::List(name) => (
-                self.list_only(api, name),
+                self.list_only(name),
                 [api.reads.only.as_deref(), api.reads.route_only(name)],
             ),
         };
@@ -267,15 +265,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
         let caller = inspector.caller::<A>();
         let mut facts = Map::new();
         for (name, group, attribute) in declared {
-            if name.contains('.')
-                || table.is_some_and(|table| table.has_aggregate(name))
-                || !is_json_api_attribute(name)
+            if !is_json_api_attribute(name)
                 || !allows(only.as_ref(), name)
                 || !caps.iter().all(|cap| allows(cap.map(names).as_ref(), name))
             {
                 continue;
             }
-            if let Some(readable) = readable_fact(group, attribute, caller) {
+            if let Some(readable) = readable_fact(group, &attribute.readable, caller) {
                 facts.insert(name.to_owned(), json!({"readable": readable}));
             }
         }
@@ -284,13 +280,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
 
     /// The `data` fact of a read the data source publishes: its route, the values it may
     /// return and whether a callback adjusts its list. Runs no list or attribute callbacks.
-    fn data_fact(
-        &self,
-        inspector: &Inspector,
-        source: &DataSource<A>,
-        route: &str,
-        read: Endpoint,
-    ) -> Option<Value> {
+    fn data_fact(&self, source: &DataSource<A>, route: &str, read: Endpoint) -> Option<Value> {
         let published = match read {
             Endpoint::Record => source.reads.record,
             Endpoint::List(None) => source.reads.has_default_list(),
@@ -303,7 +293,7 @@ impl<M: Model, A: 'static> Resource<M, A> {
         facts.insert("route".to_owned(), json!(route));
         facts.insert(
             "attributes".to_owned(),
-            self.data_attribute_facts(inspector, source, read),
+            self.data_attribute_facts(source, read),
         );
         if let Endpoint::List(name) = read
             && source.reads.has_list_modifier(name)
@@ -319,18 +309,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
     /// The values a data source read may return, each with the rule that may allow reading it:
     /// the attribute cases and related `only()` values the resource lets callers read, narrowed
     /// by the list's own `only()` and then the source's.
-    fn data_attribute_facts(
-        &self,
-        inspector: &Inspector,
-        source: &DataSource<A>,
-        read: Endpoint,
-    ) -> Value {
+    fn data_attribute_facts(&self, source: &DataSource<A>, read: Endpoint) -> Value {
         let declared = match &self.attributes {
             Some(attributes) => match attributes.declared::<M>() {
-                Some(declared) => Some(declared),
+                Some(declared) => declared,
                 None => return unknown("attributes() selects the attributes in a callback."),
             },
-            None => None,
+            None => Vec::new(),
         };
         let only = match read {
             Endpoint::Record => source.reads.record_fields(),
@@ -354,20 +339,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
         let paths = paths.into_iter().filter(|path| {
             relationships.is_some_and(|relationships| relationships.allows_path(path))
         });
-        let cases = self
-            .attribute_cases
-            .as_ref()
-            .map_or(&[][..], |cases| cases.names());
+        let cases = declared.iter().filter_map(|(name, _, attribute)| {
+            (attribute.case.is_some() && !name.contains('.')).then_some(*name)
+        });
         // A data source ignores the selection a list infers from the table.
         let list_only = match read {
             Endpoint::Record => None,
-            Endpoint::List(name) => self.list_layers(name).ok().and_then(|(named, default)| {
-                named
-                    .into_iter()
-                    .chain(default)
-                    .find_map(|list| list.only.as_deref())
-                    .map(names)
-            }),
+            Endpoint::List(name) => self.list_only(name),
         };
         // A fixed default list narrows its values, as it does a request's.
         let route_only = match read {
@@ -378,9 +356,8 @@ impl<M: Model, A: 'static> Resource<M, A> {
             fields.is_none_or(|fields| fields.contains(&name))
         };
         let (_, table) = self.readable_attributes();
-        let caller = inspector.caller::<A>();
         let mut facts = Map::new();
-        for name in cases.iter().copied().chain(paths) {
+        for name in cases.chain(paths) {
             if facts.contains_key(name)
                 || table.is_some_and(|table| table.has_aggregate(name))
                 || !allows(list_only.as_ref(), name)
@@ -389,13 +366,20 @@ impl<M: Model, A: 'static> Resource<M, A> {
             {
                 continue;
             }
-            // Without declared attributes, the resource doesn't restrict any value.
-            let readable = match &declared {
-                None => Some(none()),
-                Some(declared) => declared
+            let readable = if name.contains('.')
+                && self
+                    .attributes
+                    .as_ref()
+                    .is_none_or(|attributes| attributes.from_enum)
+            {
+                Some(none())
+            } else {
+                declared
                     .iter()
                     .find(|(declared, ..)| *declared == name)
-                    .and_then(|(_, group, attribute)| readable_fact(group, attribute, caller)),
+                    .and_then(|(_, group, attribute)| {
+                        readable_fact(group, &attribute.readable, None)
+                    })
             };
             if let Some(readable) = readable {
                 facts.insert(name.to_owned(), json!({"readable": readable}));
@@ -404,22 +388,13 @@ impl<M: Model, A: 'static> Resource<M, A> {
         Value::Object(facts)
     }
 
-    /// The fields a list selects, as the list's own settings or its table's columns choose them.
-    fn list_only(&self, api: &Api<A>, name: Option<&str>) -> Option<Vec<&'static str>> {
+    fn list_only(&self, name: Option<&str>) -> Option<Vec<&'static str>> {
         let (named, default) = self.list_layers(name).ok()?;
-        if let Some(only) = named
+        named
             .into_iter()
             .chain(default)
             .find_map(|list| list.only.as_deref())
-        {
-            return Some(names(only));
-        }
-        let (table, _) = default.and(self.table.as_ref())?;
-        let mut fields = names(table.defaults.only.as_deref()?);
-        if let Some(route) = api.reads.route_only(name) {
-            fields.extend(names(route));
-        }
-        Some(fields)
+            .map(names)
     }
 
     async fn policy_fact(&self, ability: ResourceAbility, inspector: &Inspector) -> Value {

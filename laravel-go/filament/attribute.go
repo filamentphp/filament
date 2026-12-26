@@ -25,7 +25,6 @@ type ResourceAttribute interface {
 }
 
 // Attribute describes a field independently of the record that holds it.
-// Resources use only its name, readability and sortability.
 type Attribute struct {
 	name          string
 	readable      func(context.Context) (bool, error)
@@ -39,8 +38,7 @@ type Attribute struct {
 	dependencies  []string
 	view          func(*Context) error
 	update        func(*Context) error
-	// attributeCase is the case of the column a resource inferred this
-	// attribute from, whose view decision applies to its reads, or nil.
+	// The case's view decision also applies to resource reads.
 	attributeCase HasAttribute
 }
 
@@ -52,6 +50,26 @@ type attributeRules struct {
 // NewAttribute returns a readable column that callers can't sort by yet.
 func NewAttribute(name string) *Attribute {
 	return &Attribute{name: name}
+}
+
+// NewAttributeFromAttribute keeps a case's settings and view decision when
+// adding it to a resource or attribute group. Overrides affect only this copy.
+func NewAttributeFromAttribute(attributeCase HasAttribute) *Attribute {
+	attribute := *attributeCase.Attribute()
+	attribute.attributeCase = attributeCase
+	// A local check can further restrict the case, never replace it.
+	attribute.view = nil
+
+	return &attribute
+}
+
+func attributesFromCases(cases []HasAttribute) []ResourceAttribute {
+	attributes := make([]ResourceAttribute, len(cases))
+	for index, attributeCase := range cases {
+		attributes[index] = NewAttributeFromAttribute(attributeCase)
+	}
+
+	return attributes
 }
 
 // Name returns the field's name.
@@ -174,13 +192,22 @@ func (a *Attribute) GetOptions(ctx *Context, record any) ([]SelectOption, error)
 
 		return cloneSelectOptions(options), err
 	}
-	if field := a.Type(record); field != nil {
-		if provider, ok := reflect.Zero(field).Interface().(interface{ Options() []SelectOption }); ok {
-			return cloneSelectOptions(provider.Options()), nil
-		}
+
+	return cloneSelectOptions(fieldOptions(a.Type(record))), nil
+}
+
+func fieldOptions(field reflect.Type) []SelectOption {
+	if field == nil {
+		return nil
+	}
+	for field.Kind() == reflect.Pointer {
+		field = field.Elem()
+	}
+	if provider, ok := reflect.Zero(field).Interface().(interface{ Options() []SelectOption }); ok {
+		return provider.Options()
 	}
 
-	return nil, nil
+	return nil
 }
 
 // AuthorizeView sets the check for reading this field on the current subject.
@@ -201,7 +228,14 @@ func (a *Attribute) AuthorizeUpdate(authorize func(*Context) error) *Attribute {
 // or for no record when it's nil, allowing access by default. The check gets
 // record as its context's subject.
 func (a *Attribute) ViewAuthorization(ctx context.Context, record any) error {
-	return authorizeAttribute(ctx, a.view, recordSubject(record, nil))
+	subject := recordSubject(record, nil)
+	if a.attributeCase != nil {
+		if err := authorizeAttribute(ctx, a.attributeCase.Attribute().view, subject); err != nil {
+			return err
+		}
+	}
+
+	return authorizeAttribute(ctx, a.view, subject)
 }
 
 // UpdateAuthorization returns the update decision for record, as
@@ -307,7 +341,7 @@ func (a *Attribute) IsSortable(ctx context.Context) (bool, error) {
 	return a.sortable(ctx)
 }
 
-// Searchable describes whether the field can be searched. It doesn't add a query.
+// Searchable allows API list searches to match this field.
 func (a *Attribute) Searchable[V bool | func(context.Context) (bool, error)](condition V) *Attribute {
 	a.searchable = resourceSetting[bool](condition)
 
@@ -321,6 +355,10 @@ func (a *Attribute) IsSearchable(ctx context.Context) (bool, error) {
 	}
 
 	return a.searchable(ctx)
+}
+
+func (a *Attribute) checksView() bool {
+	return a != nil && (a.view != nil || a.attributeCase != nil && a.attributeCase.Attribute().view != nil)
 }
 
 func (a *Attribute) fieldType(record any) reflect.Type {

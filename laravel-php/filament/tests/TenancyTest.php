@@ -1261,10 +1261,10 @@ it('scopes resource tables and data sources to the current tenant unless the res
 it('serves the resource API and its OpenAPI document under the tenant route', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
-    $table = Table::make()->columns([TextColumn::make('sponsor_id')]);
+    $attributes = [Attribute::make('sponsor_id')];
     Panel::make('app')->tenant(Organization::class, 'slug')->openApi()->resources([
-        Resource::make(Project::class)->table($table)->api(Api::make()),
-        Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->table($table)->api(Api::make()),
+        Resource::make(Project::class)->attributes($attributes)->api(Api::make()),
+        Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->attributes($attributes)->api(Api::make()),
     ])->register();
     $this->withHeader('Accept', 'application/vnd.api+json');
 

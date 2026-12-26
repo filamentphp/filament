@@ -2,9 +2,7 @@
 
 namespace Filament\Resources;
 
-use BackedEnum;
 use Closure;
-use Filament\Context;
 use Filament\Contracts\HasAttribute;
 use Filament\Http\DataController;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -17,7 +15,7 @@ class DataSource
     use Concerns\NarrowsReads;
 
     /** @var class-string<HasAttribute> | null */
-    protected ?string $attributeCases = null;
+    protected ?string $attributes = null;
 
     protected ?string $recordTitleAttribute = null;
 
@@ -39,18 +37,18 @@ class DataSource
         return $this->name;
     }
 
-    /** @param class-string<HasAttribute> | null $enum */
-    public function attributeCases(?string $enum): static
+    /** @param class-string<HasAttribute> | null $attributes */
+    public function attributes(?string $attributes): static
     {
-        $this->attributeCases = $enum;
+        $this->attributes = $attributes;
 
         return $this;
     }
 
-    /** @return class-string<HasAttribute> | null */
-    public function getAttributeCases(): ?string
+    /** @return list<Attribute> */
+    public function getAttributes(): array
     {
-        return $this->attributeCases;
+        return $this->attributes === null ? [] : Attribute::fromEnum($this->attributes);
     }
 
     public function recordTitleAttribute(?string $attribute): static
@@ -114,40 +112,7 @@ class DataSource
     /** @internal */
     public function hasStandaloneSettings(): bool
     {
-        return ($this->name !== null) || ($this->attributeCases !== null) || ($this->recordTitleAttribute !== null) || ($this->list !== null) || ($this->records !== null);
-    }
-
-    /**
-     * The attributes the source offers, built from its attribute cases.
-     *
-     * @param  class-string<HasAttribute> | null  $enum
-     * @return array<string, Attribute>
-     *
-     * @internal
-     */
-    public static function attributesFromCases(?string $enum): array
-    {
-        if ($enum === null) {
-            return [];
-        }
-
-        if (! is_subclass_of($enum, HasAttribute::class)) {
-            throw new LogicException("Attribute cases [{$enum}] must be an enum implementing `HasAttribute`.");
-        }
-
-        $attributes = [];
-
-        foreach ($enum::cases() as $case) {
-            /** @var HasAttribute&BackedEnum $case */
-            $attribute = $case->getAttribute();
-            // The case lets the shared reads check whether the caller may view the value. Sorting is decided
-            // only when a request sorts, so inspection never runs the callback.
-            $attributes[$attribute->getName()] = Attribute::make($attribute->getName())
-                ->sortable(static fn (): bool => $attribute->isSortable(app(Context::class, ['request' => request()])))
-                ->attributeCase($case);
-        }
-
-        return $attributes;
+        return ($this->name !== null) || ($this->attributes !== null) || ($this->recordTitleAttribute !== null) || ($this->list !== null) || ($this->records !== null);
     }
 
     /**
@@ -161,7 +126,11 @@ class DataSource
             abort(404);
         }
 
-        $offered = self::attributesFromCases($this->attributeCases);
+        $offered = [];
+
+        foreach ($this->getAttributes() as $attribute) {
+            $offered[$attribute->getName()] = $attribute;
+        }
 
         if ($request->key !== null) {
             abort_unless($this->hasRecord(), 404);

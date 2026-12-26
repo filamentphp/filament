@@ -443,6 +443,7 @@ func (a accessOrderAttribute) Attribute() *filament.Attribute {
 	}
 
 	return filament.NewAttribute(string(a)).
+		Sortable(true).
 		AuthorizeView(func(ctx *filament.Context) error {
 			order, err := ctx.Subject[accessOrder]()
 			if err != nil {
@@ -496,11 +497,12 @@ func TestAttributeAccessDecisionsApplyToComponentsAndTheResourceAPI(t *testing.T
 	// Each caller gets a fresh database, as submissions change the orders.
 	newOrders := func(t *testing.T) *laraveltest.Client {
 		orders := filament.NewResource[accessOrder]().Slug("orders").
-			Table(tables.NewTable().
-				Columns(tables.NewTextColumnFromAttribute(accessOrderTotal).Sortable(true), tables.NewTextColumn("note")).
+			Attributes([]filament.HasAttribute{accessOrderTotal, accessOrderNote, accessOrderStatus}).
+			Table(tables.NewTable().Columns(tables.NewTextColumnFromAttribute(accessOrderTotal), tables.NewTextColumn("note"))).
+			List(filament.NewRecordList().
 				DefaultSort("total").
 				Filters([]filament.ListFilter{filters.NewTextFilterFromAttribute(accessOrderTotal).Attribute("note")})).
-			API(true)
+			API(filament.NewAPI().Only("total", "note"))
 		editor := func(key string, id int64) filament.Component {
 			return forms.NewForm(key).
 				Subject(filament.NewSubject[accessOrder]().ResolveUsing(func(ctx *filament.Context) (*accessOrder, error) {

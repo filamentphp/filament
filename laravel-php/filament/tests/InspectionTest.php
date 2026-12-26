@@ -74,7 +74,7 @@ function registerStaff(int $rateLimit = 5, bool $renameApi = true): Panel
     $manager = static fn (): bool => Auth::user()?->manager === true;
     $projects = Resource::make(Project::class)
         ->attributes([
-            Attribute::make('name')->sortable(),
+            Attribute::fromAttribute(ProjectAttribute::Name),
             Attribute::make('budget')->readable($manager),
         ])
         ->table(Table::make()->columns([TextColumn::make('name')]))
@@ -82,7 +82,6 @@ function registerStaff(int $rateLimit = 5, bool $renameApi = true): Panel
         ->readIdentifierUsing(static fn (Project $record): string => (string) $record->getAttribute('name'))
         ->authorizeDeleteUsing(static fn (): bool => true)
         ->api(static fn (Api $api) => $api->lists(['active']))
-        ->attributeCases(ProjectAttribute::class)
         ->dataSource()
         ->actions([
             Action::make('rename')
@@ -148,6 +147,16 @@ beforeEach(function (): void {
     DB::table('projects')->insert(['id' => 1, 'name' => 'Elm', 'budget' => 10]);
     FilamentHistory::observe(Project::class, Tracking::make()->fields(['name'])->withoutValues(['budget']));
     app(Realtime::class)->observe(Project::class);
+});
+
+it('omits the API interface when no routes are exposed', function (): void {
+    $panel = Panel::make('staff')->resources([
+        Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]))->api(),
+        Resource::make(Project::class)->slug('private')->attributes(ProjectAttribute::class)->api(Api::make()->record(false)->defaultList(false)),
+    ]);
+    $panel->register();
+
+    expect($panel->inspect()->toArray()['interfaces'])->not->toHaveKey('api');
 });
 
 it('shows which interfaces expose each read and action without reading or writing records', function (): void {
@@ -243,12 +252,13 @@ it('finds actions in embedded schemas and fields in layouts without running call
         ->api(static fn (Api $api) => $api->lists(['mine']));
     $viewed = Resource::make(Project::class)
         ->slug('viewed-projects')
-        ->table(Table::make()->columns([TextColumn::fromAttribute(ProjectAttribute::Name)]))
+        ->attributes(ProjectAttribute::class)
+        ->table(Table::make()->columns([TextColumn::make('budget')]))
         ->api();
     $related = Resource::make(Project::class)
         ->slug('related-projects')
         ->relationships(static fn (): array => Auth::user()->manager ? ['organization'] : [])
-        ->attributeCases(ProjectAttribute::class)
+        ->attributes(ProjectAttribute::class)
         ->dataSource(static fn (DataSource $source) => $source->only(['name', 'organization.name']));
     Panel::make('staff')
         ->login()

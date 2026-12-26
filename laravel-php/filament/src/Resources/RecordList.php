@@ -325,14 +325,8 @@ class RecordList
      */
     public function getSourceOnly(): ?array
     {
-        if ((! $this->isNarrowed) || ($this->only === null) || ($this->defaults === null)) {
-            return $this->getOnly();
-        }
-
-        $source = $this->defaults->getOnly();
-
         // Validate an inherited default sort before narrowing the HTTP response.
-        return (($source === null) || $this->defaults->hasExplicitOnly()) ? $source : [...$source, ...$this->only];
+        return $this->isNarrowed ? $this->defaults?->getOnly() : $this->getOnly();
     }
 
     /** @return list<BaseFilter> */

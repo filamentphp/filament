@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 
 use filament::forms::{Form, TextInput};
 use filament::infolists::TextEntry;
-use filament::resources::{Attribute, Record, RecordList, Resource};
+use filament::resources::{Api, Attribute, Record, RecordList, Resource};
 use filament::schemas::Section;
 use filament::tables::TextColumn;
 use filament::{Context, Page, Panel, Schema};
@@ -478,6 +478,34 @@ struct BudgetProject {
     budget: i64,
     #[has_many(foreign_key = "project_id")]
     tasks: HasMany<Task>,
+}
+
+#[laravel::test]
+async fn an_aggregate_alias_does_not_hide_a_declared_api_attribute() {
+    let projects = || {
+        Resource::<_, User>::new(BudgetProject::query)
+            .attributes([Attribute::new(BudgetProject::budget)])
+            .relationships([BudgetProject::tasks])
+            .table(|table| table.columns([TextColumn::new("budget").counts(BudgetProject::tasks)]))
+    };
+    let app = table_app(Panel::new("admin").resources([
+        projects().slug("projects").api(true),
+        projects().slug("public").api(Api::new().only([])),
+    ]));
+    let cases = app.scope(super::seed).await.unwrap();
+    let budget = &cases["projects"][0]["budget"];
+    for (slug, expected) in [
+        ("projects", json!({"budget": budget})),
+        ("public", json!({})),
+    ] {
+        for (path, field) in [("/1", "data.attributes"), ("", "data.0.attributes")] {
+            app.get(format!("/api/admin/{slug}{path}"))
+                .acting_as(&member(1, 7))
+                .await
+                .assert_ok()
+                .assert_json_path(field, &expected);
+        }
+    }
 }
 
 #[laravel::test]

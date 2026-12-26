@@ -31,7 +31,7 @@ class ProjectResource extends Resource
 
 Filament infers the model `App\Models\Project` from `ProjectResource` and the slug `projects` from the model. To change these defaults, set `protected ?string $model` or override `getModel()` or `getSlug()`.
 
-This example lists every project in the model's query for users who can access the resource. Without explicit attributes, Filament uses the resource's [table columns](../tables/overview#inferring-resource-attributes-and-lists). Without either, callers receive just the key.
+This example lists every project in the model's query for users who can access the resource. Without explicit attributes, `find()` and `paginate()` use the resource's [table columns](../tables/overview#inferring-resource-attributes-and-lists). Without either, callers receive just the key. The [HTTP API](api) requires explicit attributes.
 
 To share an operation such as renaming a project between a modal and an import, define it in [`getActions()`](../actions/overview#sharing-an-action-across-interfaces).
 
@@ -130,6 +130,23 @@ Resource::make(Project::class)
 
 ## Restricting attributes
 
+To use every case of a [record attributes enum](attributes#using-attributes-on-a-resource), set `$attributes` on the resource class instead of overriding `getAttributes()`:
+
+```php
+namespace App\Filament\Resources\Orders;
+
+use App\Enums\OrderAttribute;
+use Closure;
+use Filament\Resources\Resource;
+
+class OrderResource extends Resource
+{
+    protected string | array | Closure | null $attributes = OrderAttribute::class;
+}
+```
+
+You may also call `OrderResource::make()->attributes(OrderAttribute::class)` when registering the resource. An override of `getAttributes()` takes precedence over both settings.
+
 Use `readable()` on an attribute or on a group of attributes that share a rule. For example, add this group to `getAttributes()` if your model has `budget` and `spent` columns:
 
 ```php
@@ -152,7 +169,7 @@ Both the group and the attribute must allow access. The group keeps its attribut
 
 You may include Eloquent accessors and aggregate attributes. For example, call `withCount('tasks')` in `getEloquentQuery()` and add `Attribute::make('tasks_count')` to `getAttributes()`.
 
-If an accessor needs a relationship, eager load it in `getEloquentQuery()` with `with('organization')`, for example. Only use database columns for filtering and sorting.
+If an accessor needs a relationship, eager load it in `getEloquentQuery()` with `with('organization')`, for example. Only use database columns for filtering, sorting and searching.
 
 Filament omits hidden model attributes. Hiding a form field doesn't restrict a resource attribute.
 
@@ -263,7 +280,9 @@ Use `authorizeResourceUsing()` to further restrict resource access or `authorize
 
 Return a boolean or a Laravel authorization response. Name the parameters `$user` and `$record` when both have the same type.
 
-Callbacks for `attributes()`, `readable()` and `sortable()` can request the current `$user` and services from Laravel's container.
+Use `attributes(null)` to remove the declaration and restore table inference for direct reads. This also removes the resource's HTTP read routes. Pass `attributes([])` to keep the routes and return keys alone.
+
+Callbacks for `attributes()`, `readable()`, `searchable()` and `sortable()` can request the current `$user` and services from Laravel's container.
 
 ## Finding a record and listing records
 

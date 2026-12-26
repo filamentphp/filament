@@ -26,14 +26,6 @@ type resourceDataSource struct {
 	DataSource
 }
 
-// AttributeCases sets the attributes the resource's data source may return,
-// from a slice of typed attribute names. Without cases, it returns keys only.
-func (r *Resource[T]) AttributeCases[A interface{ Attribute() *Attribute }](cases []A) *Resource[T] {
-	r.attributeCases = attributeCases(cases)
-
-	return r
-}
-
 // RecordTitleAttribute labels data source options by this attribute, falling
 // back to the key. Option searches match it.
 func (r *Resource[T]) RecordTitleAttribute(attribute string) *Resource[T] {
@@ -60,8 +52,8 @@ func (r *Resource[T]) DataSource[V bool | *DataSource | func(*DataSource) *DataS
 	case func(*DataSource):
 		configure(current)
 	}
-	if current.name != "" || current.attributeCases != nil || current.titleAttribute != "" || current.list != nil || current.records != nil {
-		panic("filament: set the attribute cases and record title on the resource; a resource names its own data source and reads its own records")
+	if current.name != "" || current.attributes != nil || current.titleAttribute != "" || current.list != nil || current.records != nil {
+		panic("filament: set the attributes and record title on the resource; a resource names its own data source and reads its own records")
 	}
 	r.dataSource = *current
 
@@ -200,10 +192,18 @@ func (r *Resource[T]) readData(ctx context.Context, source DataSource, request d
 // dataSourceFields offers the attribute cases, plus any related values the source names.
 func (r *Resource[T]) dataSourceFields(ctx context.Context, only []string) (map[string]resourceField, error) {
 	var attributes []*Attribute
-	if r.attributeCases != nil {
-		var err error
-		if attributes, err = r.attributeCases(); err != nil {
+	relatedAttributes := map[string]*Attribute{}
+	if r.attributes != nil {
+		declared, err := r.readableAttributes(ctx, nil)
+		if err != nil {
 			return nil, err
+		}
+		for _, attribute := range declared {
+			if strings.Contains(attribute.name, ".") {
+				relatedAttributes[attribute.name] = attribute
+			} else if attribute.attributeCase != nil {
+				attributes = append(attributes, attribute)
+			}
 		}
 	}
 	var reads map[string]*relatedRead
@@ -221,35 +221,15 @@ func (r *Resource[T]) dataSourceFields(ctx context.Context, only []string) (map[
 		if reads[relation] == nil || strings.Contains(leaf, ".") {
 			return nil, fmt.Errorf("filament: data source value %q needs a relationship listed in Relationships", path)
 		}
-		attributes = append(attributes, NewAttribute(path))
-	}
-	attributes, err := r.readableDataAttributes(ctx, attributes)
-	if err != nil {
-		return nil, err
+		// Only a manual list also restricts which related values are readable.
+		if attribute := relatedAttributes[path]; attribute != nil {
+			attributes = append(attributes, attribute)
+		} else if r.attributes == nil || r.attributesAreCases {
+			attributes = append(attributes, NewAttribute(path))
+		}
 	}
 
 	return r.modelFields(ctx, attributes)
-}
-
-// readableDataAttributes keeps the offered values the resource lets the
-// caller read. When the resource declares its attributes, related values must
-// be among them. Otherwise, every visible model column is readable.
-func (r *Resource[T]) readableDataAttributes(ctx context.Context, offered []*Attribute) ([]*Attribute, error) {
-	if r.attributes == nil {
-		return offered, nil
-	}
-	names := make([]string, len(offered))
-	for index, attribute := range offered {
-		names[index] = attribute.name
-	}
-	readable, err := r.readableAttributes(ctx, names)
-	if err != nil {
-		return nil, err
-	}
-
-	return slices.DeleteFunc(offered, func(attribute *Attribute) bool {
-		return !slices.ContainsFunc(readable, func(allowed *Attribute) bool { return allowed.name == attribute.name })
-	}), nil
 }
 
 func (r *Resource[T]) dataPage(ctx context.Context, query *model.Builder[T], selection *resolvedList) ([]Record, int, error) {
@@ -459,7 +439,7 @@ func (r *Resource[T]) inspectDataAttributes(run *inspectionRun, source *DataSour
 	for field := range fields {
 		facts[field] = declared[field]
 		if facts[field] == nil {
-			// An attribute case the resource doesn't declare has no Readable() setting.
+			// A related value added by Only has no Readable setting of its own.
 			facts[field] = map[string]any{"readable": noneFact()}
 		}
 	}

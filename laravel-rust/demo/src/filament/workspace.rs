@@ -10,7 +10,7 @@ use filament::schemas::Inbox;
 use filament::tables::TextColumn;
 use filament::{Color, Context, Heroicon, Page, Panel};
 use laravel::model::Relation;
-use laravel::{OrAbort, str};
+use laravel::{Enum, OrAbort, str};
 
 use crate::models::{Organization, Project, ProjectTemplate, User};
 use project_views::ProjectAttribute;
@@ -49,7 +49,7 @@ pub fn panel() -> Panel<User, Organization> {
         .tenant::<Organization>()
         .tenant_slug_attribute(Organization::slug)
         .resources([projects
-            .attribute_cases::<ProjectAttribute>()
+            .attributes(ProjectAttribute::VARIANTS)
             .record_title_attribute(Project::name)
             .relationships([Project::brief])
             .lists([("briefed", RecordList::new().filter(Project::brief.exists()))])

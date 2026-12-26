@@ -18,6 +18,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/tables"
 	"github.com/santhosh-tekuri/jsonschema/v6"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
@@ -116,6 +117,7 @@ func TestSharedActionAPIUsesTheSameScopedHandlerAndRejectsStaleModalAndDirectCal
 		return renameProject(ctx, record, input)
 	})
 	projects := scopedProjects().AuthorizeRecordUsing(func(context.Context, *project) error { return nil }).API(true).
+		Attributes([]filament.ResourceAttribute{}).
 		ReadIdentifierUsing(func(_ context.Context, record *project) (string, error) { return record.Name, nil }).
 		Actions(rename, base("private").API(true).API(false).Handler(renameProject), base("optional").API(true).Handler(renameProject))
 	button, err := actions.Lookup(projects, "rename")
@@ -242,6 +244,30 @@ func TestSharedActionAPIUsesTheSameScopedHandlerAndRejectsStaleModalAndDirectCal
 	if _, err := rename.RunWithReadIdentifier(ctx, projects, 42, renameInput{Name: "Stale"}, record.ReadIdentifier); !errors.Is(err, filament.ErrStaleRecord) {
 		t.Fatalf("got %v, want stale record", err)
 	}
+}
+
+func TestActionReceiptsAndOpenAPINeverInferResultFieldsFromTheTable(t *testing.T) {
+	report := actions.NewAction("report").Retryable(true).API(true).
+		RecordHandler(func(_ context.Context, record *project) (string, error) { return record.Name, nil }).
+		AuthorizeResultUsing(func(context.Context, *project, filament.ActionRequest[struct{}]) error { return nil }).
+		ResultDataUsing(func(name string) map[string]any { return map[string]any{"name": name} })
+	projects := filament.NewResource[project]().Table(tables.NewTable().Columns(tables.NewTextColumn("name"))).Actions(report).API(true)
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(projects)).ActingAs(&panelUser{ID: 1})
+	if err := model.Create(client.Context(), &project{ID: 42, Name: "Private"}); err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/staff/projects"
+	client.Get(path + "/42").AssertNotFound()
+	for range 2 {
+		client.Do(actionPost(t, path+"/42/actions/report", map[string]any{"input": map[string]any{}, "requestId": "report-1"})).
+			AssertOK().AssertJSONPath("meta.outcome", "success").AssertJSONMissingPath("meta.result")
+	}
+	client.Get(path + "/actions/report/results/report-1").AssertOK().AssertJSONMissingPath("meta.result")
+	document := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()
+	paths := openAPIObject(document, "paths")
+	assertKeys(t, paths, path+"/{key}/actions/report", path+"/actions/report/results/{requestId}")
+	result := responseSchema(openAPIObject(paths, path+"/actions/report/results/{requestId}", "get"), "200")
+	assertJSONEqual(t, openAPIObject(result, "properties", "meta", "properties", "result", "properties"), map[string]any{})
 }
 
 func TestActionReceiptsReplayOnlyTheVisibleResultWithoutRepeatingTheWrite(t *testing.T) {

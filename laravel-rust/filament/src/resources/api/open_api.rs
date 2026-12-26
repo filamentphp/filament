@@ -1,20 +1,27 @@
 use std::any::TypeId;
 use std::collections::BTreeSet;
+use std::slice;
 
 use laravel::db::Direction;
 use laravel::http::StatusCode;
 use laravel::model::Model;
+use laravel::numeric::Decimal;
+use laravel::str::{Ulid, Uuid};
+use laravel::time::civil::{Date, DateTime, Time};
+use laravel::time::{Timestamp, ZonedDateTime};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use super::{
-    Endpoint, MEDIA_TYPE, action_path, action_results_path, is_json_api_attribute,
-    is_json_api_member,
+    Endpoint, MAX_SEARCH_LENGTH, MEDIA_TYPE, action_path, action_results_path,
+    is_json_api_attribute, is_json_api_member,
 };
-use crate::Context;
 use crate::actions::{Action, Description, Exposed, REQUEST_ID_PATTERN};
+use crate::forms::SelectOption;
+use crate::props::Prop;
 use crate::resources::filters::{BaseFilter, Filter, SelectFilter};
-use crate::resources::{Attributes, Registration, ResolvedList, Resource, SelectedField};
+use crate::resources::{Registration, ResolvedList, Resource, SelectedField};
+use crate::{Attribute, Context};
 
 pub(crate) async fn document(
     context: &Context,
@@ -114,10 +121,6 @@ pub(crate) async fn document(
     Ok(document)
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "each route's operation shares the caller's visible record fields"
-)]
 pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
     resource: &Resource<M, A>,
     access: &A,
@@ -133,33 +136,23 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
 
     let api = &resource.api.as_ref().expect("registered API").settings;
     let slug = &resource.slug;
-    // A record's attributes leave out any that the caller may not view without a record.
     let record_fields = || async {
         let only = api.record_fields::<M>()?;
-        let mut fields = Attributes::selected::<M>(
-            resource.readable_attributes(),
-            access,
-            only.as_deref(),
-            |_| false,
-        )?
-        .fields;
-        let denied = SelectedField::denied(&fields, None).await?;
-        fields.retain(|field| !denied.contains(field.column.field));
-        Ok::<_, laravel::Error>(fields)
+        resource.api_record_fields(access, only.as_deref()).await
     };
-    let properties = |fields: &[SelectedField<M>]| {
+    let properties = async |fields: &[SelectedField<M>]| {
         let mut properties = Map::new();
         for field in fields {
             let name = field.column.field;
             if is_json_api_attribute(name) {
-                let schema = api.attribute_schemas.get(name).map_or_else(
-                    || inferred_schema(field.value_type),
-                    |(_, schema)| schema.clone(),
-                );
+                let schema = match api.attribute_schemas.get(name) {
+                    Some((_, schema)) => schema.clone(),
+                    None => inferred_schema(field, context).await?,
+                };
                 properties.insert(name.to_owned(), schema);
             }
         }
-        properties
+        Ok::<_, laravel::Error>(properties)
     };
     for (path, endpoint) in routes {
         let (operation, list, fields) = match endpoint {
@@ -174,11 +167,13 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
                 };
                 let (mut list, mut fields) =
                     query.selection(&query.layers()?, Some(&is_json_api_member))?;
-                list.exclude_denied(access, &mut fields).await?;
+                query
+                    .authorize_fields(&mut list, &mut fields, context)
+                    .await?;
                 (operation, Some(list), fields)
             }
         };
-        let properties = properties(&fields);
+        let properties = properties(&fields).await?;
         let is_list = list.is_some();
         let parameters =
             parameters(&path, slug, &properties, list, &fields, access, context).await?;
@@ -198,7 +193,7 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
         };
         let description = &exposed.description;
         let stored = || async {
-            let properties = properties(&record_fields().await?);
+            let properties = properties(&record_fields().await?).await?;
             Ok::<_, laravel::Error>(json!({
                 "type": "object", "properties": properties, "additionalProperties": false,
             }))
@@ -317,34 +312,95 @@ fn action_responses(result: Option<&Value>, rejections: &[&str], accepts: bool) 
     responses
 }
 
-fn inferred_schema(value_type: Option<TypeId>) -> Value {
-    let Some(value_type) = value_type else {
-        return json!({});
-    };
+async fn inferred_schema<M: Model>(
+    field: &SelectedField<M>,
+    context: &Context,
+) -> laravel::Result<Value> {
+    let case = field.case.as_deref();
+    let mut values: Vec<_> = case
+        .and_then(Attribute::option_list)
+        .and_then(Prop::value)
+        .into_iter()
+        .flatten()
+        .flat_map(|option| option.options().unwrap_or(slice::from_ref(option)))
+        .map(SelectOption::key)
+        .cloned()
+        .collect();
+    let scalar = case
+        .and_then(Attribute::value_type)
+        .or(field.value_type)
+        .and_then(scalar_type);
+    let nullable = case
+        .and_then(Attribute::is_nullable)
+        .or(scalar.map(|(_, nullable)| nullable))
+        .unwrap_or(true);
+    let mut schema = json!({});
+    let kind = scalar.map(|(kind, _)| kind).or_else(|| {
+        if values.is_empty() {
+            None
+        } else if values.iter().all(Value::is_string) {
+            Some("string")
+        } else if values.iter().all(|value| value.is_i64() || value.is_u64()) {
+            Some("integer")
+        } else if values.iter().all(Value::is_boolean) {
+            Some("boolean")
+        } else {
+            None
+        }
+    });
+    if let Some(kind) = kind {
+        // Serde JSON also emits null for non-finite floats.
+        schema["type"] = if nullable || kind == "number" {
+            json!([kind, "null"])
+        } else {
+            json!(kind)
+        };
+    }
+    if !values.is_empty() {
+        if nullable {
+            values.push(Value::Null);
+        }
+        schema["enum"] = Value::Array(values);
+    }
+    if let Some(description) = case.and_then(|case| case.description.as_ref()) {
+        schema["description"] = description.resolve(context).await?.into();
+    }
+    Ok(schema)
+}
+
+fn scalar_type(value_type: TypeId) -> Option<(&'static str, bool)> {
     for (kind, direct, optional) in [
         scalar::<String>("string"),
+        scalar::<char>("string"),
+        scalar::<Decimal>("string"),
+        scalar::<Uuid>("string"),
+        scalar::<Ulid>("string"),
+        scalar::<Date>("string"),
+        scalar::<DateTime>("string"),
+        scalar::<Time>("string"),
+        scalar::<Timestamp>("string"),
+        scalar::<ZonedDateTime>("string"),
         scalar::<bool>("boolean"),
         scalar::<i8>("integer"),
         scalar::<i16>("integer"),
         scalar::<i32>("integer"),
         scalar::<i64>("integer"),
+        scalar::<i128>("integer"),
+        scalar::<isize>("integer"),
         scalar::<u8>("integer"),
         scalar::<u16>("integer"),
         scalar::<u32>("integer"),
         scalar::<u64>("integer"),
+        scalar::<u128>("integer"),
         scalar::<usize>("integer"),
         scalar::<f32>("number"),
         scalar::<f64>("number"),
     ] {
-        // Serde JSON also emits null for non-finite floats.
-        if optional == value_type || (direct == value_type && kind == "number") {
-            return json!({"type": [kind, "null"]});
-        }
-        if direct == value_type {
-            return json!({"type": kind});
+        if optional == value_type || direct == value_type {
+            return Some((kind, optional == value_type));
         }
     }
-    json!({})
+    None
 }
 
 fn scalar<T: 'static>(kind: &str) -> (&str, TypeId, TypeId) {
@@ -428,6 +484,11 @@ async fn parameters<M: Model, A>(
     let Some(list) = list else {
         return Ok(parameters);
     };
+    if !list.searchable(fields, access, context).await?.is_empty() {
+        parameters.push(json!({
+            "name": "searchTerm", "in": "query", "schema": {"type": "string", "maxLength": MAX_SEARCH_LENGTH},
+        }));
+    }
     for filter in list.filters {
         let name = filter.name();
         if !is_json_api_member(name) {

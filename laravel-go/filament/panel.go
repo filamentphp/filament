@@ -424,7 +424,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	} else {
 		app.Bare(register)
 	}
-	if p.hasOpenAPI || len(p.apis) > 0 {
+	if p.hasAPIRoutes() {
 		app.API(func(route *routing.Router, _ *config.Config) { p.registerAPIRoutes(route, routes) })
 	}
 	if registerAuthRoutes != nil {

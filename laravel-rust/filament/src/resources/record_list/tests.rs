@@ -8,7 +8,7 @@ use serde_json::json;
 
 use crate::resources::filters::{BaseFilter, SelectFilter, TextFilter};
 use crate::resources::{Api, Attribute, InvalidSelection, RecordList, Resource};
-use crate::tables::{Direction, TextColumn};
+use crate::tables::Direction;
 
 #[model]
 struct Project {
@@ -53,16 +53,17 @@ fn typed_filters_reject_numbers_that_round_to_zero_or_infinity() -> laravel::Res
 fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -> laravel::Result<()>
 {
     // tenantquery:allow query: An unregistered resource reads no tenant-owned records.
-    let projects = Resource::new(Project::query).table(|table| {
-        table
-            .columns([
-                TextColumn::new(Project::name).sortable(true),
-                TextColumn::new(Project::status),
-            ])
-            .filters([TextFilter::new("title").attribute(Project::name)])
-            .default_sort(Project::name)
-            .default_sort_direction(Direction::Desc)
-    });
+    let projects = Resource::new(Project::query)
+        .attributes([
+            Attribute::new(Project::name).sortable(true),
+            Attribute::new(Project::status),
+        ])
+        .list(
+            RecordList::new()
+                .filters([TextFilter::new("title").attribute(Project::name)])
+                .default_sort(Project::name)
+                .default_sort_direction(Direction::Desc),
+        );
     let api = Api::new().only([Project::status]);
     let query = projects.paginate(&()).narrowed_by(&api.reads);
     let (list, fields) = query.selection(&query.layers()?, Some(&|_| true))?;
@@ -73,7 +74,11 @@ fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -
     assert!(list.sort.is_none());
     assert!(matches!(list.direction, Direction::Asc));
 
-    let projects = projects.list(RecordList::new().only([Project::status]));
+    let projects = projects.list(
+        RecordList::new()
+            .only([Project::status])
+            .default_sort(Project::name),
+    );
     let query = projects.paginate(&()).narrowed_by(&api.reads);
     let Err(error) = query.selection(&query.layers()?, None) else {
         panic!("an invalid list default must not fall back to the key")
@@ -96,10 +101,11 @@ fn an_api_cap_removes_sort_and_filter_targets_only_after_validating_the_list() -
 fn an_api_list_needs_compatible_page_sizes_and_a_permitted_default() -> laravel::Result<()> {
     // tenantquery:allow query: An unregistered resource reads no tenant-owned records.
     let projects = Resource::new(Project::query)
+        .attributes([Attribute::new(Project::name)])
         .table(|table| table.paginated([5, 10]).default_pagination_page_option(5));
     let api = Api::new().default_list(RecordList::new().paginated([25, 50]));
     let query = projects.paginate(&()).narrowed_by(&api.reads).per_page(25);
-    assert!(query.selection(&query.layers()?, None).is_err());
+    assert_eq!(query.selection(&query.layers()?, None)?.0.size, 25);
 
     let api = api.default_list(
         RecordList::new()

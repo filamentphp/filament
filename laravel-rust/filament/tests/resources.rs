@@ -438,6 +438,7 @@ async fn api_actions_share_the_handler_and_check_every_supplied_identifier() {
         .handler(rename_project);
     let projects = Arc::new(
         scoped_projects()
+            .attributes(Vec::<Attribute<_>>::new())
             .api(true)
             .read_identifier_using(|project| project.name.clone())
             .actions([
@@ -958,10 +959,19 @@ async fn api_input_and_results_can_be_described_independently_of_the_form() {
         .attributes([Attribute::new(Project::name), Attribute::new(Project::id)])
         .actions([&refund, &notify, &touch, &sync, &rename])
         .api(true);
+    let table_only = scoped_projects()
+        .slug("table-only")
+        .table(|table| table.columns([TextColumn::new(Project::name)]))
+        .actions([&rename])
+        .api(true);
     let app = common::without_test_transaction([])
         .with_env("DATABASE_URL", "sqlite::memory:")
         .with_providers(|providers| {
-            providers.add(Panel::new("studio").resources([projects]).open_api(true));
+            providers.add(
+                Panel::new("studio")
+                    .resources([projects, table_only])
+                    .open_api(true),
+            );
         })
         .with_auth(|auth, _| {
             auth.session::<Users<User>>();
@@ -1099,6 +1109,22 @@ async fn api_input_and_results_can_be_described_independently_of_the_form() {
             .json();
         assert_eq!(checked["meta"]["outcome"], "accepted");
         assert!(is_valid(&document, response_schema(sync_results, 200), &checked));
+
+        assert!(paths.get("/api/studio/table-only").is_none());
+        assert!(paths.get("/api/studio/table-only/{key}").is_none());
+        let rename = &paths["/api/studio/table-only/{key}/actions/rename"]["post"];
+        assert_eq!(result(rename)["properties"], json!({}));
+        let body = json!({"meta": {"input": {"name": "Winter"}, "requestId": "rename-8"}});
+        let response = app
+            .post("/api/studio/table-only/1/actions/rename")
+            .acting_as(&user)
+            .header("Content-Type", "application/vnd.api+json")
+            .body(body.to_string())
+            .await
+            .assert_ok()
+            .json();
+        assert_eq!(response["meta"]["outcome"], "success");
+        assert!(response["meta"].get("result").is_none());
         Ok::<_, laravel::Error>(())
     })
     .await
@@ -2536,6 +2562,15 @@ async fn only_direct_bindings_infer_attributes_and_explicit_lists_override_table
             projects.paginate(&()).list("plain").await?.items()[0]
                 .attributes
                 .is_empty()
+        );
+        let projects = projects.without_attributes();
+        assert_eq!(
+            projects.find(&(), 1).await?.unwrap().attributes["name"],
+            "Oak"
+        );
+        assert_eq!(
+            projects.paginate(&()).list("plain").await?.items()[0].attributes["status"],
+            "open"
         );
         Ok::<_, laravel::Error>(())
     })

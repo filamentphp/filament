@@ -23,21 +23,32 @@ fn projects() -> Resource<Project, User> {
     Resource::new(Project::query)
         .attributes([
             Attribute::new(Project::name)
+                .searchable(true)
                 .sortable(true),
             Attribute::new(Project::status),
         ])
 }
 ```
 
-This example allows every caller to read every project in the model's query. Without `attributes()` or a [table](../tables/overview), callers receive only each record's key.
+This example allows every caller to read every project in the model's query. Without `attributes()` or a [table](../tables/overview), direct reads return only each record's key. The [resource API](api) requires an explicit `attributes()` declaration for reads.
+
+### Registering an attribute enum
+
+If you [define record attributes](attributes#using-attributes-on-a-resource) in a cloneable enum, import `laravel::Enum` and call `.attributes(ProjectAttribute::VARIANTS)` to use every variant in declaration order.
+
+The resource uses each variant's [view decision](attributes#restricting-access-to-an-attribute) and `sortable()` setting. The API also uses `searchable()` for [list searches](api#searching-and-sorting-by-attribute), and `description()` and fixed options in [OpenAPI](api#describing-an-attribute).
 
 ## Inferring attributes from a table
 
 When you omit `attributes()`, `table()` makes the attributes bound to its columns available to `find()` and `paginate()`. Calling `attributes()` replaces that selection, even when the list is empty or a callback returns no attributes.
 
+Use `.attributes(Vec::<Attribute<_>>::new())` to return keys alone. Use `without_attributes()` to restore table inference for direct reads and remove the API read routes.
+
 [Related values and aggregates](../tables/overview#displaying-data-from-relationships) and extra inputs declared with `requires()` don't become resource attributes. Filament decodes complete models for Serde and access checks before passing only the selected values to the display.
 
-The table also supplies the default list's `only()` selection, filters, sort order and page sizes. Settings on `list()` override those defaults individually, and named lists inherit the result. `without_list()` removes those defaults from named lists without changing the resource's attributes.
+For `paginate()`, the table also supplies the default list's `only()` selection, filters, sort order and page sizes. Settings on `list()` override those defaults individually, and named lists inherit the result. `without_list()` removes those defaults from named lists without changing the resource's attributes.
+
+The [API](api#updating-existing-resources) doesn't use table settings.
 
 ## Choosing attributes
 
@@ -138,9 +149,9 @@ For a loaded model, use `can_delete(&user, &project).await?`, `authorize_delete(
 
 Use `readable()` on an attribute or on an `AttributeGroup` whose members share a rule. Both the group and the attribute must allow access.
 
-Filament omits unavailable attributes and rejects filters and sorts on them. Hiding a form field doesn't restrict a resource attribute.
+Filament omits unavailable attributes and excludes them from search, exact-match filters and sorting. Hiding a form field doesn't restrict a resource attribute.
 
-You may pass a callback receiving `&User` to `attributes()`, `readable()` or `sortable()`. Filament evaluates these rules for the caller independently of form state.
+You may pass a callback receiving `&User` to `attributes()`, `readable()`, `searchable()` or `sortable()`. Filament evaluates these rules for the caller independently of form state.
 
 ## Filtering and sorting a list
 

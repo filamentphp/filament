@@ -3,9 +3,12 @@
 namespace Filament\Http;
 
 use ArrayObject;
+use BackedEnum;
+use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Actions\ActionReceipts;
 use Filament\Context;
+use Filament\Forms\SelectOption;
 use Filament\Panel;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
@@ -19,6 +22,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
+use UnitEnum;
 
 class OpenApiController
 {
@@ -138,6 +142,41 @@ class OpenApiController
             }
 
             $schema = $api->getAttributeSchema($name);
+            $definition = $attribute->getAttributeCase()?->getAttribute();
+
+            if (($schema === null) && ($definition !== null)) {
+                $type = $definition->getType($model);
+                $nullable = $definition->isNullable($model) ?? true;
+                $options = $definition->getOptions($model);
+                $values = match (true) {
+                    is_string($options) && enum_exists($options) => $this->optionValues($options::cases()),
+                    is_array($options) => $this->optionValues($options),
+                    default => [],
+                };
+                // PHP converts numeric string keys to integers. Use the type the record returns.
+                $values = match ($type) {
+                    'string' => array_map(strval(...), $values),
+                    'int' => array_map(intval(...), $values),
+                    'float' => array_map(floatval(...), $values),
+                    'bool' => array_map(boolval(...), $values),
+                    default => $values,
+                };
+                $type = match (true) {
+                    $type === 'bool' => 'boolean',
+                    $type === 'int' => 'integer',
+                    $type === 'float' => 'number',
+                    $type === 'string', ($type !== null) && is_a($type, DateTimeInterface::class, true) => 'string',
+                    ($values !== []) && array_all($values, static fn (mixed $value): bool => is_string($value)) => 'string',
+                    ($values !== []) && array_all($values, static fn (mixed $value): bool => is_int($value)) => 'integer',
+                    default => null,
+                };
+                $description = $definition->getDescription(app(Context::class));
+                $schema = new ArrayObject([
+                    ...($type === null ? [] : ['type' => $nullable ? [$type, 'null'] : $type]),
+                    ...($values === [] ? [] : ['enum' => $nullable ? [...$values, null] : $values]),
+                    ...($description === null ? [] : ['description' => $description]),
+                ]);
+            }
 
             if ($schema === null) {
                 $type = match ($model->hasAnyGetMutator($name) ? null : ($casts[$name] ?? null)) {
@@ -154,6 +193,35 @@ class OpenApiController
         }
 
         return $properties;
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $options
+     * @return list<scalar>
+     */
+    private function optionValues(array $options): array
+    {
+        $values = [];
+
+        foreach ($options as $key => $option) {
+            $group = $option instanceof SelectOption ? $option->getOptions() : $option;
+
+            if (is_array($group)) {
+                array_push($values, ...$this->optionValues($group));
+
+                continue;
+            }
+
+            $value = $option instanceof SelectOption ? $option->getValue() : $option;
+            $values[] = match (true) {
+                $value instanceof BackedEnum => $value->value,
+                $value instanceof UnitEnum => $value->name,
+                $option instanceof SelectOption => $value,
+                default => $key,
+            };
+        }
+
+        return $values;
     }
 
     /**
@@ -245,6 +313,10 @@ class OpenApiController
             }
 
             $parameters[] = ['name' => "filter[{$filter->getName()}]", 'in' => 'query', 'schema' => $schema];
+        }
+
+        if ($selection->getSearchableAttributes() !== []) {
+            $parameters[] = ['name' => 'searchTerm', 'in' => 'query', 'schema' => ['type' => 'string', 'maxLength' => 1000]];
         }
 
         $sorts = [];

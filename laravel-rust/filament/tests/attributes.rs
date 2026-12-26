@@ -689,7 +689,7 @@ mod access {
     use serde_json::Value;
     use url::form_urlencoded;
 
-    use super::common;
+    use super::{Order, OrderAttribute, common};
 
     // A migration creates the table before each test's transaction starts, since MySQL commits a transaction that
     // creates a table.
@@ -729,6 +729,8 @@ mod access {
         fn attribute(self) -> Attribute {
             match self {
                 Self::Total => Attribute::new(AccessOrder::total)
+                    .sortable(true)
+                    .searchable(true)
                     .authorize_view(|context: Context| async move {
                         let role = role(&context).await?;
                         let order = context.subject::<AccessOrder>()?;
@@ -780,17 +782,20 @@ mod access {
     fn app() -> Application {
         let orders = Resource::<AccessOrder, Staff>::new(AccessOrder::query)
             .slug("orders")
-            .table(|table| {
-                table
-                    .columns([
-                        TextColumn::from_attribute(AccessOrderAttribute::Total).sortable(true),
-                        TextColumn::new(AccessOrder::note),
-                    ])
+            .attributes(AccessOrderAttribute::VARIANTS)
+            .list(
+                RecordList::new()
                     .default_sort(AccessOrder::total)
                     .filters([TextFilter::from_attribute(AccessOrderAttribute::Total)
-                        .attribute(AccessOrder::note)])
+                        .attribute(AccessOrder::note)]),
+            )
+            .table(|table| {
+                table.columns([
+                    TextColumn::from_attribute(AccessOrderAttribute::Total).sortable(true),
+                    TextColumn::new(AccessOrder::note),
+                ])
             })
-            .api(true);
+            .api(Api::new().only((AccessOrder::total, AccessOrder::note)));
         let content = vec![
             editor("order1", 1),
             editor("order2", 2),
@@ -811,6 +816,42 @@ mod access {
             .resources([orders])])
         .with_migrations(access_orders())
         .create()
+    }
+
+    #[laravel::test]
+    async fn open_api_uses_nullable_enum_values_and_typed_columns_unless_overridden() {
+        let orders = Resource::<Order, Staff>::new(Order::query)
+            .attributes(OrderAttribute::VARIANTS)
+            .api(
+                Api::new()
+                    .attribute_schema(Order::total, json!({"minimum": 0}))
+                    .attribute_schema(Order::status, json!(false))
+                    .without_attribute_schema(Order::status),
+            );
+        let app =
+            common::configure([Panel::new("admin").open_api(true).resources([orders])]).create();
+        let staff = Staff {
+            id: 1,
+            role: "finance".to_owned(),
+            password: None,
+            remember_token: None,
+        };
+        let document = app
+            .get("/api/admin/openapi.json")
+            .acting_as(&staff)
+            .await
+            .assert_ok()
+            .json();
+        let operation = &document["paths"]["/api/admin/orders/{key}"]["get"];
+        let record = &operation["responses"]["200"]["content"][API]["schema"]["properties"]["data"];
+        assert_eq!(
+            record["properties"]["attributes"]["properties"],
+            json!({
+                "total": {"minimum": 0},
+                "status": {"type": ["string", "null"], "enum": ["pending", "paid", null]},
+                "country": {"type": "string"},
+            })
+        );
     }
 
     async fn seed(orders: &Value) -> laravel::Result<()> {
@@ -836,12 +877,7 @@ mod access {
     -> laravel::Result<()> {
         let orders = Resource::<AccessOrder, Staff>::new(AccessOrder::query)
             .slug("orders")
-            .attributes([
-                ResourceAttribute::new(AccessOrder::note),
-                ResourceAttribute::new(AccessOrder::total)
-                    .readable(|staff: &Staff| staff.role == "finance"),
-                ResourceAttribute::new(AccessOrder::status),
-            ])
+            .attributes(AccessOrderAttribute::VARIANTS)
             .table(|table| {
                 table.columns([
                     TextColumn::from_attribute(AccessOrderAttribute::Total),
@@ -923,6 +959,7 @@ mod access {
                     "settings": {"text": read["text"]}
                 }]});
                 let query = form_urlencoded::Serializer::new(String::new())
+                    .append_pair("fields[orders]", "")
                     .append_pair("filter[custom]", &group.to_string())
                     .finish();
                 let response = app
@@ -934,7 +971,8 @@ mod access {
                 if let Some(id) = read["id"].as_str() {
                     response
                         .assert_json_path("meta.total", 1)
-                        .assert_json_path("data.0.id", id);
+                        .assert_json_path("data.0.id", id)
+                        .assert_json_path("data.0.attributes", json!({}));
                 } else {
                     response.assert_json_path("errors.0.source.parameter", "filter[custom]");
                 }
@@ -1119,7 +1157,7 @@ mod access {
                 assert_eq!(attributes, record["attributes"], "{role}");
             }
             // The filter matches notes, so only the attribute's view decision can refuse it.
-            for query in ["sort=total", "filter[total]=Gift"] {
+            for query in ["sort=total", "filter[total]=Gift", "searchTerm=1250"] {
                 app.get(format!("/api/admin/orders?{query}"))
                     .header("Accept", API)
                     .acting_as(&staff)

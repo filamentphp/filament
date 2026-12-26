@@ -136,7 +136,7 @@ class FilamentServiceProvider extends ServiceProvider
             ->attributes([Attribute::make('name')]);
 
         $projects = Resource::make(Project::class)
-            ->attributeCases(ProjectAttribute::class)
+            ->attributes(ProjectAttribute::class)
             ->recordTitleAttribute('name')
             ->relationships(['brief'])
             ->lists(['briefed' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->whereHas('brief'))])
@@ -211,7 +211,7 @@ class FilamentServiceProvider extends ServiceProvider
             ];
 
             DataSource::make('countries')
-                ->attributeCases(CountryAttribute::class)
+                ->attributes(CountryAttribute::class)
                 ->recordTitleAttribute('name')
                 ->list(RecordList::make()
                     ->filters([SelectFilter::make('region')->options(['Europe' => 'Europe', 'Asia' => 'Asia', 'Americas' => 'Americas'])])

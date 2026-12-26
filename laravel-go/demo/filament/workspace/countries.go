@@ -22,7 +22,7 @@ var countries = []filament.Record{
 func Countries() *filament.DataSource {
 	return filament.NewDataSource().
 		Name("countries").
-		AttributeCases(CountryAttributes).
+		Attributes(CountryAttributes).
 		RecordTitleAttribute("name").
 		List(filament.NewRecordList().
 			Filters([]filament.ListFilter{

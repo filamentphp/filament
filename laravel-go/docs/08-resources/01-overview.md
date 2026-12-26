@@ -29,7 +29,9 @@ func Projects() *filament.Resource[Project] {
 }
 ```
 
-This example allows every caller to read every project in the model's query. Without `Attributes()`, Filament uses the columns bound to the resource's [table](../tables/overview#inferring-resource-attributes-and-lists), or returns only the key if there's no table.
+This example allows every caller to read every project in the model's query. You may also pass a slice of [record attribute cases](attributes) to `Attributes()`.
+
+Without `Attributes()`, `Find()` and `Paginate()` use the columns bound to the resource's [table](../tables/overview#inferring-resource-attributes-and-lists), or return only the key if there's no table. Call `WithoutAttributes()` to restore these defaults. The [HTTP API](api) requires explicit attributes.
 
 Each result is a `filament.Record`, not a model. Its `Key` holds the primary key and its `Attributes` map uses database column names. Filament leaves out relationships and fields tagged `json:"-"`.
 
@@ -197,9 +199,9 @@ func ProjectAttributes(canViewBudgets func(ctx context.Context) (bool, error)) [
 }
 ```
 
-Both the group and the attribute must allow access. The group's members appear alongside `name` and `status`. Filament omits unavailable attributes and rejects filters and sorts on them. Hiding a form field doesn't restrict a resource attribute.
+Both the group and the attribute must allow access. The group's members appear alongside `name` and `status`. Filament omits unavailable attributes from the result and [API search](api#searching-and-sorting-by-attribute), and rejects attribute filters and sorts on them. Hiding a form field doesn't restrict a resource attribute.
 
-`Readable()` and `Sortable()` accept a `bool` or `func(ctx context.Context) (bool, error)`. To choose attributes for each caller, pass `func(ctx context.Context) ([]filament.ResourceAttribute, error)` to the resource's `Attributes()`.
+`Readable()`, `Searchable()` and `Sortable()` accept a `bool` or `func(ctx context.Context) (bool, error)`. To choose attributes for each caller, pass `func(ctx context.Context) ([]filament.ResourceAttribute, error)` to the resource's `Attributes()`.
 
 ## Filtering and sorting a list
 

@@ -34,9 +34,7 @@ class ResourceController
             if ($key !== null) {
                 abort_unless($api->hasRecord(), 404);
 
-                // Read the attributes the OpenAPI document describes, which leaves out any no record allows.
-                $only = array_keys($resource->apiRecordAttributes(app($resource->getModel()), $api));
-                $record = $resource->find(self::recordKey($resource, $key), $only) ?? abort(404);
+                $record = $resource->findForApi($api, self::recordKey($resource, $key)) ?? abort(404);
 
                 return response()->json(['data' => $this->record($record, $slug, $fields)]);
             }
@@ -52,6 +50,7 @@ class ResourceController
             return $this->invalid(match ($exception->field) {
                 'page' => 'page[number]',
                 'perPage' => 'page[size]',
+                'searchTerm' => 'searchTerm',
                 'sort', 'direction' => 'sort',
                 default => 'filter[' . substr($exception->field, strlen('filters.')) . ']',
             });
@@ -107,7 +106,7 @@ class ResourceController
         ];
     }
 
-    /** @return array{array<string, true> | null, array{filters: array<string, string | array<string, string | list<string>>>, sort?: string, direction?: string, page?: int, perPage?: int}} */
+    /** @return array{array<string, true> | null, array{filters: array<string, string | array<string, string | list<string>>>, sort?: string, direction?: string, page?: int, perPage?: int, searchTerm?: string}} */
     private function selection(string $query, string $slug, bool $lookup): array
     {
         // PHP's parsed query has already collapsed duplicates and normalized parameter names.
@@ -152,15 +151,19 @@ class ResourceController
 
             if (preg_match('/\Afilter\[([^\]]+)\](?:\[([^\]]+)\](\[\])?)?\z/', $field, $matches) && JsonApi::isMember($matches[1])) {
                 $name = $matches[1];
+
                 if (isset($matches[2])) {
                     $data = $options['filters'][$name] ?? [];
+
                     if (! JsonApi::isMember($matches[2]) || is_string($data)) {
                         throw new InvalidSelection($field);
                     }
 
                     $key = $matches[2];
+
                     if (isset($matches[3])) {
                         $items = $data[$key] ?? [];
+
                         if (is_string($items)) {
                             throw new InvalidSelection($field);
                         }
@@ -187,6 +190,8 @@ class ResourceController
                 }
 
                 $options[$field === 'page[number]' ? 'page' : 'perPage'] = $number;
+            } elseif ($field === 'searchTerm') {
+                $options['searchTerm'] = $value;
             } elseif ($field === 'sort') {
                 $descending = str_starts_with($value, '-');
                 $sort = $descending ? substr($value, 1) : $value;

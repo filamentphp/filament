@@ -9,7 +9,7 @@ const (
 	ProjectCreatedAt ProjectAttribute = "created_at"
 )
 
-var ProjectAttributes = []ProjectAttribute{ProjectName, ProjectCreatedAt}
+var ProjectAttributes = []filament.HasAttribute{ProjectName, ProjectCreatedAt}
 
 func (a ProjectAttribute) Attribute() *filament.Attribute {
 	return filament.NewAttribute(string(a)).Sortable(true)
@@ -22,7 +22,7 @@ const (
 	CountryRegion CountryAttribute = "region"
 )
 
-var CountryAttributes = []CountryAttribute{CountryName, CountryRegion}
+var CountryAttributes = []filament.HasAttribute{CountryName, CountryRegion}
 
 func (a CountryAttribute) Attribute() *filament.Attribute {
 	return filament.NewAttribute(string(a))

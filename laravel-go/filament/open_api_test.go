@@ -50,6 +50,9 @@ func TestOpenAPIDescribesOnlyTheCallersRoutesAndSelections(t *testing.T) {
 		Status        int
 		Paths         map[string]struct {
 			Fields       []string
+			Search       bool
+			Description  map[string]string
+			Enum         map[string][]string
 			Filters      map[string][]string
 			QueryBuilder map[string][]string
 			Sort         []string
@@ -100,6 +103,10 @@ func TestOpenAPIDescribesOnlyTheCallersRoutesAndSelections(t *testing.T) {
 				assertJSONEqual(t, operation["operationId"], test.Panel+"."+slug+"."+name)
 				record = openAPIObject(record, "items")
 				names := []string{fields, "page[number]", "page[size]"}
+				if expected.Search {
+					names = append(names, "searchTerm")
+					assertJSONEqual(t, parameters["searchTerm"], map[string]any{"type": "string", "maxLength": 1000})
+				}
 				for filter, choices := range expected.Filters {
 					parameter := "filter[" + filter + "]"
 					names = append(names, parameter)
@@ -122,6 +129,12 @@ func TestOpenAPIDescribesOnlyTheCallersRoutesAndSelections(t *testing.T) {
 			assertJSONEqual(t, openAPIObject(record, "properties", "type")["const"], slug)
 			properties := openAPIObject(record, "properties", "attributes", "properties")
 			assertKeys(t, properties, expected.Fields...)
+			for name, description := range expected.Description {
+				assertJSONEqual(t, openAPIObject(properties, name)["description"], description)
+			}
+			for name, values := range expected.Enum {
+				assertJSONEqual(t, openAPIObject(properties, name)["enum"], values)
+			}
 			if test.Panel == "office" {
 				assertJSONEqual(t, properties["status"], map[string]any{"type": "string"})
 			}
@@ -222,7 +235,7 @@ func TestOpenAPIIsIndependentOfEnablingReadsAndCanBeTurnedOff(t *testing.T) {
 		t.Fatalf("got %v, want an invalid API panel ID error", err)
 	}
 	client := newClient(t,
-		filament.NewPanel("staff").Resources(filament.NewResource[project]().API(true)),
+		filament.NewPanel("staff").Resources(filament.NewResource[project]().Attributes(apiProjectAttributes).API(true)),
 		filament.NewPanel("office").OpenAPI(true).OpenAPI(false),
 		filament.NewPanel("directory").OpenAPI(true).Resources(filament.NewResource[project]()).
 			ModifyOpenAPIUsing(func(context.Context, map[string]any) (map[string]any, error) {
@@ -260,28 +273,29 @@ func TestOpenAPIResolvesListSettingsAndIsolatesTheModifierForEachCaller(t *testi
 		AttributeSchema("organization_id", map[string]any{"type": "integer"}).
 		AttributeSchema("missing", map[string]any{"type": "string"})
 	statuses[0] = "changed"
-	projects := filament.NewResource[project]().Table(tables.NewTable().Columns(
-		tables.NewTextColumn("name").Sortable(func(ctx context.Context) (bool, error) { return auth.ID(ctx) == "1", nil }),
-		tables.NewTextColumn("status"), tables.NewTextColumn("active"), tables.NewTextColumn("organization_id"),
-	).DefaultSort("name").DefaultSortDirection(db.Desc).Filters([]filament.ListFilter{
-		filters.NewSelectFilter("enabled").Attribute("active").Options(func(ctx context.Context) ([]forms.SelectOption, error) {
-			if auth.ID(ctx) != "1" {
-				return nil, nil
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{
+		filament.NewAttribute("name").Sortable(func(ctx context.Context) (bool, error) { return auth.ID(ctx) == "1", nil }),
+		filament.NewAttribute("status"), filament.NewAttribute("active"), filament.NewAttribute("organization_id"),
+	}).Table(tables.NewTable().Columns(tables.NewTextColumn("name")).Paginated(20)).
+		List(filament.NewRecordList().DefaultSort("name").DefaultSortDirection(db.Desc).Filters([]filament.ListFilter{
+			filters.NewSelectFilter("enabled").Attribute("active").Options(func(ctx context.Context) ([]forms.SelectOption, error) {
+				if auth.ID(ctx) != "1" {
+					return nil, nil
+				}
+
+				return []forms.SelectOption{
+					forms.NewSelectOptionGroup("Active", forms.NewSelectOption(0, "No"), forms.NewSelectOption(1, "Yes")),
+					forms.NewSelectOption(0, "No"),
+					{Value: "2", Disabled: true},
+				}, nil
+			}),
+		}).PaginationPageOptions(func(ctx context.Context) ([]int, error) {
+			if auth.ID(ctx) == "1" {
+				return []int{5, 10, 5}, nil
 			}
 
-			return []forms.SelectOption{
-				forms.NewSelectOptionGroup("Active", forms.NewSelectOption(0, "No"), forms.NewSelectOption(1, "Yes")),
-				forms.NewSelectOption(0, "No"),
-				{Value: "2", Disabled: true},
-			}, nil
-		}),
-	}).PaginationPageOptions(func(ctx context.Context) ([]int, error) {
-		if auth.ID(ctx) == "1" {
-			return []int{5, 10, 5}, nil
-		}
-
-		return []int{2}, nil
-	})).Lists(map[string]*filament.RecordList{"names": filament.NewRecordList().Only("name")}).API(api)
+			return []int{2}, nil
+		})).Lists(map[string]*filament.RecordList{"names": filament.NewRecordList().Only("name")}).API(api)
 	const path = "/api/staff/projects"
 	panel := filament.NewPanel("staff").OpenAPI(true).Resources(projects).
 		ModifyOpenAPIUsing(func(ctx context.Context, document map[string]any) (map[string]any, error) {
@@ -329,9 +343,40 @@ func TestOpenAPIResolvesListSettingsAndIsolatesTheModifierForEachCaller(t *testi
 	}
 }
 
+func TestOpenAPIUsesNullableFieldChoicesAndFixedOptionKeysUnlessTheSchemaIsOverridden(t *testing.T) {
+	type order struct {
+		ID       int64
+		Status   *attributeStatus
+		Total    int64
+		Priority attributePriority
+		Country  string
+	}
+	orders := filament.NewResource[order]().Attributes([]filament.ResourceAttribute{
+		filament.NewAttributeFromAttribute(orderState).Description(func(ctx *filament.Context) (string, error) {
+			return ctx.PanelID() + " status", nil
+		}),
+		filament.NewAttributeFromAttribute(orderTotal).Options([]filament.SelectOption{
+			forms.NewSelectOptionGroup("Offers", forms.NewSelectOption(100, "One"), forms.NewSelectOption(200, "Two")),
+		}),
+		filament.NewAttribute("priority").Options(func(*filament.Context) ([]filament.SelectOption, error) { panic("options ran") }),
+		filament.NewAttributeFromAttribute(orderCountry).Description(func(*filament.Context) (string, error) { panic("description ran") }),
+	}).API(filament.NewAPI().AttributeSchema("country", map[string]any{"const": "GB"}).
+		AttributeSchema("status", map[string]any{}).WithoutAttributeSchema("status"))
+	client := newClient(t, filament.NewPanel("staff").OpenAPI(true).Resources(orders)).ActingAs(&panelUser{ID: 1})
+	document := client.Get("/api/staff/openapi.json").AssertOK().JSON[map[string]any]()
+	operation := openAPIObject(document, "paths", "/api/staff/orders/{key}", "get")
+	properties := openAPIObject(responseSchema(operation, "200"), "properties", "data", "properties", "attributes", "properties")
+	assertJSONEqual(t, properties, map[string]any{
+		"status":   map[string]any{"type": []string{"string", "null"}, "enum": []any{"pending", "paid", nil}, "description": "staff status"},
+		"total":    map[string]any{"type": "integer", "enum": []int{100, 200}, "description": "Amount in cents"},
+		"priority": map[string]any{"type": "integer"},
+		"country":  map[string]any{"const": "GB"},
+	})
+}
+
 func TestOpenAPIOnlyAdvertisesPageSizesAcceptedByTheHTTPParser(t *testing.T) {
 	const tooLarge = math.MaxUint32 + 1
-	projects := filament.NewResource[project]().
+	projects := filament.NewResource[project]().Attributes([]filament.ResourceAttribute{}).
 		List(filament.NewRecordList().Paginated(tooLarge, math.MaxUint32, 5)).
 		Lists(map[string]*filament.RecordList{"large": filament.NewRecordList().Paginated(tooLarge)}).
 		API(filament.NewAPI().Lists("large"))

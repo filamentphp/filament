@@ -1,9 +1,8 @@
 mod request;
 
-use std::any::TypeId;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::sync::Arc;
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
@@ -37,7 +36,7 @@ type Cases = Vec<(&'static str, bool, Arc<crate::Attribute>)>;
 pub struct DataSource<A = Context> {
     name: Option<String>,
     pub(super) reads: Reads<A>,
-    attribute_cases: Option<AttributeCases>,
+    attributes: Option<Attributes<A>>,
     record_title_attribute: Option<AttributeName>,
     list: Option<RecordList<A>>,
     records: Option<Load>,
@@ -69,8 +68,8 @@ impl DataSource {
     /// Offers the variants of an [`Attributes`](crate::Attributes) enum. Without it, the
     /// source returns record keys only.
     #[must_use]
-    pub fn attribute_cases<E: crate::Attributes + Clone>(mut self) -> Self {
-        self.attribute_cases = Some(AttributeCases::of::<E>());
+    pub fn attributes<E: crate::Attributes + Clone>(mut self, variants: &[E]) -> Self {
+        self.attributes = Some(variants.into());
         self
     }
 
@@ -153,7 +152,11 @@ impl DataSource {
         if request.list.is_some() {
             return Err(laravel::abort(404));
         }
-        let offered = AttributeCases::resolve(self.attribute_cases.as_ref(), context).await?;
+        let mut offered = Vec::new();
+        for case in self.attributes.iter().flat_map(Attributes::cases) {
+            let sortable = case.sortable.resolve(context).await?;
+            offered.push((case.column_name().name, sortable, Arc::clone(case)));
+        }
         let only = self.reads.only.as_deref();
 
         if let Some(key) = &request.key {
@@ -356,7 +359,7 @@ impl<A> Default for DataSource<A> {
         Self {
             name: None,
             reads: Reads::new(),
-            attribute_cases: None,
+            attributes: None,
             record_title_attribute: None,
             list: None,
             records: None,
@@ -399,66 +402,16 @@ impl<A, F: FnOnce(DataSource<A>) -> DataSource<A>> DataSourceConfiguration<A> fo
     }
 }
 
-/// Each attribute enum's names, by type. Resource attributes name fields with static strings,
-/// so each enum's names are leaked once and shared by every resource or source built from it.
-static CASE_NAMES: LazyLock<Mutex<HashMap<TypeId, Names>>> = LazyLock::new(Mutex::default);
-
-type Names = Arc<[&'static str]>;
-
-/// The variants of an attribute enum, named once at configuration.
-#[derive(Clone, Debug)]
-pub(super) struct AttributeCases {
-    names: Names,
-    attributes: fn() -> Vec<crate::Attribute>,
-}
-
-impl AttributeCases {
-    /// The variants' names, known without building or resolving their attributes.
-    pub(super) fn names(&self) -> &[&'static str] {
-        &self.names
-    }
-
-    fn of<E: crate::Attributes + Clone>() -> Self {
-        let attributes: fn() -> Vec<crate::Attribute> = || {
-            E::VARIANTS
-                .iter()
-                .cloned()
-                .map(crate::Attributes::attribute)
-                .collect()
-        };
-        let names = CASE_NAMES
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .entry(TypeId::of::<E>())
-            .or_insert_with(|| {
-                attributes()
-                    .iter()
-                    .map(|attribute| &*Box::leak(attribute.name().to_owned().into_boxed_str()))
-                    .collect()
-            })
-            .clone();
-        Self { names, attributes }
-    }
-
-    /// Each attribute's name, whether it's sortable for this request and its definition,
-    /// whose view decision every read applies.
-    async fn resolve(cases: Option<&Self>, context: &Context) -> laravel::Result<Cases> {
-        let Some(cases) = cases else {
-            return Ok(Vec::new());
-        };
-        let mut offered = Vec::new();
-        for (&name, attribute) in cases.names.iter().zip((cases.attributes)()) {
-            let sortable = attribute.sortable.resolve(context).await?;
-            offered.push((name, sortable, Arc::new(attribute)));
-        }
-        Ok(offered)
-    }
-}
-
 // Capture the typed read before registration erases the model and caller.
 pub(super) struct Exposure<M: Model, A> {
     settings: DataSource<A>,
     read: ReadData<M, A>,
+}
+
+struct DataFields<A> {
+    cases: Vec<Attribute<A>>,
+    paths: Vec<&'static str>,
+    related_cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
 }
 
 impl<M: Model, A> Resource<M, A> {
@@ -470,14 +423,6 @@ impl<M: Model, A> Resource<M, A> {
             .filter(|source| source.reads.enabled)
     }
 
-    /// Offers the variants of an [`Attributes`](crate::Attributes) enum through the data
-    /// source. Without it, the source returns record keys only.
-    #[must_use]
-    pub fn attribute_cases<E: crate::Attributes + Clone>(mut self) -> Self {
-        self.attribute_cases = Some(AttributeCases::of::<E>());
-        self
-    }
-
     /// Labels data source options by this field or model column, falling back to the record
     /// key. Option searches match it.
     #[must_use]
@@ -486,35 +431,41 @@ impl<M: Model, A> Resource<M, A> {
         self
     }
 
-    /// Keeps the attribute cases and related values the resource lets the caller read, never
-    /// a table aggregate. Without declared `attributes()`, all of them stay readable.
-    fn readable_data(
-        &self,
-        access: &A,
-        mut cases: Cases,
-        paths: &[&'static str],
-    ) -> laravel::Result<(Cases, Vec<&'static str>)> {
-        if let Some((table, _)) = &self.table {
-            cases.retain(|(name, ..)| !table.has_aggregate(name));
-        }
-        let Some(attributes) = &self.attributes else {
-            return Ok((cases, paths.to_vec()));
+    /// Data reads offer only declared cases. Manual declarations also restrict related paths.
+    fn readable_data(&self, access: &A, paths: &[&'static str]) -> laravel::Result<DataFields<A>> {
+        let mut fields = DataFields {
+            cases: Vec::new(),
+            paths: paths.to_vec(),
+            related_cases: BTreeMap::new(),
         };
-        let names: Vec<AttributeName> = cases
-            .iter()
-            .map(|(name, ..)| *name)
-            .chain(paths.iter().copied())
-            .map(Into::into)
-            .collect();
-        let readable = attributes.names::<M>(access, Some(&names))?;
-        let is_readable = |name: &str| readable.iter().any(|(field, _)| field.name == name);
-        cases.retain(|(name, ..)| is_readable(name));
-        let paths = paths
-            .iter()
-            .copied()
-            .filter(|path| is_readable(path))
-            .collect();
-        Ok((cases, paths))
+        let Some(attributes) = &self.attributes else {
+            return Ok(fields);
+        };
+        let mut related = Vec::new();
+        Attributes::readable::<M>(Some(attributes), access, None, |attribute| {
+            let name = attribute.field.name;
+            if name.contains('.') {
+                related.push(name);
+                if let Some(case) = &attribute.case {
+                    fields.related_cases.insert(name, Arc::clone(case));
+                }
+            } else if attribute.case.is_some()
+                && !self
+                    .table
+                    .as_ref()
+                    .is_some_and(|(table, _)| table.has_aggregate(name))
+            {
+                let mut field = Attribute::new(attribute.field);
+                field.case.clone_from(&attribute.case);
+                field.sortable.clone_from(&attribute.sortable);
+                fields.cases.push(field);
+            }
+            Ok(())
+        })?;
+        if !attributes.from_enum {
+            fields.paths.retain(|path| related.contains(path));
+        }
+        Ok(fields)
     }
 
     pub(super) fn validate_data_source(&self) {
@@ -589,7 +540,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         let settings = source.configure(current);
         assert!(
             settings.name.is_none()
-                && settings.attribute_cases.is_none()
+                && settings.attributes.is_none()
                 && settings.record_title_attribute.is_none()
                 && settings.list.is_none()
                 && settings.records.is_none(),
@@ -625,7 +576,6 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         } else {
             source.reads.only.clone()
         };
-        let cases = AttributeCases::resolve(self.attribute_cases.as_ref(), context).await?;
         // Every named path needs an allowed relationship, even one the caller can't read.
         let paths: Vec<_> = only
             .iter()
@@ -633,10 +583,14 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             .map(|field| field.name)
             .filter(|name| name.contains('.'))
             .collect();
-        let (cases, readable_paths) = self.readable_data(access, cases, &paths)?;
+        let DataFields {
+            cases,
+            paths: readable_paths,
+            related_cases,
+        } = self.readable_data(access, &paths)?;
         let offered: Vec<_> = cases
             .iter()
-            .map(|(name, ..)| *name)
+            .map(|attribute| attribute.field.name)
             .chain(readable_paths.iter().copied())
             .collect();
         let title = match &self.record_title_attribute {
@@ -660,9 +614,15 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 .filter(|name| allows(only.as_deref(), name))
                 .collect();
             let attributes = request.select_attributes(&allowed)?;
-            let plan = DisplayPlan::data(context, self, access, BTreeSet::new(), &paths, |path| {
-                attributes.contains(&path)
-            })?;
+            let plan = DisplayPlan::data(
+                context,
+                self,
+                access,
+                BTreeSet::new(),
+                &paths,
+                related_cases,
+                |path| attributes.contains(&path),
+            )?;
             let key = record_key::<M>(key).or_abort(404)?;
             let model = self
                 .find_viewable(access, key, false)
@@ -670,9 +630,9 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 .or_abort(404)?;
             let fields = cases
                 .iter()
-                .filter(|(name, ..)| attributes.contains(name))
-                .map(|(name, _, case)| {
-                    Ok(SelectedField::new((*name).into())?.with_case(Some(Arc::clone(case))))
+                .filter(|attribute| attributes.contains(&attribute.field.name))
+                .map(|attribute| {
+                    Ok(SelectedField::new(attribute.field)?.with_case(attribute.case.clone()))
                 })
                 .collect::<laravel::Result<Vec<_>>>()?;
             let mut record = project(&model, &fields)?;
@@ -680,6 +640,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             plan.project_related(
                 std::slice::from_ref(&model),
                 std::slice::from_mut(&mut record),
+                true,
             )
             .await?;
             return Ok(json!({ "record": ordered(&record, &attributes) }));
@@ -694,19 +655,15 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
         }
         // Each case decides whether the caller may list, sort or filter by its value, and
         // view it for each record.
-        let readable = Attributes::from(
-            cases
-                .iter()
-                .map(|(name, sortable, case)| {
-                    let mut attribute = Attribute::new(*name).sortable(*sortable);
-                    attribute.case = Some(Arc::clone(case));
-                    attribute
-                })
-                .collect::<Vec<_>>(),
-        );
+        let visible = cases
+            .iter()
+            .map(|attribute| attribute.field.name)
+            .collect::<BTreeSet<_>>();
+        let readable = Attributes::from(cases);
         let paginate = |keys, title| {
             let query = self
                 .paginate(access)
+                .with_context(context, false)
                 .narrowed_by(&source.reads)
                 .for_data(DataSelection {
                     attributes: &readable,
@@ -718,11 +675,6 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 None => query,
             }
         };
-        let visible = cases
-            .iter()
-            .map(|(name, ..)| *name)
-            .collect::<BTreeSet<_>>();
-
         if let Some(labels) = &request.option_labels {
             self.authorize_view_any(access).await?;
             let query = paginate(None, None);
@@ -738,7 +690,15 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 .iter()
                 .filter_map(|key| record_key::<M>(key))
                 .collect();
-            let plan = DisplayPlan::data(context, self, access, visible, &paths, |_| false)?;
+            let plan = DisplayPlan::data(
+                context,
+                self,
+                access,
+                visible,
+                &paths,
+                related_cases,
+                |_| false,
+            )?;
             let (page, _) = paginate(Some(keys), None)
                 .per_page(per_page)
                 .read(Some(&plan))
@@ -761,7 +721,15 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             if request.search.is_some() && title.is_none() {
                 return Ok(json!({ "options": [], "hasMore": false }));
             }
-            let plan = DisplayPlan::data(context, self, access, visible, &paths, |_| false)?;
+            let plan = DisplayPlan::data(
+                context,
+                self,
+                access,
+                visible,
+                &paths,
+                related_cases,
+                |_| false,
+            )?;
             let (page, _) = paginate(None, title.map(|title| (title, request.search.clone())))
                 .page(request.page)
                 .read(Some(&plan))
@@ -792,19 +760,37 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             query = query.filter(name.clone(), value.clone());
         }
         let layers = query.layers()?;
-        let related: Vec<_> = readable_paths
-            .iter()
-            .copied()
-            .filter(|path| layers.selects(path))
-            .collect();
+        let mut related = Vec::new();
+        for path in readable_paths {
+            if !layers.selects(path) {
+                continue;
+            }
+            if let Some(case) = related_cases.get(path)
+                && !case
+                    .view_authorization_response(None::<&M>)
+                    .await?
+                    .allowed()
+            {
+                continue;
+            }
+            related.push(path);
+        }
         drop(layers);
-        let plan = DisplayPlan::data(context, self, access, visible, &paths, |path| {
-            related.contains(&path)
-                && request
-                    .attributes
-                    .as_ref()
-                    .is_none_or(|names| names.iter().any(|name| name == path))
-        })?;
+        let plan = DisplayPlan::data(
+            context,
+            self,
+            access,
+            visible,
+            &paths,
+            related_cases,
+            |path| {
+                related.contains(&path)
+                    && request
+                        .attributes
+                        .as_ref()
+                        .is_none_or(|names| names.iter().any(|name| name == path))
+            },
+        )?;
         let (page, list) = query.read(Some(&plan)).await?;
         let fields = list.fields.unwrap_or_default();
         let selected: Vec<_> = offered
@@ -891,14 +877,12 @@ fn data_record(record: &Record<String>) -> Value {
     json!({ "key": record.key, "attributes": record.attributes })
 }
 
-/// The record with its attributes in the requested order. A missing related record reads as
-/// `null`.
+/// The record with its viewable attributes in the requested order.
 fn ordered<K: fmt::Display>(record: &Record<K>, names: &[&str]) -> Value {
     let attributes: Map<_, _> = names
         .iter()
         .filter_map(|&name| {
-            let value = record.attributes.get(name).cloned();
-            let value = value.or_else(|| name.contains('.').then_some(Value::Null))?;
+            let value = record.attributes.get(name).cloned()?;
             Some((name.to_owned(), value))
         })
         .collect();

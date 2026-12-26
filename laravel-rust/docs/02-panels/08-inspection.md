@@ -47,6 +47,8 @@ Each restriction has one of four states:
 
 Each resource lists its reads under `reads.record`, `reads.list` and `reads.lists.{name}`, with the pages that show each one under `ui` and its route and readable attributes under `api`. `access` shows the `viewAny`, `view` and query restrictions that apply to every read.
 
+The API reads show only [declared resource attributes](../resources/api#choosing-attributes-and-lists), not table columns. Without a declaration, a resource may still expose API actions but has no API reads.
+
 When the panel serves a resource's table for [embedding](../schemas/embedding), `reads.list.ui.embedded` shows its route.
 
 When a resource has a [data source](../resources/data-sources), each read it publishes shows its route under `data`, with the attributes it may return and a `modifyList` fact when a callback adjusts the list. Standalone data sources aren't part of a panel, so inspection doesn't list them.
