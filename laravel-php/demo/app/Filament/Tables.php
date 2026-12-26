@@ -5,6 +5,8 @@ namespace App\Filament;
 use App\Models\Project;
 use App\Models\Task;
 use Filament\Page;
+use Filament\QueryBuilder\Constraints\TextConstraint;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
 use Filament\Schema;
@@ -76,6 +78,7 @@ class Tables extends Page
                         ->whereKey($request->session()->get('project-id'))
                         ->select('id')))
                     ->columns([TextColumn::make('position'), TextColumn::make('name')->sortable()])
+                    ->filters([QueryBuilder::make()->constraints([TextConstraint::make('name')->nullable()])])
                     ->defaultSort('position')
                     ->emptyStateHeading('No tasks yet'),
             ]),

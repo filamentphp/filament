@@ -50,7 +50,7 @@ fn staff_projects(projects: Resource<Project, User>) -> Resource<Project, User> 
 }
 ```
 
-By default, new readable attributes appear automatically, subject to each list's selection. `only()` narrows the result, sorts and exact-match filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `without_only()` to remove the API restriction.
+By default, new readable attributes appear automatically, subject to each list's selection. An attribute inferred from a column built with `from_attribute()` also applies its [view decision](attributes#restricting-access-to-an-attribute) to each record. `only()` narrows the result, sorts and exact-match filter targets, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `without_only()` to remove the API restriction.
 
 `only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
 
@@ -560,6 +560,8 @@ Use `fields[projects]=name,status` on a lookup or list to request specific attri
 Selecting fields doesn't change the available filters, sorts or pagination. With the [status filter](overview#filtering-and-sorting-a-list), `GET /api/staff/projects?filter[status]=open&fields[projects]=name` filters by status without returning it.
 
 ## Filtering records
+
+The [query builder](../tables/query-builder#passing-rules-to-the-api) accepts JSON in `filter[queryBuilder]`. Each rule must target an attribute available to the caller on this list.
 
 Use `filter[featured]=true` to enable a [named condition](../tables/filters). For a custom filter form, send each field separately, such as `filter[cost][from]=30&filter[cost][until]=60`. Table defaults don't apply to API requests.
 

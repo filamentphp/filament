@@ -10,7 +10,9 @@ import (
 )
 
 type displaySubject struct {
-	load      func(*Context, []string) (map[string]any, error)
+	load func(*Context, []string) (map[string]any, error)
+	// record finds the record for attribute checks. It never reaches the browser.
+	record    func(*Context) (any, error)
 	requested map[*entry][]string
 	pending   []string
 	values    map[string]any
@@ -26,28 +28,44 @@ func (r *Resource[T]) GetRecordSubject(key any) *Subject {
 	return NewSubject[displaySubject]().ResolveUsing(func(source *Context) (*displaySubject, error) {
 		var record *T
 		var resource *Resource[T]
-		subject := &displaySubject{requested: map[*entry][]string{}, pending: []string{}, values: map[string]any{}, seen: map[string]bool{}}
-		subject.load = func(ctx *Context, paths []string) (map[string]any, error) {
+		find := func(ctx *Context) (*T, error) {
+			if record != nil {
+				return record, nil
+			}
 			var err error
+			resource, err = registeredResource[T](ctx, slug)
+			if err != nil {
+				return nil, err
+			}
+			id := key
+			if resolve, ok := key.(func(*Context) (any, error)); ok {
+				id, err = resolve(source.Clone())
+				if err != nil {
+					return nil, err
+				}
+			}
+			record, err = resource.findViewableRecord(ctx, id)
+			if err != nil {
+				return nil, err
+			}
 			if record == nil {
-				resource, err = registeredResource[T](ctx, slug)
-				if err != nil {
-					return nil, err
-				}
-				id := key
-				if resolve, ok := key.(func(*Context) (any, error)); ok {
-					id, err = resolve(source.Clone())
-					if err != nil {
-						return nil, err
-					}
-				}
-				record, err = resource.findViewableRecord(ctx, id)
-				if err != nil {
-					return nil, err
-				}
-				if record == nil {
-					return nil, web.Errorf(http.StatusNotFound, "Not found")
-				}
+				return nil, web.Errorf(http.StatusNotFound, "Not found")
+			}
+
+			return record, nil
+		}
+		subject := &displaySubject{requested: map[*entry][]string{}, pending: []string{}, values: map[string]any{}, seen: map[string]bool{}}
+		subject.record = func(ctx *Context) (any, error) {
+			found, err := find(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			return found, nil
+		}
+		subject.load = func(ctx *Context, paths []string) (map[string]any, error) {
+			if _, err := find(ctx); err != nil {
+				return nil, err
 			}
 			attributes, err := resource.readableAttributes(ctx, paths)
 			if err != nil {
@@ -57,7 +75,10 @@ func (r *Resource[T]) GetRecordSubject(key any) *Subject {
 			if err != nil {
 				return nil, err
 			}
-			result := projectModel(*record, resource.key, fields)
+			result, err := projectModel(ctx, *record, resource.key, fields)
+			if err != nil {
+				return nil, err
+			}
 
 			return result.Attributes, loadRelated(ctx, []T{*record}, []Record{result}, fields)
 		}

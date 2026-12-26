@@ -48,7 +48,7 @@ func StaffProjects[T any](projects *filament.Resource[T]) *filament.Resource[T] 
 }
 ```
 
-By default, new readable attributes appear automatically, subject to each list's selection. `Only()` narrows the result, sorts and attribute filter targets, including aliases. It doesn't remove named conditions. Named conditions can query attributes that `Only()` or `Readable()` hide, so register them only for callers who may filter by them. If it removes the list's default sort, the API orders by ascending primary key. Use `Only()` with no arguments for keys alone or `WithoutOnly()` to remove the API restriction.
+By default, new readable attributes appear automatically, subject to each list's selection. An attribute inferred from a column built with a `…FromAttribute()` constructor also applies its [view decision](attributes#restricting-access-to-an-attribute) to each record. `Only()` narrows the result, sorts and attribute filter targets, including aliases. It doesn't remove named conditions. Named conditions can query attributes that `Only()` or `Readable()` hide, so register them only for callers who may filter by them. If it removes the list's default sort, the API orders by ascending primary key. Use `Only()` with no arguments for keys alone or `WithoutOnly()` to remove the API restriction.
 
 Only named lists you pass to `Lists()` get routes. Use `Record(false)` to disable lookups and `DefaultList(false)` to disable the default list independently. Pass `filament.NewAPI()` with new settings to replace the current ones or `false` to disable all routes. The panel keeps the settings it received at registration.
 
@@ -565,6 +565,8 @@ Selecting fields doesn't change the available filters, sorts or pagination. With
 ## Reading a list
 
 For [named filters](../tables/filters), use `filter[featured]=true` to enable a condition or `filter[cost][from]=30` to supply a form field. Unknown fields, invalid values and mixing a scalar and fields for the same filter return `400`.
+
+The [query builder](../tables/query-builder#passing-rules-to-the-api) accepts JSON in `filter[queryBuilder]`. Each rule must target an attribute available to the caller on this list.
 
 For a multiple select, repeat the field with `[]` after its name: `filter[cost][status][]=open&filter[cost][status][]=closed`. Repeating a field without `[]`, or sending both scalar and array values for the same field, returns `400`.
 

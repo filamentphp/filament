@@ -8,10 +8,12 @@ use Filament\Context;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Inspection;
 use Filament\Resources\Attribute;
 use Filament\Resources\Concerns\ReadsModels;
 use Filament\Resources\Filters\BaseFilter;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
@@ -98,6 +100,22 @@ class Table extends Component
         return $this;
     }
 
+    /**
+     * Describes the `embeddable()` setting, or returns `null` when embedding is off.
+     *
+     * @return array<string, mixed> | null
+     *
+     * @internal
+     */
+    public function inspectEmbeddable(Inspection $inspection): ?array
+    {
+        return match ($this->isEmbeddable) {
+            true => Inspection::none(),
+            false => null,
+            default => $inspection->dynamic('embeddable() callback'),
+        };
+    }
+
     public function isEmbeddable(Context $context): bool
     {
         return (bool) $context->evaluate($this->isEmbeddable, $this);
@@ -117,6 +135,12 @@ class Table extends Component
     public function getResourceSlug(): ?string
     {
         return $this->resourceSlug;
+    }
+
+    /** @internal */
+    public function getListName(): ?string
+    {
+        return $this->listName;
     }
 
     /** @param Builder<covariant Model> | Closure | null $query */
@@ -208,9 +232,12 @@ class Table extends Component
     {
         $slot = app(Slot::class, ['name' => 'emptyState', 'owner' => $this, 'allowsFields' => false]);
 
-        return [$slot->schema($this->emptyState instanceof Component
-            ? [$this->emptyState]
-            : fn (Context $context): array => [$this->getEmptyState($context->forComponent($this))])];
+        // Only a custom empty state callback can add components that inspection can't see.
+        return [$slot->schema(match (true) {
+            $this->emptyState instanceof Component => [$this->emptyState],
+            $this->emptyState === null => [$this->getDefaultEmptyState()],
+            default => fn (Context $context): array => [$this->getEmptyState($context->forComponent($this))],
+        })];
     }
 
     public function getEmptyState(Context $context): Component
@@ -221,14 +248,7 @@ class Table extends Component
             return $emptyState;
         }
 
-        $heading = $this->emptyStateHeading;
-        $default = EmptyState::make($heading instanceof Closure
-            ? fn (Context $context) => $this->evaluate($heading, $context->forComponent($this)) ?? 'No records'
-            : ($heading ?? 'No records'))
-            ->icon('tables::empty-state')
-            ->iconColor(Color::Gray)
-            ->contained(false);
-
+        $default = $this->getDefaultEmptyState();
         $component = $this->evaluate($emptyState, $context, ['emptyState' => $default]) ?? $default;
 
         if (! $component instanceof Component) {
@@ -236,6 +256,18 @@ class Table extends Component
         }
 
         return $component;
+    }
+
+    private function getDefaultEmptyState(): EmptyState
+    {
+        $heading = $this->emptyStateHeading;
+
+        return EmptyState::make($heading instanceof Closure
+            ? fn (Context $context) => $this->evaluate($heading, $context->forComponent($this)) ?? 'No records'
+            : ($heading ?? 'No records'))
+            ->icon('tables::empty-state')
+            ->iconColor(Color::Gray)
+            ->contained(false);
     }
 
     public function emptyStateHeading(string | Closure | null $heading): static
@@ -455,10 +487,10 @@ class Table extends Component
                 $attributes = array_intersect_key($attributes, array_flip($only));
             }
 
-            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults);
+            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults, model: $query->getModel());
             $selection->columnInputs = $requirements;
             $inputs = clone $selection;
-            $inputs->attributes += array_diff_key($readable, $bound);
+            $inputs->attributes += array_diff_key($this->viewableAttributes($readable), $bound);
             $inputs->aggregates = array_intersect_key($aggregates, $inputs->attributes);
             $relationships = null;
 
@@ -531,8 +563,9 @@ class Table extends Component
         $indicators = [];
 
         foreach ($selection->filters as $name => $filter) {
-            if ($filter instanceof Filter) {
+            if ($filter instanceof QueryFilter) {
                 $value = $selection->values[$name] ?? null;
+
                 if ($value !== null) {
                     foreach ($filter->getIndicators(is_array($value) ? $value : ['isActive' => $value]) as $indicator) {
                         $indicators[] = [
@@ -542,13 +575,13 @@ class Table extends Component
                     }
                 }
 
-                if ($filter->hasForm()) {
+                if ($filter instanceof Filter && $filter->hasForm()) {
                     continue;
                 }
             }
 
             $fields[] = match (true) {
-                $filter instanceof Filter => $filter->getFormField(),
+                $filter instanceof QueryFilter => $filter->getFormField(),
                 $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder('All')->options($filter->getOptions()),
                 default => TextInput::make($filter->getName()),
             };

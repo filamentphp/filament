@@ -62,8 +62,9 @@ impl RepeatableEntry {
     /// Panics if any segment of the name or the generated label is blank.
     #[must_use]
     pub fn from_attribute(case: impl Attributes) -> Self {
-        let attribute = case.attribute();
+        let attribute = Arc::new(case.attribute());
         let mut entry = Self::new(attribute.name());
+        super::authorize_view(&mut entry.component, &attribute);
         entry.presentation.apply_attribute(attribute);
         entry
     }

@@ -8,9 +8,12 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
+use Filament\QueryBuilder\Constraints\TextConstraint;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\EqualsOperator;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\RecordList;
@@ -149,6 +152,11 @@ function registerProjectApis(): void
         ->list(RecordList::make()->filters([
             TextFilter::make('cost')->attribute('budget'),
             SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed']),
+            QueryBuilder::make()->constraints([
+                TextConstraint::make('title')->attribute('name')->operators([EqualsOperator::class]),
+                TextConstraint::make('state')->attribute('status'),
+                TextConstraint::make('cost')->attribute('budget')->operators([EqualsOperator::class]),
+            ]),
         ]))
         ->lists([
             'summary' => RecordList::make(),
@@ -296,6 +304,24 @@ it('keeps explicit named list limits when customizing a headless API and resolve
 
     $api->only(null);
     expect($projects->paginateForApi($api, 'active')->first()->attributes)->toBe(['name' => 'Oak', 'status' => 'open']);
+});
+
+it('omits a query builder when the API and source filter kinds differ', function (): void {
+    $projects = Resource::make(ApiProject::class)->slug('projects')
+        ->attributes([Attribute::make('name')])
+        ->list(RecordList::make()->filters([
+            QueryBuilder::make('rules')->constraints([TextConstraint::make('name')]), Filter::make('active'),
+        ]))->api(Api::make()->defaultList(static fn (RecordList $list) => $list->filters([
+            Filter::make('rules'), QueryBuilder::make('active'),
+        ])));
+    Panel::make('staff')->openApi()->resources([$projects])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+    $parameters = $this->get('/api/staff/openapi.json')->assertOk()->json('paths./api/staff/projects.get.parameters');
+    expect(array_column($parameters, 'name'))->not->toContain('filter[active]', 'filter[rules]');
+    $this->get('/api/staff/projects?filter[active]=1')->assertBadRequest();
+    $this->get('/api/staff/projects?' . http_build_query(['filter' => ['rules' => json_encode([
+        'boolean' => 'and', 'rules' => [['constraint' => 'name', 'operator' => 'equals', 'settings' => ['text' => 'Oak']]],
+    ], JSON_THROW_ON_ERROR)]]))->assertBadRequest();
 });
 
 it('retains custom comparisons on both the source and the API filters', function (bool $customizeApi): void {
@@ -462,14 +488,14 @@ it('describes only the caller’s API routes and selections without reading proj
 
         foreach ($case['paths'] as $path => $expected) {
             $operation = $paths[$path]['get'];
-            $parameters = array_column($operation['parameters'], 'schema', 'name');
+            $parameters = array_column($operation['parameters'], null, 'name');
             $schema = $operation['responses'][200]['content']['application/vnd.api+json']['schema'];
             $data = $schema['properties']['data'];
             $record = $data['items'] ?? $data;
             $type = $record['properties']['type']['const'];
             $fields = "fields[{$type}]";
             expect(array_keys($record['properties']['attributes']['properties']))->toBe($expected['fields'])
-                ->and($parameters[$fields]['items']['enum'])->toBe($expected['fields']);
+                ->and($parameters[$fields]['schema']['items']['enum'])->toBe($expected['fields']);
 
             if (! isset($expected['sizes'])) {
                 expect(array_keys($parameters))->toEqualCanonicalizing(['key', $fields]);
@@ -481,7 +507,14 @@ it('describes only the caller’s API routes and selections without reading proj
 
             foreach ($expected['filters'] ?? [] as $name => $options) {
                 $names[] = "filter[{$name}]";
-                expect($parameters["filter[{$name}]"]['enum'] ?? null)->toBe($options);
+                expect($parameters["filter[{$name}]"]['schema']['enum'] ?? null)->toBe($options);
+            }
+
+            if (isset($expected['queryBuilder'])) {
+                $names[] = 'filter[queryBuilder]';
+                $parameter = $parameters['filter[queryBuilder]'];
+                expect($parameter['content']['application/json']['schema']['type'])->toBe('object')
+                    ->and($parameter['x-constraints'])->toEqual($expected['queryBuilder']);
             }
 
             if (isset($expected['sort'])) {
@@ -489,10 +522,10 @@ it('describes only the caller’s API routes and selections without reading proj
             }
 
             expect(array_keys($parameters))->toEqualCanonicalizing($names)
-                ->and($parameters['sort']['enum'] ?? null)->toBe($expected['sort'] ?? null)
-                ->and($parameters['sort']['default'] ?? null)->toBe($expected['defaultSort'] ?? null)
-                ->and($parameters['page[size]']['enum'])->toBe($expected['sizes'])
-                ->and($parameters['page[size]']['default'])->toBe($expected['defaultSize']);
+                ->and($parameters['sort']['schema']['enum'] ?? null)->toBe($expected['sort'] ?? null)
+                ->and($parameters['sort']['schema']['default'] ?? null)->toBe($expected['defaultSort'] ?? null)
+                ->and($parameters['page[size]']['schema']['enum'])->toBe($expected['sizes'])
+                ->and($parameters['page[size]']['schema']['default'])->toBe($expected['defaultSize']);
         }
     }
 
@@ -659,7 +692,13 @@ it('serves only the selected reads through the API guard and panel middleware', 
 
     foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/api-reads.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
         Auth::forgetGuards();
-        $response = $this->withToken($case['caller'] ?? 'manager')->get($case['path'], array_filter([
+        $path = $case['path'];
+
+        if (isset($case['queryBuilder'])) {
+            $path .= '?filter[queryBuilder]=' . rawurlencode(json_encode($case['queryBuilder'], JSON_THROW_ON_ERROR));
+        }
+
+        $response = $this->withToken($case['caller'] ?? 'manager')->get($path, array_filter([
             'Accept' => $case['accept'] ?? 'application/vnd.api+json',
             'Content-Type' => $case['contentType'] ?? null,
         ]))->assertStatus($case['status']);

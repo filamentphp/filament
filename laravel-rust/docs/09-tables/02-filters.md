@@ -23,6 +23,8 @@ Pass filters to a table's `filters()`, such as `table.filters([featured()])`. To
 
 To match an attribute exactly, use [a `TextFilter` or `SelectFilter`](../resources/overview#filtering-and-sorting-a-list) instead. A named condition doesn't depend on a readable attribute, so only register it for callers who may filter by it.
 
+Use the [query builder](query-builder) to let users combine rules with AND and OR.
+
 ## Using a toggle instead of a checkbox
 
 Use `toggle()` to display a switch. To enable the filter when the table first loads, use `default(true)`:

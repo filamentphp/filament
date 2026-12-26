@@ -48,8 +48,9 @@ use filament::infolists::{RepeatableEntry, TextEntry};
 use filament::navigation::NavigationGroup;
 use filament::props::{Prop, Props};
 use filament::schemas::{
-    Breakpoint, Center, Component, CustomComponent, EmptyState, Flex, HeadingLevel, Icon, Image,
-    Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text, Timeline, UnorderedList,
+    Breakpoint, Center, CollaborationCenter, Component, CustomComponent, EmptyState, Flex,
+    HeadingLevel, Icon, Image, Inbox, InboxItem, Method, Modal, Section, Span, TableColumn, Text,
+    Timeline, UnorderedList,
 };
 use filament::{
     Alignment, Color, Context, FontFamily, FontWeight, HasLabel, Heroicon, HtmlString,
@@ -446,8 +447,12 @@ fn fixture() -> Panel {
         tables::live_tasks(),
         tables::page(),
         timeline::page(),
-        Page::new("discussions").content([Timeline::new()
-            .sources([Discussion::<User>::for_page().authorize_using(|_, _| async { Ok(true) })])]),
+        Page::new("discussions").content((
+            Timeline::new().sources([
+                Discussion::<User>::for_page().authorize_using(|_, _| async { Ok(true) })
+            ]),
+            CollaborationCenter::new(),
+        )),
         Page::new("numbers").title("Numbers").content([numbers()]),
         persistence::page(),
         persistence::manual_edit(),

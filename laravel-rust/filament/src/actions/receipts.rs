@@ -38,12 +38,17 @@ type Scope = Box<dyn Fn() -> laravel::Result<Value> + Send + Sync>;
 pub(crate) struct Pending {
     id: OnceLock<String>,
     request_id: Option<String>,
-    fresh: Option<(Identity, Scope)>,
+    freshness: Option<(Identity, Scope)>,
     accepted: AtomicBool,
 }
 
 impl Pending {
-    pub(super) fn fresh(resource: &str, action: &str, target: &Value, scope: Scope) -> Arc<Self> {
+    pub(super) fn checking_freshness(
+        resource: &str,
+        action: &str,
+        target: &Value,
+        scope: Scope,
+    ) -> Arc<Self> {
         let identity = Identity {
             resource: resource.to_owned(),
             action: action.to_owned(),
@@ -51,7 +56,7 @@ impl Pending {
         };
         Arc::new(Self {
             request_id: None,
-            fresh: Some((identity, scope)),
+            freshness: Some((identity, scope)),
             id: OnceLock::new(),
             accepted: AtomicBool::new(false),
         })
@@ -80,7 +85,7 @@ impl Pending {
             state.pending.clone()
         });
         let result = Self::run(pending.as_ref(), handler).await?;
-        if pending.is_some_and(|pending| pending.fresh.is_none() && !pending.accepted()) {
+        if pending.is_some_and(|pending| pending.freshness.is_none() && !pending.accepted()) {
             project(context, &result);
         }
         Ok(())
@@ -151,7 +156,7 @@ impl ActionReceipt {
             .try_with(|pending| {
                 pending
                     .as_ref()
-                    .filter(|pending| pending.fresh.is_none() || pending.accepted())
+                    .filter(|pending| pending.freshness.is_none() || pending.accepted())
                     .map(|pending| pending.id().to_owned())
             })
             .ok()
@@ -550,7 +555,7 @@ impl Action {
                 })
             })?;
         let id = pending.id();
-        let accepted = if let Some((identity, scope)) = &pending.fresh {
+        let accepted = if let Some((identity, scope)) = &pending.freshness {
             let scope = scope()?;
             let key = request_key(&scope, id)?;
             let mut stored = serde_json::to_value(identity)?;
@@ -608,7 +613,7 @@ impl<F, S: Signature> ActionHandle<F, S> {
             && let Some((resource, verify)) = owner.receipt_resource()
         {
             let scope = (self.guard()?.deferred_scope)(access);
-            Some(Pending::fresh(
+            Some(Pending::checking_freshness(
                 resource,
                 self.action.name(),
                 &serde_json::to_value(target)?,
@@ -865,7 +870,7 @@ impl<'a, A: Sync, M: Model + Serialize> Attempt<'a, A, M> {
                 return Ok(Claim::New(Arc::new(Pending {
                     id: OnceLock::from(id),
                     request_id: Some(request_id),
-                    fresh: None,
+                    freshness: None,
                     accepted: AtomicBool::new(false),
                 })));
             }
@@ -1294,7 +1299,7 @@ impl BoundReceipts {
                 };
                 if !retryable {
                     let owner = Arc::clone(&binding);
-                    return Ok(Claim::New(Pending::fresh(
+                    return Ok(Claim::New(Pending::checking_freshness(
                         &binding.0.slug,
                         &binding.2,
                         &serde_json::to_value(key)?,

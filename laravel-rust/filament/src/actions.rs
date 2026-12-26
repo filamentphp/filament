@@ -16,6 +16,8 @@ mod receipts;
 mod resource_action;
 
 pub use action::{Action, FormFill, ParentActions, ParentForm};
+#[cfg(feature = "database")]
+pub(crate) use action::{ActionExposure, HandlerKind, ResourceAbility};
 pub use action_group::{ActionGroup, ActionGroupItem};
 #[cfg(feature = "database")]
 pub use api::{ActionApi, StaleRecord};

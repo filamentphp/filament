@@ -74,6 +74,8 @@ func NewCreateAction() *Action {
 	action.create = &createSettings{another: fixed(true)}
 	action.resourceAction = &resourceAction{
 		failure: "The record could not be created.",
+		builtIn: "actions.NewCreateAction",
+		ability: abilityCreate,
 		bind: func(source ActionSource, template *Action) registeredAction {
 			resource, ok := source.(interface {
 				bindCreate(*Action) registeredAction
@@ -386,7 +388,10 @@ func (f *formSettings) submitCreate(ctx *Context, source *FormState, declared []
 		return nil
 	}
 	request.saved = true
-	saved.Context = ctx.Context
+	// Copy the context, since the transaction's rows may still read the old one.
+	after := *saved
+	after.Context = ctx.Context
+	saved = &after
 	success := &actionSuccess{}
 	response.ActionSuccess = success
 	notification, err := createdNotification(saved, action.options)

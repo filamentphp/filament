@@ -34,6 +34,8 @@ type registeredAction struct {
 	binding   *recordBinding
 	receipts  *receiptMethods
 	proposals *proposalBinding
+	// handler names the application function a typed handler runs.
+	handler string
 }
 
 type recordBinding struct {
@@ -89,6 +91,7 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		return nil, fmt.Errorf("filament: unknown action %q", name)
 	}
 	action := registered.template.snapshot()
+	action.lookup = &actionLookup{source: source, name: name}
 	action.api = nil
 	action.requiresReadIdentifier = false
 	if registered.method.call != nil {
@@ -168,6 +171,7 @@ func checkAction(ctx context.Context, source ActionSource, template *Action) err
 
 type recordHandler[T, Input, Result any] struct {
 	template *Action
+	name     string
 	call     func(context.Context, *T, Input) (Result, error)
 	guard    func(context.Context, *T, ActionRequest[Input]) error
 	project  func(Result) map[string]any
@@ -180,7 +184,7 @@ func (a *Action) Handler[T, Input, Result any](call func(context.Context, *T, In
 		panic("filament: Handler takes a callback, not nil")
 	}
 
-	return &recordHandler[T, Input, Result]{template: a.snapshot(), call: call}
+	return &recordHandler[T, Input, Result]{template: a.snapshot(), name: functionName(call), call: call}
 }
 
 func (h *recordHandler[T, Input, Result]) Run(ctx context.Context, resource *Resource[T], key any, input Input) (Result, error) {
@@ -275,7 +279,7 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 		}
 	}
 
-	registered := registeredAction{template: h.template, method: method, owner: source, binding: binding, receipts: h.binding(resource).methods(resource.actionSubjectKey)}
+	registered := registeredAction{template: h.template, method: method, owner: source, binding: binding, receipts: h.binding(resource).methods(resource.actionSubjectKey), handler: h.name}
 	if settings := h.template.proposals; settings != nil {
 		schema := settings.check(reflect.TypeFor[T](), h.template.actionSchema)
 		if h.template.requiresReadIdentifier {
@@ -343,9 +347,12 @@ func (a *Action) RecordHandler[T, Result any](call func(context.Context, *T) (Re
 		panic("filament: RecordHandler takes a callback, not nil")
 	}
 
-	return &recordOnlyHandler[T, Result]{a.Handler(func(ctx context.Context, record *T, _ struct{}) (Result, error) {
+	handler := a.Handler(func(ctx context.Context, record *T, _ struct{}) (Result, error) {
 		return call(ctx, record)
-	})}
+	})
+	handler.name = functionName(call)
+
+	return &recordOnlyHandler[T, Result]{handler}
 }
 
 func (h *recordOnlyHandler[T, Result]) Run(ctx context.Context, resource *Resource[T], key any) (Result, error) {
@@ -358,6 +365,7 @@ func (h *recordOnlyHandler[T, Result]) RunWithReadIdentifier(ctx context.Context
 
 type inputHandler[Input, Result any] struct {
 	template *Action
+	name     string
 	call     func(context.Context, Input) (Result, error)
 	guard    func(context.Context, ActionRequest[Input]) error
 	project  func(Result) map[string]any
@@ -369,7 +377,7 @@ func (a *Action) InputHandler[Input, Result any](call func(context.Context, Inpu
 		panic("filament: InputHandler takes a callback, not nil")
 	}
 
-	return &inputHandler[Input, Result]{template: a.snapshot(), call: call}
+	return &inputHandler[Input, Result]{template: a.snapshot(), name: functionName(call), call: call}
 }
 
 func (h *inputHandler[Input, Result]) Run(ctx context.Context, source ActionSource, input Input) (Result, error) {
@@ -399,7 +407,7 @@ func (h *inputHandler[Input, Result]) registration(source ActionSource) register
 		return pageHandlerResult(h.Run(ctx.Context, source, input))
 	})
 
-	registered := registeredAction{template: h.template, method: method, owner: source}
+	registered := registeredAction{template: h.template, method: method, owner: source, handler: h.name}
 	if resource, ok := source.(ResourceReader); ok {
 		registered.receipts = h.binding(resource).methods(nil)
 	}
@@ -417,9 +425,12 @@ func (a *Action) ContextHandler[Result any](call func(context.Context) (Result, 
 		panic("filament: ContextHandler takes a callback, not nil")
 	}
 
-	return &contextHandler[Result]{a.InputHandler(func(ctx context.Context, _ struct{}) (Result, error) {
+	handler := a.InputHandler(func(ctx context.Context, _ struct{}) (Result, error) {
 		return call(ctx)
-	})}
+	})
+	handler.name = functionName(call)
+
+	return &contextHandler[Result]{handler}
 }
 
 func (h *contextHandler[Result]) Run(ctx context.Context, source ActionSource) (Result, error) {

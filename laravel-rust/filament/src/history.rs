@@ -113,6 +113,11 @@ impl<M: Model> Tracking<M> {
         &self.without_values
     }
 
+    /// Whether `when()` restricts tracking.
+    pub(crate) fn has_condition(&self) -> bool {
+        self.condition.is_some()
+    }
+
     /// Whether the current condition permits recording this write.
     #[must_use]
     pub fn should_track(&self, record: &M) -> bool {

@@ -29,6 +29,7 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 		Keys       []string
 		Total      int
 		Status     int
+		ErrorField string
 		Indicators []string
 	}
 	var fixture struct{ Projects []db.Values }
@@ -73,6 +74,10 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 
 						return indicators, nil
 					}),
+					filters.NewQueryBuilder().MaxRules(3).MaxNestingDepth(2).Constraints(
+						filters.NewTextConstraint("name").Nullable(true),
+						filters.NewTextConstraint("status"),
+					),
 				}).
 				DefaultSort("name").Paginated(2, 5).
 				RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
@@ -96,6 +101,9 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 				response := client.PostJSON(methodsURL, call("table", "getRecords", test.Arguments, nil))
 				if test.Status != 0 {
 					response.AssertStatus(test.Status)
+					if test.ErrorField != "" {
+						response.AssertInvalid(test.ErrorField)
+					}
 
 					continue
 				}
@@ -105,7 +113,10 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 					response.AssertJSONPath(fmt.Sprintf("result.records.%d.key", index), key)
 				}
 				if test.Indicators != nil {
-					response.AssertJSONCount("result.filterIndicators", len(test.Indicators)).AssertJSONPath("result.filterIndicators.1.removeField", "from").AssertJSONPath("result.filterIndicators.2.removable", false)
+					response.AssertJSONCount("result.filterIndicators", len(test.Indicators))
+					if test.Arguments["filters"].(map[string]any)["cost"] != nil {
+						response.AssertJSONPath("result.filterIndicators.1.removeField", "from").AssertJSONPath("result.filterIndicators.2.removable", false)
+					}
 					for index, label := range test.Indicators {
 						response.AssertJSONPath(fmt.Sprintf("result.filterIndicators.%d.label", index), label)
 					}
@@ -150,13 +161,19 @@ func TestTableQueriesKeepTheSourceConnectionAndFilterEveryBranchBeforePagination
 		WhereEq("organization_id", 7).OrWhereEq("organization_id", 9).OrderBy("id")
 	client := newPage(t, tables.NewTable().Query[project](query).
 		Columns(tables.NewTextColumn("name"), tables.NewTextColumn("status")).
-		Filters([]filament.ListFilter{filters.NewTextFilter("status")}).DefaultSort("name").Paginated(1))
+		Filters([]filament.ListFilter{filters.NewTextFilter("status"), filters.NewQueryBuilder()}).DefaultSort("name").Paginated(1))
 	if err := model.Create(client.Context(), &project{ID: 3, Name: "Current", Status: "open", OrganizationID: 7}); err != nil {
 		t.Fatal(err)
 	}
 	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]string{"status": "open"}}, nil)).
 		AssertOK().AssertJSONPath("result.total", 2).AssertJSONCount("result.records", 1).
 		AssertJSONPath("result.records.0.cells.0.props.state", "Ash")
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"filters": map[string]any{
+		"queryBuilder": map[string]any{"boolean": "or", "rules": []any{
+			map[string]any{"constraint": "name", "operator": "contains", "settings": map[string]any{"text": "Oa"}},
+			map[string]any{"constraint": "status", "operator": "isFilled.inverse"},
+		}},
+	}}, nil)).AssertOK().AssertJSONPath("result.total", 1).AssertJSONPath("result.records.0.cells.0.props.state", "Oak")
 }
 
 func TestTableQueriesCanPageModelsWithPostgreSQLJSONColumns(t *testing.T) {

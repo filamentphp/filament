@@ -38,7 +38,7 @@ class QueryBuilderScope
     {
         $this->applyToBaseQuery($query);
 
-        $query->where(fn (Builder $query) => $this->applyToQuery($query));
+        $query->where(fn (Builder $query): Builder => $this->applyToQuery($query));
 
         return $query;
     }
@@ -64,7 +64,7 @@ class QueryBuilderScope
 
             $this->tapOperatorFromRule(
                 $rule,
-                fn (Operator $operator) => $operator->applyToBaseFilterQuery($query),
+                fn (Operator $operator): Builder => $operator->applyToBaseFilterQuery($query),
             );
         }
 
@@ -100,7 +100,7 @@ class QueryBuilderScope
 
             $this->tapOperatorFromRule(
                 $rule,
-                fn (Operator $operator) => $operator->applyToBaseQuery($query),
+                fn (Operator $operator): Builder => $operator->applyToBaseQuery($query),
             );
         }
 

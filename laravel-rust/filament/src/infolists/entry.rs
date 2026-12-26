@@ -1,3 +1,5 @@
+#[cfg(feature = "database")]
+use std::any::TypeId;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
@@ -12,6 +14,8 @@ use crate::forms::BoxFuture;
 use crate::props::{Prop, Props, browser_number, non_empty};
 use crate::resources::{AttributeName, IntoRequirements};
 use crate::schemas::{Component, ComponentProps, ComponentSchema, CustomComponent, NodeProps};
+#[cfg(feature = "database")]
+use crate::subject::Instance;
 use crate::{Alignment, Attribute, Attributes, Context};
 
 #[cfg(feature = "database")]
@@ -21,6 +25,9 @@ pub(crate) trait ReadDisplay: Send + Sync {
         context: &'a Context,
         names: Option<&'a [AttributeName<&'a str>]>,
     ) -> BoxFuture<'a, Value>;
+
+    /// The record's type and the record, for access checks. It never reaches the browser.
+    fn record<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, (TypeId, Instance)>;
 }
 
 #[cfg(feature = "database")]
@@ -142,8 +149,9 @@ impl Entry {
     /// Panics if any segment of the name or the generated label is blank.
     #[must_use]
     pub fn custom_from_attribute(case: impl Attributes, component: CustomComponent) -> Self {
-        let attribute = case.attribute();
+        let attribute = Arc::new(case.attribute());
         let mut entry = Self::custom(attribute.name(), component);
+        super::authorize_view(&mut entry.component, &attribute);
         entry.settings.presentation.apply_attribute(attribute);
         entry
     }

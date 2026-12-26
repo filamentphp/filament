@@ -7,11 +7,16 @@ use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Page;
 use Filament\Panel;
+use Filament\QueryBuilder\Constraints\Constraint;
+use Filament\QueryBuilder\Constraints\Operators\Operator;
+use Filament\QueryBuilder\Constraints\TextConstraint;
+use Filament\QueryBuilder\Constraints\TextConstraint\Operators\ContainsOperator;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\AttributeGroup;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\Indicator;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
 use Filament\Resources\InvalidSelection;
@@ -405,22 +410,40 @@ it('filters, sorts and pages a standalone `query()` without mutating the builder
                     'from' => filled($data['from']) ? 'From ' . $data['from'] : null,
                     'until' => filled($data['until']) ? Indicator::make('Until ' . $data['until'])->removable(false) : null,
                 ]),
+            QueryBuilder::make()->maxRules(3)->maxNestingDepth(2)->constraints([
+                TextConstraint::make('name')->nullable(),
+                TextConstraint::make('status'),
+            ]),
         ])
         ->defaultSort('name')->paginated([2, 5])
         ->recordUrl(static fn (Record $record): string => '/projects/' . $record->key);
     Panel::make('admin')->pages([Page::make('overview')->content([$table])])->register();
 
-    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/query-table.json'), true, flags: JSON_THROW_ON_ERROR) as $case) {
-        $response = $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => (object) $case['arguments']]);
+    foreach (json_decode(file_get_contents(__DIR__ . '/../../../conformance/query-table.json'), flags: JSON_THROW_ON_ERROR) as $fixture) {
+        $case = (array) $fixture;
+        $response = $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => $fixture->arguments]);
         $response->assertStatus($case['status'] ?? 200);
+
+        if (isset($case['errorField'])) {
+            $response->assertJsonValidationErrors($case['errorField']);
+        }
 
         if (isset($case['keys'])) {
             $response->assertJsonPath('result.total', $case['total'])->assertJsonCount(2, 'result.columns');
             expect($response->json('result.records.*.key'))->toBe($case['keys']);
+
+            if (isset($fixture->arguments->filters->queryBuilder)) {
+                $applied = json_decode($response->getContent(), flags: JSON_THROW_ON_ERROR)->result->appliedFilters;
+                $this->postJson('/admin/overview', ['component' => 'table', 'method' => 'getRecords', 'arguments' => ['filters' => $applied]])
+                    ->assertOk()->assertJsonPath('result.total', $case['total']);
+            }
         }
 
         if (isset($case['indicators'])) {
             expect($response->json('result.filterIndicators.*.label'))->toBe($case['indicators']);
+        }
+
+        if (isset($fixture->arguments->filters->cost->from, $case['indicators'])) {
             $response->assertJsonPath('result.filterIndicators.1.removeField', 'from')
                 ->assertJsonPath('result.filterIndicators.2.removable', false);
         }
@@ -432,6 +455,94 @@ it('filters, sorts and pages a standalone `query()` without mutating the builder
     DB::table('projects')->where('id', 6)->update(['organization_id' => 9]);
     $this->postJson('/admin/overview', $open)->assertNotFound();
 })->with([false, true]);
+
+it('infers text constraints and distinguishes blank values from zero and literal wildcards', function (): void {
+    foreach ([1 => null, 2 => '', 3 => '0', 4 => 'Save 20%!_'] as $id => $name) {
+        DB::table('projects')->where('id', $id)->update(['name' => $name]);
+    }
+
+    $projects = Resource::make(Project::class)->table(Table::make()
+        ->columns([TextColumn::make('name'), TextColumn::make('budget')])
+        ->filters([QueryBuilder::make()]));
+    $matching = static fn (string $operator, array $settings = []): array => $projects->paginate(filters: [
+        'queryBuilder' => ['boolean' => 'and', 'rules' => [['constraint' => 'name', 'operator' => $operator, 'settings' => $settings]]],
+    ])->pluck('key')->all();
+
+    expect($matching('isFilled.inverse'))->toBe([1, 2])
+        ->and($matching('isFilled'))->toBe([3, 4, 5, 6, 8])
+        ->and($matching('equals', ['text' => '0']))->toBe([3])
+        ->and($matching('contains', ['text' => ' %!_ ']))->toBe([4])
+        ->and(static fn () => $matching('contains', ['text' => str_repeat('%', 25_000)]))->toThrow(InvalidSelection::class)
+        ->and(static fn () => $matching('contains', ['text' => '  ']))->toThrow(InvalidSelection::class);
+});
+
+it('validates text patterns even with a custom operator form', function (): void {
+    $projects = Resource::make(Project::class)->attributes([Attribute::make('name')])
+        ->list(RecordList::make()->filters([QueryBuilder::make()->constraints([
+            TextConstraint::make('name')->operators([ContainsOperator::make()->form([TextInput::make('text')->trim()])]),
+        ])]));
+
+    foreach ([[], ['text' => ['Oak']], ['text' => "Oak\0"], ['text' => str_repeat('%', 25_000)]] as $settings) {
+        expect(static fn () => $projects->paginate(filters: ['queryBuilder' => ['boolean' => 'or', 'rules' => [
+            ['constraint' => 'name', 'operator' => 'contains', 'settings' => $settings],
+        ]]]))->toThrow(InvalidSelection::class);
+    }
+});
+
+it('keeps an inherited query builder override local to its named list', function (): void {
+    $projects = Resource::make(Project::class)
+        ->attributes([Attribute::make('name')])
+        ->list(RecordList::make()->filters([QueryBuilder::make()->constraints([TextConstraint::make('name')->nullable()])]))
+        ->lists(['custom' => RecordList::make()->filters(static function (array $filters): array {
+            $filters[0]->getConstraint('name')->nullable(false);
+            $filters[0]->query(static fn (Builder $query, array $data) => $query->where('id', $data['rules'][0]['settings']['text']));
+
+            return $filters;
+        })]);
+    $filters = ['queryBuilder' => ['boolean' => 'and', 'rules' => [
+        ['constraint' => 'name', 'operator' => 'equals', 'settings' => ['text' => ' 4 ']],
+    ]]];
+    expect($projects->paginate(list: 'custom', filters: $filters)->pluck('key')->all())->toBe([4]);
+    $filters['queryBuilder']['rules'][0] = ['constraint' => 'name', 'operator' => 'isFilled'];
+    expect(static fn () => $projects->paginate(list: 'custom', filters: $filters))->toThrow(InvalidSelection::class)
+        ->and($projects->paginate(filters: $filters)->total())->toBe(7);
+});
+
+it('applies custom operators within each branch and restricts API rules to their resolved target', function (): void {
+    DB::statement('create table tasks (project_id integer)');
+    DB::table('tasks')->insert(['project_id' => 4]);
+    $matches = Operator::make('matches')
+        ->form([TextInput::make('value')->required()->trim()])
+        ->query(static fn (Builder $query, string $column, bool $isInverse, array $settings) => (clone $query)
+            ->where($column, $isInverse ? '!=' : '=', $settings['value']));
+    $projects = Resource::make(Project::class)
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->attributes([Attribute::make('name'), Attribute::make('status')])
+        ->list(RecordList::make()
+            ->filters([QueryBuilder::make()->constraints([
+                TextConstraint::make('title')->attribute(static fn (): string => 'name')->operators([$matches]),
+                Constraint::make('state')->attribute('status')->operators([$matches, Operator::make('hasTasks')
+                    ->baseQuery(static function (Builder $query): void {
+                        $query->join('tasks', 'tasks.project_id', '=', 'projects.id');
+                    })]),
+            ])]));
+    $rules = ['boolean' => 'or', 'rules' => [
+        ['constraint' => 'title', 'operator' => 'matches', 'settings' => ['value' => ' Ash ']],
+        ['constraint' => 'state', 'operator' => 'matches.inverse', 'settings' => ['value' => 'open']],
+    ]];
+
+    $api = Api::make()->only(['name']);
+    $read = static fn (array $rules) => $projects->paginateForApi($api, filters: ['queryBuilder' => json_encode($rules, JSON_THROW_ON_ERROR)]);
+    expect($projects->paginate(filters: ['queryBuilder' => $rules])->pluck('key')->all())->toBe([4, 6])
+        ->and(static fn () => $read($rules))->toThrow(InvalidSelection::class);
+    $rules['rules'][1] = ['constraint' => 'state', 'operator' => 'hasTasks'];
+    expect($projects->paginate(filters: ['queryBuilder' => $rules])->pluck('key')->all())->toBe([4, 6]);
+    array_pop($rules['rules']);
+    expect($read($rules)->pluck('key')->all())->toBe([6]);
+    expect(static fn () => $read(['boolean' => 'or', 'rules' => (object) $rules['rules']]))->toThrow(InvalidSelection::class);
+    $rules['rules'][0] = ['constraint' => 'title', 'operator' => 'contains', 'settings' => ['text' => 'Ash']];
+    expect(static fn () => $read($rules))->toThrow(InvalidSelection::class);
+});
 
 it('embeds only the authenticated default table without requiring a page and rechecks access', function (): void {
     $allowed = true;

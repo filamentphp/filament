@@ -1,9 +1,14 @@
+#[cfg(feature = "database")]
+mod inspection;
+
 use std::collections::BTreeMap;
 use std::fmt;
 use std::future::Future;
 use std::marker::PhantomData;
 use std::mem;
 use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::Weak;
 
 #[cfg(feature = "database")]
 use laravel::db::{self, TransactionOutcome};
@@ -13,6 +18,8 @@ use laravel::rate_limit::{self, Limit};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
+#[cfg(feature = "database")]
+pub(crate) use self::inspection::ActionExposure;
 #[cfg(feature = "database")]
 use super::handle::RecordBinding;
 use super::handle::Signature;
@@ -386,6 +393,26 @@ impl Fill {
     }
 }
 
+/// What inspection reports runs a registered action.
+#[cfg(feature = "database")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HandlerKind {
+    /// An application function or closure, by its type name.
+    Function(&'static str),
+    /// A built-in resource operation, by name, and the resource policy it checks.
+    BuiltIn(&'static str, ResourceAbility),
+    /// A built-in action whose `using()` callback replaces its operation.
+    Using(ResourceAbility),
+}
+
+/// The resource policy a built-in action checks.
+#[cfg(feature = "database")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ResourceAbility {
+    Create,
+    Delete,
+}
+
 /// A named schema button. Its trigger, operation and modal settings are independent.
 #[derive(Clone, Debug)]
 #[cfg_attr(
@@ -414,6 +441,11 @@ pub struct Action {
     pub(crate) proposals: Option<crate::proposals::Erased>,
     #[cfg(feature = "database")]
     pub(super) suggestion: Option<crate::proposals::Suggestion>,
+    /// The registered definition this is a placement of.
+    #[cfg(feature = "database")]
+    pub(crate) registration: Option<Weak<Action>>,
+    #[cfg(feature = "database")]
+    pub(crate) handler_kind: Option<HandlerKind>,
     pub(crate) tenant_menu_page: Option<&'static str>,
     component: CustomComponent,
     #[cfg(feature = "database")]
@@ -520,6 +552,10 @@ impl Action {
             proposals: None,
             #[cfg(feature = "database")]
             suggestion: None,
+            #[cfg(feature = "database")]
+            registration: None,
+            #[cfg(feature = "database")]
+            handler_kind: None,
             tenant_menu_page: None,
             label: default_label(&name).into(),
             #[cfg(feature = "database")]
@@ -587,6 +623,8 @@ impl Action {
             self.requires_record_lock = false;
             self.prebuilt = None;
             self.suggestion = None;
+            self.registration = None;
+            self.handler_kind = None;
         }
         self.operation = operation;
     }
@@ -632,6 +670,7 @@ impl Action {
         self.lifecycle.before = None;
         self.lifecycle.after = None;
         self.lifecycle.receipts = None;
+        self.registration = None;
         self.component.authorized = Some(Arc::new(authorized));
         self.settings.success_redirect_url.get_or_insert(redirect);
         self.key(key).label("Suggest changes").modal(modal)
@@ -744,12 +783,32 @@ impl Action {
         ActionHandle::new(self, handler)
     }
 
+    /// A placement of this registered definition, which inspection traces back to it.
+    pub(super) fn registered_placement(self: &Arc<Self>) -> Self {
+        #[cfg_attr(
+            not(feature = "database"),
+            expect(unused_mut, reason = "only inspection reads the registration")
+        )]
+        let mut action = self.placement();
+        #[cfg(feature = "database")]
+        {
+            action.registration = Some(Arc::downgrade(self));
+        }
+        action
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn with_handler_kind(mut self, kind: HandlerKind) -> Self {
+        self.handler_kind = Some(kind);
+        self
+    }
+
     pub(super) fn bind(
-        &self,
+        self: &Arc<Self>,
         method: Method,
         is_registered: impl Fn(&Actions) -> bool + Send + Sync + 'static,
     ) -> Self {
-        let mut action = self.placement();
+        let mut action = self.registered_placement();
         #[cfg(feature = "database")]
         {
             action.requires_read_identifier = self.requires_read_identifier;
@@ -1583,6 +1642,10 @@ impl From<Action> for Component {
         let record = action.record.filter(|_| action.requires_read_identifier);
         #[cfg(feature = "database")]
         let redirect = action.prebuilt.and_then(|defaults| defaults.redirect);
+        #[cfg(feature = "database")]
+        if let Some(registration) = action.registration {
+            action.component.action_node().registration = Some(registration);
+        }
         let settings = Arc::new((
             action.label,
             action.icon,

@@ -1,11 +1,13 @@
 use acme_billing::BillingServiceProvider;
 use filament::history::Tracking;
 use filament::{History, Realtime};
+use laravel::auth::Authenticate;
 use laravel::foundation::ApplicationBuilder;
 use laravel::http::middleware::{ConvertEmptyStringsToNull, Throttle, TrimStrings};
 use laravel::{Application, inertia, model};
 
 use crate::filament::account;
+use crate::filament::workspace::project_views;
 use crate::http::middleware::HandleInertiaRequests;
 use crate::models::{Project, User};
 
@@ -56,6 +58,9 @@ pub(crate) fn configure_panels(
                 route
                     .get("/verify-email/{id}/{hash}", account::verify_email)
                     .middleware(Throttle::per_minute(6).bucket("verify-email"));
+                route
+                    .middleware(Authenticate)
+                    .group(|route| project_views::countries().register(route));
             });
         })
         .with_middleware(|middleware, _| {

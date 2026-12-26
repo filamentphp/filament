@@ -151,6 +151,39 @@ async function renderPage(
     return { page, bundle }
 }
 
+test('Inertia Back rechecks collaboration access before showing cached previews and counts', async (context) => {
+    const { page } = await renderPage(context, [
+        {
+            type: 'collaboration-center',
+            key: 'collaborationCenter',
+            props: {
+                counts: { joined: 1, following: 0, unread: 0, mentions: 0 },
+                items: [
+                    {
+                        title: 'Projects',
+                        preview: 'Private update',
+                        url: '/projects/7',
+                        read: true,
+                        occurredAt: '2026-04-22T10:00:00Z',
+                    },
+                ],
+            },
+        },
+    ])
+    await expect(page.getByText('Private update')).toBeVisible()
+    await page.evaluate(() => window.visit('/edit?id=2'))
+    await expect(page.getByRole('heading')).toHaveText('Grace 2')
+    const pending = Promise.withResolvers()
+    await page.route('**/methods?id=1', (route) => pending.resolve(route))
+    await page.goBack()
+    await expect(page.getByRole('heading')).toHaveText('Ada 1')
+    await expect(page.getByRole('status')).toContainText('Loading discussions')
+    await expect(page.getByText('Private update')).toHaveCount(0)
+    await expect(page.getByRole('tablist')).not.toContainText('1')
+    await (await pending.promise).fulfill({ status: 403 })
+    await expect(page.getByRole('tablist')).toHaveCount(0)
+})
+
 test('a theme change carries flash and open popups alongside early destination messages', async (context) => {
     const { page, bundle } = await renderPage(context)
     await expect(page.getByRole('heading')).toHaveText('Ada 1')

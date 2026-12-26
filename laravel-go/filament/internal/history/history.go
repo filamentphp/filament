@@ -24,6 +24,10 @@ type Fields interface {
 	GetFieldsWithoutValues() []string
 }
 
+// HasCondition reports whether tracking, a *history.Tracking[T], restricts
+// its writes with When. Package history sets it.
+var HasCondition = func(Fields) bool { return false }
+
 // Identity follows the record's logical database, independently of its server, credentials and application key.
 func Identity[T any](ctx context.Context, record *T) (string, error) {
 	typeOf := reflect.TypeFor[T]()

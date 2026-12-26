@@ -114,6 +114,10 @@ pub(crate) async fn document(
     Ok(document)
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "each route's operation shares the caller's visible record fields"
+)]
 pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
     resource: &Resource<M, A>,
     access: &A,
@@ -129,15 +133,19 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
 
     let api = &resource.api.as_ref().expect("registered API").settings;
     let slug = &resource.slug;
-    let record_fields = || {
+    // A record's attributes leave out any that the caller may not view without a record.
+    let record_fields = || async {
         let only = api.record_fields::<M>()?;
-        let selected = Attributes::selected::<M>(
+        let mut fields = Attributes::selected::<M>(
             resource.readable_attributes(),
             access,
             only.as_deref(),
             |_| false,
-        )?;
-        Ok::<_, laravel::Error>(selected.fields)
+        )?
+        .fields;
+        let denied = SelectedField::denied(&fields, None).await?;
+        fields.retain(|field| !denied.contains(field.column.field));
+        Ok::<_, laravel::Error>(fields)
     };
     let properties = |fields: &[SelectedField<M>]| {
         let mut properties = Map::new();
@@ -155,17 +163,18 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
     };
     for (path, endpoint) in routes {
         let (operation, list, fields) = match endpoint {
-            Endpoint::Record => ("show".to_owned(), None, record_fields()?),
+            Endpoint::Record => ("show".to_owned(), None, record_fields().await?),
             Endpoint::List(name) => {
-                let mut query = resource.paginate(access).for_api(api);
+                let mut query = resource.paginate(access).narrowed_by(&api.reads);
                 let operation = if let Some(name) = name {
                     query = query.list(name);
                     format!("lists.{name}")
                 } else {
                     "index".to_owned()
                 };
-                let (list, fields) =
+                let (mut list, mut fields) =
                     query.selection(&query.layers()?, Some(&is_json_api_member))?;
+                list.exclude_denied(access, &mut fields).await?;
                 (operation, Some(list), fields)
             }
         };
@@ -188,14 +197,14 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
             continue;
         };
         let description = &exposed.description;
-        let stored = || {
-            let properties = properties(&record_fields()?);
+        let stored = || async {
+            let properties = properties(&record_fields().await?);
             Ok::<_, laravel::Error>(json!({
                 "type": "object", "properties": properties, "additionalProperties": false,
             }))
         };
         let result = if action.retryable {
-            Some(stored()?)
+            Some(stored().await?)
         } else {
             action_result(description)
         };
@@ -219,7 +228,7 @@ pub(super) async fn paths<M: Model + Serialize, A: Send + Sync + 'static>(
                 "operationId": format!("{panel}.{slug}.results.{name}"),
                 "parameters": parameters,
             }});
-            item["get"]["responses"] = action_responses(Some(&stored()?), &[], false);
+            item["get"]["responses"] = action_responses(Some(&stored().await?), &[], false);
             paths.insert(path, item);
         }
     }
@@ -425,6 +434,14 @@ async fn parameters<M: Model, A>(
             continue;
         }
         let mut filter = match filter {
+            BaseFilter::QueryBuilder(filter) => {
+                parameters.push(json!({
+                    "name": format!("filter[{name}]"), "in": "query",
+                    "content": {"application/json": {"schema": {"type": "object"}}},
+                    "x-constraints": filter.description(),
+                }));
+                continue;
+            }
             BaseFilter::Filter(filter) => {
                 condition_parameters(&mut parameters, &filter, context).await?;
                 continue;

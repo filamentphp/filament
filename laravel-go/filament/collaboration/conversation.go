@@ -162,7 +162,7 @@ func (c *conversation[U]) post(ctx *filament.Context, arguments map[string]any) 
 		}
 	}
 
-	id, err := c.store.post(ctx, strings.TrimSpace(body), replyTo, mentions)
+	id, err := c.store.post(ctx, c.discussion.Key(), strings.TrimSpace(body), replyTo, mentions)
 	if err != nil {
 		return nil, err
 	}
@@ -253,6 +253,9 @@ func (c *conversation[U]) follow(ctx *filament.Context, arguments map[string]any
 	if !following {
 		_, err := c.store.following().Delete(ctx)
 
+		return nil, err
+	}
+	if _, err := c.store.saveOrigin(ctx, c.discussion.Key()); err != nil {
 		return nil, err
 	}
 	_, err := c.store.following().InsertOrIgnore(ctx, db.Values{"scope": c.store.key, "participant": c.store.participant, "identity": c.store.identity})

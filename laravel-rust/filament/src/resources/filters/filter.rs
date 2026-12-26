@@ -23,16 +23,16 @@ type Control = Arc<dyn Fn(&'static str, String) -> Component + Send + Sync>;
 /// A named condition enabled by a checkbox, a toggle or a custom form.
 pub struct Filter<A> {
     name: &'static str,
-    label: Prop<String>,
+    pub(super) label: Prop<String>,
     control: Control,
     pub(crate) default: Arc<Rule<A, bool>>,
     form: Option<Arc<Prop<Schema>>>,
     indicator: Option<Arc<Indicator>>,
     indicators: Option<Indicators<A>>,
     #[cfg(feature = "database")]
-    base_query: Option<Query<A>>,
+    pub(super) base_query: Option<Query<A>>,
     #[cfg(feature = "database")]
-    query: Option<Query<A>>,
+    pub(super) query: Option<Query<A>>,
 }
 
 impl<A> Filter<A> {
@@ -195,25 +195,38 @@ impl<A> Filter<A> {
     ) -> laravel::Result<()> {
         let label = self.label.resolve(context).await?;
         if let Some(value) = value {
-            let labels = self.indicators.as_ref().map_or_else(
-                || {
-                    vec![
-                        self.indicator
-                            .as_deref()
-                            .cloned()
-                            .unwrap_or_else(|| Indicator::new(label.clone())),
-                    ]
-                },
-                |build| build(access, &data(value)),
-            );
-            for indicator in labels {
-                if let Some(indicator) = indicator.render(context, self.name).await? {
-                    indicators.push(indicator);
-                }
-            }
+            self.render_indicators(context, access, value, || label.clone(), indicators)
+                .await?;
         }
         if self.form.is_none() {
             fields.push((self.control)(self.name, label));
+        }
+        Ok(())
+    }
+
+    pub(super) async fn render_indicators(
+        &self,
+        context: &Context,
+        access: &A,
+        value: &Value,
+        default: impl FnOnce() -> String,
+        indicators: &mut Vec<Value>,
+    ) -> laravel::Result<()> {
+        let labels = self.indicators.as_ref().map_or_else(
+            || {
+                vec![
+                    self.indicator
+                        .as_deref()
+                        .cloned()
+                        .unwrap_or_else(|| Indicator::new(default())),
+                ]
+            },
+            |build| build(access, &data(value)),
+        );
+        for indicator in labels {
+            if let Some(indicator) = indicator.render(context, self.name).await? {
+                indicators.push(indicator);
+            }
         }
         Ok(())
     }

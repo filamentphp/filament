@@ -242,7 +242,9 @@ async fn older_and_focused_entries_recheck_the_current_scope_and_skip_invisible_
 -> laravel::Result<()> {
     let app = app();
     app.scope(async || {
+        // The timeline reads article 1, and PostgreSQL and MySQL don't reuse rolled-back keys.
         let article = create!(Article {
+            id: 1,
             headline: "First",
             owner: "confidential"
         })
@@ -335,7 +337,9 @@ async fn a_panel_form_save_is_performed_by_the_signed_in_user() -> laravel::Resu
         .with_migrations(history_migrations())
         .create();
     app.scope(async || {
+        // The form reads article 1, and PostgreSQL and MySQL don't reuse rolled-back keys.
         create!(Article {
+            id: 1,
             headline: "First",
             owner: "Ada"
         })

@@ -81,11 +81,36 @@ namespace App\Filament\Resources\Products {
 }
 
 namespace App\Enums {
+    use Filament\Attribute;
+    use Filament\Contracts\HasAttribute;
+
     enum Status: string
     {
         case Draft = 'draft';
         case Reviewing = 'reviewing';
         case Published = 'published';
+    }
+
+    enum ProjectAttribute: string implements HasAttribute
+    {
+        case Name = 'name';
+        case CreatedAt = 'created_at';
+
+        public function getAttribute(): Attribute
+        {
+            return Attribute::make($this)->sortable();
+        }
+    }
+
+    enum CountryAttribute: string implements HasAttribute
+    {
+        case Name = 'name';
+        case Region = 'region';
+
+        public function getAttribute(): Attribute
+        {
+            return Attribute::make($this);
+        }
     }
 }
 

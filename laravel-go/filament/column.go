@@ -165,9 +165,11 @@ func (c *ColumnBase[Self]) Props(*Context, any) (map[string]any, error) { return
 
 func (c *ColumnBase[Self]) columnBase() *columnSettings { return &c.settings }
 
-// fromAttribute copies the label and sortability as Label and Sortable would.
+// fromAttribute copies the label and sortability as Label and Sortable would,
+// and gives the resource attribute the column binds the case's decisions.
 func (c *ColumnBase[Self]) fromAttribute(attributeCase HasAttribute, attribute *Attribute) {
 	c.settings.attributeCase = attributeCase
+	c.settings.Attribute.attributeCase = attributeCase
 	if attribute.label != nil {
 		c.settings.label = OrIfBlank(*attribute.label, defaultLabel(c.settings.name))
 	}

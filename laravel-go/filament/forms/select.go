@@ -126,6 +126,7 @@ func NewSelect(name string) *Select {
 	field.FieldBase = filament.NewFieldBase(field, "select", name)
 	field.Affixes = NewAffixes(field)
 	fields.DescribeInputUsing(field, field.jsonSchema, field.requiresValue, func() bool { return field.defaultFills })
+	fields.InspectSettingsUsing(field, func() map[string]any { return map[string]any{"multiple": field.multiple} })
 
 	return field
 }

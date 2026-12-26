@@ -133,10 +133,13 @@ impl<M, A> Proposals<M, A> {
             .find(|attribute| attribute.name() == name)
     }
 
-    async fn can_read(&self, context: &Context, name: &str) -> laravel::Result<bool> {
+    async fn can_read(&self, record: &M, name: &str) -> laravel::Result<bool>
+    where
+        M: Clone + Send + Sync + 'static,
+    {
         match self.attribute(name) {
             Some(attribute) => Ok(attribute
-                .view_authorization_response(context)
+                .view_authorization_response(Some(record))
                 .await?
                 .allowed()),
             None => Ok(false),
@@ -145,10 +148,13 @@ impl<M, A> Proposals<M, A> {
 
     /// Whether the user may view every attribute people may suggest, which suggesting and
     /// applying show.
-    async fn can_read_all(&self, context: &Context) -> laravel::Result<bool> {
+    async fn can_read_all(&self, record: &M) -> laravel::Result<bool>
+    where
+        M: Clone + Send + Sync + 'static,
+    {
         for attribute in self.attributes.iter() {
             if !attribute
-                .view_authorization_response(context)
+                .view_authorization_response(Some(record))
                 .await?
                 .allowed()
             {
@@ -351,7 +357,7 @@ where
                 return Ok(false);
             };
             // The form shows every proposal attribute's saved value.
-            Ok(binding.proposals.can_read_all(&context).await?
+            Ok(binding.proposals.can_read_all(&record).await?
                 && binding
                     .proposals
                     .allows(&user, Operation::Suggest, &record)
@@ -393,7 +399,7 @@ where
     let record = viewable_subject(resource, context, &user)
         .await?
         .or_abort(404)?;
-    if !binding.proposals.can_read_all(context).await? {
+    if !binding.proposals.can_read_all(&record).await? {
         return Err(laravel::abort(404));
     }
     binding
@@ -445,7 +451,7 @@ where
     let user = context.request().user::<A>().await?.or_abort(401)?;
     if !resource.can_view_any(&user).await?
         || !resource.can_view(&user, &subject).await?
-        || !binding.proposals.can_read_all(context).await?
+        || !binding.proposals.can_read_all(&subject).await?
     {
         return Err(laravel::abort(404));
     }

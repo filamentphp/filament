@@ -142,7 +142,7 @@ it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', 
     $csvRows = array_map(static fn (array $row): array => array_combine(array_values($headers), array_values($row)), $expected);
 
     ImportColumn::configureUsing(
-        static fn (ImportColumn $column) => $column
+        static fn (ImportColumn $column): ImportColumn => $column
             ->exampleHeader($headers[$column->getName()])
             ->label($headers[$column->getName()])
             ->examples($column->getName() === 'title' ? $values : array_fill(0, count($values), 'NEIGHBOR_MARKER')),
@@ -192,7 +192,7 @@ it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', 
     ));
 
     ImportAction::configureUsing(
-        static fn (ImportAction $action) => $action->csvDelimiter($source === 'failure' ? null : $delimiter),
+        static fn (ImportAction $action): ImportAction => $action->csvDelimiter($source === 'failure' ? null : $delimiter),
         during: fn () => livewire(ImportActionSubmissionPage::class)
             ->mountAction('import')
             ->fillForm(['file' => UploadedFile::fake()->createWithContent('articles.csv', $content)])

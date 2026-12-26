@@ -167,7 +167,7 @@ fn project_list<A>() -> RecordList<A> {
 }
 ```
 
-Pass an array for filters of one type or a tuple to mix them, as above.
+Pass an array for filters of one type or a tuple to mix them, as above. Use the [query builder](../tables/query-builder) to let users combine rules on readable attributes.
 
 By default, both filters use the attribute of the same name. Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `TextFilter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
 
@@ -230,7 +230,7 @@ Tuples and arrays of model columns accept up to 12 items. For longer selections,
 
 Use `only([])` to return just the key or `without_only()` to restore the inherited selection. If `only()` excludes the inherited default sort field, choose another with `default_sort()` or clear it with `without_default_sort()`.
 
-To amend inherited filters on a `RecordList<User>`, pass a callback to `filters()` that receives `&User` and `Vec<BaseFilter<User>>` and returns the new list. Use `name()` to identify each filter, and match `BaseFilter::Filter`, `BaseFilter::Text` or `BaseFilter::Select` to change it without losing its attribute mapping:
+To amend inherited filters on a `RecordList<User>`, pass a callback to `filters()` that receives `&User` and `Vec<BaseFilter<User>>` and returns the new list. Use `name()` to identify each filter, and match `BaseFilter::Filter`, `BaseFilter::QueryBuilder`, `BaseFilter::Text` or `BaseFilter::Select` to change it without losing its attribute mapping:
 
 ```rust
 use filament::resources::RecordList;

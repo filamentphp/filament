@@ -19,7 +19,7 @@ func filterContext(ctx context.Context) context.Context {
 	return local
 }
 
-func (f *Filter) validateForm(ctx context.Context, form *formSettings, value any, table, defaults bool) (map[string]any, error) {
+func (f *Filter) validateForm(ctx context.Context, form *formSettings, value any, table, defaults bool, fieldPrefix string) (map[string]any, error) {
 	input, ok := value.(map[string]any)
 	key := "filters." + f.name
 	if !ok {
@@ -75,7 +75,7 @@ func (f *Filter) validateForm(ctx context.Context, form *formSettings, value any
 		prefix := "arguments." + key
 		messages := map[string]any{}
 		for path, message := range failure.Errors {
-			messages[prefix+"."+path] = message
+			messages[prefix+"."+fieldPrefix+path] = message
 		}
 		failure.Errors = messages
 
@@ -88,7 +88,9 @@ func (f *Filter) validateForm(ctx context.Context, form *formSettings, value any
 // An unchecked checkbox in a filter form doesn't activate the condition.
 func blankFilterValue(value any) bool { return blank(value) || value == false }
 
-func (s *resolvedList) resolveCondition(ctx context.Context, f *Filter, read listRead, defaults bool) error {
+func (s *resolvedList) resolveCondition(ctx context.Context, condition namedFilter, read listRead, defaults bool) error {
+	f := condition.condition()
+	builder, _ := condition.(*QueryBuilder)
 	input, requested := s.options.Filters[f.name]
 	var form *formSettings
 	var err error
@@ -120,8 +122,13 @@ func (s *resolvedList) resolveCondition(ctx context.Context, f *Filter, read lis
 		if err != nil {
 			return err
 		}
-		field := f.component(f.name)
-		field.base().label = fixed(label)
+		var field Field
+		if builder != nil {
+			field = newRuleBuilder(builder, label)
+		} else {
+			field = f.component(f.name)
+			field.base().label = fixed(label)
+		}
 		if f.modifyField != nil {
 			modified, err := f.modifyField(ctx, field)
 			if err != nil {
@@ -146,8 +153,26 @@ func (s *resolvedList) resolveCondition(ctx context.Context, f *Filter, read lis
 	delete(s.options.Filters, f.name)
 	var data map[string]any
 	var value any
-	if form != nil {
-		data, err = f.validateForm(ctx, form, input, read.table != nil, defaults)
+	if builder != nil {
+		if read.fromAPI {
+			input, err = builder.apiValue(input)
+			if err != nil {
+				return err
+			}
+		}
+		value, err = builder.ResolveValue(ctx, input)
+		if err != nil {
+			return err
+		}
+		data = value.(map[string]any)
+		if read.controls && f.indicate == nil && f.indicator == nil {
+			label, err = builder.summary(ctx, data)
+			if err != nil {
+				return err
+			}
+		}
+	} else if form != nil {
+		data, err = f.validateForm(ctx, form, input, read.table != nil, defaults, "")
 		if err != nil {
 			return err
 		}
@@ -175,7 +200,7 @@ func (s *resolvedList) resolveCondition(ctx context.Context, f *Filter, read lis
 		data = map[string]any{"isActive": true}
 	}
 	s.options.Filters[f.name] = value
-	s.active = append(s.active, activeFilter{f, data})
+	s.active = append(s.active, activeFilter{f, data, builder})
 	if read.activeFilters != nil {
 		read.activeFilters[f.name] = listCondition{value: value}
 	}

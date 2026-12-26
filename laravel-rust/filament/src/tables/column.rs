@@ -58,7 +58,7 @@ where
 pub struct Column<A = Context> {
     pub(super) cell: Cell,
     pub(super) sortable: Option<Arc<Rule<A, bool>>>,
-    attribute_case: Option<Arc<Attribute>>,
+    pub(super) attribute_case: Option<Arc<Attribute>>,
 }
 
 impl<A> Column<A> {

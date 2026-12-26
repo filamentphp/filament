@@ -28,6 +28,7 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
                     { "label": "Teams", "url": "/admin/teams", "active": false },
                     { "label": "Projects", "url": "/admin/projects", "active": false },
                     { "label": "Discussions", "url": "/admin/discussions", "active": false },
+                    { "label": "Collaboration center", "url": "/admin/collaboration-center", "active": false },
                     { "label": "Products", "url": "/admin/products", "active": false },
                     { "label": "Project tables", "url": "/admin/tables", "active": false },
                     { "label": "File uploads", "url": "/admin/file-uploads", "active": false },

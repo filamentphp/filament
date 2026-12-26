@@ -4,9 +4,7 @@ mod tests;
 use std::any::TypeId;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::fmt;
 use std::slice;
-use std::sync::Arc;
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
@@ -19,13 +17,11 @@ use laravel_core::crypt::hmac;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use crate::forms::CallbackFuture;
+use crate::Context;
 use crate::notifications::Notification;
-use crate::panel::origin::{self, Origin};
+use crate::panel::origin::{Location, Origin, accessible};
 use crate::panel::tenancy::Verified;
 use crate::panel::{MethodRequest, PanelIds, PanelTypes, Settings, auth};
-use crate::schemas::Inner;
-use crate::{Context, Page};
 
 pub(crate) const COMPONENT: &str = "filament:databaseNotifications";
 
@@ -215,86 +211,14 @@ pub(crate) async fn store_reference(
     if context.panel.database_notifications.is_none() {
         return Ok(());
     }
-    let request = context.request();
     let data = StoredSource {
-        location: Location {
-            page: request.extension::<Origin>().or_abort(404)?.slug.clone(),
-            record: request.route("record").map(str::to_owned),
-            component: component_key.to_owned(),
-        },
+        location: Location::capture(context, component_key).or_abort(404)?,
         source: source_key.to_owned(),
         reference,
     };
     Destination::from(context)
         .store(slice::from_ref(user), "reference", data)
         .await
-}
-
-type Resolve = dyn Fn(Context, String, Value) -> CallbackFuture<Option<Notification>> + Send + Sync;
-
-#[derive(Clone)]
-pub(crate) struct Resolver(pub(crate) Arc<Resolve>);
-
-impl fmt::Debug for Resolver {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("Resolver").finish_non_exhaustive()
-    }
-}
-
-#[derive(Serialize, Deserialize, PartialEq, Eq, Hash)]
-struct Location {
-    page: String,
-    record: Option<String>,
-    component: String,
-}
-
-impl Location {
-    async fn bind(&self, context: &Context) -> laravel::Result<Option<(Context, Resolver)>> {
-        let page = context
-            .panel
-            .pages
-            .iter()
-            .find(|page| page.slug() == self.page)
-            .or_abort(404)?;
-        let context = origin::rebind(context, page, self.record.as_deref()).await?;
-        let tree = page.tree(&context).await?;
-        let index = Page::target(&tree, &self.component, None).or_abort(404)?;
-        if !tree.usable(index, &context, context.state(), false).await? {
-            return Ok(None);
-        }
-        let entry = &tree.entries[index];
-        let at = tree.at(&context, index);
-        let (component, at) = if let Some(form) = entry.form() {
-            let (bound, state, children) = form
-                .resolve_request(&at, entry.key.as_deref().or_abort(404)?, &Map::new())
-                .await?;
-            let child = children.index_of(&self.component).or_abort(404)?;
-            if !children.usable(child, &bound, &state, false).await? {
-                return Ok(None);
-            }
-            (
-                children.entries[child].component.clone(),
-                children.at(&bound.sharing(&state), child),
-            )
-        } else {
-            (entry.component.clone(), at)
-        };
-        let Some(Inner::Node(node)) = component.as_ref().map(|component| &*component.0) else {
-            return Ok(None);
-        };
-        Ok(node
-            .database_notification
-            .clone()
-            .map(|resolver| (at, resolver)))
-    }
-}
-
-fn accessible<T>(result: laravel::Result<Option<T>>) -> laravel::Result<Option<T>> {
-    match result {
-        // A source may require query input that isn't part of the stored reference.
-        Err(error) if matches!(error.status().as_u16(), 400 | 401 | 403 | 404 | 422) => Ok(None),
-        result => result,
-    }
 }
 
 #[derive(db::FromRow)]
@@ -389,10 +313,15 @@ impl<'a> Mailbox<'a> {
                     entry.insert(binding)
                 }
             };
-            let Some((context, resolver)) = binding else {
+            let Some(binding) = binding else {
                 continue;
             };
-            let result = (resolver.0)(context.clone(), stored.source, stored.reference).await;
+            let Some(source) = binding.source(&stored.source) else {
+                continue;
+            };
+            let result = source
+                .resolve_database_notification(&binding.context, &stored.reference)
+                .await;
             if let Some(notification) = accessible(result)? {
                 visible.insert(row.id, notification);
             }

@@ -253,6 +253,18 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         false
     }
 
+    /// The on/off settings that panel inspection describes when a callback or expression
+    /// decides them, by name.
+    #[doc(hidden)]
+    fn inspected_settings(&self) -> Vec<(&'static str, &Prop<bool>)> {
+        let base = self.base();
+        vec![
+            ("required", &base.required),
+            ("hidden", &base.hidden),
+            ("disabled", &base.disabled),
+        ]
+    }
+
     /// Whether the field's default fills a missing value: a fixed default that isn't `null`,
     /// empty text or an empty list, or a callback.
     #[doc(hidden)]

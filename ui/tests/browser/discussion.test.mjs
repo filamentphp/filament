@@ -33,6 +33,68 @@ function discussion() {
     }
 }
 
+test('a link to an empty followed discussion reveals its collapsed section and focuses its own controls', async (context) => {
+    const team = discussion()
+    team.entries = []
+    team.props.following = true
+    const page = await schemaPage(context, [
+        {
+            type: 'section',
+            key: 'details',
+            props: { heading: 'Details', collapsible: true, collapsed: true },
+            schema: [
+                {
+                    type: 'timeline',
+                    key: 'details.updates',
+                    props: { sources: [{ ...team, key: 'planning' }, team] },
+                },
+            ],
+        },
+    ])
+    await page.goto(
+        'http://filament.test/#timeline=details.updates&source=team',
+    )
+    await expect(page.getByRole('group', { name: 'Team' })).toBeFocused()
+})
+
+test('a message link loads only the matching collapsed lazy section and reveals the entry', async (context) => {
+    const section = (key) => ({
+        type: 'section',
+        key,
+        props: { heading: key, collapsible: true, collapsed: true },
+    })
+    const sources = [discussion()]
+    const page = await schemaPage(
+        context,
+        ['project', 'projects'].map((key) => ({
+            ...section(key),
+            lazyLoaded: { target: 'schema' },
+        })),
+        ({ component, method }) => {
+            if (method === 'getTimeline') return { result: { sources } }
+            expect(component).toBe('projects')
+            return {
+                result: {
+                    ...section(component),
+                    schema: [
+                        {
+                            type: 'timeline',
+                            key: 'projects.updates',
+                            props: { sources },
+                        },
+                    ],
+                },
+            }
+        },
+    )
+    await page.goto(
+        'http://filament.test/#timeline=projects.updates&source=team&entry=7',
+    )
+    await expect(
+        page.getByRole('listitem').filter({ hasText: 'Ready?' }),
+    ).toBeFocused()
+})
+
 test('a disabled timeline allows reading and copying links but no discussion writes', async (context) => {
     const source = discussion()
     source.entries[0].data.replyTo = '3'

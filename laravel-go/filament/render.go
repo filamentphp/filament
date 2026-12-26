@@ -475,8 +475,8 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 	}
 
 	// The browser hides and shows a field that an Expression hides, so it needs
-	// its props.
-	if where.rendersHidden || ownHidden && hiddenWhen == nil {
+	// its props, unless its attribute refuses the value.
+	if where.rendersHidden || resolved.viewDenied || ownHidden && hiddenWhen == nil {
 		return hiddenNode(f.kind), nil
 	}
 
@@ -524,7 +524,7 @@ func (f *formField) render(ctx *Context) (wireNode, error) {
 
 	// Whether the user can't change the field whatever they do in the form,
 	// which the browser can't follow.
-	locked := where.locked || ownDisabled && f.disabled.expr == nil
+	locked := where.locked || resolved.updateDenied || ownDisabled && f.disabled.expr == nil
 
 	var live *liveProps
 

@@ -56,6 +56,13 @@ func (p *Panel) check(filesystems config.Filesystems, screens []authScreen) (map
 	for _, api := range p.apis {
 		list(api.check(p.id)...)
 	}
+	for _, registered := range p.dataSources {
+		at := location{"panel", p.id}.and("resource", registered.resource.resourceSlug())
+		list(registered.checkLists(at, registered.resource.hasList, "data source lists need unique, valid names of registered lists")...)
+		if strings.Contains(registered.resource.recordTitleAttribute(), ".") {
+			list(at.problem("the data source record title attribute must be on the resource's own model"))
+		}
+	}
 	if !p.profile && (p.profileAction != nil || p.profilePage != nil || p.hasEmailChangeRoutes()) {
 		list(location{"panel", p.id}.problem("profile settings require Profile"))
 	}

@@ -1,6 +1,8 @@
 pub mod auth;
 mod embedding;
 #[cfg(feature = "database")]
+pub(crate) mod inspection;
+#[cfg(feature = "database")]
 mod json_api;
 #[cfg(feature = "database")]
 pub(crate) mod origin;
@@ -49,6 +51,8 @@ use self::auth::{Accounts, PanelAccess};
 pub use self::plugin::Plugin;
 use self::plugin::RegisteredPlugin;
 use crate::actions::{Action, Actions, RegisteredAction};
+#[cfg(feature = "database")]
+use crate::collaboration::audience::{PageSlug, Participant};
 #[cfg(feature = "database")]
 use crate::database_notifications::{self, Mailbox};
 use crate::error_notifications::ErrorNotifications;
@@ -1075,7 +1079,7 @@ impl Context {
         page: &Page,
     ) -> laravel::Result<Self> {
         #[cfg(feature = "database")]
-        if panel.database_notifications.is_some()
+        if request.extension::<Participant>().is_some()
             && panel
                 .pages
                 .iter()
@@ -1086,9 +1090,7 @@ impl Context {
         #[cfg(feature = "database")]
         request
             .extensions_mut()
-            .insert(crate::collaboration::audience::PageSlug(
-                page.slug().to_owned(),
-            ));
+            .insert(PageSlug(page.slug().to_owned()));
         if let Some(resource) = &page.resource {
             request.extensions_mut().insert(resource.clone());
         }
@@ -1135,12 +1137,21 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
     for Panel<User, Tenant>
 {
     /// Registers the panel's routes.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "registration wires every panel service in the order boot depends on"
+    )]
     fn register(&self, app: &mut Registrar) {
         app.views().minijinja(|environment| {
             environment.add_function("filament_vite", crate::vite::render);
         });
 
         app.singleton(|_| async { Ok(PanelIds::default()) });
+        #[cfg(feature = "database")]
+        {
+            app.singleton(|_| async { Ok(inspection::InspectedPanels::default()) });
+            app.commands().add::<crate::inspection::InspectCommand>();
+        }
 
         let accounts = self.accounts.as_ref().map(|accounts| {
             // Build once so boot validates the same schemas the routes serve.
@@ -1278,6 +1289,10 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
                 )));
             }
 
+            #[cfg(feature = "database")]
+            app.resolve::<inspection::InspectedPanels>().await?.insert(
+                inspection::InspectedPanel::new(Arc::new(panel.clone()), accounts.clone()),
+            );
             #[cfg(feature = "database")]
             if let Ok(realtime) = app.resolve::<Realtime>().await {
                 for resource in &panel.resources {
@@ -1521,7 +1536,7 @@ pub(crate) fn limit_multipart_text(input: &Map<String, Value>) -> laravel::Resul
     Ok(())
 }
 
-fn is_json(request: &Request) -> bool {
+pub(crate) fn is_json(request: &Request) -> bool {
     let media_type = request
         .header("content-type")
         .and_then(|value| value.split(';').next())

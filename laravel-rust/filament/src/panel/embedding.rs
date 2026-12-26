@@ -15,7 +15,7 @@ use url::form_urlencoded;
 
 use super::{Host, MAX_METHOD_BODY, Panel, Settings, TenantRoute, dispatch};
 #[cfg(feature = "database")]
-use crate::resources::{Registration, valid_segment};
+use crate::resources::{Registration, data_routes, valid_segment};
 use crate::schemas::{Node, SchemaInputs, SchemaLayout};
 use crate::{Context, Page, Schema, tree};
 
@@ -142,6 +142,11 @@ pub(super) fn routes(route: &mut Router, path: &str, panel: &Arc<Settings>) {
         );
         let url = format!("{prefix}/resources/{}", resource.slug);
         Definition::Resource(resource.clone()).register(route, &url, panel);
+    }
+    // Tenant panels identify the tenant of a data request without a page continuation.
+    #[cfg(feature = "database")]
+    if !panel.has_tenancy() {
+        data_routes(route, path, panel);
     }
 }
 

@@ -151,6 +151,91 @@
         }
     },
     {
+        "path": "/api/staff/projects",
+        "queryBuilder": { "boolean": "or", "rules": [
+            { "constraint": "title", "operator": "equals", "settings": { "text": " Ash " } },
+            { "constraint": "state", "operator": "equals.inverse", "settings": { "text": "open" } }
+        ] },
+        "status": 200,
+        "json": {
+            "data": [
+                { "type": "projects", "id": "4", "attributes": { "name": "Fir", "status": "closed" } },
+                { "type": "projects", "id": "6", "attributes": { "name": "Ash", "status": "open" } }
+            ],
+            "meta": { "page": 1, "perPage": 10, "total": 2 }
+        }
+    },
+    {
+        "path": "/api/staff/projects/lists/active",
+        "queryBuilder": { "boolean": "and", "rules": [
+            { "constraint": "title", "operator": "equals", "settings": { "text": "Elm" } }
+        ] },
+        "status": 200,
+        "json": { "data": [], "meta": { "page": 1, "perPage": 2, "total": 0 } }
+    },
+    {
+        "path": "/api/staff/projects?filter[queryBuilder]=not-json",
+        "status": 400,
+        "field": "filter[queryBuilder]"
+    },
+    {
+        "path": "/api/staff/projects?filter[queryBuilder]=null",
+        "status": 400,
+        "field": "filter[queryBuilder]"
+    },
+    {
+        "path": "/api/staff/projects?filter[queryBuilder][rules]=bad",
+        "status": 400,
+        "field": "filter[queryBuilder]"
+    },
+    {
+        "path": "/api/staff/projects",
+        "queryBuilder": { "boolean": "and", "rules": [
+            { "constraint": "name", "operator": "equals", "settings": { "text": "Oak" } }
+        ] },
+        "status": 400,
+        "field": "filter[queryBuilder]"
+    },
+    {
+        "path": "/api/staff/projects",
+        "queryBuilder": { "boolean": "and", "rules": [
+            { "constraint": "title", "operator": "contains.inverse", "settings": { "text": "Oak" } }
+        ] },
+        "status": 400,
+        "field": "filter[queryBuilder]"
+    },
+    {
+        "path": "/api/staff/projects",
+        "queryBuilder": { "boolean": "and", "rules": [
+            { "constraint": "cost", "operator": "equals", "settings": { "text": "50" } }
+        ] },
+        "status": 400,
+        "field": "filter[queryBuilder]"
+    },
+    {
+        "path": "/api/office/projects",
+        "caller": "staff",
+        "queryBuilder": { "boolean": "and", "rules": [
+            { "constraint": "cost", "operator": "equals", "settings": { "text": "50" } }
+        ] },
+        "status": 400,
+        "field": "filter[queryBuilder]"
+    },
+    {
+        "path": "/api/office/projects",
+        "caller": "manager",
+        "queryBuilder": { "boolean": "and", "rules": [
+            { "constraint": "cost", "operator": "equals", "settings": { "text": "50" } }
+        ] },
+        "status": 200,
+        "json": {
+            "data": [
+                { "type": "projects", "id": "3", "attributes": { "name": "Elm", "status": "open", "budget": 50 } }
+            ],
+            "meta": { "page": 1, "perPage": 10, "total": 1 }
+        }
+    },
+    {
         "path": "/api/staff/projects/lists/active?filter[status]=open&sort=name&page[number]=2&page[size]=2",
         "status": 200,
         "json": {

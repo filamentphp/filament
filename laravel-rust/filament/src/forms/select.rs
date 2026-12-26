@@ -1284,6 +1284,15 @@ impl Field for Select {
         })
     }
 
+    fn inspected_settings(&self) -> Vec<(&'static str, &Prop<bool>)> {
+        vec![
+            ("required", &self.field.required),
+            ("hidden", &self.field.hidden),
+            ("disabled", &self.field.disabled),
+            ("multiple", &self.multiple),
+        ]
+    }
+
     /// A fixed multiple select with a fixed minimum number of items rejects a missing value.
     fn requires_value(&self) -> bool {
         self.multiple.value() == Some(&true)

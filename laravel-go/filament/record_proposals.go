@@ -216,7 +216,7 @@ func (s *RecordProposals[T]) entry(ctx *Context, settings *Proposals, record *T,
 		if !changed {
 			continue
 		}
-		readable, err := settings.canRead(ctx, name)
+		readable, err := settings.canRead(ctx, record, name)
 		if err != nil {
 			return nil, err
 		}
@@ -252,7 +252,7 @@ func (s *RecordProposals[T]) entry(ctx *Context, settings *Proposals, record *T,
 		return data, nil
 	}
 	// The review form shows every proposal attribute's saved value.
-	readable, err := settings.canReadAll(ctx)
+	readable, err := settings.canReadAll(ctx, record)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +291,7 @@ func (s *RecordProposals[T]) applyForm(ctx *Context, arguments map[string]any) (
 	if err := settings.authorization(here, ProposalOperationApply, record); err != nil {
 		return nil, err
 	}
-	if readable, err := settings.canReadAll(here); err != nil || !readable {
+	if readable, err := settings.canReadAll(here, record); err != nil || !readable {
 		return nil, cmp.Or(err, auth.Allow(false))
 	}
 

@@ -640,6 +640,7 @@ func conformanceFixture() *filament.Panel {
 			schemas.NewTimeline().Sources([]filament.TimelineSource{
 				collaboration.ForPage[panelUser]().AuthorizeUsing(func(*filament.Context, *panelUser) error { return nil }),
 			}),
+			schemas.NewCollaborationCenter(),
 		}),
 		filament.NewPage("timeline").Content([]filament.Component{
 			schemas.NewTimeline().Sources([]filament.TimelineSource{

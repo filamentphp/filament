@@ -10,6 +10,7 @@ use Filament\Panel;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\ListSelection;
 use Illuminate\Database\Eloquent\Model;
@@ -181,6 +182,16 @@ class OpenApiController
 
         foreach ($selection->filters as $filter) {
             if (! JsonApi::isMember($filter->getName())) {
+                continue;
+            }
+
+            if ($filter instanceof QueryBuilder) {
+                $parameters[] = [
+                    'name' => "filter[{$filter->getName()}]", 'in' => 'query',
+                    'content' => ['application/json' => ['schema' => ['type' => 'object']]],
+                    'x-constraints' => (object) array_map(array_keys(...), $filter->getAvailableOperators()),
+                ];
+
                 continue;
             }
 

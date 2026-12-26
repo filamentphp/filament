@@ -26,8 +26,10 @@ use ReflectionMethod;
 class Resource
 {
     use Concerns\BelongsToTenant;
+    use Concerns\CanBeInspected;
     use Concerns\EvaluatesResourceCallbacks;
     use Concerns\HasApi;
+    use Concerns\HasDataSource;
     use Concerns\HasLabels;
     use Concerns\HasNavigation;
     use Concerns\HasPages;
@@ -304,7 +306,7 @@ class Resource
         $seen = [];
 
         foreach ($this->getAttributes() as $definition) {
-            $allowed = (! $definition instanceof AttributeGroup) || $definition->isReadable();
+            $allowed = (! $definition instanceof AttributeGroup) || $this->allowsRead($definition);
 
             foreach ($definition instanceof AttributeGroup ? $definition->getAttributes() : [$definition] as $attribute) {
                 $name = $attribute->getName();
@@ -315,7 +317,7 @@ class Resource
 
                 $seen[$name] = true;
 
-                if ($allowed && (($only === null) || in_array($name, $only, true)) && $attribute->isReadable()) {
+                if ($allowed && (($only === null) || in_array($name, $only, true)) && $this->allowsRead($attribute)) {
                     $readable[$name] = $attribute;
                 }
             }
@@ -416,7 +418,7 @@ class Resource
             $preloaded = [];
             $resource = $registered($request);
 
-            return app(DisplaySubject::class, ['read' => static function (?array $paths) use ($resource, $key, &$record, &$preloaded): array {
+            $find = static function () use ($resource, $key, &$record, &$preloaded): Model {
                 if ($record === null) {
                     $id = $key instanceof Closure ? $resource->evaluate($key) : $key;
 
@@ -428,8 +430,17 @@ class Resource
                     $preloaded = $record->getRelations();
                 }
 
-                return $resource->displayValues($record, $paths, $preloaded);
-            }]);
+                return $record;
+            };
+
+            return app(DisplaySubject::class, [
+                'read' => static function (?array $paths) use ($resource, $find, &$preloaded): array {
+                    $record = $find();
+
+                    return $resource->displayValues($record, $paths, $preloaded);
+                },
+                'record' => $find,
+            ]);
         };
     }
 
@@ -440,7 +451,7 @@ class Resource
      */
     private function displayValues(Model $record, ?array $paths, array $preloaded): array
     {
-        $attributes = $this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, is_string(...))));
+        $attributes = $this->viewableAttributes($this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, is_string(...)))), $record);
         $columns = $this->getTableDefinition()->getColumns() ?? [];
         $relationships = null;
 
@@ -515,6 +526,25 @@ class Resource
         }
 
         return array_intersect_key($requested, $this->readableDisplayAttributes($model, array_keys($requested)));
+    }
+
+    /**
+     * Keeps the data source values the resource lets callers read. When the
+     * resource declares its attributes, related values must be among them.
+     *
+     * @param  array<string, Attribute>  $offered
+     * @return array<string, Attribute>
+     */
+    private function readableDataAttributes(Model $model, array $offered): array
+    {
+        $columns = $this->getTableDefinition()->getColumns() ?? [];
+        $offered = array_filter($offered, static fn (string $name): bool => ! (isset($columns[$name]) && $columns[$name]->hasAggregate()), ARRAY_FILTER_USE_KEY);
+
+        if (($this->attributes === null) && (new ReflectionMethod($this, 'getAttributes')->getDeclaringClass()->getName() === self::class)) {
+            return $this->visibleAttributes($model, $offered);
+        }
+
+        return array_intersect_key($offered, $this->readableDisplayAttributes($model, array_keys($offered)));
     }
 
     public function configureTable(Table $table): Table
@@ -700,7 +730,7 @@ class Resource
             return [];
         }
 
-        return array_intersect_key($data, $this->getReadableAttributes($record, array_keys($data)));
+        return array_intersect_key($data, $this->viewableAttributes($this->getReadableAttributes($record, array_keys($data)), $record));
     }
 
     /** @param list<string> | null $only */
@@ -732,6 +762,7 @@ class Resource
 
     /**
      * @internal
+     *
      * @return list<string>
      */
     public function getReadableAttributeNames(Model $record): array
@@ -832,9 +863,10 @@ class Resource
 
     /**
      * @param  array<string, mixed>  $filters
+     * @param  array<string, Attribute> | null  $attributes
      * @return array{Builder<Model>, ListSelection}
      */
-    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, ?Api $api = null): array
+    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, Api | DataSource | null $reads = null, ?array $attributes = null): array
     {
         $this->authorizeViewAny();
 
@@ -842,14 +874,20 @@ class Resource
         $this->readingTable = $this->getTableDefinition();
 
         try {
-            $definition = $this->resolveList($list);
-            $definition = $api?->applyToList($definition, $list) ?? $definition;
+            $resolved = $this->resolveList($list);
+            $definition = $reads?->applyToList($resolved, $list) ?? $resolved;
             $query = $this->scopedQuery($definition);
-            $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly());
+
+            if ($attributes === null) {
+                $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly());
+            } elseif ($resolved->hasExplicitOnly()) {
+                // A data source ignores the selection a list infers from the table.
+                $attributes = array_intersect_key($attributes, array_flip($resolved->getOnly() ?? array_keys($attributes)));
+            }
         } finally {
             $this->readingTable = $previous;
         }
 
-        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $api?->getOnly())];
+        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $reads?->getOnly(), model: $query->getModel(), fromApi: $reads instanceof Api)];
     }
 }

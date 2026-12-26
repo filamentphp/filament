@@ -419,7 +419,7 @@ abstract class Importer
     public function getCachedColumns(): array
     {
         return $this->cachedColumns ??= array_map(
-            fn (ImportColumn $column) => $column->importer($this),
+            fn (ImportColumn $column): ImportColumn => $column->importer($this),
             static::getColumns(),
         );
     }

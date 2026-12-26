@@ -118,15 +118,15 @@ class Proposals
     }
 
     /** @internal */
-    public function canReadAll(Context $context): bool
+    public function canReadAll(Model $record): bool
     {
-        return array_all(array_keys($this->attributes), fn (string $name): bool => $this->canRead($context, $name));
+        return array_all(array_keys($this->attributes), fn (string $name): bool => $this->canRead($record, $name));
     }
 
     /** @internal */
-    public function canRead(Context $context, string $name): bool
+    public function canRead(Model $record, string $name): bool
     {
-        return $this->attributes[$name]->getAttribute()->getViewAuthorizationResponse($context)->allowed();
+        return $this->attributes[$name]->getAttribute()->getViewAuthorizationResponse($record)->allowed();
     }
 
     /** @internal */

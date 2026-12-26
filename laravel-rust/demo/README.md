@@ -21,6 +21,8 @@ On first use, sign in at `/admin` with `admin@example.com` and `password`. The o
 
 To try discussions, open `/admin/discussions` in two browser profiles. In a freshly seeded demo, sign in to the second profile with `colleague@example.com` and `password`. Reload to see the other participant's messages.
 
+Mention the other participant in a message. In their profile, open `/admin/collaboration-center`, select **Mentions**, then open the message.
+
 All four panels share one session. Only administrators can open `/admin`. The `/app` panel uses Laravel's `Authenticate` middleware and accepts any signed-in user. The `/account` panel requires a verified email address.
 
 Open `/admin/profile` to try the simple profile page or `/account/profile` to see the same account in the panel layout. An email change on the admin profile sends a confirmation link to the new address and a link to block the change to the old one.

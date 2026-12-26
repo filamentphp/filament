@@ -250,6 +250,10 @@ func (t *itemTemplate) projectChildren(resolved *tree, entry *entry, current wir
 	if current.Hidden || len(children) != len(current.Schema) {
 		return false
 	}
+	// Only the server can apply an attribute's decisions.
+	if entry.attributeCase() != nil {
+		return false
+	}
 	var key, statePath string
 	if field := entry.field; field != nil {
 		if !localVisibility(field.hidden, field.disabled) {

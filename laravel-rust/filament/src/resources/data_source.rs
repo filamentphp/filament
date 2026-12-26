@@ -1,0 +1,921 @@
+mod request;
+
+use std::any::TypeId;
+use std::collections::{BTreeSet, HashMap};
+use std::fmt;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+
+use laravel::OrAbort;
+use laravel::auth::Authenticatable;
+use laravel::http::middleware::LimitBody;
+use laravel::http::{IntoResponse, Json, Request, Response, StatusCode};
+use laravel::model::Model;
+use laravel::routing::Router;
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use super::reads::{Reads, read_builders};
+use super::record_list::{DataListRequest, DataSelection};
+use super::{
+    Attribute, AttributeName, Attributes, DisplayPlan, ListLayers, Paginate, Record, RecordList,
+    Resource, SelectedField, project, request_user, valid_segment,
+};
+use crate::forms::{BoxFuture, CallbackFuture};
+use crate::panel::{MAX_METHOD_BODY, Settings};
+use crate::tables::{Direction, ListOptions, Records};
+use crate::{Context, Panel};
+pub(crate) use request::DataRequest;
+
+type Load = Box<dyn Fn(Context, DataSourceOptions) -> CallbackFuture<Records> + Send + Sync>;
+type ReadData<M, A> = for<'a> fn(&'a Resource<M, A>, &'a Context) -> BoxFuture<'a, Value>;
+/// Each offered attribute case's name, whether it's sortable and its definition.
+type Cases = Vec<(&'static str, bool, Arc<crate::Attribute>)>;
+
+/// The records that views built in the browser may read from a resource or a standalone
+/// callback, through one `POST` request each. A standalone source reads as the request's
+/// [`Context`].
+pub struct DataSource<A = Context> {
+    name: Option<String>,
+    pub(super) reads: Reads<A>,
+    attribute_cases: Option<AttributeCases>,
+    record_title_attribute: Option<AttributeName>,
+    list: Option<RecordList<A>>,
+    records: Option<Load>,
+}
+
+read_builders!(DataSource);
+
+/// What a standalone source's [`records()`](DataSource::records) loads for one read.
+#[derive(Debug)]
+pub struct DataSourceOptions {
+    /// The validated filters, sort and page, as a table's `records()` receives them.
+    pub list: ListOptions,
+    /// The text an options request matches against the record title.
+    pub search: Option<String>,
+    /// The only records a lookup or option labels need.
+    pub keys: Option<Vec<String>>,
+}
+
+impl DataSource {
+    /// Starts a standalone source with record lookups and its default list.
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: Some(name.into()),
+            ..Self::default()
+        }
+    }
+
+    /// Offers the variants of an [`Attributes`](crate::Attributes) enum. Without it, the
+    /// source returns record keys only.
+    #[must_use]
+    pub fn attribute_cases<E: crate::Attributes + Clone>(mut self) -> Self {
+        self.attribute_cases = Some(AttributeCases::of::<E>());
+        self
+    }
+
+    /// Labels options by this attribute, falling back to the record key.
+    #[must_use]
+    pub fn record_title_attribute(mut self, name: impl Into<AttributeName>) -> Self {
+        self.record_title_attribute = Some(name.into());
+        self
+    }
+
+    /// Replaces the filters, sorts and page sizes that requests may choose from.
+    #[must_use]
+    pub fn list(mut self, list: RecordList<Context>) -> Self {
+        self.list = Some(list);
+        self
+    }
+
+    /// Loads the records for each read. Return all matching rows as a `Vec`, or a
+    /// `Paginator` containing only the requested page and the total count.
+    #[must_use]
+    pub fn records<Fut, R: Into<Records>>(
+        mut self,
+        load: impl Fn(Context, DataSourceOptions) -> Fut + Send + Sync + 'static,
+    ) -> Self
+    where
+        Fut: Future<Output = laravel::Result<R>> + Send + 'static,
+    {
+        self.records = Some(Box::new(move |context, options| {
+            let future = load(context, options);
+            Box::pin(async move { Ok(future.await?.into()) })
+        }));
+        self
+    }
+
+    /// Registers `POST /_data/{name}` on the application's web router, outside a panel.
+    ///
+    /// # Panics
+    /// Panics if the name is invalid, the source has no records, is disabled or names lists
+    /// other than its own `list()`.
+    pub fn register(self, route: &mut Router) {
+        let name = self.name.clone().unwrap_or_default();
+        assert!(
+            valid_segment(&name),
+            "a standalone data source needs a name containing only letters, numbers, underscores and hyphens"
+        );
+        assert!(
+            self.records.is_some(),
+            "data source [{name}] needs `records()`"
+        );
+        assert!(
+            self.reads.enabled
+                && self.reads.lists.is_empty()
+                && self.reads.list_modifiers.is_empty(),
+            "data source [{name}] reads only its own `list()`, so leave it enabled and don't name other lists"
+        );
+        let source = Arc::new(self);
+        let panel = Arc::new(Panel::new("").pages([]).settings);
+        route
+            .post(&format!("/_data/{name}"), move |request: Request| {
+                let source = Arc::clone(&source);
+                let context = Context::new(request, Arc::clone(&panel));
+                async move {
+                    respond(
+                        async {
+                            let request = DataRequest::from_request(context.request())?;
+                            source.read(&context, request).await
+                        }
+                        .await,
+                    )
+                }
+            })
+            .middleware(LimitBody::bytes(MAX_METHOD_BODY));
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "lookups, labels, options and lists share the offered attributes and title"
+    )]
+    async fn read(&self, context: &Context, request: DataRequest) -> laravel::Result<Value> {
+        if request.list.is_some() {
+            return Err(laravel::abort(404));
+        }
+        let offered = AttributeCases::resolve(self.attribute_cases.as_ref(), context).await?;
+        let only = self.reads.only.as_deref();
+
+        if let Some(key) = &request.key {
+            if !self.reads.record {
+                return Err(laravel::abort(404));
+            }
+            let only = self.reads.record_fields();
+            let allowed: Vec<_> = offered
+                .iter()
+                .map(|(name, ..)| *name)
+                .filter(|name| allows(only.as_deref(), name))
+                .collect();
+            let attributes = request.select_attributes(&allowed)?;
+            let (rows, _) = self
+                .fetch(context, &offered, options(1, 1, Some(vec![key.clone()])))
+                .await?;
+            let mut record = rows
+                .into_iter()
+                .find(|record| record.key == *key)
+                .or_abort(404)?;
+            record
+                .attributes
+                .retain(|name, _| attributes.contains(&name.as_str()));
+            return Ok(json!({ "record": data_record(&record) }));
+        }
+
+        if !self.reads.has_default_list() {
+            return Err(laravel::abort(404));
+        }
+        let route = self.reads.list_settings(context, None);
+        let layers = ListLayers {
+            narrowed: route,
+            page: None,
+            named: None,
+            default: self.list.as_ref(),
+            table: None,
+        };
+        // A list can't use a value the caller may not view without a record. Its own `only()`
+        // narrows the rest, including the title that labels options.
+        let mut viewable = Vec::with_capacity(offered.len());
+        for case in offered {
+            if layers.selects(case.0)
+                && case
+                    .2
+                    .view_authorization_response(None::<&Record<String>>)
+                    .await?
+                    .allowed()
+            {
+                viewable.push(case);
+            }
+        }
+        let offered = viewable;
+        let title = self
+            .record_title_attribute
+            .map(|title| title.name)
+            .filter(|title| offered.iter().any(|(name, ..)| name == title) && allows(only, title));
+        if let Some(keys) = request.option_labels {
+            let list = layers.resolve(context, 1, None, &[5, 10, 25, 50], false)?;
+            let per_page = list.sizes.iter().copied().max().unwrap_or(10);
+            if keys.len() as u64 > per_page {
+                return Err(super::invalid_selection("optionLabels"));
+            }
+            let (rows, _) = self
+                .fetch(context, &offered, options(1, per_page, Some(keys)))
+                .await?;
+            let labels: Map<_, _> = rows
+                .iter()
+                .map(|record| (record.key.clone(), label(record, title).into()))
+                .collect();
+            return Ok(json!({ "optionLabels": labels }));
+        }
+        if request.has_options && request.search.is_some() && title.is_none() {
+            return Ok(json!({ "options": [], "hasMore": false }));
+        }
+
+        // An options request has no filters, sort or page size of its own.
+        let sortable: Vec<_> = offered
+            .iter()
+            .map(|(name, sortable, _)| (*name, *sortable))
+            .collect();
+        let selection = layers
+            .select(
+                context,
+                context,
+                &sortable,
+                only,
+                DataListRequest {
+                    filters: &request.filters,
+                    sort: request.sort.as_deref(),
+                    direction: request.direction,
+                    page: request.page,
+                    per_page: request.per_page,
+                },
+            )
+            .await?;
+        let attributes = request.select_attributes(&selection.attributes)?;
+        let per_page = selection.per_page;
+        let (rows, total) = self
+            .fetch(
+                context,
+                &offered,
+                DataSourceOptions {
+                    list: ListOptions {
+                        filters: selection.filters,
+                        sort: selection.sort,
+                        direction: selection.direction,
+                        page: request.page,
+                        per_page,
+                    },
+                    search: request.search.clone(),
+                    keys: None,
+                },
+            )
+            .await?;
+
+        if request.has_options {
+            let options: Vec<_> = rows
+                .iter()
+                .map(|record| json!({ "value": record.key, "label": label(record, title) }))
+                .collect();
+            return Ok(json!({
+                "options": options,
+                "hasMore": request.page.saturating_mul(per_page) < total,
+            }));
+        }
+        let records: Vec<_> = rows
+            .into_iter()
+            .map(|mut record| {
+                record
+                    .attributes
+                    .retain(|name, _| attributes.contains(&name.as_str()));
+                data_record(&record)
+            })
+            .collect();
+        Ok(json!({
+            "records": records,
+            "page": request.page,
+            "perPage": per_page,
+            "total": total,
+        }))
+    }
+
+    /// Loads the records, each keeping only the offered values the caller may view for it.
+    async fn fetch(
+        &self,
+        context: &Context,
+        offered: &Cases,
+        options: DataSourceOptions,
+    ) -> laravel::Result<(Vec<Record<String>>, u64)> {
+        let (page, per_page) = (options.list.page, options.list.per_page);
+        let keys = options.keys.clone();
+        let load = self
+            .records
+            .as_ref()
+            .ok_or_else(|| laravel::Error::msg("a standalone data source needs records"))?;
+        let Records { mut rows, total } = load(context.clone(), options).await?;
+        let mut seen = BTreeSet::new();
+        if rows
+            .iter()
+            .any(|record| record.key.is_empty() || !seen.insert(record.key.clone()))
+        {
+            return Err(laravel::Error::msg(
+                "data source records need unique nonempty keys",
+            ));
+        }
+        if let Some(keys) = &keys {
+            rows.retain(|record| keys.contains(&record.key));
+        }
+        let (mut rows, total) = match total {
+            Some(total) => (rows, total),
+            // Without a paginator, the callback returned every matching record.
+            None => {
+                let total = rows.len() as u64;
+                let skip =
+                    usize::try_from((page - 1).saturating_mul(per_page)).unwrap_or(usize::MAX);
+                let take = usize::try_from(per_page).unwrap_or(usize::MAX);
+                (rows.into_iter().skip(skip).take(take).collect(), total)
+            }
+        };
+        for record in &mut rows {
+            // Each view decision receives the whole row as its record.
+            let mut shared = None;
+            let mut viewable = BTreeSet::new();
+            for (name, _, case) in offered {
+                if record.attributes.contains_key(*name)
+                    && case.view_access_for(&*record, &mut shared).await?.allowed()
+                {
+                    viewable.insert(*name);
+                }
+            }
+            record
+                .attributes
+                .retain(|name, _| viewable.contains(name.as_str()));
+        }
+        Ok((rows, total))
+    }
+}
+
+impl<A> Default for DataSource<A> {
+    /// Unnamed settings that enable record lookups and the default list.
+    fn default() -> Self {
+        Self {
+            name: None,
+            reads: Reads::new(),
+            attribute_cases: None,
+            record_title_attribute: None,
+            list: None,
+            records: None,
+        }
+    }
+}
+
+impl<A> fmt::Debug for DataSource<A> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("DataSource")
+            .field("name", &self.name)
+            .field("enabled", &self.reads.enabled)
+            .field("lists", &self.reads.lists)
+            .finish_non_exhaustive()
+    }
+}
+
+/// How [`Resource::data_source`] changes the resource's data source.
+pub trait DataSourceConfiguration<A> {
+    #[doc(hidden)]
+    fn configure(self, current: DataSource<A>) -> DataSource<A>;
+}
+
+impl<A> DataSourceConfiguration<A> for DataSource<A> {
+    fn configure(self, _: DataSource<A>) -> DataSource<A> {
+        self
+    }
+}
+
+impl<A> DataSourceConfiguration<A> for bool {
+    fn configure(self, current: DataSource<A>) -> DataSource<A> {
+        current.enabled(self)
+    }
+}
+
+impl<A, F: FnOnce(DataSource<A>) -> DataSource<A>> DataSourceConfiguration<A> for F {
+    fn configure(self, current: DataSource<A>) -> DataSource<A> {
+        self(current.enabled(true))
+    }
+}
+
+/// Each attribute enum's names, by type. Resource attributes name fields with static strings,
+/// so each enum's names are leaked once and shared by every resource or source built from it.
+static CASE_NAMES: LazyLock<Mutex<HashMap<TypeId, Names>>> = LazyLock::new(Mutex::default);
+
+type Names = Arc<[&'static str]>;
+
+/// The variants of an attribute enum, named once at configuration.
+#[derive(Clone, Debug)]
+pub(super) struct AttributeCases {
+    names: Names,
+    attributes: fn() -> Vec<crate::Attribute>,
+}
+
+impl AttributeCases {
+    /// The variants' names, known without building or resolving their attributes.
+    pub(super) fn names(&self) -> &[&'static str] {
+        &self.names
+    }
+
+    fn of<E: crate::Attributes + Clone>() -> Self {
+        let attributes: fn() -> Vec<crate::Attribute> = || {
+            E::VARIANTS
+                .iter()
+                .cloned()
+                .map(crate::Attributes::attribute)
+                .collect()
+        };
+        let names = CASE_NAMES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(TypeId::of::<E>())
+            .or_insert_with(|| {
+                attributes()
+                    .iter()
+                    .map(|attribute| &*Box::leak(attribute.name().to_owned().into_boxed_str()))
+                    .collect()
+            })
+            .clone();
+        Self { names, attributes }
+    }
+
+    /// Each attribute's name, whether it's sortable for this request and its definition,
+    /// whose view decision every read applies.
+    async fn resolve(cases: Option<&Self>, context: &Context) -> laravel::Result<Cases> {
+        let Some(cases) = cases else {
+            return Ok(Vec::new());
+        };
+        let mut offered = Vec::new();
+        for (&name, attribute) in cases.names.iter().zip((cases.attributes)()) {
+            let sortable = attribute.sortable.resolve(context).await?;
+            offered.push((name, sortable, Arc::new(attribute)));
+        }
+        Ok(offered)
+    }
+}
+
+// Capture the typed read before registration erases the model and caller.
+pub(super) struct Exposure<M: Model, A> {
+    settings: DataSource<A>,
+    read: ReadData<M, A>,
+}
+
+impl<M: Model, A> Resource<M, A> {
+    /// The data source settings, while the data source is enabled.
+    pub(super) fn enabled_data_source(&self) -> Option<&DataSource<A>> {
+        self.data_source
+            .as_ref()
+            .map(|source| &source.settings)
+            .filter(|source| source.reads.enabled)
+    }
+
+    /// Offers the variants of an [`Attributes`](crate::Attributes) enum through the data
+    /// source. Without it, the source returns record keys only.
+    #[must_use]
+    pub fn attribute_cases<E: crate::Attributes + Clone>(mut self) -> Self {
+        self.attribute_cases = Some(AttributeCases::of::<E>());
+        self
+    }
+
+    /// Labels data source options by this field or model column, falling back to the record
+    /// key. Option searches match it.
+    #[must_use]
+    pub fn record_title_attribute(mut self, name: impl Into<AttributeName>) -> Self {
+        self.record_title_attribute = Some(name.into());
+        self
+    }
+
+    /// Keeps the attribute cases and related values the resource lets the caller read, never
+    /// a table aggregate. Without declared `attributes()`, all of them stay readable.
+    fn readable_data(
+        &self,
+        access: &A,
+        mut cases: Cases,
+        paths: &[&'static str],
+    ) -> laravel::Result<(Cases, Vec<&'static str>)> {
+        if let Some((table, _)) = &self.table {
+            cases.retain(|(name, ..)| !table.has_aggregate(name));
+        }
+        let Some(attributes) = &self.attributes else {
+            return Ok((cases, paths.to_vec()));
+        };
+        let names: Vec<AttributeName> = cases
+            .iter()
+            .map(|(name, ..)| *name)
+            .chain(paths.iter().copied())
+            .map(Into::into)
+            .collect();
+        let readable = attributes.names::<M>(access, Some(&names))?;
+        let is_readable = |name: &str| readable.iter().any(|(field, _)| field.name == name);
+        cases.retain(|(name, ..)| is_readable(name));
+        let paths = paths
+            .iter()
+            .copied()
+            .filter(|path| is_readable(path))
+            .collect();
+        Ok((cases, paths))
+    }
+
+    pub(super) fn validate_data_source(&self) {
+        let Some(source) = self
+            .data_source
+            .as_ref()
+            .filter(|source| source.settings.reads.enabled)
+        else {
+            return;
+        };
+        if let Some(title) = &self.record_title_attribute {
+            title
+                .resolve::<M>()
+                .unwrap_or_else(|error| panic!("{error}"));
+        }
+        let mut seen = BTreeSet::new();
+        for &name in &source.settings.reads.lists {
+            assert!(seen.insert(name), "duplicate data source list [{name}]");
+            assert!(
+                self.lists.contains_key(name),
+                "unknown data source list [{name}] on resource [{}]",
+                self.slug
+            );
+        }
+    }
+
+    pub(super) fn data_routes(
+        self: Arc<Self>,
+        route: &mut Router,
+        prefix: &str,
+        panel: &Arc<Settings>,
+    ) where
+        A: 'static,
+    {
+        let Some(source) = self
+            .data_source
+            .as_ref()
+            .filter(|source| source.settings.reads.enabled)
+        else {
+            return;
+        };
+        let read = source.read;
+        let url = format!("{prefix}/_data/{}", self.slug);
+        let panel = Arc::clone(panel);
+        route
+            .post(&url, move |request: Request| {
+                let resource = Arc::clone(&self);
+                let context = Context::new(request, Arc::clone(&panel));
+                async move { respond(read(&resource, &context).await) }
+            })
+            .middleware(LimitBody::bytes(MAX_METHOD_BODY));
+    }
+}
+
+impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
+    /// Enables, disables or configures reads from views built in the browser, as the
+    /// authenticated request user. A closure adjusts the current settings; a
+    /// [`DataSource`] replaces them.
+    ///
+    /// # Panics
+    /// Panics if the settings name the source or set its attribute cases or record title,
+    /// which belong on the resource.
+    #[must_use]
+    pub fn data_source(mut self, source: impl DataSourceConfiguration<A>) -> Self
+    where
+        A: Authenticatable,
+    {
+        let current = self.data_source.map_or_else(
+            || DataSource::default().enabled(false),
+            |exposure| exposure.settings,
+        );
+        let settings = source.configure(current);
+        assert!(
+            settings.name.is_none()
+                && settings.attribute_cases.is_none()
+                && settings.record_title_attribute.is_none()
+                && settings.list.is_none()
+                && settings.records.is_none(),
+            "set the attribute cases, record title and lists on the resource, which names and reads its own data source"
+        );
+        self.data_source = Some(Exposure {
+            settings,
+            read: |resource, context| {
+                Box::pin(async move {
+                    // A guest learns nothing about the body it sent.
+                    let user = request_user::<A>(context.request()).await?;
+                    let request = DataRequest::from_request(context.request())?;
+                    resource.read_data(context, &user, request).await
+                })
+            },
+        });
+        self
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "lookups, labels, options and lists share the offered attributes and title"
+    )]
+    async fn read_data(
+        &self,
+        context: &Context,
+        access: &A,
+        request: DataRequest,
+    ) -> laravel::Result<Value> {
+        let source = &self.data_source.as_ref().expect("data source").settings;
+        let only = if request.key.is_some() {
+            source.reads.record_fields()
+        } else {
+            source.reads.only.clone()
+        };
+        let cases = AttributeCases::resolve(self.attribute_cases.as_ref(), context).await?;
+        // Every named path needs an allowed relationship, even one the caller can't read.
+        let paths: Vec<_> = only
+            .iter()
+            .flatten()
+            .map(|field| field.name)
+            .filter(|name| name.contains('.'))
+            .collect();
+        let (cases, readable_paths) = self.readable_data(access, cases, &paths)?;
+        let offered: Vec<_> = cases
+            .iter()
+            .map(|(name, ..)| *name)
+            .chain(readable_paths.iter().copied())
+            .collect();
+        let title = match &self.record_title_attribute {
+            Some(title) => {
+                let title = title.resolve::<M>()?;
+                offered
+                    .iter()
+                    .copied()
+                    .find(|name| *name == title && allows(only.as_deref(), name))
+            }
+            None => None,
+        };
+
+        if let Some(key) = &request.key {
+            if !source.reads.record {
+                return Err(laravel::abort(404));
+            }
+            let allowed: Vec<_> = offered
+                .iter()
+                .copied()
+                .filter(|name| allows(only.as_deref(), name))
+                .collect();
+            let attributes = request.select_attributes(&allowed)?;
+            let plan = DisplayPlan::data(context, self, access, BTreeSet::new(), &paths, |path| {
+                attributes.contains(&path)
+            })?;
+            let key = record_key::<M>(key).or_abort(404)?;
+            let model = self
+                .find_viewable(access, key, false)
+                .await?
+                .or_abort(404)?;
+            let fields = cases
+                .iter()
+                .filter(|(name, ..)| attributes.contains(name))
+                .map(|(name, _, case)| {
+                    Ok(SelectedField::new((*name).into())?.with_case(Some(Arc::clone(case))))
+                })
+                .collect::<laravel::Result<Vec<_>>>()?;
+            let mut record = project(&model, &fields)?;
+            SelectedField::hide_denied(&fields, &model, &mut record.attributes).await?;
+            plan.project_related(
+                std::slice::from_ref(&model),
+                std::slice::from_mut(&mut record),
+            )
+            .await?;
+            return Ok(json!({ "record": ordered(&record, &attributes) }));
+        }
+
+        let published = match &request.list {
+            None => source.reads.has_default_list() && self.list.is_some(),
+            Some(name) => source.reads.lists.contains(&name.as_str()),
+        };
+        if !published {
+            return Err(laravel::abort(404));
+        }
+        // Each case decides whether the caller may list, sort or filter by its value, and
+        // view it for each record.
+        let readable = Attributes::from(
+            cases
+                .iter()
+                .map(|(name, sortable, case)| {
+                    let mut attribute = Attribute::new(*name).sortable(*sortable);
+                    attribute.case = Some(Arc::clone(case));
+                    attribute
+                })
+                .collect::<Vec<_>>(),
+        );
+        let paginate = |keys, title| {
+            let query = self
+                .paginate(access)
+                .narrowed_by(&source.reads)
+                .for_data(DataSelection {
+                    attributes: &readable,
+                    keys,
+                    title,
+                });
+            match &request.list {
+                Some(name) => query.list(name.clone()),
+                None => query,
+            }
+        };
+        let visible = cases
+            .iter()
+            .map(|(name, ..)| *name)
+            .collect::<BTreeSet<_>>();
+
+        if let Some(labels) = &request.option_labels {
+            self.authorize_view_any(access).await?;
+            let query = paginate(None, None);
+            let title = listed_title(&query, title).await?;
+            let list = query
+                .layers()?
+                .resolve(access, 1, None, &[5, 10, 25, 50], false)?;
+            let per_page = list.sizes.iter().copied().max().unwrap_or(10);
+            if labels.len() as u64 > per_page {
+                return Err(super::invalid_selection("optionLabels"));
+            }
+            let keys = labels
+                .iter()
+                .filter_map(|key| record_key::<M>(key))
+                .collect();
+            let plan = DisplayPlan::data(context, self, access, visible, &paths, |_| false)?;
+            let (page, _) = paginate(Some(keys), None)
+                .per_page(per_page)
+                .read(Some(&plan))
+                .await?;
+            let labels: Map<_, _> = page
+                .items()
+                .iter()
+                .map(|record| {
+                    let key = record.key.to_string();
+                    let label = title_label(&record.attributes, title, &key);
+                    (key, label.into())
+                })
+                .collect();
+            return Ok(json!({ "optionLabels": labels }));
+        }
+
+        if request.has_options {
+            self.authorize_view_any(access).await?;
+            let title = listed_title(&paginate(None, None), title).await?;
+            if request.search.is_some() && title.is_none() {
+                return Ok(json!({ "options": [], "hasMore": false }));
+            }
+            let plan = DisplayPlan::data(context, self, access, visible, &paths, |_| false)?;
+            let (page, _) = paginate(None, title.map(|title| (title, request.search.clone())))
+                .page(request.page)
+                .read(Some(&plan))
+                .await?;
+            let options: Vec<_> = page
+                .items()
+                .iter()
+                .map(|record| {
+                    let key = record.key.to_string();
+                    let label = title_label(&record.attributes, title, &key);
+                    json!({ "value": key, "label": label })
+                })
+                .collect();
+            return Ok(json!({
+                "options": options,
+                "hasMore": page.current_page().saturating_mul(page.per_page()) < page.total(),
+            }));
+        }
+
+        let mut query = paginate(None, None).page(request.page);
+        if let Some(size) = request.per_page {
+            query = query.per_page(size);
+        }
+        if let Some(sort) = &request.sort {
+            query = query.sort(sort.clone()).direction(request.direction);
+        }
+        for (name, value) in &request.filters {
+            query = query.filter(name.clone(), value.clone());
+        }
+        let layers = query.layers()?;
+        let related: Vec<_> = readable_paths
+            .iter()
+            .copied()
+            .filter(|path| layers.selects(path))
+            .collect();
+        drop(layers);
+        let plan = DisplayPlan::data(context, self, access, visible, &paths, |path| {
+            related.contains(&path)
+                && request
+                    .attributes
+                    .as_ref()
+                    .is_none_or(|names| names.iter().any(|name| name == path))
+        })?;
+        let (page, list) = query.read(Some(&plan)).await?;
+        let fields = list.fields.unwrap_or_default();
+        let selected: Vec<_> = offered
+            .iter()
+            .copied()
+            .filter(|name| fields.contains(name) || related.contains(name))
+            .collect();
+        let attributes = request.select_attributes(&selected)?;
+        let records: Vec<_> = page
+            .items()
+            .iter()
+            .map(|record| ordered(record, &attributes))
+            .collect();
+        Ok(json!({
+            "records": records,
+            "page": page.current_page(),
+            "perPage": page.per_page(),
+            "total": page.total(),
+        }))
+    }
+}
+
+/// The title, if the list selects it and the caller may view it without a record. A list
+/// that leaves it out labels its options by key.
+async fn listed_title<M: Model + Serialize, A: Sync>(
+    query: &Paginate<'_, M, A>,
+    title: Option<&'static str>,
+) -> laravel::Result<Option<&'static str>> {
+    let (_, fields) = query.selection(&query.layers()?, None)?;
+    let denied = SelectedField::denied(&fields, None).await?;
+    Ok(title.filter(|title| {
+        !denied.contains(title) && fields.iter().any(|field| field.column.field == *title)
+    }))
+}
+
+/// Registers the data sources of the panel's resources under `path`.
+pub(crate) fn panel_routes(route: &mut Router, path: &str, panel: &Arc<Settings>) {
+    for resource in &panel.resources {
+        Arc::clone(&resource.definition).data_routes(route, path.trim_end_matches('/'), panel);
+    }
+}
+
+fn respond(result: laravel::Result<Value>) -> laravel::Result<Response> {
+    match result {
+        Ok(data) => Ok(([("cache-control", "private, no-store")], Json(data)).into_response()),
+        Err(error) => match request::rejected(&error) {
+            Some(parameter) => Ok((
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({ "message": "Invalid data request.", "parameter": parameter })),
+            )
+                .into_response()),
+            None => Err(error),
+        },
+    }
+}
+
+fn allows(only: Option<&[AttributeName]>, name: &str) -> bool {
+    only.is_none_or(|only| only.iter().any(|field| field.name == name))
+}
+
+fn options(page: u64, per_page: u64, keys: Option<Vec<String>>) -> DataSourceOptions {
+    DataSourceOptions {
+        list: ListOptions {
+            filters: Map::new(),
+            sort: None,
+            direction: Direction::Asc,
+            page,
+            per_page,
+        },
+        search: None,
+        keys,
+    }
+}
+
+/// The model key the text names, if it formats back to the same text.
+fn record_key<M: Model>(key: &str) -> Option<M::Key> {
+    serde_json::from_value(Value::String(key.to_owned()))
+        .or_else(|_| serde_json::from_str(key))
+        .ok()
+        .filter(|parsed: &M::Key| parsed.to_string() == key)
+}
+
+fn data_record(record: &Record<String>) -> Value {
+    json!({ "key": record.key, "attributes": record.attributes })
+}
+
+/// The record with its attributes in the requested order. A missing related record reads as
+/// `null`.
+fn ordered<K: fmt::Display>(record: &Record<K>, names: &[&str]) -> Value {
+    let attributes: Map<_, _> = names
+        .iter()
+        .filter_map(|&name| {
+            let value = record.attributes.get(name).cloned();
+            let value = value.or_else(|| name.contains('.').then_some(Value::Null))?;
+            Some((name.to_owned(), value))
+        })
+        .collect();
+    json!({ "key": record.key.to_string(), "attributes": attributes })
+}
+
+fn label(record: &Record<String>, title: Option<&str>) -> String {
+    title_label(&record.attributes, title, &record.key)
+}
+
+/// The record title, or the key when the title is missing, blank or not text or a number.
+fn title_label(attributes: &Map<String, Value>, title: Option<&str>, key: &str) -> String {
+    match title.and_then(|title| attributes.get(title)) {
+        Some(Value::String(text)) if !text.is_empty() => text.clone(),
+        Some(Value::Number(number)) => number.to_string(),
+        _ => key.to_owned(),
+    }
+}

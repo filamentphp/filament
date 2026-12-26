@@ -52,6 +52,16 @@ class Realtime
         return $this;
     }
 
+    /**
+     * @param  class-string<Model>  $model
+     *
+     * @internal
+     */
+    public function isObserving(string $model): bool
+    {
+        return isset($this->models[$model]);
+    }
+
     public function scopeUsing(?Closure $callback): static
     {
         $this->scopeUsing = $callback;

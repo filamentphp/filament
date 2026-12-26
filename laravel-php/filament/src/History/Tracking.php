@@ -58,6 +58,12 @@ class Tracking
         return $this->withoutValues;
     }
 
+    /** @internal */
+    public function hasCondition(): bool
+    {
+        return $this->condition !== null;
+    }
+
     public function shouldTrack(Model $record): bool
     {
         return $this->condition === null || $this->evaluate($this->condition, ['record' => $record]) === true;

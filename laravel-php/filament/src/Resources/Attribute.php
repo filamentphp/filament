@@ -3,10 +3,13 @@
 namespace Filament\Resources;
 
 use Closure;
+use Filament\Concerns\HasAttributeCase;
+use Filament\Contracts\HasAttribute;
 
 class Attribute
 {
     use Concerns\CanBeRead;
+    use HasAttributeCase;
 
     protected bool | Closure $isSortable = false;
 
@@ -22,6 +25,14 @@ class Attribute
     public function getName(): string
     {
         return $this->name;
+    }
+
+    /** @internal */
+    public function attributeCase(?HasAttribute $case): static
+    {
+        $this->attributeCase = $case;
+
+        return $this;
     }
 
     public function sortable(bool | Closure $condition = true): static

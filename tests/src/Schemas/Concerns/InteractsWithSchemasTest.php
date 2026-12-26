@@ -531,7 +531,7 @@ class TestComponentWithUninitializedNullableSchemaState extends Component implem
         return $schema->components([
             TextInput::make('name')
                 ->required()
-                ->afterStateUpdated(fn (?string $old) => $this->oldName = $old),
+                ->afterStateUpdated(fn (?string $old): ?string => $this->oldName = $old),
         ]);
     }
 

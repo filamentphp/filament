@@ -1,6 +1,7 @@
 use filament::actions::{Action, ActionFailed, BulkStatus};
 use filament::forms::TextInput;
-use filament::resources::filters::{Filter, TextFilter};
+use filament::query_builder::TextConstraint;
+use filament::resources::filters::{Filter, QueryBuilder, TextFilter};
 use filament::resources::{Attribute, RecordList, Resource};
 use laravel::db::{self, Builder, values};
 use laravel::testing::prelude::*;
@@ -46,6 +47,55 @@ async fn archive(_: &User, mut project: Project, status: String) -> laravel::Res
         7 => Err(laravel::Error::msg("lost the archive service response")),
         _ => Ok(()),
     }
+}
+
+#[laravel::test]
+async fn query_builder_bulk_selection_rejects_skipped_fields_even_without_matches()
+-> laravel::Result<()> {
+    let app = common::configure([]).with_migrations(migrations()).create();
+    app.scope(async || {
+        super::seed().await?;
+        let user = editor();
+        let projects = scoped_projects()
+            .attributes([
+                Attribute::new(Project::name),
+                Attribute::new(Project::organization_id),
+            ])
+            .list(RecordList::new().filters([QueryBuilder::new().constraints([
+                TextConstraint::new(Project::name),
+                TextConstraint::new("tenant").attribute(Project::organization_id),
+            ])]));
+        for (constraint, text, permitted) in [
+            ("tenant", "7", false),
+            ("tenant", "9", false),
+            ("name", "Oak", true),
+            ("name", "Missing", true),
+        ] {
+            let group = json!({"boolean":"and","rules":[
+                {"constraint":constraint,"operator":"equals","settings":{"text":text}}
+            ]});
+            let selected = projects
+                .select_records(&user, [1])
+                .filter("queryBuilder", group.clone())
+                .await;
+            let all = projects
+                .select_all_records(&user)
+                .filter("queryBuilder", group)
+                .await;
+            for result in [selected, all] {
+                if permitted {
+                    result?;
+                } else {
+                    assert_eq!(
+                        result.err().unwrap().to_string(),
+                        "unavailable resource attribute"
+                    );
+                }
+            }
+        }
+        Ok(())
+    })
+    .await
 }
 
 #[laravel::test]

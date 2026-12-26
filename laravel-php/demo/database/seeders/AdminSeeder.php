@@ -5,6 +5,7 @@ namespace Database\Seeders;
 use Acme\Billing\Models\Invoice;
 use App\Models\Organization;
 use App\Models\Product;
+use App\Models\Project;
 use App\Models\ProjectTemplate;
 use App\Models\User;
 use Illuminate\Database\Seeder;
@@ -52,8 +53,21 @@ class AdminSeeder extends Seeder
             'is_admin' => true,
         ]);
 
+        $projects = [
+            'north' => ['Website redesign' => 'Refresh the marketing site', 'Mobile app' => null, 'Customer portal' => 'Self-service billing and support', 'Data warehouse' => null, 'Brand guidelines' => 'One voice across every channel', 'Partner API' => null],
+            'south' => ['Office move' => 'Relocate the team in March', 'Hiring plan' => null],
+        ];
+
         foreach ($slugs as $slug) {
-            $user->organizations()->firstOrCreate(['slug' => $slug], ['name' => ucfirst($slug)]);
+            $organization = $user->organizations()->firstOrCreate(['slug' => $slug], ['name' => ucfirst($slug)]);
+
+            foreach ($projects[$slug] as $name => $summary) {
+                $project = Project::firstOrCreate(['organization_id' => $organization->getKey(), 'name' => $name], ['owner' => (string) $user->getKey()]);
+
+                if (($summary !== null) && ! $project->brief()->exists()) {
+                    $project->brief()->create(['summary' => $summary]);
+                }
+            }
         }
 
         $user->forceFill(['manages_prices' => true])->save();

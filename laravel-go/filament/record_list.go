@@ -216,7 +216,7 @@ func (r RecordList) withDefaults(defaults *RecordList) *RecordList {
 
 // Only settings declared on the resource or named list are ceilings. Table
 // defaults can be replaced without evaluating the settings they supplied.
-func (r *RecordList) forAPI(override *RecordList, declarations ...*RecordList) *RecordList {
+func (r *RecordList) narrowedBy(override *RecordList, declarations ...*RecordList) *RecordList {
 	var explicitOnly, explicitSizes, explicitFilters bool
 	for _, list := range declarations {
 		if list != nil {
@@ -259,6 +259,22 @@ func (r *RecordList) forAPI(override *RecordList, declarations ...*RecordList) *
 	}
 
 	return list
+}
+
+// withOverride applies the settings an API or data source supplies for one read.
+func (r *RecordList) withOverride(ctx context.Context, read listRead, declarations ...*RecordList) (*RecordList, listRead, error) {
+	if read.override == nil {
+		return r, read, nil
+	}
+	list := NewRecordList()
+	override, err := read.override(ctx, list)
+	if err != nil {
+		return nil, read, err
+	}
+	override = cmp.Or(override, list)
+	read.only = intersectAllowed(read.only, override.only)
+
+	return r.narrowedBy(override, declarations...), read, nil
 }
 
 // A nil selection is unrestricted; an empty selection permits nothing.
@@ -332,9 +348,11 @@ func (r *RecordList) resolvedFilters(ctx context.Context) ([]ListFilter, error) 
 	for _, filter := range filters {
 		original := allowed[filter.Name()]
 		if original != nil && original.Column() == filter.Column() {
-			_, sourceCondition := original.(*Filter)
-			_, condition := filter.(*Filter)
-			if sourceCondition && condition {
+			_, sourceCondition := original.(namedFilter)
+			_, condition := filter.(namedFilter)
+			_, sourceBuilder := original.(*QueryBuilder)
+			_, builder := filter.(*QueryBuilder)
+			if sourceCondition && condition && sourceBuilder == builder {
 				selected = append(selected, original)
 			} else if !sourceCondition && !condition {
 				selected = append(selected, restrictedFilter{original, filter})
@@ -357,13 +375,18 @@ func validatePageSizes(sizes []int) error {
 // controls for choices the caller didn't request.
 type listRead struct {
 	only          []string
-	override      apiListOverride
+	override      listOverride
 	table         *Table
 	controls      bool
 	describe      bool
+	fromAPI       bool
 	activeFilters map[string]listCondition
+	// denied names the attributes the caller may not view without a record.
+	denied map[string]bool
 	// checkModel rejects filters whose queries use another model.
 	checkModel func([]ListFilter) error
+	// A data source offers its attribute cases instead of the resource's attributes.
+	offered map[string]resourceField
 }
 
 // No resolved settings live on the shared declarations.
@@ -450,9 +473,28 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 	}
 	available := map[string]ListFilter{}
 	for _, filter := range filters {
-		_, condition := filter.(*Filter)
+		if builder, ok := filter.(*QueryBuilder); ok {
+			resolved, err := builder.forFields(ctx, selection.fields, read.table != nil)
+			if err != nil {
+				return err
+			}
+			if resolved == nil {
+				continue
+			}
+			filter = resolved
+		}
+		_, condition := filter.(namedFilter)
 		if field, ok := selection.fields[filter.Column()]; !condition && (!ok || field.related != nil) {
 			continue
+		}
+		if !condition {
+			denial, err := attributeDenial(ctx, filterAttributeCase(filter), false, nil)
+			if err != nil {
+				return err
+			}
+			if denial != nil {
+				continue
+			}
 		}
 		if read.describe {
 			selection.filters = append(selection.filters, filter)
@@ -474,10 +516,11 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 	}
 	for _, filter := range filters {
 		name := filter.Name()
-		if available[name] == nil {
+		filter = available[name]
+		if filter == nil {
 			continue
 		}
-		if condition, ok := filter.(*Filter); ok {
+		if condition, ok := filter.(namedFilter); ok {
 			if err := selection.resolveCondition(ctx, condition, read, defaults); err != nil {
 				return err
 			}
@@ -592,7 +635,11 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 			return err
 		}
 		if field, readable := fields[column]; column != "" && (!readable || field.related != nil) {
-			return errors.New("filament: the default sort must be readable on the list")
+			if !read.denied[column] {
+				return errors.New("filament: the default sort must be readable on the list")
+			}
+			// The caller may not view the attribute, so the list keeps its key order.
+			column, order = "", db.Asc
 		}
 		if requestedSort == "" {
 			options.Sort, direction = column, order
@@ -683,15 +730,30 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 			return nil, err
 		}
 	}
+	var builders []activeFilter
 	for _, active := range s.active {
+		if active.builder != nil && active.filter.query == nil {
+			builders = append(builders, active)
+			continue
+		}
 		source, err = active.apply(ctx, source, active.filter.query)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if source != query {
+	if source != query || len(builders) > 0 {
+		keys := source.Reorder().Select(key)
+		for _, active := range builders {
+			keys = keys.Scope(func(group *db.Query) *db.Query {
+				group, err = active.builder.applyGroup(ctx, group, source, key, active.data)
+				return group
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
 		query = query.Scope(func(outer *model.Builder[T]) *model.Builder[T] {
-			return restrictQuery(outer, source, key, nil)
+			return outer.WhereIn(key, keys)
 		})
 	}
 	if len(s.conditions) > 0 {
