@@ -86,7 +86,7 @@ return [
 
         'started' => [
             'title' => 'Quá trình xuất đã bắt đầu',
-            'body' => 'Quá trình xuất của bạn đã bắt đầu và sẽ xử lý :count hàng trong nền.',
+            'body' => 'Quá trình xuất của bạn đã bắt đầu và sẽ xử lý :count hàng trong nền. Bạn sẽ nhận được thông báo kèm liên kết tải xuống khi hoàn tất.',
         ],
 
     ],
