@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Panels\Pages;
 
 use Filament\Tests\Fixtures\Models\User;

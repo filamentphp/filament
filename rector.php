@@ -6,6 +6,7 @@ use Filament\Tests\Rector\Rules\ScopePestTestHelpersRector;
 use Rector\Caching\ValueObject\Storage\MemoryCacheStorage;
 use Rector\CodingStyle\Rector\Assign\SplitDoubleAssignRector;
 use Rector\CodingStyle\Rector\String_\SimplifyQuoteEscapeRector;
+use Rector\CodingStyle\Rector\String_\UseClassKeywordForClassNameResolutionRector;
 use Rector\Config\RectorConfig;
 use Rector\DeadCode\Rector\Assign\RemoveUnusedVariableAssignRector;
 use Rector\DeadCode\Rector\Class_\RemoveParentDelegatingClassMethodRector;
@@ -53,10 +54,12 @@ return RectorConfig::configure()
         typeDeclarationDocblocks: true,
         privatization: true,
         rectorPreset: true,
+        phpunitCodeQuality: true,
     )
     ->withRules([
         ScopePestTestHelpersRector::class,
         MovePestTestClassesToEndRector::class,
+        UseClassKeywordForClassNameResolutionRector::class,
         SplitDoubleAssignRector::class,
         SimplifyQuoteEscapeRector::class,
     ])
