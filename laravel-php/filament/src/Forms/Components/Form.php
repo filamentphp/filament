@@ -1886,6 +1886,13 @@ class Form extends Component
         $submitted = [];
         $validationValues = new FormState;
         $fields = [];
+        // Rules read a field with items as callbacks do, when they read another shape, even when it isn't validated.
+        $ruleValues = [];
+        $recordRuleValue = static function (Field $field, string $path, mixed $value) use (&$ruleValues): void {
+            if (($field->getItemSchema() !== null) && (($ruleValue = $field->getCallbackState($value)) !== $value)) {
+                $ruleValues[$path] = $ruleValue;
+            }
+        };
         $skipped = [];
         $excluded = [];
         $leftOut = [];
@@ -1945,6 +1952,7 @@ class Form extends Component
 
             if (! $submitHidden || ! $submitDisabled || $absentRelationship) {
                 $validationValues->set($entry->path, $state->get($entry->path));
+                $recordRuleValue($field, $entry->path, $state->get($entry->path));
                 $skipped[$entry->location] = true;
 
                 continue;
@@ -1964,6 +1972,7 @@ class Form extends Component
             $value = $field->normalizeState($here, $state->get($entry->path));
             $validationValues->set($entry->path, $value);
             $fields[] = [$entry, $value];
+            $recordRuleValue($field, $entry->path, $value);
         }
 
         // An item action compares against siblings without validating them or running their `submitUsing()` callbacks.
@@ -1994,10 +2003,16 @@ class Form extends Component
                 $data = $entry->container === '' ? $validationValues->all() : $validationValues->get($entry->container);
                 $data = is_array($data) ? $data : [];
                 Arr::set($data, $name, $value);
+
+                foreach ($ruleValues as $path => $ruleValue) {
+                    if (($entry->container === '') || str_starts_with($path, $entry->container . '.')) {
+                        Arr::set($data, ($entry->container === '') ? $path : substr($path, strlen($entry->container) + 1), $ruleValue);
+                    }
+                }
                 $attributes = [$name => $field->getValidationAttribute($here)];
                 // A field that shows every failing rule's message runs all of them.
                 $showsAllMessages = $field->shouldShowAllValidationMessages($here);
-                $rules = static::resolveRulePaths([...($showsAllMessages ? [] : ['bail']), ...$submissionRules, ...$field->getRules($here)], $entry->container, $validationValues, $data, $attributes);
+                $rules = static::resolveRulePaths([...($showsAllMessages ? [] : ['bail']), ...$submissionRules, ...$field->getRules($here)], $entry->container, $validationValues, $data, $attributes, $ruleValues);
                 $validator = Validator::make(
                     $data,
                     [$name => $rules],
@@ -2358,9 +2373,10 @@ class Form extends Component
      * @param  list<mixed>  $rules
      * @param  array<array-key, mixed>  $data
      * @param  array<string, string>  $attributes
+     * @param  array<string, mixed>  $ruleValues  The values rules read for fields with items, by state path.
      * @return list<mixed>
      */
-    protected static function resolveRulePaths(array $rules, string $container, FormState $values, array &$data, array &$attributes): array
+    protected static function resolveRulePaths(array $rules, string $container, FormState $values, array &$data, array &$attributes, array $ruleValues = []): array
     {
         foreach ($rules as $index => $rule) {
             if (! is_string($rule) || ! str_contains($rule, ':')) {
@@ -2386,7 +2402,7 @@ class Form extends Component
 
                 $path = FormState::relative($container, $path);
                 $key = '__filament_path_' . count($attributes);
-                $data[$key] = $values->get($path);
+                $data[$key] = array_key_exists($path, $ruleValues) ? $ruleValues[$path] : $values->get($path);
                 $attributes[$key] = str_replace('_', ' ', Str::snake(Str::afterLast($path, '.')));
                 $parameters[$position] = $key;
                 $isChanged = true;

@@ -95,6 +95,14 @@
                                 },
                                 {
                                     "$etc": true,
+                                    "key": "rules"
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "disabled-rules"
+                                },
+                                {
+                                    "$etc": true,
                                     "key": "filled",
                                     "props": {
                                         "$etc": true,

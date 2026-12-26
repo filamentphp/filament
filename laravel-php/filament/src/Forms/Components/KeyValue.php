@@ -250,7 +250,7 @@ class KeyValue extends Field
     }
 
     /**
-     * Callbacks read a map of keys to values, without rows that have a blank key. The last row with a key wins.
+     * Callbacks and rules read a map of keys to values, without rows that have a blank key. The last row with a key wins.
      *
      * A value that isn't a map or a list stays as it is.
      */
@@ -284,16 +284,6 @@ class KeyValue extends Field
     public function toBrowser(Context $context, mixed $value): mixed
     {
         return Items::keyed($value);
-    }
-
-    protected function getTypeRules(Context $context): array
-    {
-        return [function (string $attribute, mixed $value, Closure $fail) use ($context): void {
-            // Laravel's `required` rule counts a row without a key.
-            if ($this->isRequired($context) && ! array_any(Items::keyed($value), static fn (array $row): bool => ! static::isBlankKey($row['key'] ?? null))) {
-                $this->failRule($fail, 'required', $context);
-            }
-        }];
     }
 
     public function getProps(Context $context): array

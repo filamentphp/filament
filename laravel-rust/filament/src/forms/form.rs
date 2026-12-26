@@ -1663,6 +1663,7 @@ impl Form {
         let mut containers: BTreeMap<String, (Rules, Map<String, Value>)> = BTreeMap::new();
         // The paths of the fields that list every failing rule's message.
         let mut listed = HashSet::new();
+        let shaped = rule_values(tree, &checked);
 
         for (index, field, path, resolved) in fields {
             let at = tree.at(&context.with_state(state.snapshot()), index);
@@ -1696,10 +1697,8 @@ impl Form {
                         .unwrap_or_default()
                         .snake()
                         .replace('_', " ");
-                    let value = get_path(&checked, &absolute)
-                        .cloned()
-                        .unwrap_or(Value::Null);
-                    named.push((key.clone(), label, value));
+                    let value = shaped.get(&absolute).or_else(|| get_path(&checked, &absolute));
+                    named.push((key.clone(), label, value.cloned().unwrap_or(Value::Null)));
                     key
                 })
                 .await?;
@@ -1747,6 +1746,7 @@ impl Form {
                 }
             };
             input.extend(outside);
+            apply_rule_values(&mut input, &shaped, &container);
 
             // `Dimensions` rules find the files the file upload checked by their full path.
             if laravel::context::Context::current().is_some() {
@@ -3309,4 +3309,38 @@ pub(crate) async fn submitted_anyway(
     }
 
     Ok(false)
+}
+
+/// The values that rules read for the fields with items whose callbacks read another shape,
+/// such as a key-value field's object of keys to values, by their state paths. Sorted, so a
+/// field's value goes in before the fields inside it.
+fn rule_values(tree: &Tree, checked: &Map<String, Value>) -> BTreeMap<String, Value> {
+    tree.fields()
+        .filter(|(_, field, _)| field.item_schema().is_some())
+        .filter_map(|(_, field, path)| {
+            let value = get_path(checked, path)?;
+            let shaped = field.callback_state(value.clone());
+            (shaped != *value).then(|| (path.to_owned(), shaped))
+        })
+        .collect()
+}
+
+/// Puts the [`rule_values`] of the fields inside `container` into its rules' input, so rules read
+/// them as [`Context::get`] does.
+fn apply_rule_values(
+    input: &mut Map<String, Value>,
+    values: &BTreeMap<String, Value>,
+    container: &str,
+) {
+    for (path, value) in values {
+        let name = if container.is_empty() {
+            Some(path.as_str())
+        } else {
+            path.strip_prefix(container)
+                .and_then(|name| name.strip_prefix('.'))
+        };
+        if let Some(name) = name {
+            set_path(input, name, value.clone());
+        }
+    }
 }

@@ -371,8 +371,9 @@ pub trait Field: fmt::Debug + Send + Sync + 'static {
         Ok(value)
     }
 
-    /// The value [`Context::get`] returns for a field with [`Field::item_schema`], from an object
-    /// of its items by their keys, or from what a callback just set. Unchanged by default.
+    /// The value [`Context::get`] returns and the field's `rules()` check, for a field with
+    /// [`Field::item_schema`], from an object of its items by their keys, or from what a callback
+    /// just set. Unchanged by default.
     fn callback_state(&self, value: Value) -> Value {
         value
     }

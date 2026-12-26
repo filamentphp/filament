@@ -1149,6 +1149,8 @@ class ConformanceFixture
     {
         return Page::make('key-value')->content([
             static::recordingForm('defaults', [KeyValue::make('meta')]),
+            static::recordingForm('rules', [KeyValue::make('meta')->rules(['required']), TextInput::make('note')->requiredWith('meta')]),
+            static::recordingForm('disabled-rules', [KeyValue::make('meta')->disabled(), TextInput::make('note')->requiredWith('meta')]),
             static::recordingForm('filled', [
                 KeyValue::make('map'),
                 KeyValue::make('rows')->required(),

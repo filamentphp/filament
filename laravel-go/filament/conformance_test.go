@@ -1804,6 +1804,14 @@ func repeaterSimpleConformancePage() *filament.Page {
 func keyValueConformancePage() *filament.Page {
 	return filament.NewPage("key-value").Content(filament.NewSchema(
 		recordingConformanceForm("defaults", forms.NewKeyValue("meta")),
+		recordingConformanceForm("rules",
+			forms.NewKeyValue("meta").Rules([]validation.Rule{rule.Required}),
+			forms.NewTextInput("note").RequiredWith("meta"),
+		),
+		recordingConformanceForm("disabled-rules",
+			forms.NewKeyValue("meta").Disabled(true),
+			forms.NewTextInput("note").RequiredWith("meta"),
+		),
 		recordingConformanceFormWithFill("filled", map[string]any{
 			// Go maps have no order, so rows keep the order the other implementations' maps have.
 			"map": []map[string]any{

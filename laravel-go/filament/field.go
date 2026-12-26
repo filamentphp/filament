@@ -121,9 +121,9 @@ type Field interface {
 	// with an ItemSchema whose stored value has another shape. Unchanged by
 	// default.
 	FilledItems(value any) (any, error)
-	// CallbackState returns what [Context.Get] returns for a field with an
-	// ItemSchema, from its [Items] or what a callback just set. Unchanged by
-	// default.
+	// CallbackState returns what [Context.Get] returns and the field's Rules
+	// check, for a field with an ItemSchema, from its [Items] or what a
+	// callback just set. Unchanged by default.
 	CallbackState(value any) any
 	// MapItem returns the names of the two fields each item holds, its key
 	// and its value, for a field with an ItemSchema that submits a map, such

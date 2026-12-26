@@ -893,11 +893,13 @@ func (f *fieldSettings) resolveValidation(ctx context.Context, state *FormState,
 }
 
 // checkRules returns the message of the field's first failing Rule, or of
-// each one that fails when the field shows them all, or none when they pass. values holds the form's values as rules see them, and
+// each one that fails when the field shows them all, or none when they pass. values holds the form's values as rules see them,
+// ruleValues the values that rules read for fields with items instead, by
+// state path, and
 // container the levels of the state path of the object around the field,
 // which the rules check the field within, keyed by its name, so
 // [validation.Field.Other] reads its siblings as [Context.Get] does.
-func (f *formField) checkRules(ctx *Context, state, values *FormState, container []string, resolved ResolvedField) (messages []string, err error) {
+func (f *formField) checkRules(ctx *Context, state, values *FormState, ruleValues map[string]any, container []string, resolved ResolvedField) (messages []string, err error) {
 	rules := resolved.rules
 	if len(rules) == 0 {
 		return nil, nil
@@ -913,6 +915,8 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, container
 	if data == nil {
 		data = map[string]any{}
 	}
+
+	setRuleValues(data, ruleValues, strings.Join(container, "."))
 
 	var paths []string
 	for _, fieldRule := range rules {
@@ -949,7 +953,9 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, container
 				keys[index] = otherKey(next + index)
 				path = relative(container, nil, path)
 
-				if value, found := getPath(values, path); found {
+				if value, found := ruleValues[path]; found {
+					data[keys[index]] = ruleValue(value)
+				} else if value, found := getPath(values, path); found {
 					data[keys[index]] = ruleValue(value)
 				}
 
@@ -995,6 +1001,33 @@ func (f *formField) checkRules(ctx *Context, state, values *FormState, container
 	}
 
 	return messages, nil
+}
+
+// setRuleValues puts the values of the fields with items inside the object at
+// container into data, which holds that object as rules read it. Sorted, so a
+// field's value goes in before the fields inside it.
+func setRuleValues(data map[string]any, ruleValues map[string]any, container string) {
+	for _, path := range slices.Sorted(maps.Keys(ruleValues)) {
+		name, inside := path, container == ""
+		if !inside {
+			name, inside = strings.CutPrefix(path, container+".")
+		}
+		if !inside {
+			continue
+		}
+
+		segments := strings.Split(name, ".")
+		level := data
+		for _, segment := range segments[:len(segments)-1] {
+			next, _ := level[segment].(map[string]any)
+			if next == nil {
+				next = map[string]any{}
+				level[segment] = next
+			}
+			level = next
+		}
+		level[segments[len(segments)-1]] = ruleValue(ruleValues[path])
+	}
 }
 
 // ruleTarget returns a pointer to a struct, built for the field name, whose

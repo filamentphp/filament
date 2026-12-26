@@ -270,6 +270,8 @@ KeyValue::new("meta")
     .required(true)
 ```
 
+Rules you add with `rules()` check the object of keys to values that `context.get("meta")` returns.
+
 The field processes at most 100 rows, which count towards the form's [processing limit](repeater#limiting-item-processing). You may change the field's limit using `max_items_for_processing()`.
 
 <DynamicSetting language="rust" methods="max_items_for_processing()" expressions="none" />

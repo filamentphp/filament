@@ -1032,6 +1032,20 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		persisted[index] = true
 	}
 
+	// Rules read a field with items as callbacks do, when they read another
+	// shape.
+	ruleValues := map[string]any{}
+	for _, entry := range resolved.entries {
+		if entry.field == nil || entry.field.ItemSchema() == nil {
+			continue
+		}
+		if value, found := getPath(validating, entry.path); found {
+			if shaped := entry.field.CallbackState(value); !reflect.DeepEqual(shaped, value) {
+				ruleValues[entry.path] = shaped
+			}
+		}
+	}
+
 	// Rules run once every field's value is in place, so they can read the
 	// fields after them. A path keeps its first message, or its list of them.
 	for _, check := range checks {
@@ -1040,7 +1054,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			continue
 		}
 
-		messages, err := entry.field.checkRules(check.here, state, validating, entry.container, check.resolved)
+		messages, err := entry.field.checkRules(check.here, state, validating, ruleValues, entry.container, check.resolved)
 		if err != nil {
 			return nil, err
 		}

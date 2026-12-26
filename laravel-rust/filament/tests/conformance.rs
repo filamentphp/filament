@@ -3530,6 +3530,20 @@ fn key_value() -> Page {
     Page::new("key-value").content([
         recording("defaults", vec![KeyValue::new("meta").into()]),
         recording(
+            "rules",
+            vec![
+                KeyValue::new("meta").rules([Rule::required()]).into(),
+                TextInput::new("note").required_with(["meta"]).into(),
+            ],
+        ),
+        recording(
+            "disabled-rules",
+            vec![
+                KeyValue::new("meta").disabled(true).into(),
+                TextInput::new("note").required_with(["meta"]).into(),
+            ],
+        ),
+        recording(
             "filled",
             vec![
                 KeyValue::new("map").into(),

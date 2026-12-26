@@ -135,8 +135,8 @@ abstract class Field extends Component implements RendersDisabledState
     }
 
     /**
-     * The value callbacks read for a field with an item schema, such as through `$get()` and `$state`. It receives the
-     * items by their keys, or what a callback just set.
+     * The value callbacks and the field's rules read for a field with an item schema, such as through `$get()` and
+     * `$state`. It receives the items by their keys, or what a callback just set.
      */
     public function getCallbackState(mixed $value): mixed
     {

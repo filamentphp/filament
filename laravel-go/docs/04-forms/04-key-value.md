@@ -265,6 +265,8 @@ forms.NewKeyValue("meta").
 	Required(true)
 ```
 
+Rules you add with `Rules()` check the `map[string]any` that `ctx.Get("meta")` returns.
+
 The field processes at most 100 rows, which count towards the form's [processing limit](repeater#limiting-item-processing). You may change the field's limit using `MaxItemsForProcessing()`.
 
 <DynamicSetting language="go" methods="MaxItemsForProcessing()" expressions="none" />
