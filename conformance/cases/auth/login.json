@@ -92,11 +92,6 @@
                                                             }
                                                         }
                                                     ]
-                                                },
-                                                {
-                                                    "type": "text",
-                                                    "hidden": true,
-                                                    "props": {}
                                                 }
                                             ]
                                         }

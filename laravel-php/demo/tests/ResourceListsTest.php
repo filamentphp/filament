@@ -25,7 +25,7 @@ it('opens the new workspace list and keeps profile edits in the original tab unt
     $this->postJson($url, ['name' => 'East studio'])->assertRedirect("/workspace/{$east->slug}/profile");
     expect($east->refresh()->name)->toBe('East studio')->and($west->refresh()->name)->toBe('West');
 
-    $east->user_id = User::where('is_admin', true)->sole()->id;
+    $east->user_id = User::where('email', 'admin@example.com')->sole()->id;
     $east->save();
     $this->postJson($url, ['name' => 'Lost access'])->assertNotFound();
     expect($east->refresh()->name)->toBe('East studio');
@@ -43,7 +43,7 @@ it('shares templates with members but only lists an administrator’s own organi
     $this->get('/app/organizations')->assertForbidden();
     $this->postJson('/app/organizations', ['component' => 'organizations', 'method' => 'getRecords'])->assertForbidden();
 
-    $admin = User::where('is_admin', true)->sole();
+    $admin = User::where('email', 'admin@example.com')->sole();
     $organizations = $this->actingAs($admin)->get('/app/organizations')->assertOk()->viewData('page')['props'];
     expect(data_get($organizations, 'page.title'))->toBe('Workspaces');
     $records = data_get($organizations, 'page.schema.0.props.records');

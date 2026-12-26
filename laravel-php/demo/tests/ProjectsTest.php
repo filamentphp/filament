@@ -125,7 +125,7 @@ it('keeps the brief open in each organization while sharing the template catalog
 });
 
 it('limits inbox follow-ups, destinations and writes to the current workspace and owner', function (): void {
-    $user = User::sole();
+    $user = User::where('email', 'admin@example.com')->sole();
     $project = Project::forceCreate(['owner' => $user->id, 'organization_id' => $user->organizations()->where('slug', 'north')->sole()->id, 'name' => 'Harbour']);
     $inbox = '/workspace/north/inbox';
     $method = static fn (string $name): array => ['component' => "inbox.call-{$project->id}.{$name}", 'method' => 'action'];
