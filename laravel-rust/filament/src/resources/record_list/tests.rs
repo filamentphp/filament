@@ -151,7 +151,7 @@ fn inherited_filters_keep_their_native_keys_and_bindings_on_named_routes() -> la
         .into_iter()
         .map(|filter| match filter {
             BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => filter,
-            BaseFilter::Filter(_) => panic!("expected a comparison"),
+            BaseFilter::Filter(_) | BaseFilter::QueryBuilder(_) => panic!("expected a comparison"),
         })
         .collect();
     assert_eq!(filters[0].value(&(), &json!("7"))?, &json!(7));

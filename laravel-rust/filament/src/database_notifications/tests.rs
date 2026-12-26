@@ -85,7 +85,7 @@ impl TimelineSource for Source {
         self.0
     }
 
-    fn kind(&self) -> &str {
+    fn kind(&self) -> &'static str {
         "text"
     }
 
