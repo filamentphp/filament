@@ -7,7 +7,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Contracts\HasSchemas;
-use Filament\Schemas\Enums\SchemaLoadTrigger;
+use Filament\Schemas\Enums\LazyLoadTrigger;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Components\ViewComponent;
 use Filament\Support\Concerns\HasAlignment;
@@ -60,7 +60,7 @@ class Schema extends ViewComponent implements HasEmbeddedView
 
     protected bool | Closure $isLazyLoaded = false;
 
-    protected SchemaLoadTrigger $lazyLoadTrigger = SchemaLoadTrigger::InViewport;
+    protected LazyLoadTrigger | Closure | null $lazyLoadTrigger = null;
 
     /**
      * @param  (LivewireComponent & HasSchemas) | null  $livewire
@@ -162,13 +162,6 @@ class Schema extends ViewComponent implements HasEmbeddedView
         return $this;
     }
 
-    public function lazyLoadTrigger(SchemaLoadTrigger $trigger): static
-    {
-        $this->lazyLoadTrigger = $trigger;
-
-        return $this;
-    }
-
     /**
      * @deprecated Use `lazyLoaded()` instead.
      */
@@ -188,6 +181,18 @@ class Schema extends ViewComponent implements HasEmbeddedView
     public function isLoadingDeferred(): bool
     {
         return $this->isLazyLoaded();
+    }
+
+    public function lazyLoadTrigger(LazyLoadTrigger | Closure | null $trigger): static
+    {
+        $this->lazyLoadTrigger = $trigger;
+
+        return $this;
+    }
+
+    public function getLazyLoadTrigger(): LazyLoadTrigger
+    {
+        return $this->evaluate($this->lazyLoadTrigger) ?? LazyLoadTrigger::InViewport;
     }
 
     public function toEmbeddedHtml(): string
@@ -303,7 +308,7 @@ class Schema extends ViewComponent implements HasEmbeddedView
         $attributes = $this->getExtraAttributeBag()
             ->merge([
                 'wire:partial' => "schema.{$schemaKey}",
-                'x-data' => 'filamentSchema({ livewireId: ' . Js::from($this->getLivewire()->getId()) . ', schemaKey: ' . Js::from($schemaKey) . ', isLazyLoaded: true, loadAfterRender: ' . Js::from($this->lazyLoadTrigger === SchemaLoadTrigger::AfterRender) . ' })',
+                'x-data' => 'filamentSchema({ livewireId: ' . Js::from($this->getLivewire()->getId()) . ', schemaKey: ' . Js::from($schemaKey) . ', isLazyLoaded: true, shouldLoadAfterRender: ' . Js::from($this->getLazyLoadTrigger() === LazyLoadTrigger::AfterRender) . ' })',
                 'role' => 'status',
                 'x-bind:role' => "hasSchemaLoadingFailed ? 'alert' : 'status'",
                 'aria-busy' => 'true',

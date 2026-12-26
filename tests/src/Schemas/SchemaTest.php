@@ -5,7 +5,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
-use Filament\Schemas\Enums\SchemaLoadTrigger;
+use Filament\Schemas\Enums\LazyLoadTrigger;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
 use Filament\Tests\Fixtures\Livewire\Livewire;
@@ -178,23 +178,27 @@ describe('lazy loading', function (): void {
         expect($schema->toEmbeddedHtml())
             ->toContain('fi-sc-loading')
             ->toContain('data-testid="lazy-loaded-schema"')
-            ->toContain('wire:partial="schema.form"', 'loadAfterRender: false')
+            ->toContain('wire:partial="schema.form"')
             ->not->toContain('Loaded content');
     })->with(['lazyLoaded', 'deferLoading']);
 
-    it('can change when a lazy schema loads', function (): void {
+    it('returns `InViewport` from `getLazyLoadTrigger()` by default', function (): void {
+        expect(Schema::make()->getLazyLoadTrigger())->toBe(LazyLoadTrigger::InViewport);
+    });
+
+    it('can set `lazyLoadTrigger()`', function (): void {
+        $schema = Schema::make()->lazyLoadTrigger(LazyLoadTrigger::AfterRender);
+
+        expect($schema->getLazyLoadTrigger())->toBe(LazyLoadTrigger::AfterRender);
+
+        expect($schema->lazyLoadTrigger(null)->getLazyLoadTrigger())->toBe(LazyLoadTrigger::InViewport);
+    });
+
+    it('can set `lazyLoadTrigger()` using a `Closure`', function (): void {
         $schema = Schema::make(Livewire::make())
-            ->key('form')
-            ->components([Text::make('Loaded content')])
-            ->lazyLoaded()
-            ->lazyLoadTrigger(SchemaLoadTrigger::AfterRender);
+            ->lazyLoadTrigger(static fn (): LazyLoadTrigger => LazyLoadTrigger::AfterRender);
 
-        expect($schema->toEmbeddedHtml())
-            ->toContain('wire:partial="schema.form"', 'loadAfterRender: true')
-            ->not->toContain('Loaded content');
-
-        expect($schema->lazyLoadTrigger(SchemaLoadTrigger::InViewport)->livewire(Livewire::make())->toEmbeddedHtml())
-            ->toContain('loadAfterRender: false');
+        expect($schema->getLazyLoadTrigger())->toBe(LazyLoadTrigger::AfterRender);
     });
 
     it('renders custom loading content without rendering the lazy schema and can reset it', function (string $contentType): void {

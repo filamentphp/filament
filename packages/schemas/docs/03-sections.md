@@ -322,7 +322,7 @@ Section::make('Heading')
 
 ## Lazy loading section content
 
-If the content of a section is expensive to render, you can pass a `Schema` object to `schema()` and use `lazyLoaded()`. This is particularly useful for a section that is [collapsed](#collapsing-sections) by default. The section and its header will render immediately, while its content will not be loaded until the section is expanded and the content enters the viewport:
+If the content of a section is expensive to render, you can pass a `Schema` object to `schema()` and use `lazyLoaded()`. This is particularly useful for a section that is [collapsed](#collapsing-sections) by default. The section and its header will render immediately, while its content will, by default, not be loaded until the section is expanded and the content enters the viewport:
 
 ```php
 use Filament\Forms\Components\TextInput;
@@ -344,3 +344,5 @@ Section::make('Customer details')
 ```
 
 Every lazy schema must have a unique key. In this example, the child schema inherits its key from the section. You can learn more in the [schema overview](overview#lazy-loading-a-child-schema).
+
+To load the content of a collapsed section in advance, before the user expands it, you can [load its schema after rendering](overview#loading-a-child-schema-after-rendering).

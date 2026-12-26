@@ -2,7 +2,7 @@
 
 namespace Filament\Schemas\Enums;
 
-enum SchemaLoadTrigger
+enum LazyLoadTrigger
 {
     case InViewport;
 

@@ -90,7 +90,7 @@ document.addEventListener('alpine:init', () => {
             livewireId,
             schemaKey,
             isLazyLoaded = false,
-            loadAfterRender = false,
+            shouldLoadAfterRender = false,
         }) => ({
             intersectionObserver: null,
             stopInterceptingSchemaRequest: null,
@@ -171,7 +171,7 @@ document.addEventListener('alpine:init', () => {
                     }
                 }
 
-                if (loadAfterRender) {
+                if (shouldLoadAfterRender) {
                     // Give the browser a chance to render before starting the request.
                     requestAnimationFrame(() =>
                         requestAnimationFrame(loadSchema),

@@ -12,7 +12,7 @@ use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Wizard;
 use Filament\Schemas\Components\Wizard\Step;
-use Filament\Schemas\Enums\SchemaLoadTrigger;
+use Filament\Schemas\Enums\LazyLoadTrigger;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Livewire\Attributes\Url;
@@ -144,34 +144,27 @@ class LazySchemaLoadingBrowserTest extends Page
     {
         return [
             EditAction::make('editSettings')
-                ->label('Edit settings')
-                ->modalHeading('Edit settings')
                 ->record(auth()->user())
-                ->extraAttributes(['data-testid' => 'open-prefetch-modal'])
-                ->extraModalWindowAttributes(['data-testid' => 'prefetch-modal'])
-                ->modalSubmitActionLabel('Save settings')
+                ->extraAttributes(['data-testid' => 'open-after-render-modal'])
+                ->extraModalWindowAttributes(['data-testid' => 'after-render-modal'])
                 ->schema([
                     Tabs::make('Settings')
-                        ->key('settings')
+                        ->key('settingsTabs')
                         ->tabs([
                             Tab::make('Profile')
-                                ->key('profile')
                                 ->schema([
-                                    TextInput::make('name')
-                                        ->extraInputAttributes(['data-testid' => 'prefetch-name']),
+                                    TextInput::make('name'),
                                 ]),
                             Tab::make('Notifications')
-                                ->key('notifications')
+                                ->key('notificationsTab')
                                 ->schema(
                                     Schema::make()
                                         ->components([
                                             TextInput::make('email')
-                                                ->rule('email')
-                                                ->extraInputAttributes(['data-testid' => 'prefetch-email']),
+                                                ->extraInputAttributes(['data-testid' => 'after-render-email']),
                                         ])
                                         ->lazyLoaded()
-                                        ->lazyLoadTrigger(SchemaLoadTrigger::AfterRender)
-                                        ->loadingPlaceholder(static fn () => view('loading-placeholder', ['label' => 'Preparing notifications'])),
+                                        ->lazyLoadTrigger(LazyLoadTrigger::AfterRender),
                                 ),
                         ]),
                 ]),

@@ -294,14 +294,14 @@ You may also pass a boolean or function to `lazyLoaded()` to control it conditio
 
 ### Loading a child schema after rendering
 
-Use `lazyLoadTrigger(SchemaLoadTrigger::AfterRender)` with `lazyLoaded()` to load a child schema after its placeholder enters the DOM and the browser has had a chance to render. This lets you load the second tab of an action modal while the first tab is selected.
+By default, a lazy schema loads when it enters the viewport. To load it as soon as its loading indicator has been rendered, even if it is not visible, pass `LazyLoadTrigger::AfterRender` to `lazyLoadTrigger()`. For example, you can load the second tab of an action modal while the user fills in the first tab:
 
 ```php
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
-use Filament\Schemas\Enums\SchemaLoadTrigger;
+use Filament\Schemas\Enums\LazyLoadTrigger;
 use Filament\Schemas\Schema;
 
 Action::make('editSettings')
@@ -310,20 +310,27 @@ Action::make('editSettings')
             ->key('settingsTabs')
             ->tabs([
                 Tab::make('Profile')
-                    ->schema([TextInput::make('name')]),
+                    ->schema([
+                        TextInput::make('name'),
+                    ]),
                 Tab::make('Notifications')
                     ->key('notificationsTab')
                     ->schema(
                         Schema::make()
-                            ->components([TextInput::make('notification_email')->email()])
+                            ->components([
+                                TextInput::make('notification_email')
+                                    ->email(),
+                            ])
                             ->lazyLoaded()
-                            ->lazyLoadTrigger(SchemaLoadTrigger::AfterRender),
+                            ->lazyLoadTrigger(LazyLoadTrigger::AfterRender),
                     ),
             ]),
     ])
 ```
 
-If you select the second tab before the load finishes, Filament displays the loading placeholder. Both tabs still contribute to the same action data. When you use `livewireProperty()` on the tabs, Filament renders each tab's contents only when that tab is selected.
+If the user selects the second tab before it has loaded, they see the loading indicator until it finishes. You may also pass a function to `lazyLoadTrigger()` to choose the trigger dynamically.
+
+Each schema that loads this way sends a Livewire request, even if the user never reveals it. Schemas rendered at the same time, such as the items of a repeater, are loaded together in one request, so the rendering cost is only moved until after the page has been displayed. While the request is in progress, other requests from the Livewire component, such as submitting the form, wait for it to finish.
 
 ### Customizing the loading placeholder
 
