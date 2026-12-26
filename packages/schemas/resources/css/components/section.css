@@ -30,16 +30,21 @@
         }
     }
 
-    /* Let clicks pass through gaps to the header, but not through disabled actions. */
+    /* Let clicks in the gaps of a grown container reach the header. Action wrappers get a box so clicks on disabled or busy actions, which ignore pointer events, land on them instead of toggling the section. */
     &.fi-collapsible
         > .fi-section-header
-        > .fi-section-header-content
-        > .fi-section-header-after-ctn:has(> .fi-sc.fi-inline) {
+        > .fi-section-header-content-has-heading
+        > .fi-section-header-after-ctn:has(
+            > .fi-sc-has-alignment:not(.fi-sc-section-default-after-header)
+        ) {
         @apply pointer-events-none;
 
-        & > .fi-sc > *,
-        & > .fi-sc > .fi-sc-action > * {
+        & > .fi-sc > * {
             @apply pointer-events-auto;
+        }
+
+        & > .fi-sc > .fi-sc-action:not(.fi-hidden) {
+            @apply flex;
         }
     }
 }
