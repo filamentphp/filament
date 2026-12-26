@@ -37,7 +37,7 @@ class JsComponentBrowserTest extends Page
     {
         $this->framework = request('framework', 'js');
         $this->showUtilities = request()->boolean('utilities');
-        abort_unless(in_array($this->framework, ['js', 'react', 'vue', 'svelte', 'js-ts', 'react-ts', 'vue-ts', 'svelte-ts', 'pending']), 404);
+        abort_unless(in_array($this->framework, ['js', 'react', 'vue', 'svelte', 'js-ts', 'react-ts', 'vue-ts', 'svelte-ts', 'pending'], true), 404);
         $this->form->fill(['caption' => 'Quarterly sales']);
     }
 

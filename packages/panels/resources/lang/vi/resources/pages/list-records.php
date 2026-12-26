@@ -6,4 +6,8 @@ return [
 
     'breadcrumb' => 'Danh sách',
 
+    'tabs' => [
+        'label' => 'Lọc bản ghi',
+    ],
+
 ];

@@ -34,7 +34,7 @@ class RuleBuilder extends Builder
 
     protected int $nestingDepth = 1;
 
-    protected ?RuleBuilder $rootRuleBuilder = null;
+    protected ?self $rootRuleBuilder = null;
 
     protected function setUp(): void
     {

@@ -8,6 +8,8 @@ return [
 
     'breadcrumb' => 'Chỉnh sửa',
 
+    'navigation_label' => 'Chỉnh sửa',
+
     'form' => [
 
         'actions' => [

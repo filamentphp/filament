@@ -80,7 +80,7 @@ class Import extends Model
         $userClass = app()->getNamespace() . 'Models\\User';
 
         if (! class_exists($userClass)) {
-            throw new LogicException('No [' . $userClass . '] model found. Please bind an authenticatable model to the [Illuminate\\Contracts\\Auth\\Authenticatable] interface in a service provider\'s [register()] method.');
+            throw new LogicException('No [' . $userClass . '] model found. Please bind an authenticatable model to the [' . Authenticatable::class . "] interface in a service provider's [register()] method.");
         }
 
         /** @phpstan-ignore-next-line */

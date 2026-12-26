@@ -36,7 +36,7 @@ trait CanConfigureVite
             $contents = preg_replace($configPattern, '$0' . "\n    build: {\n        {$options}: { preserveEntrySignatures: 'exports-only' },\n    },", $contents, 1);
         }
 
-        if (in_array($framework, ['vue', 'svelte'])) {
+        if (in_array($framework, ['vue', 'svelte'], true)) {
             $package = $framework === 'vue' ? '@vitejs/plugin-vue' : '@sveltejs/vite-plugin-svelte';
             $importPattern = $framework === 'vue'
                 ? '/import\s+(\w+)\s+from\s+[\'"]@vitejs\/plugin-vue[\'"]/'

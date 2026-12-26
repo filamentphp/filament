@@ -121,7 +121,7 @@ it('can generate a JavaScript field without a Blade view', function (string $fra
     expect(file_get_contents(base_path($renderer)))
         ->toBe(str_replace(['{{ componentName }}', '{{ componentIdentifier }}'], [$componentName, $componentIdentifier ?? $componentName], file_get_contents(dirname(__DIR__, 4) . "/packages/forms/stubs/{$stubPrefix}FieldRenderer.stub")));
 
-    if (in_array($framework, ['vue', 'svelte'])) {
+    if (in_array($framework, ['vue', 'svelte'], true)) {
         expect(file_get_contents(resource_path("js/filament/forms/components/{$directory}{$componentName}.{$framework}")))
             ->toBe(file_get_contents(dirname(__DIR__, 4) . "/packages/forms/stubs/{$stubPrefix}FieldComponent.stub"));
     }
