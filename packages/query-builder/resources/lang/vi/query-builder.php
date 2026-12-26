@@ -16,8 +16,13 @@ return [
 
             'label' => 'Nhóm',
 
+            'group' => [
+                'label' => 'Nhóm',
+            ],
+
             'block' => [
                 'label' => 'Hoặc (OR)',
+                'picker_group' => 'Logic',
                 'or' => 'HOẶC',
             ],
 
@@ -36,6 +41,8 @@ return [
     ],
 
     'no_rules' => '(Không có quy tắc)',
+
+    'max_rules_reached_tooltip' => 'Bạn đã đạt số lượng quy tắc tối đa là :count.',
 
     'item_separators' => [
         'and' => 'VÀ',
