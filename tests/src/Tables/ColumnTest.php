@@ -2261,6 +2261,28 @@ describe('relationship columns', function (): void {
             ->assertCanNotSeeTableRecords($nonMatchingUsers);
     });
 
+    it('can search records with `HasOneThrough` relationship when the intermediate table has the same column', function (bool $isColumnSearchable): void {
+        $matchingAuthor = User::factory()
+            ->for(Team::factory()->state(['name' => 'Laravel']))
+            ->create(['name' => 'Symfony']);
+        $matchingPost = Post::factory()->for($matchingAuthor, 'author')->create();
+
+        $nonMatchingAuthor = User::factory()
+            ->for(Team::factory()->state(['name' => 'Symfony']))
+            ->create(['name' => 'Laravel']);
+        $nonMatchingPost = Post::factory()->for($nonMatchingAuthor, 'author')->create();
+
+        PostsTableWithHasOneThroughSearch::$isColumnSearchable = $isColumnSearchable;
+
+        livewire(PostsTableWithHasOneThroughSearch::class)
+            ->searchTable('Laravel')
+            ->assertCanSeeTableRecords([$matchingPost])
+            ->assertCanNotSeeTableRecords([$nonMatchingPost]);
+    })->with([
+        'searchable column' => true,
+        'searchable table' => false,
+    ]);
+
     it('can sort records with `BelongsTo` -> `HasOneThrough` relationship', function (): void {
         $themes = ['alpha', 'beta', 'gamma', 'delta', 'epsilon'];
 
@@ -2754,5 +2776,21 @@ class RenderColumnsWithRelatedRecords extends Component implements HasActions, H
     public function render(): View
     {
         return view('livewire.table');
+    }
+}
+
+class PostsTableWithHasOneThroughSearch extends PostsTable
+{
+    public static bool $isColumnSearchable = true;
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->query(Post::query())
+            ->columns([
+                TextColumn::make('teamThroughAuthor.name')
+                    ->searchable(static::$isColumnSearchable),
+            ])
+            ->searchable(static::$isColumnSearchable ? true : ['teamThroughAuthor.name']);
     }
 }

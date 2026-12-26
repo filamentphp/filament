@@ -7,6 +7,7 @@ use Filament\Support\Services\RelationshipOrderer;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
+use Illuminate\Database\Eloquent\Relations\HasOneOrManyThrough;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -109,13 +110,21 @@ trait InteractsWithTableQuery
 
                         return $query->{"{$whereClause}Has"}(
                             $relationshipName,
-                            function (EloquentBuilder $query) use ($relatedTable, $search, $searchColumn, $isSearchForcedCaseInsensitive): EloquentBuilder {
+                            function (EloquentBuilder $query) use ($relatedTable, $relationship, $search, $searchColumn, $isSearchForcedCaseInsensitive): EloquentBuilder {
                                 /** @var Connection $databaseConnection */
                                 $databaseConnection = $query->getConnection();
 
+                                $searchColumn = $this->getJsonSafeColumnName($searchColumn, $relatedTable);
+
+                                // The intermediate table is joined, and it can have a column with the same name.
+                                // Columns that are passed to `searchable()` may belong to that table instead.
+                                if (($relationship instanceof HasOneOrManyThrough) && ($this->searchColumns === null)) {
+                                    $searchColumn = $query->qualifyColumn($searchColumn);
+                                }
+
                                 return apply_search_constraint(
                                     $query,
-                                    $this->getJsonSafeColumnName($searchColumn, $relatedTable),
+                                    $searchColumn,
                                     generate_search_pattern($search, hasLeadingWildcard: true, hasTrailingWildcard: true, databaseConnection: $databaseConnection),
                                     isSearchForcedCaseInsensitive: $isSearchForcedCaseInsensitive,
                                 );
