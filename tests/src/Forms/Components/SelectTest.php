@@ -3,6 +3,7 @@
 use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
+use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -1940,6 +1941,27 @@ describe('relationship state', function (): void {
 
         expect($user->team_id)->toBe($teamA->id)
             ->and($user->fresh()->team_id)->toBe($teamA->id);
+    });
+
+    it('selects a created option by the owner key of a `BelongsTo` relationship', function (): void {
+        $post = Post::factory()->create(['rating' => 0]);
+
+        livewire(SelectWithCreateOptionFormAndCustomOwnerKey::class, ['record' => $post])
+            ->callAction(TestAction::make('createOption')->schemaComponent('rating'), data: [
+                'name' => 'Created author',
+                'email' => 'created@example.com',
+                'password' => 'password',
+                'status' => 'active',
+                'score' => 200,
+            ])
+            ->assertHasNoFormErrors()
+            ->assertSchemaStateSet(['rating' => '200'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($post->fresh())
+            ->rating->toBe(200)
+            ->activeAuthorByScore->email->toBe('created@example.com');
     });
 
     it('keeps records excluded by a query returned from `modifyQueryUsing` related when saving', function (): void {
@@ -5027,6 +5049,49 @@ class SelectWithHasManyRelationshipAndModifyQuery extends Component implements H
             ])
             ->model($this->record)
             ->statePath('data');
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class SelectWithCreateOptionFormAndCustomOwnerKey extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public Post $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                Select::make('rating')
+                    ->relationship('activeAuthorByScore', 'name')
+                    ->createOptionForm([
+                        TextInput::make('name'),
+                        TextInput::make('email'),
+                        TextInput::make('password'),
+                        TextInput::make('status'),
+                        TextInput::make('score'),
+                    ]),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->record->update($this->form->getState());
     }
 
     public function render(): View

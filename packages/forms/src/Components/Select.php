@@ -999,13 +999,15 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         });
 
         $this->createOptionUsing(static function (Select $component, array $data, Schema $schema) {
-            $record = $component->getRelationship()->newModelInstance();
+            $relationship = $component->getRelationship();
+
+            $record = $relationship->newModelInstance();
             $record->fill($data);
             $record->save();
 
             $schema->model($record)->saveRelationships();
 
-            return $record->getKey();
+            return $record->getAttribute(Str::afterLast($component->getQualifiedRelatedKeyNameForRelationship($relationship), '.'));
         });
 
         $this->fillEditOptionActionFormUsing(static function (Select $component): ?array {
