@@ -248,7 +248,7 @@ You can use [summaries](summaries) with groups to display a summary of the recor
 
 ### Showing the summary in the group header
 
-By default, the summary of a group is shown in a row after its records. You may show it in the group header instead, aligned with the columns, using the `summariesInHeader()` method on a `Group` object. The summary stays visible when a [collapsible group](#collapsible-groups) is collapsed:
+By default, the summary of a group is shown in a row after its records. You may show it in the group header instead, aligned with the columns, using the `summariesInHeader()` method on a `Group` object. This saves a row for each group:
 
 ```php
 use Filament\Tables\Columns\Summarizers\Sum;
@@ -260,19 +260,21 @@ public function table(Table $table): Table
 {
     return $table
         ->columns([
+            TextColumn::make('number'),
             TextColumn::make('total_price')
                 ->summarize(Sum::make()),
         ])
         ->groups([
             Group::make('created_at')
                 ->date()
-                ->collapsible()
                 ->summariesInHeader(),
         ]);
 }
 ```
 
 Columns before the first summarized column share the group title cell. When the group continues on the next page, the header still shows the summary of the whole group.
+
+The group title needs a column before the first summarized column that is visible at every screen size. If all of those columns use `visibleFrom()` or `hiddenFrom()`, the summary stays in a row after the records.
 
 ### Hiding the grouped rows and showing the summary only
 

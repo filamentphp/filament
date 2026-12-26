@@ -37,13 +37,17 @@ class GroupSummariesInHeaderBrowserTest extends Page implements HasTable
     #[Url]
     public bool $stackedOnMobile = false;
 
+    #[Url]
+    public bool $isTitleResponsive = false;
+
     public function table(Table $table): Table
     {
         return $table
             ->query(Post::query())
             ->defaultSort('id')
             ->columns([
-                Tables\Columns\TextColumn::make('title'),
+                Tables\Columns\TextColumn::make('title')
+                    ->hiddenFrom($this->isTitleResponsive ? 'md' : null),
                 Tables\Columns\TextColumn::make('content'),
                 Tables\Columns\TextColumn::make('rating')
                     ->summarize(Tables\Columns\Summarizers\Sum::make()),

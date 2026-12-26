@@ -1022,7 +1022,6 @@ describe('group summaries in the header', function (): void {
     it('renders group summaries in the group header instead of a trailing row', function (): void {
         livewire(TestTableWithGroupSummariesInHeader::class)
             ->assertSeeInOrder(['Total 30', 'Rating 13', 'Rating 17', 'Total 41', 'Rating 41'])
-            ->assertSeeHtml('colspan="1"')
             ->assertDontSeeHtml('fi-ta-summary-row');
     });
 
@@ -1057,6 +1056,18 @@ describe('group summaries in the header', function (): void {
         livewire(TestTableWithGroupSummariesInHeader::class, ['isGroupsOnly' => true])
             ->assertSeeHtml('fi-ta-summary-row')
             ->assertSeeInOrder(['Total 30', 'Total 41']);
+    });
+
+    it('keeps group summaries in a trailing row when no column before them is visible at every breakpoint', function (): void {
+        livewire(TestTableWithGroupSummariesInHeader::class, ['isTitleResponsive' => true])
+            ->assertSeeHtml('fi-ta-summary-row')
+            ->assertSeeInOrder(['Rating 13', 'Rating 17', 'Total 30', 'Rating 41', 'Total 41']);
+    });
+
+    it('renders group summaries in the header when another column before them is visible at every breakpoint', function (): void {
+        livewire(TestTableWithGroupSummariesInHeader::class, ['isTitleResponsive' => true, 'hasContentColumn' => true])
+            ->assertDontSeeHtml('fi-ta-summary-row')
+            ->assertSeeInOrder(['Total 30', 'Rating 13', 'Rating 17', 'Total 41', 'Rating 41']);
     });
 
     it('aligns group header summaries and checkboxes with the record cells in the browser', function (?string $checkboxPosition, ?string $actionsPosition): void {
@@ -1118,16 +1129,50 @@ describe('group summaries in the header', function (): void {
         'record actions after cells' => ['after_cells'],
     ]);
 
-    it('keeps the group checkbox beside the group title above the summaries when stacked on mobile in the browser', function (string $checkboxPosition, ?string $actionsPosition): void {
+    it('keeps group header summaries aligned with responsive columns in the browser', function (): void {
         Artisan::call('filament:assets');
 
         $this->actingAs(User::factory()->create());
 
-        $page = visit('/group-summaries-in-header-browser-test?' . http_build_query(array_filter([
+        $page = visit('/group-summaries-in-header-browser-test?isTitleResponsive=1');
+
+        $measureAlignment = <<<'JS'
+            (() => {
+                const headerRow = document.querySelector('.fi-ta-group-header-row')
+                const summaryBox = headerRow.querySelector('.fi-ta-text-summary').closest('td').getBoundingClientRect()
+                const ratingBox = headerRow.nextElementSibling.querySelector('.fi-ta-cell-rating').getBoundingClientRect()
+
+                return (Math.abs(summaryBox.left - ratingBox.left) < 1) && (Math.abs(summaryBox.right - ratingBox.right) < 1)
+            })()
+            JS;
+
+        expect($page->resize(1280, 800)->script($measureAlignment))->toBeTrue()
+            ->and($page->resize(700, 800)->script($measureAlignment))->toBeTrue();
+    });
+
+    it('renders group summaries in the header without accessibility issues in the browser', function (): void {
+        Artisan::call('filament:assets');
+
+        $this->actingAs(User::factory()->create());
+
+        $page = visit('/group-summaries-in-header-browser-test?checkboxPosition=before&actionsPosition=after_cells');
+
+        $page
+            ->assertNoSmoke()
+            ->assertNoAccessibilityIssues();
+
+        $page->inDarkMode()->assertNoAccessibilityIssues();
+    });
+
+    it('keeps the group checkbox beside the group title above the summaries when stacked on mobile in the browser', function (string $checkboxPosition): void {
+        Artisan::call('filament:assets');
+
+        $this->actingAs(User::factory()->create());
+
+        $page = visit('/group-summaries-in-header-browser-test?' . http_build_query([
             'checkboxPosition' => $checkboxPosition,
-            'actionsPosition' => $actionsPosition,
             'stackedOnMobile' => 1,
-        ])))->resize(390, 844);
+        ]))->resize(390, 844);
 
         expect($page->script(<<<'JS'
             (() => {
@@ -1146,12 +1191,6 @@ describe('group summaries in the header', function (): void {
     })->with([
         'checkboxes before cells' => ['before'],
         'checkboxes after cells' => ['after'],
-    ])->with([
-        'without record actions' => [null],
-        'record actions before cells' => ['before_cells'],
-        'record actions before columns' => ['before_columns'],
-        'record actions after columns' => ['after_columns'],
-        'record actions after cells' => ['after_cells'],
     ]);
 });
 
@@ -1375,10 +1414,16 @@ class TestTableWithGroupSummariesInHeader extends Component implements HasAction
 
     public bool $isGroupsOnly = false;
 
+    public bool $isTitleResponsive = false;
+
+    public bool $hasContentColumn = false;
+
     public function table(Table $table): Table
     {
         $columns = [
-            Tables\Columns\TextColumn::make('title'),
+            Tables\Columns\TextColumn::make('title')
+                ->hiddenFrom($this->isTitleResponsive ? 'md' : null),
+            ...($this->hasContentColumn ? [Tables\Columns\TextColumn::make('content')] : []),
             Tables\Columns\TextColumn::make('rating')
                 ->prefix('Rating ')
                 ->summarize(

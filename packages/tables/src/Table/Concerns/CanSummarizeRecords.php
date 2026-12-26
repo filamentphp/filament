@@ -447,10 +447,31 @@ trait CanSummarizeRecords
      */
     protected function isRenderGroupSummariesInHeader(): bool
     {
-        return $this->hasRenderSummary()
-            && (! $this->isReordering())
-            && (! $this->isRenderGroupsOnly())
-            && (bool) $this->getGrouping()?->hasSummariesInHeader();
+        if (
+            (! $this->getGrouping()?->hasSummariesInHeader())
+            || $this->isReordering()
+            || $this->isRenderGroupsOnly()
+            || (! $this->hasRenderSummary())
+        ) {
+            return false;
+        }
+
+        if ($this->hasColumnsLayout()) {
+            return true;
+        }
+
+        // The group title needs a column that is visible at every breakpoint before the first summarized column.
+        foreach (array_values($this->getVisibleColumns()) as $index => $column) {
+            if ($index && filled($column->getSummarizers())) {
+                return false;
+            }
+
+            if (blank($column->getHiddenFrom()) && blank($column->getVisibleFrom())) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -480,11 +501,6 @@ trait CanSummarizeRecords
             }
 
             $cells[] = ['column' => $column, 'summarizers' => $isBeforeFirstSummary ? [] : $summarizers];
-        }
-
-        if (! $titleColumnSpan) {
-            $titleColumnSpan = 1;
-            array_shift($cells);
         }
 
         return [$titleColumnSpan, $cells];
