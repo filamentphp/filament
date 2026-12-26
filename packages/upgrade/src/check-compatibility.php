@@ -20,7 +20,7 @@ ConfirmPrompt::fallbackUsing(function (ConfirmPrompt $prompt): bool {
         return $prompt->default;
     }
 
-    return in_array($input, ['y', 'yes', '1']);
+    return in_array($input, ['y', 'yes', '1'], true);
 });
 
 render('<p class="text-blue font-bold">Checking PHP version compatibility with v5...</p>');

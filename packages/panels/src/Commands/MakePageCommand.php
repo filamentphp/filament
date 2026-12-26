@@ -359,7 +359,7 @@ class MakePageCommand extends Command
                 return array_filter($keyedNamespaces, fn (string $namespace): bool => str($namespace)->replace(['\\', '/'], '')->contains($search, ignoreCase: true));
             },
         );
-        $this->pagesDirectory = $directories[array_search($this->pagesNamespace, $namespaces)];
+        $this->pagesDirectory = $directories[array_search($this->pagesNamespace, $namespaces, true)];
     }
 
     protected function configureLocation(): void
@@ -650,12 +650,16 @@ class MakePageCommand extends Command
                         method_exists($resourceModelFqn, $relationship) &&
                         (($relationshipInstance = app($resourceModelFqn)->{$relationship}()) instanceof Relation) &&
                         class_exists($relationshipInstance->getRelated()::class) &&
-                        in_array($relationshipInstance::class, [
-                            HasMany::class,
-                            BelongsToMany::class,
-                            MorphMany::class,
-                            MorphToMany::class,
-                        ])
+                        in_array(
+                            $relationshipInstance::class,
+                            [
+                                HasMany::class,
+                                BelongsToMany::class,
+                                MorphMany::class,
+                                MorphToMany::class,
+                            ],
+                            true,
+                        )
                     ) {
                         $relationshipType = $relationshipInstance::class;
                     } else {

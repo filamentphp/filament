@@ -3300,7 +3300,7 @@ describe('browser interactions', function (): void {
             ->assertPresent($firstDown . ':focus')
             ->assertDisabled(':nth-match(' . $moveUp . ', 1)');
 
-        if (in_array($view, ['regular', 'full', 'ancestor'])) {
+        if (in_array($view, ['regular', 'full', 'ancestor'], true)) {
             $page->keys(':nth-match([data-testid="children"] [data-reorder-direction="down"], 1)', 'Enter')
                 ->assertValue(':nth-match([data-testid="child-name"], 1)', 'Child B')
                 ->assertValue(':nth-match([data-testid="child-name"], 2)', 'Child A')
@@ -3311,7 +3311,7 @@ describe('browser interactions', function (): void {
 
         $page->assertNoSmoke();
 
-        if (in_array($view, ['regular', 'simple', 'table'])) {
+        if (in_array($view, ['regular', 'simple', 'table'], true)) {
             $page->assertNoAccessibilityIssues();
             $page->inDarkMode()->assertNoAccessibilityIssues();
         }
@@ -3332,7 +3332,7 @@ describe('browser interactions', function (): void {
 
         $page->assertNoSmoke();
 
-        if (in_array($view, ['regular', 'simple', 'table'])) {
+        if (in_array($view, ['regular', 'simple', 'table'], true)) {
             $page->assertNoAccessibilityIssues();
             $page->inDarkMode()->assertNoAccessibilityIssues();
         }
