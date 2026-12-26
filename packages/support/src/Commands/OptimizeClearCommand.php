@@ -7,7 +7,9 @@ use Filament\Support\Commands\Concerns\CanCachePanelComponents;
 use Illuminate\Console\Command;
 use Symfony\Component\Console\Attribute\AsCommand;
 
-#[AsCommand(name: 'filament:optimize-clear')]
+#[AsCommand(
+    name: 'filament:optimize-clear',
+)]
 class OptimizeClearCommand extends Command
 {
     use CanCachePanelComponents;

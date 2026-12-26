@@ -10,10 +10,13 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputOption;
 
-#[AsCommand(name: 'make:filament-panel', aliases: [
-    'filament:make-panel',
-    'filament:panel',
-])]
+#[AsCommand(
+    name: 'make:filament-panel',
+    aliases: [
+        'filament:make-panel',
+        'filament:panel',
+    ],
+)]
 class MakePanelCommand extends Command
 {
     use CanGeneratePanels;
