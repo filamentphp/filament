@@ -65,7 +65,7 @@ class SchemaComponentScopeBrowserTest extends Page
             ]);
         }
 
-        if (in_array($this->scenario, ['tabs', 'wizard'])) {
+        if (in_array($this->scenario, ['tabs', 'wizard'], true)) {
             // Handle the public events on the panel itself, not a child component's scope.
             $attributes = [
                 'x-on:named-scope.stop' => '$el.querySelector(\'output\').textContent = await $scopeLabel({ source: \'Named\' })',

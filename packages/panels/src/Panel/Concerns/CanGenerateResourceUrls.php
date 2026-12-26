@@ -18,7 +18,7 @@ trait CanGenerateResourceUrls
 
         if (
             ($model instanceof Model) &&
-            in_array($name, ['edit', 'view'])
+            in_array($name, ['edit', 'view'], true)
         ) {
             $parameters['record'] ??= $model;
         }

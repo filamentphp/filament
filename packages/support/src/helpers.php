@@ -112,7 +112,7 @@ if (! function_exists('Filament\Support\ucwords_for_locale')) {
         $language = strtolower(Str::before(str_replace('-', '_', $locale ?? app()->getLocale()), '_'));
 
         // Turkish and Azerbaijani capitalize `i` as `İ`, which `mb_strtoupper()` does not do.
-        if (in_array($language, ['az', 'tr'])) {
+        if (in_array($language, ['az', 'tr'], true)) {
             // The `Str::ucwords()` macro on older Laravel versions only separates words at spaces.
             $wordSeparators = (new ReflectionClass(Str::class))->hasMethod('ucwords') ? " \t\r\n\f\v" : ' ';
 

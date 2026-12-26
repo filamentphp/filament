@@ -255,7 +255,7 @@ class MakeSettingsPageCommand extends Command
                 return array_filter($keyedNamespaces, fn (string $namespace): bool => str($namespace)->replace(['\\', '/'], '')->contains($search, ignoreCase: true));
             },
         );
-        $this->pagesDirectory = $directories[array_search($this->pagesNamespace, $namespaces)];
+        $this->pagesDirectory = $directories[array_search($this->pagesNamespace, $namespaces, true)];
     }
 
     protected function configureFqn(): void

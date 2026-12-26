@@ -238,7 +238,7 @@ it('preserves related and pivot binding associations in either declaration order
     $unattachedTeam = Team::factory()->create(['name' => 'Unattached']);
     $user->teams()->attach([$excludedTeam->getKey(), $includedTeam->getKey()], ['role' => 'member']);
 
-    $isList = in_array($pivotConstraint, ['wherePivotIn', 'wherePivotNotIn']);
+    $isList = in_array($pivotConstraint, ['wherePivotIn', 'wherePivotNotIn'], true);
     $constrainRelated = static fn (BelongsToMany $relationship): BelongsToMany => $isList
         ? $relationship->whereNotIn('teams.name', ['Excluded', 'Also excluded'])
         : $relationship->where('teams.name', '!=', 'Excluded');

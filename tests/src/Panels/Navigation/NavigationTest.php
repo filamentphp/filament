@@ -252,6 +252,26 @@ describe('registration and ordering', function (): void {
         expect($groupLabels)->toBe([null, 'Reports', 'Shop', 'Blog']);
     });
 
+    it('orders numeric navigation group labels by their registration order', function (): void {
+        Filament::getCurrentOrDefaultPanel()
+            ->navigationGroups([
+                NavigationGroup::make('1'),
+                NavigationGroup::make('0'),
+            ])
+            ->navigationItems([
+                NavigationItem::make('Zero')->group('0')->url('/zero'),
+                NavigationItem::make('One')->group('1')->url('/one'),
+            ]);
+
+        $groupLabels = collect(Filament::getNavigation())
+            ->map(fn (NavigationGroup $group): ?string => $group->getLabel())
+            ->filter(static fn (?string $label): bool => in_array($label, ['0', '1'], true))
+            ->values()
+            ->all();
+
+        expect($groupLabels)->toBe(['1', '0']);
+    });
+
     it('orders navigation groups registered from a `UnitEnum` by their `cases()` order', function (): void {
         // Items are registered in reverse `cases()` order to prove the sort
         // follows enum order, not registration order.
@@ -271,8 +291,8 @@ describe('registration and ordering', function (): void {
             ->values()
             ->all();
 
-        $usersPosition = array_search('User Management', $groupLabels);
-        $settingsPosition = array_search('System Settings', $groupLabels);
+        $usersPosition = array_search('User Management', $groupLabels, true);
+        $settingsPosition = array_search('System Settings', $groupLabels, true);
 
         expect($usersPosition)->not->toBeFalse();
         expect($settingsPosition)->not->toBeFalse();

@@ -445,7 +445,7 @@ trait CanSummarizeRecords
 
         $html = '';
 
-        if ($actions && in_array($actionsPosition, $isBefore ? [RecordActionsPosition::BeforeCells, RecordActionsPosition::BeforeColumns] : [RecordActionsPosition::AfterColumns, RecordActionsPosition::AfterCells])) {
+        if ($actions && in_array($actionsPosition, $isBefore ? [RecordActionsPosition::BeforeCells, RecordActionsPosition::BeforeColumns] : [RecordActionsPosition::AfterColumns, RecordActionsPosition::AfterCells], true)) {
             $html .= '<td></td>';
         }
 
