@@ -9,7 +9,7 @@ const (
 	ProjectCreatedAt ProjectAttribute = "created_at"
 )
 
-var ProjectAttributes = []ProjectAttribute{ProjectName, ProjectCreatedAt}
+var ProjectAttributes = []filament.HasAttribute{ProjectName, ProjectCreatedAt}
 
 func (a ProjectAttribute) Attribute() *filament.Attribute {
 	if a == ProjectCreatedAt {

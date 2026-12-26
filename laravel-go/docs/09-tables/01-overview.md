@@ -71,7 +71,9 @@ The returned table is an ordinary table, so a page may change any of its setting
 
 By default, `Find()` and `Paginate()` return the attributes bound to the resource's columns. An explicit `Attributes()` replaces those attributes, even when empty, and limits what the resource table may read.
 
-The default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
+For `Paginate()`, the default list takes its `Only()` selection, filters, order and page sizes from the table. `List()` overrides individual settings, so the example still offers 10 and 25 records per page but starts at 25. Named lists inherit the resulting default unless you call `WithoutList()`.
+
+The [HTTP API](../resources/api) uses the resource's declared attributes and list settings independently of the table.
 
 ### Displaying data from relationships
 
@@ -117,7 +119,9 @@ func Projects() *filament.Resource[Project] {
 
 Scope each direct relationship to the records the caller may see, including [tenant ownership](../panels/tenancy) for tenant-specific models. Standalone queries and relationships the resource doesn't allow leave related columns blank.
 
-If you set `Attributes()` explicitly, include `owner.name` and `tasks_count` in the allowed attributes. These names authorize display only: `Find()`, `Paginate()` and the API omit them and don't load the relationships.
+If you set `Attributes()` explicitly, include `owner.name` and `tasks_count` to display them in the table. `Find()` and `Paginate()` omit both.
+
+The HTTP API ignores dotted names and reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `Only()`](../resources/api#choosing-attributes-and-lists).
 
 `Relationships()` also accepts a `func(context.Context) ([]filament.Relationship, error)`. Use `WithoutRelationships()` to remove all declarations.
 
@@ -146,7 +150,7 @@ Each column displays one aggregate. The last aggregate replaces the previous one
 
 ### Filtering and sorting records
 
-Use [filters](filters) to display a checkbox or custom form with `NewFilter()`, a select with `NewSelectFilter()` or a text input with `NewTextFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()` and the API. Changing them on a page's table affects only that table.
+Use [filters](filters) to display a checkbox or custom form with `NewFilter()`, a select with `NewSelectFilter()` or a text input with `NewTextFilter()`. The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `Paginate()`. Changing them on a page's table affects only that table.
 
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
@@ -156,7 +160,7 @@ If you embed `filters.TextFilter` or `filters.SelectFilter`, override `ResolveVa
 
 Pass `ctx` through to `SelectFilter.ResolveValue()` to reuse the choices displayed by the select. Opening a record loads choices only for selected filters.
 
-`Sortable(true)` makes the column sortable in the table. For `Find()`, `Paginate()` and the API, explicitly declared attributes decide sorting instead. `Sortable(false)` on the column hides sorting in the table.
+`Sortable(true)` makes the column sortable in the table. When you declare resource attributes, their `Sortable()` settings decide sorting for `Paginate()` and the API. `Sortable(false)` on the column hides sorting in the table.
 
 ## Refreshing live lists
 

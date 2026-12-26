@@ -15,7 +15,6 @@ use filament::resources::{Api, Attribute, AttributeGroup, DataSource, RecordList
 use filament::schemas::Section;
 use filament::tables::TextColumn;
 use filament::{Attributes, Context, History, Inspection, Page, Panel, Realtime, Schema};
-use laravel::OrAbort;
 use laravel::auth::{self, Access, RememberToken};
 use laravel::db::{self, values};
 use laravel::hash::PasswordHash;
@@ -25,6 +24,7 @@ use laravel::model::{BelongsTo, model};
 use laravel::rate_limit::Limit;
 use laravel::session::StartSession;
 use laravel::testing::prelude::*;
+use laravel::{Enum, OrAbort};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
@@ -73,12 +73,12 @@ enum ProjectAttribute {
 impl Attributes for ProjectAttribute {
     fn attribute(self) -> filament::Attribute {
         match self {
-            Self::Name => filament::Attribute::new(Project::name).authorize_view(
-                |context: Context| async move {
+            Self::Name => {
+                filament::Attribute::new("name").authorize_view(|context: Context| async move {
                     let user = context.request().user::<User>().await?.or_abort(401)?;
                     Ok(Access::from(user.manager))
-                },
-            ),
+                })
+            }
         }
     }
 }
@@ -130,7 +130,7 @@ fn staff(rate_limit: u32, rename_api: bool) -> Panel {
     let projects = Arc::new(
         Resource::new(Project::query)
             .attributes([
-                Attribute::new("name").sortable(true),
+                Attribute::from_attribute(ProjectAttribute::Name).sortable(true),
                 Attribute::new("budget").readable(|user: &User| user.manager),
             ])
             .table(|table| table.columns([TextColumn::new("name")]))
@@ -138,7 +138,6 @@ fn staff(rate_limit: u32, rename_api: bool) -> Panel {
             .read_identifier_using(|project: &Project| project.name.clone())
             .authorize_delete_using(|_: &User, _: &Project| true)
             .api(|api: Api<User>| api.lists(["active"]))
-            .attribute_cases::<ProjectAttribute>()
             .data_source(true)
             .actions([&rename, &archive, &delete]),
     );
@@ -345,7 +344,7 @@ async fn lists_the_values_a_data_source_read_may_return_without_resolving_relati
         Resource::<OwnedProject, User>::new(OwnedProject::query)
             .slug("fixed")
             .relationships([OwnedProject::organization])
-            .attribute_cases::<ProjectAttribute>()
+            .attributes(ProjectAttribute::VARIANTS)
             .list(RecordList::new())
             .data_source(|source: DataSource<User>| {
                 source
@@ -355,7 +354,7 @@ async fn lists_the_values_a_data_source_read_may_return_without_resolving_relati
         Resource::<OwnedProject, User>::new(OwnedProject::query)
             .slug("using")
             .relationships(|_: &User| [OwnedProject::organization])
-            .attribute_cases::<ProjectAttribute>()
+            .attributes(ProjectAttribute::VARIANTS)
             .data_source(|source: DataSource<User>| source.only(["organization.name"])),
     ]);
     app(panel.clone())

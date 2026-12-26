@@ -8,6 +8,8 @@ return [
 
         'heading' => 'Thông báo',
 
+        'unread_label' => 'Thông báo chưa đọc',
+
         'actions' => [
 
             'clear' => [

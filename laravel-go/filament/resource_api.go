@@ -1,20 +1,28 @@
 package filament
 
 import (
+	"context"
+	"encoding/csv"
 	"errors"
 	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
 )
+
+const maxSearchTermLength = 1000
 
 type resourceAPI struct {
 	resource ResourceReader
@@ -58,6 +66,12 @@ func actionPath(base, name string) string { return base + "/{key}/actions/" + na
 // actionResultsPath is the route template that reads a stored result of the action name.
 func actionResultsPath(base, name string) string {
 	return base + "/actions/" + name + "/results/{requestId}"
+}
+
+func (p *Panel) hasAPIRoutes() bool {
+	return p.hasOpenAPI || slices.ContainsFunc(p.apis, func(api resourceAPI) bool {
+		return len(api.actions) > 0 || len(api.routes()) > 0
+	})
 }
 
 func (a resourceAPI) routes() []apiRoute {
@@ -128,7 +142,7 @@ func (a resourceAPI) find(r *web.Request) *web.Response {
 
 	// Laravel's Find parses the route text as the model's key type, including
 	// custom text unmarshallers, and treats unparseable keys as not found.
-	record, err := a.resource.Find(a.panel.withMemo(r, nil), r.PathValue("key"), intersectAllowed(a.only, a.recordOnly)...)
+	record, err := a.resource.apiReader().Find(a.panel.withMemo(r, nil), r.PathValue("key"), intersectAllowed(a.only, a.recordOnly)...)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -150,7 +164,9 @@ func (a resourceAPI) list(name string) web.Handler {
 			return invalidAPISelection(invalid)
 		}
 		selection.List = name
-		page, _, err := a.resource.paginate(a.panel.withMemo(r, nil), a.listRead(name), selection.ListOptions)
+		read := a.listRead(name)
+		read.searchTerm = selection.searchTerm
+		page, _, err := a.resource.apiReader().paginate(a.panel.withMemo(r, nil), read, selection.ListOptions)
 		if invalid, ok := errors.AsType[InvalidSelection](err); ok {
 			return invalidAPISelection(apiParameter(string(invalid)))
 		}
@@ -202,7 +218,8 @@ func (a resourceAPI) object(record Record, fields map[string]bool) (apiObject, e
 
 type apiSelection struct {
 	ListOptions
-	fields map[string]bool
+	fields     map[string]bool
+	searchTerm *string
 }
 
 func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
@@ -239,6 +256,11 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 			return selection, field
 		}
 		switch field {
+		case "searchTerm":
+			if strings.ContainsRune(value, 0) || utf8.RuneCountInString(value) > maxSearchTermLength {
+				return selection, field
+			}
+			selection.searchTerm = &value
 		case "sort":
 			selection.Sort = strings.TrimPrefix(value, "-")
 			if !isJSONAPIMember(selection.Sort) {
@@ -300,6 +322,75 @@ func (a resourceAPI) selection(query string, list bool) (apiSelection, string) {
 	}
 
 	return selection, ""
+}
+
+func (s *resolvedList) searchableAttributes(ctx context.Context) ([]string, error) {
+	var names []string
+	for name, field := range s.fields {
+		searchable, err := field.attribute.IsSearchable(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if searchable {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+
+	return names, nil
+}
+
+func (s *resolvedList) search[T any](ctx context.Context, query *model.Builder[T], term string) (*model.Builder[T], error) {
+	names, err := s.searchableAttributes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		return nil, InvalidSelection("searchTerm")
+	}
+	postgres := db.From(ctx).Dialect() == db.Postgres
+	for _, word := range searchWords(term) {
+		query = query.WhereGroup(func(group *model.Builder[T]) *model.Builder[T] {
+			// On PostgreSQL only WhereLike casts non-text columns to text.
+			if postgres {
+				pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(word) + "%"
+				for _, name := range names {
+					group = group.OrWhereLike(name, pattern, false)
+				}
+
+				return group
+			}
+			for _, name := range names {
+				group = group.OrWhereGroup(func(match *model.Builder[T]) *model.Builder[T] {
+					return match.WhereContains(name, word)
+				})
+			}
+
+			return group
+		})
+	}
+
+	return query, nil
+}
+
+func searchWords(term string) []string {
+	space := func(character rune) bool {
+		return unicode.IsSpace(character) || character == '\u3164' || character == '\u1160'
+	}
+	term = strings.TrimFunc(term, space)
+	if term == "" {
+		return nil
+	}
+	// Space-delimited CSV keeps double-quoted phrases together.
+	reader := csv.NewReader(strings.NewReader(strings.Join(strings.FieldsFunc(term, space), " ")))
+	reader.Comma, reader.LazyQuotes = ' ', true
+	words, err := reader.Read()
+	words = slices.DeleteFunc(words, func(word string) bool { return strings.TrimSpace(word) == "" })
+	if err != nil || len(words) > 50 {
+		return []string{term}
+	}
+
+	return words
 }
 
 func apiParameter(field string) string {

@@ -3074,7 +3074,7 @@ class RestoredActions extends Actions
                 ->authorize(function (): Response {
                     $this->authorizationCount++;
 
-                    return in_array($this->restriction, ['unauthorized', 'notification', 'tooltip']) ? Response::deny('Access revoked') : Response::allow();
+                    return in_array($this->restriction, ['unauthorized', 'notification', 'tooltip'], true) ? Response::deny('Access revoked') : Response::allow();
                 })
                 ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
                 ->authorizationTooltip(fn (): bool => $this->restriction === 'tooltip')

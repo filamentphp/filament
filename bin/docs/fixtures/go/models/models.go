@@ -44,6 +44,10 @@ type PostNote struct {
 type Order struct {
 	ID            int64
 	Total         int64
+	Status        string
+	Country       string
+	City          string
+	Reference     string
 	OrderProducts []OrderProduct `model:"has_many,foreign_key=order_id"`
 }
 
@@ -62,12 +66,20 @@ type Organization struct {
 type Project struct {
 	ID             int64
 	Name           string
+	CreatedAt      time.Time
+	Brief          *ProjectBrief `model:"has_one"`
 	Owner          string
 	OrganizationID int64
 	Organization   *Organization `model:"belongs_to"`
 	SponsorID      int64
 	Sponsor        *Organization `model:"belongs_to"`
 	Tasks          []Task        `model:"has_many"`
+}
+
+type ProjectBrief struct {
+	ID        int64
+	ProjectID int64
+	Summary   string
 }
 
 type Task struct {

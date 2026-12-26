@@ -4,12 +4,13 @@ use std::panic::catch_unwind;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use filament::Panel;
-use filament::forms::{Checkbox, Select, TextInput};
+use filament::forms::{Checkbox, Select, SelectOption, TextInput};
 use filament::query_builder::{EqualsOperator, TextConstraint};
 use filament::resources::filters::{BaseFilter, Filter, QueryBuilder, SelectFilter, TextFilter};
 use filament::resources::{Api, Attribute, AttributeGroup, RecordList, Resource};
 use filament::tables::TextColumn;
+use filament::{Attribute as RecordAttribute, Attributes, Context, Panel};
+use laravel::Enum;
 use laravel::auth::{
     Access, Authenticatable, Authenticate, MustVerifyEmail, RememberToken, RequestGuard,
 };
@@ -20,6 +21,7 @@ use laravel::http::{Next, Request, Response, middleware};
 use laravel::mail::Address;
 use laravel::model::model;
 use laravel::testing::prelude::*;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use url::form_urlencoded;
 
@@ -138,17 +140,38 @@ fn projects() -> Resource<Project, Caller> {
         ])
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum ProjectAttribute {
+    Name,
+    Status,
+    Budget,
+}
+
+impl Attributes for ProjectAttribute {
+    fn attribute(self) -> RecordAttribute {
+        match self {
+            Self::Name => RecordAttribute::new(Project::name)
+                .sortable(|context: Context| async move { Ok(context.panel_id() == Some("staff")) })
+                .searchable(true)
+                .description("Project name"),
+            Self::Status => RecordAttribute::new(Project::status)
+                .searchable(true)
+                .options([SelectOption::group(
+                    "Status",
+                    [("open", "Open"), ("closed", "Closed")],
+                )]),
+            Self::Budget => RecordAttribute::new(Project::budget).sortable(true),
+        }
+    }
+}
+
 fn catalog() -> Resource<Project, Caller> {
     Resource::new(Project::query)
         .slug("catalog")
         .modify_query_using(|caller: &Caller, query| {
             query.filter(Project::organization_id.eq(caller.tenant))
         })
-        .attributes([
-            Attribute::new(Project::name).sortable(true),
-            Attribute::new(Project::status),
-            Attribute::new(Project::budget).sortable(true),
-        ])
+        .attributes(ProjectAttribute::VARIANTS)
         .table(|table| {
             table
                 .columns([
@@ -196,6 +219,15 @@ fn project_apis() -> Application {
             };
             let directory = Resource::new(Project::query)
                 .slug("directory")
+                .attributes([
+                    Attribute::new(Project::name),
+                    Attribute::from_attribute(ProjectAttribute::Budget),
+                ])
+                .list(
+                    RecordList::new()
+                        .default_sort(Project::budget)
+                        .paginated([2]),
+                )
                 .modify_query_using(|caller: &Caller, query| {
                     query.filter(Project::organization_id.eq(caller.tenant))
                 })
@@ -209,18 +241,27 @@ fn project_apis() -> Application {
                         .paginated([2])
                 })
                 .api(Api::new().only([Project::name]));
-            providers.add(panel("staff").path("work").resources([
-                projects().api(|api: Api<Caller>| {
-                    api.lists(["active"])
-                        .only([Project::name, Project::status])
-                        .attribute_schema(
-                            Project::status,
-                            json!({"type":"string", "enum":["open", "closed"]}),
-                        )
-                }),
-                directory,
-                catalog(),
-            ]));
+            providers.add(
+                panel("staff").path("work").resources([
+                    projects().api(|api: Api<Caller>| {
+                        api.lists(["active"])
+                            .only([Project::name, Project::status])
+                            .attribute_schema(
+                                Project::status,
+                                json!({"type":"string", "enum":["open", "closed"]}),
+                            )
+                    }),
+                    directory,
+                    catalog(),
+                    Resource::new(Project::query)
+                        .slug("table-only")
+                        .attributes(ProjectAttribute::VARIANTS)
+                        .table(|table| table.columns([TextColumn::new(Project::name)]))
+                        .lists([("active", RecordList::new())])
+                        .without_attributes()
+                        .api(Api::new().lists(["active"])),
+                ]),
+            );
             providers.add(panel("office").resources([projects().api(true)]));
         })
         .create()
@@ -279,6 +320,157 @@ async fn shared_api_reads_apply_panel_access_scopes_and_the_api_attribute_limit(
             }]}));
         }
     }
+}
+
+#[laravel::test]
+async fn search_matches_literal_text_and_bounds_the_number_and_length_of_terms() {
+    let app = project_apis();
+    app.scope(async || {
+        seed().await?;
+        let mut project = Project::find_or_fail(1).await?;
+        project.update().name("Oak 0%_".to_owned()).await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+    let search = async |term: &str| {
+        app.get(format!("/api/staff/catalog?searchTerm={term}"))
+            .token("manager")
+            .await
+    };
+    for (term, total) in [
+        ("+%09+", 6),
+        ("0", 1),
+        ("_", 1),
+        ("%25", 1),
+        ("%22Oak++0%22", 1),
+        ("%22Oak+0%22+closed", 0),
+        (&"oak+".repeat(50), 3),
+        (&"oak+".repeat(51), 0),
+        (&"%C3%A9".repeat(1000), 0),
+    ] {
+        search(term)
+            .await
+            .assert_ok()
+            .assert_json_path("meta.total", total);
+    }
+    for term in ["a%00b", &"a".repeat(1001)] {
+        search(term)
+            .await
+            .assert_status(400)
+            .assert_json_path("errors.0.source.parameter", "searchTerm");
+    }
+    app.get("/api/staff/table-only/lists/active")
+        .token("manager")
+        .await
+        .assert_not_found();
+}
+
+#[laravel::test]
+async fn a_manual_declaration_replaces_the_enum_and_can_restrict_individual_variants() {
+    let app = staff_api(
+        projects()
+            .attributes(ProjectAttribute::VARIANTS)
+            .attributes(|caller: &Caller| {
+                [
+                    Attribute::from_attribute(ProjectAttribute::Name)
+                        .sortable(false)
+                        .searchable(false)
+                        .readable(caller.role == "manager"),
+                    Attribute::from_attribute(ProjectAttribute::Status).readable(false),
+                    Attribute::new(Project::budget)
+                        .searchable(|caller: &Caller| caller.role == "manager"),
+                ]
+            })
+            .table(|table| {
+                table
+                    .columns([TextColumn::new(Project::status).sortable(true)])
+                    .filters([TextFilter::new(Project::budget)])
+                    .default_sort(Project::status)
+                    .paginated([2])
+            })
+            .list(RecordList::new())
+            .api(true),
+    );
+    app.scope(seed).await.unwrap();
+    let get = async |query: &str, caller: &str| {
+        app.get(format!("/api/staff/projects{query}"))
+            .token(caller)
+            .await
+    };
+    get("", "staff")
+        .await
+        .assert_ok()
+        .assert_json_path("meta.perPage", 10)
+        .assert_json_path("data.0.attributes", json!({"budget":60}));
+    get("/1", "manager")
+        .await
+        .assert_ok()
+        .assert_json_path("data.attributes", json!({"name":"Oak", "budget":60}));
+    get("?sort=name", "manager").await.assert_status(400);
+    get("?filter[budget]=60", "manager")
+        .await
+        .assert_status(400);
+    get("?searchTerm=oak", "manager")
+        .await
+        .assert_ok()
+        .assert_json_path("meta.total", 0);
+    get("?searchTerm=60", "manager")
+        .await
+        .assert_ok()
+        .assert_json_path("meta.total", 1);
+    get("?searchTerm=oak", "staff").await.assert_status(400);
+    for caller in ["staff", "manager"] {
+        let document = app
+            .get("/api/staff/openapi.json")
+            .token(caller)
+            .await
+            .assert_ok()
+            .json();
+        let query = parameters(&document["paths"]["/api/staff/projects"]["get"]);
+        assert_eq!(query.contains_key("searchTerm"), caller == "manager");
+        assert!(!query.contains_key("sort"));
+        assert!(!query.contains_key("filter[budget]"));
+    }
+}
+
+#[laravel::test]
+async fn an_api_cap_excludes_display_aliases_before_resolving_model_columns() {
+    let app = staff_api(
+        projects()
+            .attributes([
+                Attribute::new(Project::name).searchable(true),
+                Attribute::new("tasks_count"),
+                Attribute::from_attribute(ProjectAttribute::Status)
+                    .searchable(|_: &Caller| -> bool { panic!("excluded attribute") }),
+            ])
+            .list(RecordList::new().default_sort(Project::status))
+            .api(Api::new().only([Project::name]).lists(["active"])),
+    );
+    app.scope(seed).await.unwrap();
+    for (path, field) in [
+        ("/1", "data.attributes"),
+        ("?searchTerm=oak", "data.0.attributes"),
+        ("/lists/active?searchTerm=oak", "data.0.attributes"),
+    ] {
+        app.get(format!("/api/staff/projects{path}"))
+            .token("manager")
+            .await
+            .assert_ok()
+            .assert_json_path(field, json!({"name":"Oak"}));
+    }
+    let document = app
+        .get("/api/staff/openapi.json")
+        .token("manager")
+        .await
+        .assert_ok()
+        .json();
+    let operation = &document["paths"]["/api/staff/projects"]["get"];
+    assert!(parameters(operation).contains_key("searchTerm"));
+    assert_eq!(
+        parameters(operation)["fields[projects]"]["schema"]["items"]["enum"],
+        json!(["name"])
+    );
 }
 
 fn parameters(operation: &Value) -> BTreeMap<&str, &Value> {
@@ -715,6 +907,20 @@ fn assert_operation(panel: &str, path: &str, operation: &Value, expected: &Value
         expected["defaultSize"]
     );
     let mut count = 3;
+    if expected["search"] == true {
+        assert_eq!(
+            parameters["searchTerm"]["schema"],
+            json!({"type":"string", "maxLength":1000})
+        );
+        count += 1;
+    }
+    for property in ["description", "enum"] {
+        if let Some(fields) = expected[property].as_object() {
+            for (name, value) in fields {
+                assert_eq!(&attributes["properties"][name][property], value);
+            }
+        }
+    }
     if let Some(filters) = expected["filters"].as_object() {
         for (name, options) in filters {
             assert_eq!(
@@ -887,14 +1093,14 @@ struct MappedProject {
 fn mapped_projects() -> Resource<MappedProject, Caller> {
     Resource::new(MappedProject::query)
         .slug("projects")
-        .table(|table| {
-            table
-                .columns([
-                    TextColumn::new(MappedProject::title).sortable(true),
-                    TextColumn::new("status"),
-                    TextColumn::new(MappedProject::active),
-                    TextColumn::new(MappedProject::budget),
-                ])
+        .attributes([
+            Attribute::new(MappedProject::title).sortable(true),
+            Attribute::new("status"),
+            Attribute::new(MappedProject::active),
+            Attribute::new(MappedProject::budget),
+        ])
+        .list(
+            RecordList::new()
                 .filters((
                     SelectFilter::new("cost")
                         .attribute(MappedProject::budget)
@@ -907,9 +1113,6 @@ fn mapped_projects() -> Resource<MappedProject, Caller> {
                         }),
                     TextFilter::new("_invalid").attribute("title"),
                 ))
-        })
-        .list(
-            RecordList::new()
                 .default_sort("title")
                 .default_sort_direction(Direction::Desc)
                 .paginated(|caller: &Caller| {
@@ -937,7 +1140,7 @@ fn mapped_projects() -> Resource<MappedProject, Caller> {
 }
 
 #[laravel::test]
-async fn table_schemas_list_settings_and_document_modifications_are_local_to_the_caller() {
+async fn attribute_schemas_list_settings_and_document_modifications_are_local_to_the_caller() {
     let app = configure()
         .with_providers(|providers| {
             providers.add(

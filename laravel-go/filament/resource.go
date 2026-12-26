@@ -37,6 +37,7 @@ type ResourceReader interface {
 	Find(ctx context.Context, key any, only ...string) (*Record, error)
 	Paginate(ctx context.Context, options ...ListOptions) (*pagination.Paginator[Record], error)
 	resourceAPI() API
+	apiReader() ResourceReader
 	resourceDataSource() DataSource
 	recordTitleAttribute() string
 	readData(ctx context.Context, source DataSource, request dataRequest) (any, error)
@@ -84,13 +85,13 @@ type Resource[T any] struct {
 	version             func(context.Context, *T) (string, error)
 	attributes          func(context.Context) ([]ResourceAttribute, error)
 	attributesUsing     bool
+	attributesAreCases  bool
 	relationships       func(context.Context) ([]Relationship, error)
 	relationshipsUsing  bool
 	table               *Table
 	list                *RecordList
 	lists               map[string]*RecordList
 	api                 API
-	attributeCases      func() ([]*Attribute, error)
 	titleAttribute      string
 	dataSource          DataSource
 }
@@ -232,12 +233,15 @@ func (r *Resource[T]) CanDelete(ctx context.Context, record *T) (bool, error) {
 	return resourceAllowed(r.AuthorizeDelete(ctx, record))
 }
 
-// Attributes sets the resource's attributes and groups, fixed or resolved once per read.
-func (r *Resource[T]) Attributes[V []ResourceAttribute | func(context.Context) ([]ResourceAttribute, error)](attributes V) *Resource[T] {
+// Attributes declares the cases, attributes or groups available for reads.
+// An empty declaration allows keys alone. A callback runs once per read.
+func (r *Resource[T]) Attributes[V []HasAttribute | []ResourceAttribute | func(context.Context) ([]ResourceAttribute, error)](attributes V) *Resource[T] {
+	_, r.attributesAreCases = any(attributes).([]HasAttribute)
 	switch value := any(attributes).(type) {
+	case []HasAttribute:
+		r.attributes, r.attributesUsing = resourceSetting[[]ResourceAttribute](attributesFromCases(value)), false
 	case []ResourceAttribute:
-		fixed := slices.Clone(value)
-		r.attributes, r.attributesUsing = func(context.Context) ([]ResourceAttribute, error) { return fixed, nil }, false
+		r.attributes, r.attributesUsing = resourceSetting[[]ResourceAttribute](slices.Clone(value)), false
 	case func(context.Context) ([]ResourceAttribute, error):
 		if value == nil {
 			panic("filament: Attributes takes a callback, not nil")
@@ -248,8 +252,15 @@ func (r *Resource[T]) Attributes[V []ResourceAttribute | func(context.Context) (
 	return r
 }
 
-// Table supplies default attributes and list settings. Explicit resource
-// attributes and list settings take precedence regardless of call order.
+// WithoutAttributes restores table defaults for direct reads and removes
+// the declaration required to register API reads.
+func (r *Resource[T]) WithoutAttributes() *Resource[T] {
+	r.attributes, r.attributesUsing, r.attributesAreCases = nil, false, false
+
+	return r
+}
+
+// Table supplies defaults for direct and table reads, never the API.
 func (r *Resource[T]) Table(table *Table) *Resource[T] {
 	if table == nil || table.query != nil || table.records != nil {
 		panic("filament: a resource supplies its table's records")
@@ -444,6 +455,12 @@ func (r *Resource[T]) paginate(ctx context.Context, read listRead, options ...Li
 	if err != nil {
 		return nil, nil, err
 	}
+	if read.searchTerm != nil {
+		query, err = selection.search(ctx, query, *read.searchTerm)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
 
 	return paginateModels(ctx, query, r.key, selection, r)
 }
@@ -511,7 +528,20 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 		}
 		denied, err = deniedWithoutRecord(ctx, fields)
 	} else {
-		fields, denied, err = r.fields(ctx, definition.only)
+		// Excluded display aliases need not be model columns. Keep the source
+		// default sort long enough to validate it, resolving its callback once.
+		only := read.only
+		if only != nil && definition.sort != nil {
+			column, err := definition.sort(ctx)
+			if err != nil {
+				return nil, err
+			}
+			resolved := *definition
+			resolved.sort = resourceSetting[string](column)
+			definition = &resolved
+			only = append(slices.Clone(only), column)
+		}
+		fields, denied, err = r.fields(ctx, intersectAllowed(definition.only, only))
 	}
 	if err != nil {
 		return nil, err
@@ -775,6 +805,10 @@ func (r *Resource[T]) readableAttributes(ctx context.Context, only []string) ([]
 		attributes = r.table.boundAttributes()
 	}
 
+	return readableDefinitions(ctx, attributes, only)
+}
+
+func readableDefinitions(ctx context.Context, attributes []ResourceAttribute, only []string) ([]*Attribute, error) {
 	var readableAttributes []*Attribute
 	seen := map[string]bool{}
 	for _, definition := range attributes {
@@ -830,11 +864,11 @@ func viewableWithoutRecord(ctx context.Context, attributes []*Attribute) ([]*Att
 	denied := map[string]bool{}
 	viewable := make([]*Attribute, 0, len(attributes))
 	for _, attribute := range attributes {
-		denial, err := attributeDenial(ctx, attribute.attributeCase, false, nil)
+		allowed, err := resourceAllowed(attribute.ViewAuthorization(ctx, nil))
 		if err != nil {
 			return nil, nil, err
 		}
-		if denial != nil {
+		if !allowed {
 			denied[attribute.name] = true
 		} else {
 			viewable = append(viewable, attribute)
@@ -908,12 +942,12 @@ func projectModel[T any](ctx context.Context, record T, key db.Field, fields map
 		if field.related != nil {
 			continue
 		}
-		if field.attribute != nil && field.attribute.attributeCase != nil {
-			denial, err := attributeDenial(ctx, field.attribute.attributeCase, false, recordSubject(&record, nil))
+		if field.attribute.checksView() {
+			allowed, err := resourceAllowed(field.attribute.ViewAuthorization(ctx, &record))
 			if err != nil {
 				return Record{}, err
 			}
-			if denial != nil {
+			if !allowed {
 				continue
 			}
 		}
@@ -927,7 +961,7 @@ func projectModel[T any](ctx context.Context, record T, key db.Field, fields map
 // whole record, so reads load every column.
 func checksRecords(fields map[string]resourceField) bool {
 	for _, field := range fields {
-		if field.attribute != nil && field.attribute.attributeCase != nil && field.attribute.attributeCase.Attribute().view != nil {
+		if field.attribute.checksView() {
 			return true
 		}
 	}

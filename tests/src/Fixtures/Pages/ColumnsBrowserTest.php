@@ -140,7 +140,7 @@ class ColumnsBrowserTest extends Page implements HasTable
                 }
             }
 
-            if (in_array($this->saveScenario, ['normalize', 'validation'])) {
+            if (in_array($this->saveScenario, ['normalize', 'validation'], true)) {
                 $columns[2]
                     ->beforeStateUpdated(static fn (Tables\Columns\Column $column) => $column->getState())
                     ->updateStateUsing(static function (Post $record, string $state): void {
@@ -148,7 +148,7 @@ class ColumnsBrowserTest extends Page implements HasTable
                     });
             }
 
-            if (in_array($this->saveScenario, ['partial', 'partial-columns', 'partial-row-loop', 'partial-summary'])) {
+            if (in_array($this->saveScenario, ['partial', 'partial-columns', 'partial-row-loop', 'partial-summary'], true)) {
                 $columns[2]
                     ->updateStateUsing(static function (Post $record, string $state): void {
                         $record->update(['title' => strtoupper($state), 'rating' => 2]);

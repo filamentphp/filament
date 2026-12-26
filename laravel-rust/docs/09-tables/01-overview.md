@@ -76,6 +76,8 @@ Use the schema's [visibility settings](../schemas/overview#hiding-components) an
 
 `TextColumn::new("name")` and `TextColumn::new(Project::name)` display the same attribute. Unless you declare [attributes](../resources/overview#restricting-attributes), the resource's bound columns supply the readable attributes for both `find()` and `paginate()`. An explicit declaration, even an empty list or a callback, replaces that inference.
 
+The [resource API and OpenAPI document](../resources/api#updating-existing-resources) don't use table settings. Declare attributes on the resource to publish reads.
+
 The bound column names also supply the list's default `only()` selection. If you declare `budget` for individual lookups but leave it out of the table, add it to `only()` to include it in a list.
 
 ### Displaying data from relationships
@@ -107,7 +109,11 @@ Only direct relationships are supported. You may pass a callback receiving the c
 
 Standalone queries and relationships the resource doesn't allow leave related columns blank. If you set `attributes()` explicitly, include `organization.slug` and `tasks_count` in the allowed attributes.
 
-The relationship and its fields must serialize under their original names. Related columns and aggregates don't add attributes to `find()`, `paginate()` or the API.
+The relationship and its fields must serialize under their original names. `find()` and `paginate()` omit related columns and aggregates.
+
+The HTTP API ignores dotted names and reads `tasks_count` from the model independently of the table. If it's only a table aggregate, exclude it from lists and lookups with the [API's `only()`](../resources/api#choosing-attributes-and-lists).
+
+Use `.api(Api::new().only([Project::name]))` to limit both record and list reads. To choose different fields for each, use `Api::record_only()` for lookups and `RecordList::only()` on each published list.
 
 #### Counting relationships
 
@@ -138,11 +144,11 @@ Each column displays one aggregate. The last aggregate replaces the previous one
 
 Use [`Filter`](filters) for a checkbox, toggle or custom filter form, or the [query builder](query-builder) to let users combine rules. `SelectFilter` displays a select and `TextFilter` displays a text input. The controls keep their state separate from a surrounding form.
 
-The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()` and the API. Changing them on a page's table affects only that table.
+The resource's table settings also define its [filters, sorting](../resources/overview#filtering-and-sorting-a-list) and [page sizes](../resources/overview#setting-the-page-size) for `paginate()`. Changing them on a page's table affects only that table.
 
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
-`sortable(true)` makes the column sortable in the table. For `find()`, `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+`sortable(true)` makes the column sortable in the table. For `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
 
 ## Refreshing live lists
 

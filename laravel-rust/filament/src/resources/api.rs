@@ -18,7 +18,8 @@ use url::form_urlencoded;
 
 use super::reads::{Reads, read_builders};
 use super::{
-    AttributeName, InvalidSelection, Paginate, Record, Resource, request_extension, request_user,
+    AttributeName, Attributes, InvalidSelection, Paginate, Record, Resource, SelectedField,
+    request_extension, request_user,
 };
 use crate::actions::Exposed;
 use crate::forms::BoxFuture;
@@ -29,6 +30,7 @@ use crate::tables::ResolveAccess;
 use crate::{Context, Schema};
 
 pub(crate) const MEDIA_TYPE: &str = "application/vnd.api+json";
+const MAX_SEARCH_LENGTH: usize = 1000;
 
 /// The record and list reads a resource exposes over HTTP.
 #[derive(Clone)]
@@ -80,9 +82,16 @@ impl<A> Api<A> {
         self
     }
 
-    pub(super) fn routes(&self, base: &str, has_list: bool) -> Vec<(String, Endpoint)> {
+    pub(super) fn routes<M: Model>(
+        &self,
+        base: &str,
+        resource: &Resource<M, A>,
+    ) -> Vec<(String, Endpoint)> {
         let mut routes = Vec::new();
-        if has_list && self.reads.has_default_list() {
+        if resource.attributes.is_none() {
+            return routes;
+        }
+        if resource.list.is_some() && self.reads.has_default_list() {
             routes.push((base.to_owned(), Endpoint::List(None)));
         }
         if self.reads.record {
@@ -159,6 +168,17 @@ pub(super) struct Exposure<M: Model, A> {
 }
 
 impl<M: Model, A> Resource<M, A> {
+    pub(super) async fn api_record_fields(
+        &self,
+        access: &A,
+        only: Option<&[AttributeName<&str>]>,
+    ) -> laravel::Result<Vec<SelectedField<M>>> {
+        let mut fields = Attributes::record_fields((self.attributes.as_ref(), None), access, only)?;
+        let denied = SelectedField::denied(&fields, None).await?;
+        fields.retain(|field| !denied.contains(field.column.field));
+        Ok(fields)
+    }
+
     /// The API settings, while the API is enabled.
     pub(super) fn enabled_api(&self) -> Option<&Api<A>> {
         self.api
@@ -421,7 +441,7 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
             }
             route.post(&action_path(&base, name), handle);
         }
-        for (path, endpoint) in api.settings.routes(&base, self.list.is_some()) {
+        for (path, endpoint) in api.settings.routes(&base, &self) {
             let resource = Arc::clone(&self);
             let panel = Arc::clone(panel);
             route.get(&path, move |request: Request| async move {
@@ -438,7 +458,7 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
     ) -> BoxFuture<'a, Map<String, Value>> {
         if let Some(api) = self.api.as_ref().filter(|api| api.settings.reads.enabled) {
             let base = format!("{prefix}/{}", self.slug);
-            let routes = api.settings.routes(&base, self.list.is_some());
+            let routes = api.settings.routes(&base, self);
             if !routes.is_empty() || self.actions.iter().any(|(_, action)| action.api.is_some()) {
                 return (api.describe)(self, context, panel, base, routes);
             }
@@ -447,7 +467,10 @@ impl<M: Model, A: 'static> Definition for Resource<M, A> {
     }
 
     fn exposes_api(&self) -> bool {
-        self.enabled_api().is_some()
+        self.enabled_api().is_some_and(|api| {
+            !api.routes("", self).is_empty()
+                || self.actions.iter().any(|(_, action)| action.api.is_some())
+        })
     }
 
     fn inspect<'a>(
@@ -537,6 +560,12 @@ fn selection<'a, M: Model, A>(
             continue;
         }
         list = Some(match name.as_ref() {
+            "searchTerm" => {
+                if value.contains('\0') || value.chars().count() > MAX_SEARCH_LENGTH {
+                    return Err(invalid());
+                }
+                current.search_term(value.into_owned())
+            }
             "sort" => {
                 let (field, direction) = match value.strip_prefix('-') {
                     Some(field) => (field, Direction::Desc),

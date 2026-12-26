@@ -409,44 +409,6 @@ func (d dataRequest) selectAttributes(offered []string) ([]string, error) {
 	return d.attributes, nil
 }
 
-// attributeCases reads each case's attribute for every request.
-func attributeCases[A interface{ Attribute() *Attribute }](cases []A) func() ([]*Attribute, error) {
-	cases = slices.Clone(cases)
-
-	return func() ([]*Attribute, error) {
-		attributes := make([]*Attribute, 0, len(cases))
-		seen := map[string]bool{}
-		for _, value := range cases {
-			definition := value.Attribute()
-			if definition == nil || definition.name == "" || seen[definition.name] {
-				return nil, errors.New("filament: attribute cases need unique, non-empty names")
-			}
-			seen[definition.name] = true
-			// The case lets the shared reads check whether the caller may view the value.
-			attributes = append(attributes, &Attribute{name: definition.name, sortable: definition.sortable, attributeCase: value})
-		}
-
-		return attributes, nil
-	}
-}
-
-// caseFields offers a standalone source's attribute cases in declaration order.
-func caseFields(cases func() ([]*Attribute, error)) (map[string]resourceField, error) {
-	fields := map[string]resourceField{}
-	if cases == nil {
-		return fields, nil
-	}
-	attributes, err := cases()
-	if err != nil {
-		return nil, err
-	}
-	for order, attribute := range attributes {
-		fields[attribute.name] = resourceField{attribute: attribute, order: order}
-	}
-
-	return fields, nil
-}
-
 func orderedFields(fields map[string]resourceField) []string {
 	return slices.SortedFunc(maps.Keys(fields), func(left, right string) int {
 		return fields[left].order - fields[right].order

@@ -21,7 +21,7 @@ import (
 type DataSource struct {
 	readNarrowing
 	name           string
-	attributeCases func() ([]*Attribute, error)
+	attributes     []ResourceAttribute
 	titleAttribute string
 	list           *RecordList
 	records        func(*Context, DataSourceOptions) (rows []Record, total int, err error)
@@ -50,10 +50,10 @@ func (s *DataSource) Name(name string) *DataSource {
 	return s
 }
 
-// AttributeCases sets the attributes a standalone source may return, from a
-// slice of typed attribute names. Without cases, it returns keys only.
-func (s *DataSource) AttributeCases[A interface{ Attribute() *Attribute }](cases []A) *DataSource {
-	s.attributeCases = attributeCases(cases)
+// Attributes declares the cases a standalone source may return. Set them on
+// the resource instead for a resource data source.
+func (s *DataSource) Attributes(cases []HasAttribute) *DataSource {
+	s.attributes = attributesFromCases(cases)
 
 	return s
 }
@@ -206,9 +206,13 @@ func (s *DataSource) read(ctx context.Context, request dataRequest) (any, error)
 	if request.list != "" {
 		return nil, errNotFound
 	}
-	offered, err := caseFields(s.attributeCases)
+	attributes, err := readableDefinitions(ctx, s.attributes, nil)
 	if err != nil {
 		return nil, err
+	}
+	offered := make(map[string]resourceField, len(attributes))
+	for order, attribute := range attributes {
+		offered[attribute.name] = resourceField{attribute: attribute, order: order}
 	}
 
 	if request.lookup {
@@ -317,11 +321,11 @@ func (s *DataSource) fetch(ctx context.Context, offered map[string]resourceField
 				continue
 			}
 			// The check gets the whole row as its record.
-			denial, err := attributeDenial(ctx, field.attribute.attributeCase, false, recordSubject(row.Attributes, nil))
+			allowed, err := resourceAllowed(field.attribute.ViewAuthorization(ctx, row.Attributes))
 			if err != nil {
 				return nil, 0, err
 			}
-			if denial == nil {
+			if allowed {
 				viewable[name] = value
 			}
 		}

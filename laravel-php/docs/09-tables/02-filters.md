@@ -110,6 +110,6 @@ The resource, list and tenant restrictions still apply. Never rely on an optiona
 
 When you [supply your own records](overview#supplying-your-own-records), apply the validated `$filters` in `records()` yourself. For example, `['featured' => true, 'cost' => ['from' => 0, 'until' => 60]]` enables the condition and sets both bounds.
 
-Pass the same values to `paginate()` using `filters:`. On a resource's API, use `?filter[featured]=true&filter[cost][from]=0&filter[cost][until]=60`. Table defaults don't apply to either interface.
+Declare filters on the [resource list](../resources/overview#filtering-and-sorting-a-list) to share them with the [resource API](../resources/api#reading-a-list). Pass the same values to `paginate()` using `filters:` or use `?filter[featured]=true&filter[cost][from]=0&filter[cost][until]=60` on the API. Neither read applies a table filter's default value.
 
 For a multiple select, repeat the field name with `[]`, as in `?filter[matching][status][]=open&filter[matching][status][]=closed`.

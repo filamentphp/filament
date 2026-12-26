@@ -521,12 +521,16 @@ class MakeRelationManagerCommand extends Command
                 method_exists($resourceModelFqn, $this->relationship) &&
                 (($relationshipInstance = app($resourceModelFqn)->{$this->relationship}()) instanceof Relation) &&
                 class_exists($relationshipInstance->getRelated()::class) &&
-                in_array($relationshipInstance::class, [
-                    HasMany::class,
-                    BelongsToMany::class,
-                    MorphMany::class,
-                    MorphToMany::class,
-                ])
+                in_array(
+                    $relationshipInstance::class,
+                    [
+                        HasMany::class,
+                        BelongsToMany::class,
+                        MorphMany::class,
+                        MorphToMany::class,
+                    ],
+                    true,
+                )
             ) {
                 $this->relationshipType = $relationshipInstance::class;
 

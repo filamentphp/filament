@@ -174,12 +174,8 @@ func TestQueryBuilderChecksTheCallersListAndTheConstraintsOwnCase(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	orders := filament.NewResource[accessOrder]().Slug("orders").Attributes([]filament.ResourceAttribute{
-		filament.NewAttribute("note"),
-		filament.NewAttribute("total").Readable(func(ctx context.Context) (bool, error) {
-			return auth.User[accessCaller](ctx).Role == "finance", nil
-		}),
-		accessOrderStatus.Attribute(),
+	orders := filament.NewResource[accessOrder]().Slug("orders").Attributes([]filament.HasAttribute{
+		accessOrderNote, accessOrderTotal, accessOrderStatus,
 	}).Table(tables.NewTable().Columns(
 		tables.NewTextColumnFromAttribute(accessOrderTotal),
 		tables.NewTextColumnFromAttribute(accessOrderStatus),
@@ -215,9 +211,9 @@ func TestQueryBuilderChecksTheCallersListAndTheConstraintsOwnCase(t *testing.T) 
 
 		for _, read := range caller.Reads {
 			group := fmt.Sprintf(`{"boolean":"and","rules":[{"constraint":%q,"operator":"equals","settings":{"text":%q}}]}`, read.Constraint, read.Text)
-			result := reader.WithHeader("Accept", apiMediaType).Get("/api/admin/orders?filter[custom]=" + url.QueryEscape(group)).AssertStatus(read.Status)
+			result := reader.WithHeader("Accept", apiMediaType).Get("/api/admin/orders?fields[orders]=&filter[custom]=" + url.QueryEscape(group)).AssertStatus(read.Status)
 			if read.ID != "" {
-				result.AssertJSONPath("meta.total", 1).AssertJSONPath("data.0.id", read.ID)
+				result.AssertJSONPath("meta.total", 1).AssertJSONPath("data.0.id", read.ID).AssertJSONPath("data.0.attributes", map[string]any{})
 			} else {
 				result.AssertJSONPath("errors.0.source.parameter", "filter[custom]")
 			}

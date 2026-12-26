@@ -273,6 +273,12 @@ func (b receiptBinding[Input, Result]) result(ctx context.Context, id string) (A
 	return b.visibleReceipt(ctx, identity, id, row)
 }
 
+func (b receiptBinding[Input, Result]) apiResult(ctx context.Context, id string) (ActionReceipt, error) {
+	b.resource = b.resource.apiReader()
+
+	return b.result(ctx, id)
+}
+
 // A failed result lookup cannot reject a write that may already have committed.
 func receiptReadError(err error) error {
 	if _, invalid := errors.AsType[*web.InputError](err); invalid || rejectedStaleRecord(err) {
@@ -415,6 +421,10 @@ func (a *actionAttempt) finish(ctx context.Context, outcome string) error {
 }
 
 func (b receiptBinding[Input, Result]) attempt(ctx context.Context, target any, request ActionRequest[Input], identifier *string) (ActionReceipt, error) {
+	viaAPI := request.APIInput != nil
+	if viaAPI {
+		b.resource = b.resource.apiReader()
+	}
 	attempt, err := b.prepare(ctx, target, request, identifier)
 	if err != nil {
 		return ActionReceipt{}, err
@@ -422,7 +432,6 @@ func (b receiptBinding[Input, Result]) attempt(ctx context.Context, target any, 
 	if attempt.previous.Outcome != "" {
 		return attempt.previous, nil
 	}
-	viaAPI := request.APIInput != nil
 	started := false
 	run := func(ctx context.Context) (any, error) {
 		if err := attempt.load(ctx); err != nil {
@@ -487,7 +496,7 @@ func (b receiptBinding[Input, Result]) methods(target func(*Context) (any, error
 	}
 
 	return &receiptMethods{
-		read: b.result,
+		read: b.apiResult,
 		prepare: NewMethod(func(ctx *Context, input Input) (*actionAttempt, error) {
 			id, _ := ctx.mount["requestId"].(string)
 			var key any

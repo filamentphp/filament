@@ -14,29 +14,40 @@ import (
 )
 
 filament.NewResource[models.Project]().
-	AttributeCases(models.ProjectAttributes).
+	Attributes(models.ProjectAttributes).
 	RecordTitleAttribute("name").
 	DataSource(true)
 ```
 
 A data source is off by default. It requires a signed-in user who can access the panel and resource, and it reads through the [restricted resource query](overview#restricting-records). On a [tenant panel](../panels/tenancy), the URL includes the tenant the same way page URLs do. Give the browser the path of the route named `filament.{panel}.data.{slug}`: `urls.Route(ctx, "filament.admin.data.projects")` returns an absolute URL, so pass its `RequestURI()` after `url.Parse()`.
 
-`AttributeCases()` takes the slice of [typed attribute names](attributes) whose values the source may return. A caller receives only the attributes they [may view](attributes#restricting-access-to-an-attribute) and the resource [lets them read](overview#restricting-attributes). A value they may not view for one record is left out of that record, and asking a list for, or sorting by, an attribute they may not view without a record returns 422. Without attribute cases, a source returns record keys only. `RecordTitleAttribute()` labels options by that attribute, falling back to the record key.
+Declare a `[]filament.HasAttribute` slice of [attribute cases](attributes) on the resource with `Attributes()`. A data source uses those cases, not table columns. If you mix cases with manual attributes, only the ones built with `NewAttributeFromAttribute()` supply model columns to the data source. Plain `NewAttribute()` declarations can still expose those columns through the [resource API](api).
+
+A caller receives only the attributes they [may view](attributes#restricting-access-to-an-attribute) and the resource [lets them read](overview#restricting-attributes). A value they may not view for one record is left out of that record, and asking a list for, or sorting by, an attribute they may not view without a record returns 422. Without cases or related values, a source returns record keys only. `RecordTitleAttribute()` labels options by that attribute, falling back to the record key.
 
 ## Choosing values and lists
 
-Pass a callback to `DataSource()` to enable it and adjust its settings. After [defining the `briefed` list](overview#defining-named-lists), publish it and limit every read to three values:
+Pass a callback to `DataSource()` to enable it and adjust its settings. This example publishes a [named list](overview#defining-named-lists) of projects with briefs and limits every read to three values:
 
 ```go
 import (
+	"context"
+
 	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/model"
 
 	"app/models"
 )
 
 filament.NewResource[models.Project]().
-	AttributeCases(models.ProjectAttributes).
+	Attributes(models.ProjectAttributes).
+	Relationships(filament.NewRelationship[models.ProjectBrief]("brief")).
 	RecordTitleAttribute("name").
+	Lists(map[string]*filament.RecordList{
+		"briefed": filament.NewRecordList().ModifyQueryUsing(func(_ context.Context, query *model.Builder[models.Project]) *model.Builder[models.Project] {
+			return query.Has("brief")
+		}),
+	}).
 	DataSource(func(source *filament.DataSource) *filament.DataSource {
 		return source.
 			Lists("briefed").
@@ -44,11 +55,15 @@ filament.NewResource[models.Project]().
 	})
 ```
 
-A related value such as `brief.summary` names one attribute of a relationship you allow with `Relationships()`. Only `Only()` can add related values.
+A related value such as `brief.summary` names one attribute of a relationship you allow with `Relationships()`. Add the path to `Only()`, or to `RecordOnly()` for a single record if `Only()` isn't set. If you declare resource attributes manually, include the path there too.
 
-`Record()`, `RecordOnly()`, `DefaultList()`, `Lists()`, `ModifyListUsing()` and `Only()` work as they do for the [resource API](api#choosing-attributes-and-lists). The two stay independent, so enabling one doesn't publish the other. Pass a callback to `DataSource()` to adjust the settings for one panel, or `false` to disable it.
+`Record()`, `RecordOnly()`, `DefaultList()`, `Lists()`, `ModifyListUsing()` and `Only()` narrow reads as they do for the [resource API](api#choosing-attributes-and-lists). Unlike the API, a data source keeps the list's table defaults for filters, ordering and pagination.
+
+Enabling one interface doesn't publish the other. Pass a callback to `DataSource()` to adjust the settings for one panel, or `false` to disable it.
 
 ## Registering a standalone data source
+
+On a standalone source, pass the `[]filament.HasAttribute` slice directly to `Attributes()`. It doesn't accept manual attributes or a callback. A resource's source takes its attributes, title and list from the resource instead.
 
 Register a named source that isn't backed by a model with `filament.NewDataSource()`, `Name()` and `Register()` in your application's web routes. This registers `POST /_data/countries`, named `filament.data.countries`. Pass a router with the middleware you need. This example uses the application's session guard to require sign-in:
 
@@ -75,7 +90,7 @@ var countries = []filament.Record{
 
 var countrySource = filament.NewDataSource().
 	Name("countries").
-	AttributeCases(models.CountryAttributes).
+	Attributes(models.CountryAttributes).
 	RecordTitleAttribute("name").
 	List(filament.NewRecordList().
 		Filters([]filament.ListFilter{

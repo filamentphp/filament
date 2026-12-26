@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Project;
+use App\Models\ProjectBrief;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
@@ -11,6 +12,10 @@ uses(DatabaseMigrations::class);
 
 beforeEach(function (): void {
     $this->seed();
+
+    // These tests count and edit the projects they create, so start without the seeded samples.
+    ProjectBrief::query()->delete();
+    Project::query()->delete();
 });
 
 it('only opens project pages available to the signed-in member', function (): void {

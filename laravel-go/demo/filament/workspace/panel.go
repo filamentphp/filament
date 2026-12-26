@@ -28,7 +28,7 @@ func Panel() *filament.Panel {
 				return data, nil
 			}).
 			PreserveFormDataWhenCreatingAnother([]string{"brief.summary"})).
-		AttributeCases(ProjectAttributes).
+		Attributes(ProjectAttributes).
 		RecordTitleAttribute("name").
 		Relationships(filament.NewRelationship[models.ProjectBrief]("brief")).
 		Lists(map[string]*filament.RecordList{

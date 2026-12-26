@@ -7,6 +7,42 @@
     { "path": "/api/staff/projects/99", "status": 404 },
     { "path": "/api/staff/projects/3abc", "status": 404 },
     { "path": "/api/staff/projects/4", "caller": "member", "status": 404 },
+    { "path": "/api/staff/table-only", "status": 404, "unmatched": true },
+    { "path": "/api/staff/table-only/1", "status": 404, "unmatched": true },
+    {
+        "path": "/api/staff/catalog?searchTerm=fIr+closed&fields[catalog]=name",
+        "status": 200,
+        "json": {
+            "data": [{ "type": "catalog", "id": "4", "attributes": { "name": "Fir" } }],
+            "meta": { "page": 1, "perPage": 1, "total": 1 }
+        }
+    },
+    {
+        "path": "/api/staff/catalog?searchTerm=%22Fir+closed%22",
+        "status": 200,
+        "json": { "data": [], "meta": { "page": 1, "perPage": 1, "total": 0 } }
+    },
+    {
+        "path": "/api/staff/catalog?searchTerm=%25",
+        "status": 200,
+        "json": { "data": [], "meta": { "page": 1, "perPage": 1, "total": 0 } }
+    },
+    {
+        "path": "/api/staff/catalog?searchTerm=ash&filter[status]=open",
+        "status": 200,
+        "json": {
+            "data": [{ "type": "catalog", "id": "6", "attributes": { "name": "Ash", "status": "open" } }],
+            "meta": { "page": 1, "perPage": 1, "total": 1 }
+        }
+    },
+    {
+        "path": "/api/staff/catalog/lists/active?searchTerm=closed",
+        "status": 200,
+        "json": { "data": [], "meta": { "page": 1, "perPage": 2, "total": 0 } }
+    },
+    { "path": "/api/staff/catalog/3?searchTerm=elm", "status": 400, "field": "searchTerm" },
+    { "path": "/api/staff/catalog?searchTerm=oak&searchTerm=fir", "status": 400, "field": "searchTerm" },
+    { "path": "/api/staff/directory?searchTerm=oak", "status": 400, "field": "searchTerm" },
     {
         "path": "/api/staff/catalog/3",
         "status": 200,

@@ -81,6 +81,9 @@
             "/api/staff/catalog/{key}": { "fields": ["name", "budget"] },
             "/api/staff/catalog": {
                 "fields": ["name", "status"],
+                "search": true,
+                "description": { "name": "Project name" },
+                "enum": { "status": ["open", "closed"] },
                 "filters": { "status": ["open"] },
                 "sort": ["name", "-name"],
                 "sizes": [1, 3],
@@ -88,6 +91,7 @@
             },
             "/api/staff/catalog/lists/active": {
                 "fields": ["name"],
+                "search": true,
                 "sort": ["name", "-name"],
                 "sizes": [2],
                 "defaultSize": 2

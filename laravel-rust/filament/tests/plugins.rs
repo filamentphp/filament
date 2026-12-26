@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use filament::resources::pages::ListRecords;
-use filament::resources::{RegisteredResource, Resource};
+use filament::resources::{Attribute, RegisteredResource, Resource};
 use filament::schemas::Text;
 use filament::tables::TextColumn;
 use filament::{Context, HasTenants, Page, Panel, Plugin};
@@ -112,7 +112,9 @@ where
     RegisteredResource<Tenant>: From<Resource<Project, User>>,
 {
     fn register(&self, panel: Panel<User, Tenant>) -> Panel<User, Tenant> {
-        panel.resources([Resource::new(Project::query).api(true)])
+        panel.resources([Resource::new(Project::query)
+            .attributes(Vec::<Attribute<_>>::new())
+            .api(true)])
     }
 }
 

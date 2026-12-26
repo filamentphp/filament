@@ -869,7 +869,7 @@ class TestComponentWithDottedActions extends Livewire
                         ->hidden(fn (): bool => $this->restriction === 'hidden')
                         ->visible(fn (): bool => $this->restriction !== 'invisible')
                         ->disabled(fn (): bool => $this->restriction === 'disabled')
-                        ->authorize(fn (): bool => ! in_array($this->restriction, ['unauthorized', 'notification']))
+                        ->authorize(fn (): bool => ! in_array($this->restriction, ['unauthorized', 'notification'], true))
                         ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
                         ->authorizationMessage('Access revoked')
                         ->registerModalActions([

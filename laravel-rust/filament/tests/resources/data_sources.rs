@@ -6,7 +6,7 @@ use filament::resources::filters::{Filter, SelectFilter};
 use filament::resources::{
     Attribute as ResourceAttribute, DataSource, DataSourceOptions, Record, RecordList, Resource,
 };
-use filament::tables::Direction;
+use filament::tables::{Direction, TextColumn};
 use filament::{Attribute, Attributes, Context, Panel};
 use laravel::Application;
 use laravel::Enum;
@@ -136,7 +136,7 @@ fn projects() -> Resource<Project, User> {
     scoped()
         .authorize_resource_using(|user: &User| user.id != 3)
         .relationships([Project::organization])
-        .attribute_cases::<ProjectAttribute>()
+        .attributes(ProjectAttribute::VARIANTS)
         .record_title_attribute(Project::name)
         .list(
             RecordList::new()
@@ -169,7 +169,7 @@ fn projects() -> Resource<Project, User> {
 
 fn countries(countries: Map<String, Value>) -> DataSource {
     DataSource::new("countries")
-        .attribute_cases::<CountryAttribute>()
+        .attributes(CountryAttribute::VARIANTS)
         .record_title_attribute("name")
         .list(
             RecordList::new()
@@ -264,12 +264,11 @@ async fn data_sources_answer_the_shared_data_requests() {
             .slug("directory")
             .relationships([Project::organization])
             .attributes([
-                ResourceAttribute::new(Project::name),
-                ResourceAttribute::new(Project::status),
-                ResourceAttribute::new(Project::budget).readable(false),
+                ResourceAttribute::from_attribute(ProjectAttribute::Name),
+                ResourceAttribute::from_attribute(ProjectAttribute::Status),
+                ResourceAttribute::from_attribute(ProjectAttribute::Budget).readable(false),
                 ResourceAttribute::new("organization.name").readable(false),
             ])
-            .attribute_cases::<ProjectAttribute>()
             .record_title_attribute(Project::name)
             .list(RecordList::new().paginated([2, 5]))
             .lists([("statuses", RecordList::new().only([Project::status]))])
@@ -326,6 +325,89 @@ async fn data_sources_answer_the_shared_data_requests() {
     }
 }
 
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum RelatedAttribute {
+    Organization,
+}
+
+impl Attributes for RelatedAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("organization.name").authorize_view(|context: Context| async move {
+            Ok(Access::from(
+                context
+                    .subject::<Project>()?
+                    .is_none_or(|project| project.active),
+            ))
+        })
+    }
+}
+
+#[laravel::test]
+async fn data_reads_use_only_variants_and_explicit_related_values_but_keep_list_defaults() {
+    let panel = Panel::new("admin").pages([]).resources([
+        scoped()
+            .relationships([Project::organization])
+            .attributes(|_: &User| {
+                [
+                    ResourceAttribute::from_attribute(ProjectAttribute::Name),
+                    ResourceAttribute::new(Project::budget),
+                    ResourceAttribute::from_attribute(RelatedAttribute::Organization),
+                ]
+            })
+            .table(|table| {
+                table
+                    .columns([TextColumn::new(Project::budget)])
+                    .default_sort(Project::name)
+                    .paginated([2])
+            })
+            .data_source(|source: DataSource<User>| {
+                source.only((Project::name, Project::budget, "organization.name"))
+            }),
+        scoped()
+            .slug("archive")
+            .relationships([Project::organization])
+            .table(|table| table.columns([TextColumn::from_attribute(ProjectAttribute::Name)]))
+            .data_source(|source: DataSource<User>| {
+                source.record_only((Project::name, "organization.name"))
+            }),
+    ]);
+    let app = data_app(panel, None);
+    app.scope(async || {
+        seed().await?;
+        seed_organizations().await
+    })
+    .await
+    .unwrap();
+    let read = async |slug: &str, body: Value| {
+        let response = app
+            .post(format!("/admin/_data/{slug}"))
+            .acting_as(&member(1, 7))
+            .json(body)
+            .await;
+        response.assert_ok();
+        response.json()
+    };
+    assert_eq!(
+        read("projects", json!({})).await["records"],
+        json!([
+            {"key": "6", "attributes": {"name": "Ash", "organization.name": "North"}},
+            {"key": "3", "attributes": {"name": "Elm"}},
+        ])
+    );
+    assert_eq!(
+        read("projects", json!({"key": "3"})).await["record"]["attributes"],
+        json!({"name": "Elm"})
+    );
+    assert_eq!(
+        read("archive", json!({"key": "3"})).await["record"]["attributes"],
+        json!({"organization.name": "North"})
+    );
+    assert_eq!(
+        read("archive", json!({})).await["records"][0]["attributes"],
+        json!({})
+    );
+}
+
 #[laravel::test]
 async fn a_standalone_list_narrows_the_values_and_title_it_offers() {
     let fixture = fixture();
@@ -333,7 +415,7 @@ async fn a_standalone_list_narrows_the_values_and_title_it_offers() {
     let counted = Arc::clone(&reads);
     let countries = fixture["countries"].as_object().unwrap().clone();
     let source = DataSource::new("countries")
-        .attribute_cases::<CountryAttribute>()
+        .attributes(CountryAttribute::VARIANTS)
         .record_title_attribute("name")
         .list(RecordList::new().only(["region"]).paginated([2, 5]))
         .records(move |_, options: DataSourceOptions| {
@@ -392,7 +474,7 @@ async fn a_standalone_list_narrows_the_values_and_title_it_offers() {
 async fn options_are_labelled_by_key_when_the_caller_may_never_view_a_standalone_title() {
     let countries = fixture()["countries"].as_object().unwrap().clone();
     let source = DataSource::new("populations")
-        .attribute_cases::<CountryAttribute>()
+        .attributes(CountryAttribute::VARIANTS)
         .record_title_attribute("population")
         .list(RecordList::new())
         .records(move |_, options: DataSourceOptions| {
@@ -460,13 +542,13 @@ impl Attributes for TenantAttribute {
 async fn data_sources_need_published_titles_and_canonical_keys() {
     let panel = Panel::new("admin").pages([]).resources([
         scoped()
-            .attribute_cases::<TenantAttribute>()
+            .attributes(TenantAttribute::VARIANTS)
             .record_title_attribute(Project::active)
             .list(RecordList::new())
             .data_source(true),
         scoped()
             .slug("tenants")
-            .attribute_cases::<TenantAttribute>()
+            .attributes(TenantAttribute::VARIANTS)
             .record_title_attribute(Project::organization_id)
             .list(RecordList::new())
             .data_source(true),
