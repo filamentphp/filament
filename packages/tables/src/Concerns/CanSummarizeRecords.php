@@ -244,6 +244,11 @@ trait CanSummarizeRecords
                 if ($groupSelectAlias !== null) {
                     $key = $state->{$groupSelectAlias};
 
+                    // PHP truncates a float array key to an integer, which can be the key of another group.
+                    if (is_float($key)) {
+                        $key = strval($key);
+                    }
+
                     unset($state->{$groupSelectAlias});
                 }
 
