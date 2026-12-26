@@ -1058,7 +1058,7 @@ describe('pagination', function (): void {
         );
     })->with([false, true]);
 
-    it('displays every pivot record once across pages with `allowDuplicates()`', function (string $sortColumn, string $sortDirection): void {
+    it('displays every pivot record once across pages with `allowDuplicates()`', function (string | Closure $sortColumn, string $sortDirection): void {
         $ticket = Ticket::factory()->create();
         $department = Department::factory()->create();
 
@@ -1092,6 +1092,13 @@ describe('pagination', function (): void {
         'name ascending' => ['name', 'asc'],
         'name descending' => ['name', 'desc'],
         'related key descending' => ['departments.id', 'desc'],
+        'subquery descending' => [
+            fn (): Closure => fn (Builder $query, string $direction): Builder => $query->orderBy(
+                DB::table('departments as sort_departments')->select('sort_departments.name')->whereColumn('sort_departments.id', 'departments.id'),
+                $direction,
+            ),
+            'desc',
+        ],
     ]);
 });
 
