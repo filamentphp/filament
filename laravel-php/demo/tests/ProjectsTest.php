@@ -6,6 +6,12 @@ use App\Models\Task;
 use App\Models\User;
 use Filament\Facades\FilamentRealtime;
 
+// These tests count and edit the projects they create, so start without the seeded samples.
+beforeEach(function (): void {
+    ProjectBrief::query()->delete();
+    Project::query()->delete();
+});
+
 it('rechecks the signed-in administrator on shared project joins and refreshes', function (): void {
     $shared = Project::forceCreate(['name' => 'Shared plan', 'owner' => 'other']);
     config([
