@@ -2,6 +2,7 @@
 
 use AnourValar\EloquentSerialize\Facades\EloquentSerializeFacade;
 use Filament\Actions\ExportAction;
+use Filament\Actions\ExportBulkAction;
 use Filament\Actions\Exports\ContentGenerators\CsvExportContentGenerator;
 use Filament\Actions\Exports\ContentGenerators\XlsxExportContentGenerator;
 use Filament\Actions\Exports\Enums\ExportFormat;
@@ -451,6 +452,48 @@ it('keeps bulk selected IDs separate from the full export query', function (): v
     expect(Export::query()->sole()->total_rows)->toBe(1);
 });
 
+it('only exports the selected records that are individually authorized', function (?int $selectedRecordsChunkSize): void {
+    config()->set('testing.exports.selected_records_chunk_size', $selectedRecordsChunkSize);
+    $authorizedPost = Post::factory()->create(['title' => 'Authorized', 'rating' => 4]);
+    $unauthorizedPost = Post::factory()->create(['title' => 'Unauthorized', 'rating' => 6]);
+    $otherAuthorizedPost = Post::factory()->create(['title' => 'Also permitted', 'rating' => 3]);
+    Post::factory()->create(['title' => 'Not selected', 'rating' => 4]);
+
+    livewire(IndividuallyAuthorizedExportTable::class)
+        ->selectTableRecords([$authorizedPost, $unauthorizedPost, $otherAuthorizedPost])
+        ->callAction(TestAction::make('export')->table()->bulk())
+        ->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    expect($export->total_rows)->toBe(2)
+        ->and($export->successful_rows)->toBe(2)
+        ->and($export->completed_at)->not->toBeNull();
+
+    $files = Storage::disk('local')->allFiles($export->getFileDirectory());
+    $contents = implode('', array_map(static fn (string $file): string => Storage::disk('local')->get($file), $files));
+    expect($contents)->toContain('Authorized', 'Also permitted')->not->toContain('Unauthorized', 'Not selected');
+})->with([
+    'all records at once' => [null],
+    'chunked records' => [1],
+]);
+
+it('dispatches only the keys of the individually authorized records', function (): void {
+    Bus::fake();
+    $posts = Post::factory()->count(2)->sequence(['rating' => 6], ['rating' => 4])->create();
+
+    livewire(IndividuallyAuthorizedExportTable::class)
+        ->selectTableRecords($posts->all())
+        ->callAction(TestAction::make('export')->table()->bulk())
+        ->assertHasNoFormErrors();
+
+    Bus::assertDispatched(ChainedBatch::class, function (ChainedBatch $batch) use ($posts): bool {
+        $payload = (fn (): array => get_object_vars($this))->call($batch->jobs->sole());
+        expect($payload['records'])->toBe([$posts[1]->getKey()]);
+
+        return true;
+    });
+});
+
 it('rejects empty column selection and authorization revoked after mounting', function (): void {
     Bus::fake();
     livewire(ExportActions::class)
@@ -528,6 +571,22 @@ class CustomFileNameExportActions extends ExportActions
         return parent::exportAction()
             ->exporter(CustomFileNamePostExporter::class)
             ->fileName(config('testing.exports.action_file_name'));
+    }
+}
+
+class IndividuallyAuthorizedExportTable extends ExportTable
+{
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->toolbarActions([
+                ExportBulkAction::make()
+                    ->exporter(ActionPostExporter::class)
+                    ->fileDisk('local')
+                    ->formats([ExportFormat::Csv])
+                    ->authorizeIndividualRecords(static fn (Post $record): bool => $record->rating < 5)
+                    ->chunkSelectedRecords(config('testing.exports.selected_records_chunk_size')),
+            ]);
     }
 }
 
