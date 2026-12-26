@@ -15,6 +15,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/pagination"
+	"go.laravel.com/schema"
 )
 
 type paginationProject struct {
@@ -25,11 +26,21 @@ type paginationProject struct {
 
 func (paginationProject) TableName() string { return "pagination_projects" }
 
+var paginationMigration = db.Migration{Name: "2026_12_26_000001_create_pagination_tables", Run: func(ctx context.Context) error {
+	columns := func(table *schema.Blueprint) {
+		table.ID()
+		table.BigInteger("organization_id")
+		table.String("name").Nullable()
+	}
+	if err := schema.Create(ctx, "pagination_projects", columns); err != nil {
+		return err
+	}
+
+	return schema.Create(ctx, "filament_scope", columns)
+}}
+
 func seedPaginationProjects(ctx context.Context, t *testing.T) {
 	t.Helper()
-	if _, err := db.Exec(ctx, "create table pagination_projects (id bigint primary key, organization_id bigint, name varchar(64) null)"); err != nil {
-		t.Fatal(err)
-	}
 	for index, name := range []any{nil, nil, "Ash", "Oak", "Oak", "Oak", "Other"} {
 		organization := 7
 		if index == 6 {
@@ -171,44 +182,46 @@ func TestPaginationModesReapplyAMovingQueryBoundaryOnEachPage(t *testing.T) {
 
 func TestPaginationModesTablesEchoOnlySuppliedCursorsAndRecoverEmptyPagesWithoutCounts(t *testing.T) {
 	for _, mode := range []filament.PaginationMode{filament.PaginationModeSimple, filament.PaginationModeCursor} {
-		var queries []string
-		table := tables.NewTable().Query[paginationProject](model.Query[paginationProject]().WhereEq("organization_id", 7).OrWhereEq("organization_id", 9)).
-			Columns(tables.NewTextColumn("name").Sortable(true)).Paginated(2).PaginationMode(mode).
-			RecordURL("/projects")
-		client := newAppWithQueryListener(t, false, func(_ context.Context, query db.ExecutedQuery) { queries = append(queries, query.SQL) }, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(table))))
-		seedPaginationProjects(client.Context(), t)
-		queries = nil
-		first := client.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().JSON[map[string]any]()["result"].(map[string]any)
-		if _, present := first["total"]; present {
-			t.Fatal("uncounted table exposes a total")
-		}
-		if _, present := first["cursor"]; present {
-			t.Fatal("initial table echoes a cursor")
-		}
-		arguments := map[string]any{"page": 2}
-		if mode == filament.PaginationModeCursor {
-			arguments = map[string]any{"cursor": first["nextCursor"]}
-		}
-		second := client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().AssertJSONPath("result.records.0.key", "3")
-		if mode == filament.PaginationModeCursor {
-			second.AssertJSONPath("result.cursor", first["nextCursor"])
-			previous := second.JSON[map[string]any]()["result"].(map[string]any)["previousCursor"]
-			client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"cursor": previous}, nil)).AssertOK().AssertJSONPath("result.records.0.key", "1")
-		}
-		opening := map[string]any{"key": "3"}
-		for name, value := range arguments {
-			opening[name] = value
-		}
-		client.PostJSON(methodsURL, call("table", "openRecord", opening, nil)).AssertOK().AssertJSONPath("result", "/projects")
-		if _, err := db.Table("pagination_projects").Where("id", ">", 2).Delete(client.Context()); err != nil {
-			t.Fatal(err)
-		}
-		client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().AssertJSONPath("result.records.0.key", "1")
-		for _, query := range queries {
-			if strings.Contains(strings.ToLower(query), "count(") {
-				t.Fatalf("unexpected count: %s", query)
+		t.Run(string(mode), func(t *testing.T) {
+			var queries []string
+			table := tables.NewTable().Query[paginationProject](model.Query[paginationProject]().WhereEq("organization_id", 7).OrWhereEq("organization_id", 9)).
+				Columns(tables.NewTextColumn("name").Sortable(true)).Paginated(2).PaginationMode(mode).
+				RecordURL("/projects")
+			client := newAppWithQueryListener(t, false, func(_ context.Context, query db.ExecutedQuery) { queries = append(queries, query.SQL) }, filament.NewPanel("admin").Pages(filament.NewPage("edit").Content(filament.NewSchema(table))))
+			seedPaginationProjects(client.Context(), t)
+			queries = nil
+			first := client.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().JSON[map[string]any]()["result"].(map[string]any)
+			if _, present := first["total"]; present {
+				t.Fatal("uncounted table exposes a total")
 			}
-		}
+			if _, present := first["cursor"]; present {
+				t.Fatal("initial table echoes a cursor")
+			}
+			arguments := map[string]any{"page": 2}
+			if mode == filament.PaginationModeCursor {
+				arguments = map[string]any{"cursor": first["nextCursor"]}
+			}
+			second := client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().AssertJSONPath("result.records.0.key", "3")
+			if mode == filament.PaginationModeCursor {
+				second.AssertJSONPath("result.cursor", first["nextCursor"])
+				previous := second.JSON[map[string]any]()["result"].(map[string]any)["previousCursor"]
+				client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"cursor": previous}, nil)).AssertOK().AssertJSONPath("result.records.0.key", "1")
+			}
+			opening := map[string]any{"key": "3"}
+			for name, value := range arguments {
+				opening[name] = value
+			}
+			client.PostJSON(methodsURL, call("table", "openRecord", opening, nil)).AssertOK().AssertJSONPath("result", "/projects")
+			if _, err := db.Table("pagination_projects").Where("id", ">", 2).Delete(client.Context()); err != nil {
+				t.Fatal(err)
+			}
+			client.PostJSON(methodsURL, call("table", "getRecords", arguments, nil)).AssertOK().AssertJSONPath("result.records.0.key", "1")
+			for _, query := range queries {
+				if strings.Contains(strings.ToLower(query), "count(") {
+					t.Fatalf("unexpected count: %s", query)
+				}
+			}
+		})
 	}
 }
 
@@ -443,9 +456,6 @@ func (scopePaginationProject) TableName() string { return "filament_scope" }
 
 func TestPaginationModesScopeAliasesCannotShadowTheModelTable(t *testing.T) {
 	ctx := newClient(t).Context()
-	if _, err := db.Exec(ctx, "create table filament_scope (id bigint primary key, organization_id bigint, name varchar(64))"); err != nil {
-		t.Fatal(err)
-	}
 	for index, organization := range []int{7, 9, 7} {
 		if err := model.Create(ctx, &scopePaginationProject{ID: int64(index + 1), OrganizationID: int64(organization), Name: "Oak"}); err != nil {
 			t.Fatal(err)
