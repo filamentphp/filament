@@ -19,6 +19,10 @@ These questions mark where the [initial scope](README.md#reading-guide) ends. Ea
 - When would you need Filament to apply presentation defaults automatically? So far, ordinary functions cover the examples. You can build a fresh field from the price [attribute](README.md#attributes) each time, give it a £ prefix, and override the placeholder in just the edit form. A [table column and an infolist entry](tables-and-infolists.md#columns-and-entries) can share a price formatter while only the entry lets users copy the price. Revisit this if you need the same default across components that Filament or a [plugin](schemas-and-components.md#plugins) builds for you and their own settings aren't enough. Any such defaults must never leak between applications, concurrent requests, or tests.
 - When must one field change another before the server responds? None of the examples so far needs a separate browser hook. A [label can follow the chosen contact method](schemas-and-components.md#state-driven-behavior), and a [custom field](schemas-and-components.md#custom-renderable-components) can treat a grid preset and its column widths as one value. A [server reaction](schemas-and-components.md#reactions) can suggest a work email from a name. The user waits for the suggestion, but submission runs pending reactions first. Revisit this if two fields must agree immediately and one custom field can't reasonably handle both.
 
+- For [multi-factor authentication](panels-and-resources.md#multi-factor-authentication), how can a panel tell which challenge someone passed? Does a remembered sign-in count? When do account or credential changes invalidate that proof?
+- How do you supply setup and challenge fields for an authentication method of your own?
+- How can the application limit attempts and prevent simultaneous requests from reusing a code or restoring old codes?
+
 ---
 
 [Back to the specification index](README.md)
