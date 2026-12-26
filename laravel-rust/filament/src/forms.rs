@@ -849,6 +849,7 @@ mod rule_shortcut;
 mod select;
 mod state;
 mod text_input;
+mod text_lengths;
 mod textarea;
 mod toggle;
 

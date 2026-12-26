@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use super::text_input::{TextLengths, positive};
+use super::text_lengths::{TextLengths, positive};
 use super::{BoxFuture, Field, FieldBase, FieldName, ResolvedField, to_text};
 use crate::props::{Prop, Props, non_empty};
 use crate::{Attributes, Context};

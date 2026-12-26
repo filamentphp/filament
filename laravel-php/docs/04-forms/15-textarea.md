@@ -47,7 +47,7 @@ Textarea::make('description')
 
 ## Making the field read-only
 
-Unlike a [disabled field](overview#disabling-a-field), a read-only textarea still receives focus and lets users copy its text:
+Not to be confused with [disabling the field](overview#disabling-a-field), you may make the field "read-only" using the `readOnly()` method:
 
 ```php
 use Filament\Forms\Components\Textarea;
@@ -56,28 +56,41 @@ Textarea::make('terms')
     ->readOnly();
 ```
 
+A read-only field is still focusable and submitted, so the browser can change its value. Use [`submitted(false)`](overview#leaving-a-field-out-of-the-submission) to leave it out.
+
 <DynamicSetting language="php" methods="readOnly()" expressions="browser" />
 
-The value still validates and submits. Users can change it in the browser, so enforce permissions on the server.
+## Disabling Grammarly checks
 
-## Configuring writing assistance
-
-Use `disableGrammarly()` to ask Grammarly to skip the textarea. You may control the browser's spell check separately with [extra input attributes](overview#adding-extra-html-attributes-to-the-input-element-of-a-field):
+If the user has Grammarly installed and you would like to prevent it from analyzing the contents of the textarea, you can use the `disableGrammarly()` method:
 
 ```php
 use Filament\Forms\Components\Textarea;
 
 Textarea::make('code')
-    ->disableGrammarly()
-    ->extraInputAttributes(['spellcheck' => 'false'])
-    ->autocomplete(false);
+    ->disableGrammarly();
 ```
 
-<DynamicSetting language="php" methods="disableGrammarly() autocomplete()" expressions="browser" />
+To turn off the browser's spell check too, set `spellcheck` to `false` with [`extraInputAttributes()`](overview#adding-extra-html-attributes-to-the-input-element-of-a-field).
+
+<DynamicSetting language="php" methods="disableGrammarly()" expressions="browser" />
+
+## Autocompleting text
+
+You may allow the text to be [autocompleted by the browser](https://developer.mozilla.org/en-US/docs/Web/HTML/Attributes/autocomplete) using the `autocomplete()` method. Use `autocomplete(false)` to turn it off:
+
+```php
+use Filament\Forms\Components\Textarea;
+
+Textarea::make('address')
+    ->autocomplete('street-address');
+```
+
+<DynamicSetting language="php" methods="autocomplete()" expressions="browser" />
 
 ## Trimming whitespace
 
-Use `trim()` to remove leading and trailing whitespace before validation and submission. The browser keeps the original text. You may read it with `$get('description')` or [`$rawState`](overview#changing-a-fields-submitted-value):
+You can automatically trim whitespace from the beginning and end of the textarea value using the `trim()` method:
 
 ```php
 use Filament\Forms\Components\Textarea;
@@ -86,11 +99,19 @@ Textarea::make('description')
     ->trim();
 ```
 
+Filament [strips characters](text-input#stripping-characters), then trims whitespace, then validates the result. Empty text becomes `null`. Neither setting changes what you type.
+
+Filament reads form state from the JSON request body, so Laravel's `TrimStrings` and `ConvertEmptyStringsToNull` middleware don't change it. A field's [`$rawState`](overview#changing-a-fields-submitted-value) holds the value before field cleanup, including changes made by hooks.
+
 <DynamicSetting language="php" methods="trim()" expressions="none" />
 
-## Validating the text length
+## Textarea validation
 
-Use `minLength()` and `maxLength()` for a range, or `length()` for an exact count:
+As well as all rules listed in [validating fields](overview#validating-fields), there are additional rules that are specific to textareas.
+
+### Length validation
+
+You may limit the length of the textarea by setting the `minLength()` and `maxLength()` methods:
 
 ```php
 use Filament\Forms\Components\Textarea;
@@ -98,6 +119,12 @@ use Filament\Forms\Components\Textarea;
 Textarea::make('description')
     ->minLength(10)
     ->maxLength(500);
+```
+
+You can also specify the exact length of the textarea by setting the `length()`:
+
+```php
+use Filament\Forms\Components\Textarea;
 
 Textarea::make('summary')
     ->length(100);
@@ -105,4 +132,4 @@ Textarea::make('summary')
 
 <DynamicSetting language="php" methods="minLength() maxLength() length()" expressions="browser" />
 
-Lengths count Unicode code points, so `🙂` counts as one character. The browser limits typing and pasting unless you configure [stripping](text-input#stripping-characters) or trimming, in which case the server checks the cleaned text.
+Use a positive integer to set a limit. Text lengths count Unicode code points, so `🙂` counts as one character. The browser limits typing and pasting unless you configure stripping or trimming, in which case the server checks the cleaned text.

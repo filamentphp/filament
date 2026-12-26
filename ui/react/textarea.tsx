@@ -24,6 +24,7 @@ export function TextareaField(
     const input = useRef<HTMLTextAreaElement>(null)
     const [composition, setComposition] = useState<string | null>(null)
     const value = typeof field.value === 'string' ? field.value : ''
+    const shownValue = composition ?? value
     const rows = positiveInteger(props.rows)
     const minLength = props.hasStateCleanup
         ? undefined
@@ -34,9 +35,9 @@ export function TextareaField(
 
     useLayoutEffect(() => {
         input.current?.setCustomValidity(
-            textLengthError(value, minLength, maxLength),
+            textLengthError(shownValue, minLength, maxLength),
         )
-    }, [value, minLength, maxLength])
+    }, [shownValue, minLength, maxLength])
 
     const commit = (text: string) => {
         const next = limitTextLength(input.current, value, text, maxLength)
@@ -67,7 +68,7 @@ export function TextareaField(
                     ref={input}
                     id={field.id}
                     className="fi-input"
-                    value={composition ?? value}
+                    value={shownValue}
                     onValueChange={
                         composition === null ? commit : setComposition
                     }

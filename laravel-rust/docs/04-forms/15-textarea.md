@@ -33,7 +33,7 @@ Textarea::new("description")
 
 ### Autosizing the textarea
 
-Use `autosize(true)` to grow and shrink the textarea with its content instead of resizing it manually. `rows()` sets the minimum height:
+Use `autosize()` to grow and shrink the textarea with its content instead of resizing it manually. `rows()` sets the minimum height:
 
 ```rust
 use filament::forms::Textarea;
@@ -47,7 +47,7 @@ Textarea::new("description")
 
 ## Making the field read-only
 
-Unlike a [disabled field](overview#disabling-a-field), a read-only textarea still receives focus and lets users copy its text:
+Not to be confused with [disabling the field](overview#disabling-a-field), you may make the field "read-only" using the `read_only()` method:
 
 ```rust
 use filament::forms::Textarea;
@@ -56,28 +56,41 @@ Textarea::new("terms")
     .read_only(true)
 ```
 
+A read-only field is still focusable and submitted, so the browser can change its value. Use [`submitted(false)`](overview#leaving-a-field-out-of-the-submission) to leave it out.
+
 <DynamicSetting language="rust" methods="read_only()" expressions="browser" />
 
-The value still validates and submits. Users can change it in the browser, so enforce permissions on the server.
+## Disabling Grammarly checks
 
-## Configuring writing assistance
-
-Use `disable_grammarly(true)` to ask Grammarly to skip the textarea. You may control the browser's spell check separately with [extra input attributes](overview#adding-extra-html-attributes-to-the-input-element-of-a-field):
+If the user has Grammarly installed and you would like to prevent it from analyzing the contents of the textarea, you can use the `disable_grammarly()` method:
 
 ```rust
 use filament::forms::Textarea;
 
 Textarea::new("code")
     .disable_grammarly(true)
-    .extra_input_attributes([("spellcheck", "false")])
-    .autocomplete("off")
 ```
 
-<DynamicSetting language="rust" methods="disable_grammarly() autocomplete()" expressions="browser" />
+To turn off the browser's spell check too, set `spellcheck` to `false` with [`extra_input_attributes()`](overview#adding-extra-html-attributes-to-the-input-element-of-a-field).
+
+<DynamicSetting language="rust" methods="disable_grammarly()" expressions="browser" />
+
+## Autocompleting text
+
+You may allow the text to be [autocompleted by the browser](https://developer.mozilla.org/en-US/docs/Web/HTML/Attributes/autocomplete) using the `autocomplete()` method. Use `"off"` to turn it off:
+
+```rust
+use filament::forms::Textarea;
+
+Textarea::new("address")
+    .autocomplete("street-address")
+```
+
+<DynamicSetting language="rust" methods="autocomplete()" expressions="browser" />
 
 ## Trimming whitespace
 
-Use `trim(true)` to remove leading and trailing whitespace before validation and submission. The browser keeps the original text. You may read it with [`context.get("description")`](overview#changing-a-fields-submitted-value):
+You can automatically trim whitespace from the beginning and end of the textarea value using the `trim()` method:
 
 ```rust
 use filament::forms::Textarea;
@@ -86,18 +99,32 @@ Textarea::new("description")
     .trim(true)
 ```
 
+Filament [strips characters](text-input#stripping-characters), then trims whitespace, then validates the result. Empty text becomes `null`. Neither setting changes what you type.
+
+Laravel's default middleware trims form state before Filament receives it, including the line breaks around a textarea's text. [Configure input middleware](../introduction/installation#preserving-form-input) to preserve them. Exceptions match literal paths only, not generated repeater keys.
+
 <DynamicSetting language="rust" methods="trim()" expressions="none" />
 
-## Validating the text length
+## Textarea validation
 
-Use `min_length()` and `max_length()` for a range, or `length()` for an exact count:
+As well as all rules listed in [validating fields](overview#validating-fields), there are additional rules that are specific to textareas.
+
+### Length validation
+
+You may limit the length of the textarea by setting the `min_length()` and `max_length()` methods:
 
 ```rust
 use filament::forms::Textarea;
 
 Textarea::new("description")
     .min_length(10)
-    .max_length(500);
+    .max_length(500)
+```
+
+You can also specify the exact length of the textarea by setting the `length()`:
+
+```rust
+use filament::forms::Textarea;
 
 Textarea::new("summary")
     .length(100)
@@ -105,4 +132,4 @@ Textarea::new("summary")
 
 <DynamicSetting language="rust" methods="min_length() max_length() length()" expressions="browser" />
 
-Lengths count Unicode code points, so `🙂` counts as one character. The browser limits typing and pasting unless you configure [stripping](text-input#stripping-characters) or trimming, in which case the server checks the cleaned text.
+Use a positive integer to set a limit. Text lengths count Unicode code points, so `🙂` counts as one character. The browser limits typing and pasting unless you configure stripping or trimming, in which case the server checks the cleaned text.
