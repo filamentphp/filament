@@ -156,7 +156,7 @@ where
         let mut fields = Vec::new();
         let mut hidden = 0;
         for (name, value) in &changes {
-            if !binding.proposals.can_read(context, name).await? {
+            if !binding.proposals.can_read(&target.record, name).await? {
                 hidden += 1;
                 continue;
             }
@@ -190,7 +190,7 @@ where
         // A change to an attribute removed from the proposals can't be reviewed.
         let can_apply = open
             && hidden == 0
-            && proposals.can_read_all(context).await?
+            && proposals.can_read_all(record).await?
             && proposals.allows(user, Operation::Apply, record).await?;
         let can_dismiss = open && proposals.allows(user, Operation::Dismiss, record).await?;
         data.insert("canApply".to_owned(), can_apply.into());
@@ -239,7 +239,7 @@ where
             .authorization_response(&target.user, Operation::Apply, &target.record)
             .await?
             .authorize()?;
-        if !binding.proposals.can_read_all(context).await? {
+        if !binding.proposals.can_read_all(&target.record).await? {
             return Err(laravel::abort(403));
         }
 

@@ -172,7 +172,18 @@ func loadRelated[T any](ctx context.Context, models []T, rows []Record, fields m
 		for index, key := range local {
 			if record := records[key]; record.IsValid() {
 				for column, field := range columns {
-					rows[index].Attributes[read.name+"."+column] = field.Value(record).Interface()
+					name := read.name + "." + column
+					// The root record decides, as the related record is never loaded for checks.
+					if attribute := fields[name].attribute; attribute != nil && attribute.attributeCase != nil {
+						denial, err := attributeDenial(ctx, attribute.attributeCase, false, recordSubject(&models[index], nil))
+						if err != nil {
+							return err
+						}
+						if denial != nil {
+							continue
+						}
+					}
+					rows[index].Attributes[name] = field.Value(record).Interface()
 				}
 			}
 		}

@@ -742,6 +742,15 @@ func (f *formSettings) submitOnce(ctx context.Context, key string, input map[str
 	return err
 }
 
+// changedValue reports whether the value the browser sent differs from the
+// form's, comparing them as JSON so a number's Go type doesn't matter.
+func changedValue(sent, held any) bool {
+	sent, sentErr := normalize(sent)
+	held, heldErr := normalize(held)
+
+	return sentErr != nil || heldErr != nil || !reflect.DeepEqual(sent, held)
+}
+
 // handleSubmit validates state and passes the values of the enabled, visible
 // fields that are submitted, and of the hidden or disabled ones that opt in,
 // nested by state path, to the submit handler, each after its
@@ -861,6 +870,30 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 		fieldResolved, err := field.resolve(here, state)
 		if err != nil {
 			return nil, err
+		}
+
+		// The form keeps the stored value, but a request that changes it is refused rather than ignored.
+		if fieldResolved.updateDenied {
+			sent, ok := getPath(request.State, entry.path)
+			held := state.Get(entry.path)
+			// The browser holds a collection as its item keys.
+			if field.itemSchema != nil {
+				ok = ok && !slices.Equal(itemKeys(sent), itemKeys(held))
+			} else {
+				ok = ok && changedValue(sent, held)
+			}
+			if ok {
+				denial, err := componentAttributeDenial(here, field.attributeCase, true)
+				if err != nil {
+					return nil, err
+				}
+				if denial != nil {
+					invalid[entry.path] = denial.Error()
+					skipped = append(skipped, index)
+
+					continue
+				}
+			}
 		}
 
 		if fieldResolved.disabled || fieldResolved.hidden {

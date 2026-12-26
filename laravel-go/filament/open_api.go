@@ -35,6 +35,8 @@ func (p *Panel) openAPIDocument(r *web.Request) *web.Response {
 	prefix = openAPIParameter.ReplaceAllString(prefix, "{$1}")
 	paths := map[string]any{}
 	hasActions := false
+	// Attribute checks read the panel, as they do for the API's reads.
+	ctx := p.withMemo(r, nil)
 	for _, api := range p.apis {
 		routes := api.routes()
 		if len(routes) == 0 && len(api.actions) == 0 {
@@ -49,7 +51,7 @@ func (p *Panel) openAPIDocument(r *web.Request) *web.Response {
 		}
 		for _, endpoint := range routes {
 			path := prefix + endpoint.path
-			operation, err := api.resource.openAPIOperation(r, api.API, endpoint, path)
+			operation, err := api.resource.openAPIOperation(ctx, api.API, endpoint, path)
 			if err != nil {
 				return web.Fail(err)
 			}
@@ -62,7 +64,7 @@ func (p *Panel) openAPIDocument(r *web.Request) *web.Response {
 				continue
 			}
 			hasActions = true
-			if err := api.describeAction(r, prefix, name, action, paths); err != nil {
+			if err := api.describeAction(ctx, prefix, name, action, paths); err != nil {
 				return web.Fail(err)
 			}
 		}
@@ -109,7 +111,7 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 	var selection *resolvedList
 	var err error
 	if endpoint.operation == "show" {
-		attributes, err = r.fields(ctx, intersectAllowed(api.only, api.recordOnly))
+		attributes, _, err = r.fields(ctx, intersectAllowed(api.only, api.recordOnly))
 		if err != nil {
 			return nil, err
 		}
@@ -158,7 +160,7 @@ func (r *Resource[T]) openAPIOperation(ctx context.Context, api API, endpoint ap
 
 // openAPIRecordProperties describes the attributes the record route returns.
 func (r *Resource[T]) openAPIRecordProperties(ctx context.Context, api API) (map[string]any, error) {
-	attributes, err := r.fields(ctx, intersectAllowed(api.only, api.recordOnly))
+	attributes, _, err := r.fields(ctx, intersectAllowed(api.only, api.recordOnly))
 	if err != nil {
 		return nil, err
 	}

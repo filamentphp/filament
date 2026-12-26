@@ -1149,10 +1149,34 @@ func (e *entry) settings() (hidden, disabled Prop[bool]) {
 	return hidden, disabled
 }
 
-// hiddenByCallback reports whether the entry index is hidden by its own
-// fixed value or callback, for state, which an Expression never is. A callback's
-// result is worked out once for the values the tree was resolved for.
+// attributeCase returns the case a field or entry was built from, whose
+// decisions apply to it, or nil.
+func (e *entry) attributeCase() HasAttribute {
+	if attributed, ok := e.component.(interface{ AttributeCase() HasAttribute }); ok {
+		return attributed.AttributeCase()
+	}
+
+	return nil
+}
+
+// hiddenByCallback reports whether the entry index is hidden by its
+// attribute's view decision or its own fixed value or callback, for state,
+// which an Expression never is.
 func (t *tree) hiddenByCallback(ctx context.Context, index int, state *FormState) (bool, error) {
+	if attributeCase := t.entries[index].attributeCase(); attributeCase != nil {
+		denial, err := componentAttributeDenial(t.contextFor(ctx, index, state), attributeCase, false)
+		if err != nil || denial != nil {
+			return denial != nil, err
+		}
+	}
+
+	return t.hiddenBySetting(ctx, index, state)
+}
+
+// hiddenBySetting reports whether the entry index is hidden by its own fixed
+// value or callback, for state. A callback's result is worked out once for
+// the values the tree was resolved for.
+func (t *tree) hiddenBySetting(ctx context.Context, index int, state *FormState) (bool, error) {
 	entry := &t.entries[index]
 
 	hidden, _ := entry.settings()
@@ -1254,9 +1278,10 @@ func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, 
 	hidden, disabled := entry.settings()
 	action, _ := entry.component.(actionComponent)
 	checksAccess := action != nil && action.authorizer() != nil
+	attributeCase := entry.attributeCase()
 
 	// Fixed settings need no callback, so no comparison of the state.
-	if !checksAccess && !hidden.dynamic() && !disabled.dynamic() {
+	if !checksAccess && attributeCase == nil && !hidden.dynamic() && !disabled.dynamic() {
 		return ownFlags{hidden: hidden.value, disabled: disabled.value}, nil
 	}
 
@@ -1276,26 +1301,42 @@ func (t *tree) own(ctx context.Context, index int, state *FormState) (ownFlags, 
 		}
 	}
 
-	var (
-		flags ownFlags
-		err   error
-	)
+	// An attribute's denial hides or disables the component whatever its own
+	// settings, including an Expression, say. Only a field can be updated.
+	viewDenial, err := componentAttributeDenial(around, attributeCase, false)
+	if err != nil {
+		return ownFlags{}, err
+	}
+	var updateDenial error
+	if entry.field != nil {
+		if updateDenial, err = componentAttributeDenial(around, attributeCase, true); err != nil {
+			return ownFlags{}, err
+		}
+	}
 
-	if hidden.expr == nil {
-		flags.hidden, err = t.hiddenByCallback(ctx, index, state)
-	} else {
+	var flags ownFlags
+
+	switch {
+	case viewDenial != nil:
+		flags.hidden = true
+	case hidden.expr == nil:
+		flags.hidden, err = t.hiddenBySetting(ctx, index, state)
+	default:
 		flags.hidden, err = hidden.resolve(around, state)
+		flags.hiddenWhen = hidden.exprAt(entry.container)
 	}
 
 	if err != nil {
 		return ownFlags{}, err
 	}
 
-	if flags.disabled, err = disabled.resolve(around, state); err != nil {
+	if updateDenial != nil {
+		flags.disabled = true
+	} else if flags.disabled, err = disabled.resolve(around, state); err != nil {
 		return ownFlags{}, err
+	} else {
+		flags.disabledWhen = disabled.exprAt(entry.container)
 	}
-
-	flags.hiddenWhen, flags.disabledWhen = hidden.exprAt(entry.container), disabled.exprAt(entry.container)
 
 	if remembered {
 		t.flags[index] = flags

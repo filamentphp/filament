@@ -6,6 +6,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Contracts\HasAttribute;
 use Filament\Forms\SelectOption;
+use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
@@ -21,6 +22,8 @@ use UnitEnum;
 
 class Attribute
 {
+    use EvaluatesResourceCallbacks;
+
     /** @var string | Expression<string> | Closure | null */
     protected string | Expression | Closure | null $label = null;
 
@@ -106,23 +109,42 @@ class Attribute
         return $this;
     }
 
-    public function getViewAuthorizationResponse(Context $context): Response
+    /**
+     * Whether the view decision is a callback, which may depend on the record.
+     *
+     * @internal
+     */
+    public function hasViewAuthorizationCallback(): bool
     {
-        return $this->authorizationResponse($this->viewAuthorization, $context);
+        return $this->viewAuthorization instanceof Closure;
     }
 
-    public function getUpdateAuthorizationResponse(Context $context): Response
+    /** @param object | array<array-key, mixed> | null $record */
+    public function getViewAuthorizationResponse(object | array | null $record = null): Response
     {
-        return $this->authorizationResponse($this->updateAuthorization, $context);
+        return $this->authorizationResponse($this->viewAuthorization, $record);
     }
 
-    private function authorizationResponse(Response | Closure | null $authorization, Context $context): Response
+    /** @param object | array<array-key, mixed> | null $record */
+    public function getUpdateAuthorizationResponse(object | array | null $record = null): Response
+    {
+        return $this->authorizationResponse($this->updateAuthorization, $record);
+    }
+
+    /** @param object | array<array-key, mixed> | null $record */
+    private function authorizationResponse(Response | Closure | null $authorization, object | array | null $record): Response
     {
         if (! $authorization instanceof Closure) {
             return $authorization ?? Response::allow();
         }
 
-        $response = $context->inside('')->evaluate($authorization, parameters: ['user' => Context::currentUser()]);
+        // Outside a panel request, such as in a queued import, there's no panel.
+        $parameters = [
+            'record' => $record,
+            'panel' => (app()->bound('request') && (request()->route('filamentPanel') !== null)) ? Panel::fromRequest(request()) : null,
+        ];
+
+        $response = $this->evaluate($authorization, $parameters);
 
         if (! $response instanceof Response) {
             throw new LogicException('An attribute authorization callback must return a Laravel access response.');

@@ -43,7 +43,7 @@ public function configureApi(Api $api): Api
 }
 ```
 
-By default, new readable attributes appear automatically, subject to each list's selection. `only()` narrows the result, sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
+By default, new readable attributes appear automatically, subject to each list's selection. An attribute inferred from a column built with `fromAttribute()` also applies its [view decision](attributes#restricting-access-to-an-attribute) to each record. `only()` narrows the result, sorts and attribute filters, including aliases. If it removes the list's default sort, the API orders by ascending primary key. Use `only([])` for keys alone or `only(null)` to remove the API restriction.
 
 `only()` and `readable()` don't limit [named conditions](../tables/filters), which can query hidden attributes, so register them only for callers who may filter by them. Enable one with `?filter[featured]=true` or pass its form values with `?filter[cost][from]=0&filter[cost][until]=60`.
 

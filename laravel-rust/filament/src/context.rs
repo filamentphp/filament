@@ -1,15 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
-use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(feature = "database")]
-use std::sync::{LazyLock, Weak};
+use std::sync::Weak;
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use laravel::http::Request;
 #[cfg(feature = "database")]
 use laravel_core::context::{Context as LaravelContext, Internals, RequestState};
 use serde_json::{Map, Value, json};
 
-#[cfg(feature = "database")]
 use crate::Panel;
 #[cfg(feature = "database")]
 use crate::actions::Pending;
@@ -278,6 +277,10 @@ pub struct Context {
     pub(crate) in_menu: bool,
 }
 
+/// The panel settings of a context outside any panel request.
+static DEFAULT_PANEL: LazyLock<Arc<Settings>> =
+    LazyLock::new(|| Arc::new(Panel::new("filament").settings));
+
 impl Context {
     pub(crate) fn for_filters(&self) -> Self {
         // Filter forms have their own state and memo, even inside another form or table.
@@ -297,11 +300,8 @@ impl Context {
 
     /// The first panel context of the current HTTP request, otherwise one with an empty
     /// request and default panel settings, for reads from application code.
-    #[cfg(feature = "database")]
     pub(crate) fn current() -> Self {
-        static DEFAULT_PANEL: LazyLock<Arc<Settings>> =
-            LazyLock::new(|| Arc::new(Panel::new("filament").settings));
-
+        #[cfg(feature = "database")]
         if let Some(current) = CurrentRequest::slot()
             && let Some((request, panel)) = current.0.get()
             && let Some(request) = request.upgrade()
@@ -362,6 +362,13 @@ impl Context {
             default_triggers: None,
             in_menu: false,
         }
+    }
+
+    /// The ID of the panel handling the request, such as `admin`, or `None` outside a panel
+    /// request, such as in a background job.
+    #[must_use]
+    pub fn panel_id(&self) -> Option<&str> {
+        (!Arc::ptr_eq(&self.panel, &DEFAULT_PANEL)).then_some(self.panel.id.as_str())
     }
 
     /// The untrusted arguments of the current action or surface.

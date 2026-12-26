@@ -16,7 +16,7 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::props::{Prop, Props, attributes, default_label, non_empty};
-use crate::schemas::Hint;
+use crate::schemas::{CustomComponent, Hint};
 use crate::{Attribute, Context};
 
 pub use entry::Entry;
@@ -168,6 +168,19 @@ struct Presentation {
     attribute_case: Option<Arc<Attribute>>,
 }
 
+/// Hides an entry built from `attribute` on the server while the user may not view it, which
+/// neither `hidden()` nor an expression lifts.
+fn authorize_view(component: &mut CustomComponent, attribute: &Arc<Attribute>) {
+    if !attribute.restricts_view() {
+        return;
+    }
+    let attribute = Arc::clone(attribute);
+    component.authorized = Some(Arc::new(Prop::from(move |context: Context| {
+        let attribute = Arc::clone(&attribute);
+        async move { Ok(attribute.view_access(&context).await?.allowed()) }
+    })));
+}
+
 impl Presentation {
     fn new(path: String) -> Self {
         assert!(
@@ -198,11 +211,11 @@ impl Presentation {
     }
 
     /// Applies the label of the attribute that `from_attribute()` built the entry from.
-    fn apply_attribute(&mut self, attribute: Attribute) {
+    fn apply_attribute(&mut self, attribute: Arc<Attribute>) {
         if let Some(label) = &attribute.label {
             self.label(label.clone());
         }
-        self.attribute_case = Some(Arc::new(attribute));
+        self.attribute_case = Some(attribute);
     }
 
     fn supports_local_items(&self) -> bool {

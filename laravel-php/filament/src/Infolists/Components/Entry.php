@@ -66,6 +66,11 @@ abstract class Entry extends Component
         return ($context->getEntryScope()['fromState'] ?? false) ? ($required ?? []) : [$this->getEntryPath($context), ...($required ?? [])];
     }
 
+    public function isHidden(Context $context): bool
+    {
+        return parent::isHidden($context) || $this->getAttributeViewResponse($context)->denied();
+    }
+
     /** @param string | int | float | bool | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null $state */
     public function state(mixed $state): static
     {

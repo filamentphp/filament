@@ -7,6 +7,7 @@ use Filament\Context;
 use Filament\Resources\Filters\BaseFilter;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TextFilter;
 use Filament\Tables\Columns\Column;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -468,6 +469,9 @@ class RecordList
             }
         }
 
+        // The caller can't list, sort or filter by an attribute they may not view without a record.
+        $attributes = array_filter($attributes, static fn (Attribute $attribute): bool => $attribute->canViewAttribute());
+
         if ($only !== null) {
             $attributes = array_intersect_key($attributes, array_flip($only));
         }
@@ -504,7 +508,11 @@ class RecordList
         [$definitions, $comparisons] = $this->selectionFilters();
 
         foreach ($definitions as $filter) {
-            if ($filter instanceof Filter || isset($attributes[$filter->getAttribute()])) {
+            // A filter built from an attribute also needs the caller to view it without a record.
+            $isAvailable = ($filter instanceof Filter)
+                || (isset($attributes[$filter->getAttribute()]) && ((! $filter instanceof TextFilter) || $filter->canViewAttribute()));
+
+            if ($isAvailable) {
                 if (($columns !== null) && isset($filters[$filter->getName()]) && ($filter instanceof SelectFilter)) {
                     $filter = (clone $filter)->options($filter->getOptions());
                 }

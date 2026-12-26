@@ -362,6 +362,8 @@ type listRead struct {
 	controls      bool
 	describe      bool
 	activeFilters map[string]listCondition
+	// denied names the attributes the caller may not view without a record.
+	denied map[string]bool
 	// checkModel rejects filters whose queries use another model.
 	checkModel func([]ListFilter) error
 }
@@ -453,6 +455,15 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 		_, condition := filter.(*Filter)
 		if field, ok := selection.fields[filter.Column()]; !condition && (!ok || field.related != nil) {
 			continue
+		}
+		if !condition {
+			denial, err := attributeDenial(ctx, filterAttributeCase(filter), false, nil)
+			if err != nil {
+				return err
+			}
+			if denial != nil {
+				continue
+			}
 		}
 		if read.describe {
 			selection.filters = append(selection.filters, filter)
@@ -592,7 +603,11 @@ func (r *RecordList) resolveOrder(ctx context.Context, selection *resolvedList, 
 			return err
 		}
 		if field, readable := fields[column]; column != "" && (!readable || field.related != nil) {
-			return errors.New("filament: the default sort must be readable on the list")
+			if !read.denied[column] {
+				return errors.New("filament: the default sort must be readable on the list")
+			}
+			// The caller may not view the attribute, so the list keeps its key order.
+			column, order = "", db.Asc
 		}
 		if requestedSort == "" {
 			options.Sort, direction = column, order

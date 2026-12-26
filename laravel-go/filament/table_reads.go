@@ -99,6 +99,11 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 			attributes = append(attributes, requested[name])
 		}
 	}
+	attributes, denied, err := viewableWithoutRecord(ctx, attributes)
+	if err != nil {
+		return nil, nil, err
+	}
+	read.denied = denied
 	fields, err := resource.modelFields(ctx, attributes)
 	if err != nil {
 		return nil, nil, err
@@ -167,6 +172,14 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 	}
 	columns := readColumns(key.Column, fields)
+	if checksRecords(fields) {
+		// An attribute's view decision gets the whole record.
+		for _, field := range db.Fields(reflect.TypeFor[T]()) {
+			if !slices.Contains(columns, field.Column) {
+				columns = append(columns, field.Column)
+			}
+		}
+	}
 	page := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
 	results, err := query.Select(columns...).PaginateFunc(ctx, page, func(_ context.Context, bounded *db.Query) ([]Record, error) {
 		models, values, err := tableModels[T](ctx, bounded, columns, summaries)
@@ -175,7 +188,9 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 		rows := make([]Record, len(models))
 		for index, record := range models {
-			rows[index] = projectModel(record, key, fields)
+			if rows[index], err = projectModel(ctx, record, key, fields); err != nil {
+				return nil, err
+			}
 			if values != nil {
 				maps.Copy(rows[index].Attributes, values[index])
 			}

@@ -39,6 +39,23 @@ func (f restrictedFilter) ResolveValue(ctx context.Context, value any) (any, err
 	return f.ListFilter.ResolveValue(ctx, value)
 }
 
+// filterAttributeCase returns the case a filter was built from, such as by
+// filters.NewTextFilterFromAttribute, or nil.
+func filterAttributeCase(filter ListFilter) HasAttribute {
+	type attributed interface{ AttributeCase() HasAttribute }
+	if restricted, ok := filter.(restrictedFilter); ok {
+		if source, ok := restricted.ListFilter.(attributed); ok && source.AttributeCase() != nil {
+			return source.AttributeCase()
+		}
+		filter = restricted.override
+	}
+	if source, ok := filter.(attributed); ok {
+		return source.AttributeCase()
+	}
+
+	return nil
+}
+
 // Filter applies a named condition when enabled, independently of the displayed columns.
 type Filter struct {
 	name             string

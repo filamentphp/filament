@@ -1,0 +1,79 @@
+{
+    "orders": [
+        { "id": 1, "status": "paid", "total": 1250, "note": "Gift" },
+        { "id": 2, "status": "disputed", "total": 900, "note": "Late" }
+    ],
+    "callers": [
+        {
+            "role": "finance",
+            "fields": [
+                { "order": 1, "visible": true, "disabled": false },
+                { "order": 2, "visible": true, "disabled": false }
+            ],
+            "submissions": [
+                { "order": 1, "total": 1300, "error": null, "stored": 1300 }
+            ],
+            "cells": [900, 1250],
+            "records": [
+                { "order": 1, "attributes": { "total": 1250, "note": "Gift" } },
+                { "order": 2, "attributes": { "total": 900, "note": "Late" } }
+            ],
+            "columns": ["total", "note"],
+            "selectionStatus": 200,
+            "openApi": ["total", "note"]
+        },
+        {
+            "role": "support",
+            "fields": [
+                { "order": 1, "visible": true, "disabled": true },
+                { "order": 2, "visible": false, "disabled": true }
+            ],
+            "submissions": [
+                { "order": 1, "total": 1, "error": "Only finance can change totals.", "stored": 1250 },
+                { "order": 1, "total": null, "error": null, "stored": 1250 }
+            ],
+            "cells": [null, 1250],
+            "records": [
+                { "order": 1, "attributes": { "total": 1250, "note": "Gift" } },
+                { "order": 2, "attributes": { "note": "Late" } }
+            ],
+            "columns": ["total", "note"],
+            "selectionStatus": 200,
+            "openApi": ["total", "note"]
+        },
+        {
+            "role": "auditor",
+            "fields": [
+                { "order": 1, "visible": true, "disabled": true },
+                { "order": 2, "visible": true, "disabled": true }
+            ],
+            "submissions": [
+                { "order": 2, "total": 1, "error": "Only finance can change totals.", "stored": 900 }
+            ],
+            "cells": [null, null],
+            "records": [
+                { "order": 1, "attributes": { "note": "Gift" } },
+                { "order": 2, "attributes": { "note": "Late" } }
+            ],
+            "columns": ["note"],
+            "selectionStatus": 400,
+            "openApi": ["note"]
+        },
+        {
+            "role": "guest",
+            "fields": [
+                { "order": 1, "visible": false, "disabled": true },
+                { "order": 2, "visible": false, "disabled": true }
+            ],
+            "submissions": [],
+            "cells": [null, null],
+            "records": [
+                { "order": 1, "attributes": { "note": "Gift" } },
+                { "order": 2, "attributes": { "note": "Late" } }
+            ],
+            "columns": ["note"],
+            "selectionStatus": 400,
+            "openApi": ["note"]
+        }
+    ]
+}

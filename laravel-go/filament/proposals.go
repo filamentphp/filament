@@ -225,7 +225,7 @@ type proposalSubject struct {
 // authorizeSuggest requires the Suggest operation and, because the form shows
 // every proposal attribute's saved value, permission to view all of them.
 func (b *proposalBinding) authorizeSuggest(subject *proposalSubject) error {
-	readable, err := b.settings.canReadAll(subject.ctx)
+	readable, err := b.settings.canReadAll(subject.ctx, subject.record)
 	if err != nil || !readable {
 		return cmp.Or(err, auth.Allow(false))
 	}
@@ -285,7 +285,7 @@ func suggestionForm[T any](resource *Resource[T], binding *proposalBinding, ctx 
 				return cmp.Or(err, web.Errorf(http.StatusNotFound, "Not Found"))
 			}
 			here := recordContext(ctx, subject)
-			if readable, err := settings.canReadAll(here); err != nil || !readable {
+			if readable, err := settings.canReadAll(here, subject); err != nil || !readable {
 				return cmp.Or(err, web.Errorf(http.StatusNotFound, "Not Found"))
 			}
 			if err := settings.authorization(here, ProposalOperationSuggest, subject); err != nil {
@@ -337,9 +337,9 @@ func (p *Proposals) allows(ctx *Context, operation ProposalOperation, record any
 }
 
 // canReadAll reports whether the viewer may view every proposal attribute.
-func (p *Proposals) canReadAll(ctx *Context) (bool, error) {
+func (p *Proposals) canReadAll(ctx *Context, record any) (bool, error) {
 	for _, name := range p.names {
-		if readable, err := p.canRead(ctx, name); err != nil || !readable {
+		if readable, err := p.canRead(ctx, record, name); err != nil || !readable {
 			return false, err
 		}
 	}
@@ -347,8 +347,8 @@ func (p *Proposals) canReadAll(ctx *Context) (bool, error) {
 	return true, nil
 }
 
-func (p *Proposals) canRead(ctx *Context, name string) (bool, error) {
-	return resourceAllowed(p.attributes[name].Attribute().ViewAuthorization(ctx))
+func (p *Proposals) canRead(ctx *Context, record any, name string) (bool, error) {
+	return resourceAllowed(p.attributes[name].Attribute().ViewAuthorization(ctx, record))
 }
 
 func (p *Proposals) label(ctx *Context, name string) (string, error) {

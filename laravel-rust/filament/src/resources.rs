@@ -799,6 +799,7 @@ impl<M: Model, A> Resource<M, A> {
             key,
             use_write_connection: false,
             only: None,
+            api: false,
         }
     }
 
@@ -1065,6 +1066,7 @@ pub struct Find<'a, M: Model, A> {
     key: M::Key,
     use_write_connection: bool,
     only: Option<Vec<AttributeName<&'a str>>>,
+    api: bool,
 }
 
 #[cfg(feature = "database")]
@@ -1077,6 +1079,13 @@ impl<'a, M: Model, A> Find<'a, M, A> {
 
     pub(crate) fn use_write_connection(mut self) -> Self {
         self.use_write_connection = true;
+        self
+    }
+
+    /// Also leaves out the attributes the caller may not view without a record, as the API
+    /// describes the record.
+    pub(crate) fn for_api(mut self) -> Self {
+        self.api = true;
         self
     }
 }
@@ -1096,13 +1105,20 @@ impl<'a, M: Model + Serialize, A: Sync> IntoFuture for Find<'a, M, A> {
                 return Ok(None);
             };
 
-            let attributes = Attributes::selected(
+            let mut attributes = Attributes::selected(
                 self.resource.readable_attributes(),
                 self.access,
                 self.only.as_deref(),
                 |_| false,
             )?;
+            if self.api {
+                let denied = SelectedField::denied(&attributes.fields, None).await?;
+                attributes
+                    .fields
+                    .retain(|field| !denied.contains(field.column.field));
+            }
             let mut record = project(&model, &attributes.fields)?;
+            SelectedField::hide_denied(&attributes.fields, &model, &mut record.attributes).await?;
             record.read_identifier = self.resource.read_identifier(self.access, &model)?;
             Ok(Some(record))
         })

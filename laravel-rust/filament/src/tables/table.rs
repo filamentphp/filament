@@ -279,6 +279,7 @@ impl<A> Table<A> {
                 .map(|column| {
                     let mut attribute = Attribute::new(column.cell.name);
                     attribute.sortable.clone_from(&column.sortable);
+                    attribute.case.clone_from(&column.attribute_case);
                     attribute
                 })
                 .collect::<Vec<_>>()
@@ -565,6 +566,7 @@ impl<A> Table<A> {
                 .comparison()
                 .is_none_or(|filter| fields.contains(filter.attribute_name()))
         });
+        list.retain_viewable_filters().await?;
         let defaults = arguments.filters.is_none();
         list.resolve_filters(
             access,

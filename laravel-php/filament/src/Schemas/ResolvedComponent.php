@@ -8,6 +8,7 @@ use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
+use Filament\Infolists\Components\Entry;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Subject\SubjectScope;
@@ -174,7 +175,8 @@ class ResolvedComponent
     {
         return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getHiddenExpression() === null
             ? $entry->component->isHidden($entry->context($context, $state, resolvingSchema: true))
-            : $entry->component instanceof Action && ! $entry->component->isAuthorized($entry->context($context, $state, resolvingSchema: true)));
+            : ($entry->component instanceof Action && ! $entry->component->isAuthorized($entry->context($context, $state, resolvingSchema: true)))
+                || ((($entry->component instanceof Field) || ($entry->component instanceof Entry)) && $entry->component->getAttributeViewResponse($entry->context($context, $state, resolvingSchema: true))->denied()));
     }
 
     public function maySubmitWhenHidden(): bool
@@ -184,7 +186,9 @@ class ResolvedComponent
 
     public function isServerDisabled(Context $context, FormState $state): bool
     {
-        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getDisabledExpression() === null && $entry->component->isDisabled($entry->context($context, $state)));
+        return array_any([...$this->ancestors, $this], static fn (self $entry): bool => $entry->component->getDisabledExpression() === null
+            ? $entry->component->isDisabled($entry->context($context, $state))
+            : ($entry->component instanceof Field) && $entry->component->getAttributeUpdateResponse($entry->context($context, $state))->denied());
     }
 
     public function isHidden(Context $context, FormState $state): bool

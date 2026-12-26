@@ -34,7 +34,9 @@ class ResourceController
             if ($key !== null) {
                 abort_unless($api->hasRecord(), 404);
 
-                $record = $resource->find(self::recordKey($resource, $key), $api->getRecordOnly()) ?? abort(404);
+                // Read the attributes the OpenAPI document describes, which leaves out any no record allows.
+                $only = array_keys($resource->apiRecordAttributes(app($resource->getModel()), $api));
+                $record = $resource->find(self::recordKey($resource, $key), $only) ?? abort(404);
 
                 return response()->json(['data' => $this->record($record, $slug, $fields)]);
             }

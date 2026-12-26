@@ -160,6 +160,9 @@ type ResolvedField struct {
 	messages         map[string]string
 	showAll          bool
 	rules            []validation.Rule
+	// viewDenied and updateDenied are whether the field's attribute refuses
+	// viewing or changing the value, which hidden and disabled include.
+	viewDenied, updateDenied bool
 }
 
 // StatePath returns the field's state path in its form, such as
@@ -1117,13 +1120,34 @@ func (f *fieldSettings) resolve(ctx context.Context, state *FormState) (Resolved
 		return resolved, err
 	}
 
+	if resolved.viewDenied, resolved.updateDenied, err = f.attributeAccess(ctx); err != nil {
+		return resolved, err
+	}
+
 	if resolved.disabled, err = f.isDisabled(ctx, state); err != nil {
 		return resolved, err
 	}
 
 	resolved.hidden, err = f.isHidden(ctx, state)
+	resolved.hidden = resolved.hidden || resolved.viewDenied
+	resolved.disabled = resolved.disabled || resolved.updateDenied
 
 	return resolved, err
+}
+
+// attributeAccess reports whether the field's attribute refuses viewing, and
+// whether it refuses changing, the value of the record ctx is for.
+func (f *fieldSettings) attributeAccess(ctx context.Context) (viewDenied, updateDenied bool, err error) {
+	if f.attributeCase == nil {
+		return false, false, nil
+	}
+	view, err := componentAttributeDenial(ctx, f.attributeCase, false)
+	if err != nil {
+		return false, false, err
+	}
+	update, err := componentAttributeDenial(ctx, f.attributeCase, true)
+
+	return view != nil, update != nil, err
 }
 
 // partiallyRendered returns the keys, relative to the components around the

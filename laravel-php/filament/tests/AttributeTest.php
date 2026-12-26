@@ -117,16 +117,17 @@ it('keeps callbacks deferred and view and update decisions independent', functio
     $attribute = OrderAttribute::Status->getAttribute()
         ->options($options)
         ->authorizeView(Response::denyAsNotFound())
-        ->authorizeUpdate(static fn (Context $context): Response => Response::deny($context->request->path()))
+        ->authorizeUpdate(static fn (?object $record, ?Panel $panel): Response => Response::deny($panel?->getId() ?? $record->status ?? 'No record'))
         ->sortable(static fn (): bool => true)
         ->searchable(false);
 
     expect($attribute->getOptions())->toBe($options)
         ->and($attribute->isSortable($context))->toBeTrue()
         ->and($attribute->isSearchable($context))->toBeFalse()
-        ->and($attribute->getViewAuthorizationResponse($context)->status())->toBe(404)
-        ->and($attribute->getUpdateAuthorizationResponse($context)->message())->toBe('/')
-        ->and($attribute->authorizeUpdate(null)->getUpdateAuthorizationResponse($context)->allowed())->toBeTrue();
+        ->and($attribute->getViewAuthorizationResponse()->status())->toBe(404)
+        ->and($attribute->getUpdateAuthorizationResponse((object) ['status' => 'paid'])->message())->toBe('paid')
+        ->and($attribute->getUpdateAuthorizationResponse()->message())->toBe('No record')
+        ->and($attribute->authorizeUpdate(null)->getUpdateAuthorizationResponse()->allowed())->toBeTrue();
 });
 
 enum InvoiceAttribute: string implements HasAttribute

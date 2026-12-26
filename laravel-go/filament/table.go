@@ -461,8 +461,17 @@ func (t *Table) load(ctx *Context, request ListOptions, controls bool) (*paginat
 		return t.query(ctx, read, request)
 	}
 	fields := map[string]resourceField{}
+	read.denied = map[string]bool{}
 	for attribute := range t.bindings {
-		fields[attribute.name] = resourceField{attribute: attribute}
+		denial, err := attributeDenial(ctx, attribute.attributeCase, false, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		if denial == nil {
+			fields[attribute.name] = resourceField{attribute: attribute}
+		} else {
+			read.denied[attribute.name] = true
+		}
 	}
 	defaults := t.defaults
 	if defaults.sizes == nil {

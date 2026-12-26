@@ -457,6 +457,60 @@ impl<A> ResolvedList<A> {
     }
 }
 
+impl<A> ResolvedList<A> {
+    /// Removes the filters built from an attribute that the caller may not view without a record.
+    pub(crate) async fn retain_viewable_filters(&mut self) -> laravel::Result<()> {
+        for filter in std::mem::take(&mut self.filters) {
+            let case = match &filter {
+                BaseFilter::Text(filter) | BaseFilter::Select(SelectFilter(filter)) => {
+                    filter.attribute_case()
+                }
+                BaseFilter::Filter(_) => None,
+            };
+            if let Some(case) = case
+                && !case
+                    .view_authorization_response(None::<&()>)
+                    .await?
+                    .allowed()
+            {
+                continue;
+            }
+            self.filters.push(filter);
+        }
+        Ok(())
+    }
+
+    /// Leaves out the attributes that the caller may not view without a record, with their sorts
+    /// and filters.
+    #[cfg(feature = "database")]
+    pub(super) async fn exclude_denied<M: Model>(
+        &mut self,
+        attributes: &mut Vec<SelectedField<M>>,
+    ) -> laravel::Result<()> {
+        let denied = SelectedField::denied(attributes, None).await?;
+        if !denied.is_empty() {
+            attributes.retain(|field| !denied.contains(field.column.field));
+            self.sortable.retain(|name| !denied.contains(name));
+            if let Some(fields) = &mut self.fields {
+                fields.retain(|name| !denied.contains(name));
+            }
+            if self
+                .sort
+                .is_some_and(|sort| sort.resolve::<M>().is_ok_and(|name| denied.contains(name)))
+            {
+                self.sort = None;
+                self.direction = Direction::Asc;
+            }
+            self.filters.retain(|filter| {
+                filter
+                    .comparison()
+                    .is_none_or(|filter| !denied.contains(filter.attribute_name()))
+            });
+        }
+        self.retain_viewable_filters().await
+    }
+}
+
 fn filter_error(error: laravel::Error, name: &str, table: bool) -> laravel::Error {
     let Some(errors) = error.downcast_ref::<InvalidInput>() else {
         return error;
@@ -821,6 +875,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             });
             list.fields = Some(plan.visible.clone());
         }
+        list.exclude_denied(&mut attributes).await?;
         let mut input = Map::new();
         for (field, value) in &self.filters {
             let invalid = || invalid_selection(format!("filters.{}", field.name));
@@ -895,7 +950,7 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             .page(self.page)
             .await?;
 
-        let checked = |model: &M| {
+        let checked = |model: &M| -> laravel::Result<_> {
             let mut record = prepared.checked(model)?;
             if let Some(plan) = display {
                 plan.project(model, &mut record.attributes)?;
@@ -914,11 +969,12 @@ impl<M: Model + Serialize, A: Sync> Paginate<'_, M, A> {
             checked(&model)?;
         }
 
-        let mut records: Vec<_> = page
-            .items()
-            .iter()
-            .map(checked)
-            .collect::<laravel::Result<_>>()?;
+        let mut records = Vec::with_capacity(page.items().len());
+        for model in page.items() {
+            let mut record = checked(model)?;
+            SelectedField::hide_denied(&prepared.attributes, model, &mut record.attributes).await?;
+            records.push(record);
+        }
         if let Some(plan) = display {
             plan.project_related(page.items(), &mut records).await?;
         }

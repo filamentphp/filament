@@ -289,7 +289,10 @@ trait ReadsModels
         }
 
         if ($query->getQuery()->columns === null) {
-            $query->select($this->readColumns($query, $fields));
+            // An attribute's view callback receives the whole record.
+            $query->select(array_any($attributes, static fn (Attribute $attribute): bool => $attribute->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() ?? false)
+                ? [$query->qualifyColumn('*')]
+                : $this->readColumns($query, $fields));
         }
 
         if ($loads !== []) {
@@ -370,6 +373,17 @@ trait ReadsModels
         }, ARRAY_FILTER_USE_KEY);
     }
 
+    /**
+     * Without a record, decides whether a list or document may use the attribute at all.
+     *
+     * @param  array<string, Attribute>  $attributes
+     * @return array<string, Attribute>
+     */
+    protected function viewableAttributes(array $attributes, ?Model $record = null): array
+    {
+        return array_filter($attributes, static fn (Attribute $attribute): bool => $attribute->canViewAttribute($record));
+    }
+
     private function relatedValue(Model $record, string $path): mixed
     {
         [$relationship, $field] = explode('.', $path, 2);
@@ -393,7 +407,7 @@ trait ReadsModels
 
         $values = [];
 
-        foreach ($this->visibleAttributes($record, $attributes) as $definition) {
+        foreach ($this->viewableAttributes($this->visibleAttributes($record, $attributes), $record) as $definition) {
             $attribute = $definition->getName();
 
             if (isset($aliases[$attribute])) {

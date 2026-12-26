@@ -43,6 +43,7 @@ type PostNote struct {
 
 type Order struct {
 	ID            int64
+	Total         int64
 	OrderProducts []OrderProduct `model:"has_many,foreign_key=order_id"`
 }
 

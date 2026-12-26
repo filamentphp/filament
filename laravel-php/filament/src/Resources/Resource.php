@@ -416,7 +416,7 @@ class Resource
             $preloaded = [];
             $resource = $registered($request);
 
-            return app(DisplaySubject::class, ['read' => static function (?array $paths) use ($resource, $key, &$record, &$preloaded): array {
+            $find = static function () use ($resource, $key, &$record, &$preloaded): Model {
                 if ($record === null) {
                     $id = $key instanceof Closure ? $resource->evaluate($key) : $key;
 
@@ -428,8 +428,17 @@ class Resource
                     $preloaded = $record->getRelations();
                 }
 
-                return $resource->displayValues($record, $paths, $preloaded);
-            }]);
+                return $record;
+            };
+
+            return app(DisplaySubject::class, [
+                'read' => static function (?array $paths) use ($resource, $find, &$preloaded): array {
+                    $record = $find();
+
+                    return $resource->displayValues($record, $paths, $preloaded);
+                },
+                'record' => $find,
+            ]);
         };
     }
 
@@ -440,7 +449,7 @@ class Resource
      */
     private function displayValues(Model $record, ?array $paths, array $preloaded): array
     {
-        $attributes = $this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, is_string(...))));
+        $attributes = $this->viewableAttributes($this->readableDisplayAttributes($record, $paths === null ? null : array_values(array_filter($paths, is_string(...)))), $record);
         $columns = $this->getTableDefinition()->getColumns() ?? [];
         $relationships = null;
 
@@ -700,7 +709,7 @@ class Resource
             return [];
         }
 
-        return array_intersect_key($data, $this->getReadableAttributes($record, array_keys($data)));
+        return array_intersect_key($data, $this->viewableAttributes($this->getReadableAttributes($record, array_keys($data)), $record));
     }
 
     /** @param list<string> | null $only */

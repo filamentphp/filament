@@ -4,7 +4,7 @@ mod common;
 
 use std::any::TypeId;
 
-use filament::forms::{Field, Form, Select, SelectOption, TextInput};
+use filament::forms::{Field, Form, Repeater, Select, SelectOption, TextInput};
 use filament::infolists::TextEntry;
 use filament::props::Prop;
 use filament::resources::filters::{SelectFilter, TextFilter};
@@ -23,7 +23,7 @@ use laravel::{Application, Enum};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use common::{PAGE, Submission, Submitted};
+use common::{METHODS, PAGE, Submission, Submitted};
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Enum)]
 #[serde(rename_all = "snake_case")]
@@ -243,11 +243,15 @@ async fn callbacks_are_lazy_and_authorization_distinguishes_denials_from_errors(
             assert!(attribute.sortable.resolve(&context).await?);
             assert!(!attribute.searchable.resolve(&context).await?);
             assert_eq!(
-                attribute.view_authorization_response(&context).await?,
+                attribute
+                    .view_authorization_response(None::<&Order>)
+                    .await?,
                 Access::deny_as_not_found()
             );
             assert_eq!(
-                attribute.update_authorization_response(&context).await?,
+                attribute
+                    .update_authorization_response(None::<&Order>)
+                    .await?,
                 Access::deny(PAGE)
             );
             let attribute = attribute
@@ -255,13 +259,13 @@ async fn callbacks_are_lazy_and_authorization_distinguishes_denials_from_errors(
                 .authorize_update(|_| async { Err(laravel::Error::msg("unavailable")) });
             assert!(
                 attribute
-                    .view_authorization_response(&context)
+                    .view_authorization_response(None::<&Order>)
                     .await?
                     .allowed()
             );
             assert!(
                 attribute
-                    .update_authorization_response(&context)
+                    .update_authorization_response(None::<&Order>)
                     .await
                     .is_err()
             );
@@ -613,4 +617,386 @@ async fn an_attributes_callbacks_run_again_for_each_request() {
         .json(common::submit(json!({"cost": "15"})))
         .await
         .assert_errors(&["cost"]);
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum LockedAttribute {
+    Lines,
+}
+
+impl Attributes for LockedAttribute {
+    fn attribute(self) -> Attribute {
+        Attribute::new("lines").authorize_update(Access::deny("Locked."))
+    }
+}
+
+#[laravel::test]
+async fn an_update_denied_repeater_accepts_its_unchanged_item_keys() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted
+            .form()
+            .fill_using(|_| async { Ok(json!({"lines": [{"name": "Gift wrap"}]})) })
+            .schema((
+                Repeater::from_attribute(LockedAttribute::Lines).schema([TextInput::new("name")]),
+                TextInput::new("note"),
+            )),
+    );
+
+    // The browser holds the repeater as its item keys.
+    app.post(METHODS)
+        .json(common::submit(
+            json!({"lines": ["0"], "lines.0.name": "Gift wrap", "note": "Changed"}),
+        ))
+        .await
+        .assert_submitted();
+    let response = app
+        .post(METHODS)
+        .json(common::submit(json!({
+            "lines": ["0", "new"],
+            "lines.0.name": "Gift wrap",
+            "lines.new.name": "Rush",
+            "note": "Added",
+        })))
+        .await;
+    assert_eq!(
+        response.assert_ok().json()["errors"],
+        json!({"lines": "Locked."})
+    );
+}
+
+/// The cases in `conformance/attribute-access.json`: forms, an infolist, a table and the resource
+/// API built from an attribute apply its view and update decisions.
+#[cfg(feature = "database")]
+mod access {
+    use filament::expression::state;
+    use filament::forms::{Form, TextInput};
+    use filament::infolists::TextEntry;
+    use filament::persistence::ModelPersistence;
+    use filament::resources::Resource;
+    use filament::resources::filters::TextFilter;
+    use filament::schemas::{Component, Section};
+    use filament::tables::TextColumn;
+    use filament::{Attribute, Attributes, Context, Page, Panel, Schema, Subject};
+    use laravel::auth::{self, Access};
+    use laravel::db::{self, values};
+    use laravel::hash::PasswordHash;
+    use laravel::model::model;
+    use laravel::testing::prelude::*;
+    use laravel::{Application, Enum};
+    use serde::{Deserialize, Serialize};
+    use serde_json::Value;
+
+    use super::common;
+
+    const API: &str = "application/vnd.api+json";
+
+    #[model]
+    struct AccessOrder {
+        id: u64,
+        status: String,
+        total: i64,
+        note: Option<String>,
+    }
+
+    #[derive(Clone, auth::Authenticatable)]
+    struct Staff {
+        id: u64,
+        role: String,
+        password: Option<PasswordHash>,
+        remember_token: Option<auth::RememberToken>,
+    }
+
+    #[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+    enum AccessOrderAttribute {
+        Total,
+        Note,
+    }
+
+    async fn role(context: &Context) -> laravel::Result<String> {
+        let staff = context.request().user::<Staff>().await?;
+        Ok(staff.map_or_else(String::new, |staff| staff.role))
+    }
+
+    impl Attributes for AccessOrderAttribute {
+        fn attribute(self) -> Attribute {
+            match self {
+                Self::Total => Attribute::new(AccessOrder::total)
+                    .authorize_view(|context: Context| async move {
+                        let role = role(&context).await?;
+                        let order = context.subject::<AccessOrder>()?;
+                        let disputed = order
+                            .as_ref()
+                            .is_some_and(|order| order.status == "disputed");
+                        Ok(Access::from(
+                            role != "guest"
+                                && !(role == "auditor" && order.is_none())
+                                && (!disputed || role == "finance" || role == "auditor"),
+                        ))
+                    })
+                    .authorize_update(|context: Context| async move {
+                        Ok(
+                            if role(&context).await? == "finance"
+                                && context.panel_id() == Some("admin")
+                            {
+                                Access::allow()
+                            } else {
+                                Access::deny("Only finance can change totals.")
+                            },
+                        )
+                    }),
+                Self::Note => Attribute::new(AccessOrder::note),
+            }
+        }
+    }
+
+    fn editor(key: &str, id: u64) -> Component {
+        Form::new(key)
+            .subject(
+                Subject::of::<AccessOrder>()
+                    .resolve_using(move |_| async move { AccessOrder::find_or_fail(id).await }),
+            )
+            .persistence(
+                ModelPersistence::<AccessOrder>::new().authorize_using(|_, _| async { Ok(()) }),
+            )
+            .schema([
+                TextInput::from_attribute(AccessOrderAttribute::Total)
+                    .disabled(false)
+                    .visible(state("note").is_filled()),
+                TextInput::from_attribute(AccessOrderAttribute::Note),
+            ])
+            .into()
+    }
+
+    fn app() -> Application {
+        let orders = Resource::<AccessOrder, Staff>::new(AccessOrder::query)
+            .slug("orders")
+            .table(|table| {
+                table
+                    .columns([
+                        TextColumn::from_attribute(AccessOrderAttribute::Total).sortable(true),
+                        TextColumn::new(AccessOrder::note),
+                    ])
+                    .default_sort(AccessOrder::total)
+                    .filters([TextFilter::from_attribute(AccessOrderAttribute::Total)
+                        .attribute(AccessOrder::note)])
+            })
+            .api(true);
+        let content = vec![
+            editor("order1", 1),
+            editor("order2", 2),
+            Section::new("Disputed")
+                .schema(
+                    Schema::new((
+                        TextEntry::from_attribute(AccessOrderAttribute::Total),
+                        TextEntry::new("note"),
+                    ))
+                    .subject(orders.get_record_subject(2)),
+                )
+                .into(),
+            orders.get_table().key("orders").into(),
+        ];
+        common::configure([Panel::new("admin")
+            .open_api(true)
+            .pages([Page::new("orders").content(content)])
+            .resources([orders])])
+        .create()
+    }
+
+    async fn seed(orders: &Value) -> laravel::Result<()> {
+        db::default_connection()?
+            .schema()
+            .create("access_orders", |table| {
+                table.id();
+                table.string("status");
+                table.big_integer("total");
+                table.string("note").nullable();
+            })
+            .await?;
+        for order in orders.as_array().unwrap() {
+            db::table("access_orders")
+                .insert(values! {
+                    id: order["id"].as_u64().unwrap(),
+                    status: order["status"].as_str().unwrap(),
+                    total: order["total"].as_i64().unwrap(),
+                    note: order["note"].as_str().unwrap(),
+                })
+                .await?;
+        }
+        Ok(())
+    }
+
+    #[laravel::test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "each caller visits every component and API route of one seeded app"
+    )]
+    async fn an_attributes_decisions_apply_to_components_and_the_resource_api()
+    -> laravel::Result<()> {
+        let cases: Value =
+            serde_json::from_str(include_str!("../../../conformance/attribute-access.json"))?;
+        for caller in cases["callers"].as_array().unwrap() {
+            let role = caller["role"].as_str().unwrap();
+            let staff = Staff {
+                id: 1,
+                role: role.to_owned(),
+                password: None,
+                remember_token: None,
+            };
+            let app = app();
+            app.scope(|| seed(&cases["orders"])).await?;
+
+            let page = app
+                .get("/admin/orders")
+                .header("X-Inertia", "true")
+                .acting_as(&staff)
+                .await
+                .assert_ok()
+                .json();
+            let schema = &page["props"]["page"]["schema"];
+            for (index, expected) in caller["fields"].as_array().unwrap().iter().enumerate() {
+                let total = &schema[index]["schema"][0];
+                let actual = json!({
+                    "order": expected["order"],
+                    "visible": total["hidden"] != true,
+                    "disabled": total["props"]["disabled"].as_bool().unwrap_or(true),
+                });
+                assert_eq!(actual, *expected, "{role}");
+                let state = &schema[index]["props"]["state"];
+                assert_eq!(
+                    state.get("total").is_some(),
+                    expected["visible"] == true,
+                    "{role}"
+                );
+            }
+
+            // The infolist shows the disputed order.
+            let disputed = &schema[2]["schema"];
+            assert_eq!(
+                disputed[0]["hidden"] != true,
+                caller["fields"][1]["visible"] == true,
+                "{role}"
+            );
+            let total = if caller["fields"][1]["visible"] == true {
+                cases["orders"][1]["total"].clone()
+            } else {
+                Value::Null
+            };
+            assert_eq!(disputed[0]["props"]["state"], total, "{role}");
+            assert_eq!(disputed[1]["props"]["state"], "Late", "{role}");
+            if caller["fields"][1]["visible"] != true {
+                assert!(!page.to_string().contains("900"), "{role}");
+            }
+
+            let table = app
+                .post("/admin/orders")
+                .acting_as(&staff)
+                .json(common::call("orders", "getRecords", json!({}), json!({})))
+                .await
+                .assert_ok()
+                .json()["result"]
+                .clone();
+            let columns: Vec<&Value> = table["columns"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|column| &column["name"])
+                .collect();
+            assert_eq!(json!(columns), caller["columns"], "{role}");
+            let position = columns.iter().position(|name| *name == "total");
+            let cells: Vec<Value> = table["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|record| {
+                    position.map_or(Value::Null, |position| {
+                        record["cells"][position]["props"]["state"].clone()
+                    })
+                })
+                .collect();
+            assert_eq!(json!(cells), caller["cells"], "{role}");
+
+            for record in caller["records"].as_array().unwrap() {
+                let attributes = app
+                    .get(format!("/api/admin/orders/{}", record["order"]))
+                    .header("Accept", API)
+                    .acting_as(&staff)
+                    .await
+                    .assert_ok()
+                    .json()["data"]["attributes"]
+                    .clone();
+                assert_eq!(attributes, record["attributes"], "{role}");
+            }
+            // The filter matches notes, so only the attribute's view decision can refuse it.
+            for query in ["sort=total", "filter[total]=Gift"] {
+                app.get(format!("/api/admin/orders?{query}"))
+                    .header("Accept", API)
+                    .acting_as(&staff)
+                    .await
+                    .assert_status(
+                        u16::try_from(caller["selectionStatus"].as_u64().unwrap()).unwrap(),
+                    );
+            }
+            let paths = app
+                .get("/api/admin/openapi.json")
+                .acting_as(&staff)
+                .await
+                .assert_ok()
+                .json()["paths"]
+                .clone();
+            for path in ["/api/admin/orders/{key}", "/api/admin/orders"] {
+                let data = &paths[path]["get"]["responses"]["200"]["content"][API]["schema"]["properties"]
+                    ["data"];
+                let data = if data["items"].is_null() {
+                    data
+                } else {
+                    &data["items"]
+                };
+                let names: Vec<&String> = data["properties"]["attributes"]["properties"]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .collect();
+                assert_eq!(json!(names), caller["openApi"], "{role} {path}");
+            }
+
+            for submission in caller["submissions"].as_array().unwrap() {
+                let id = submission["order"].as_u64().unwrap();
+                let index = usize::try_from(id - 1).unwrap();
+                let sent = &schema[index]["props"]["state"]["total"];
+                // Send the total in the representation the browser received, as a disabled
+                // field does.
+                let total = match &submission["total"] {
+                    Value::Null => sent.clone(),
+                    total if sent.is_string() => json!(total.to_string()),
+                    total => total.clone(),
+                };
+                let response = app
+                    .post("/admin/orders")
+                    .acting_as(&staff)
+                    .json(common::submit_to(
+                        &format!("order{id}"),
+                        json!({"total": total, "note": "Changed"}),
+                    ))
+                    .await
+                    .assert_ok()
+                    .json();
+                assert_eq!(response["errors"]["total"], submission["error"], "{role}");
+                let stored = app
+                    .scope(|| async move { AccessOrder::find_or_fail(id).await })
+                    .await?;
+                let note = if submission["error"].is_null() {
+                    "Changed"
+                } else {
+                    cases["orders"][index]["note"].as_str().unwrap()
+                };
+                assert_eq!(
+                    (json!(stored.total), stored.note.as_deref()),
+                    (submission["stored"].clone(), Some(note)),
+                    "{role}"
+                );
+            }
+        }
+        Ok(())
+    }
 }

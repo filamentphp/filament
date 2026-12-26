@@ -553,7 +553,7 @@ class Action extends ActionTrigger
             }
 
             // The form shows every proposal attribute's saved value.
-            return $copy->resource?->canView($record) === true && $proposals->canReadAll($context) && $proposals->getAuthorizationResponse($context, ProposalOperation::Suggest, $record)->allowed();
+            return $copy->resource?->canView($record) === true && $proposals->canReadAll($record) && $proposals->getAuthorizationResponse($context, ProposalOperation::Suggest, $record)->allowed();
         };
         $copy->modal(Modal::make()
             ->submitActionLabel('Send suggestion')
@@ -561,7 +561,7 @@ class Action extends ActionTrigger
             ->applyUsing('suggestion', static fn (): null => null)
             ->schema(static function (Context $context) use ($copy, $proposals, $resource, $fields): array {
                 $record = $copy->resolveHandlerRecord(null, $context);
-                abort_unless($resource->canView($record) && $proposals->canReadAll($context), 404);
+                abort_unless($resource->canView($record) && $proposals->canReadAll($record), 404);
                 $proposals->getAuthorizationResponse($context, ProposalOperation::Suggest, $record)->authorize();
                 $store = ProposalStore::forRecord($context, $resource, $record) ?? abort(404);
                 $names = array_keys($fields);
@@ -575,7 +575,7 @@ class Action extends ActionTrigger
                     ->schema(array_map(static fn (Field $field): Field => clone $field, array_values($fields)))
                     ->submitAction(false)
                     ->submitUsing(static function (Context $context, Model $subject, array $data) use ($copy, $proposals, $resource, $store, $names): void {
-                        abort_unless($resource->canView($subject) && $proposals->canReadAll($context), 404);
+                        abort_unless($resource->canView($subject) && $proposals->canReadAll($subject), 404);
                         $proposals->getAuthorizationResponse($context, ProposalOperation::Suggest, $subject)->authorize();
                         $original = RecordProposals::values($subject, $names);
                         $changes = [];

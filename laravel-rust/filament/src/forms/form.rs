@@ -1186,6 +1186,24 @@ impl Form {
                 }
             }
 
+            // The form keeps the stored value, but a request that changes it is refused rather
+            // than ignored. The browser holds a collection as its item keys.
+            if let Some(attribute) = field.base().attribute_case()
+                && input.get(path).is_some_and(|sent| {
+                    !crate::expression::same(sent, &field.flat(state.get(path)))
+                })
+                && let Err(denial) = attribute
+                    .update_access(&tree.at(context, index))
+                    .await?
+                    .authorize()
+            {
+                invalid
+                    .fields
+                    .insert(path.to_owned(), Value::String(denial.to_string()));
+                skipped.insert(index);
+                continue;
+            }
+
             let resolved = &tree.resolve_field(index, context, state).await?.field;
 
             if (resolved.disabled || resolved.hidden)

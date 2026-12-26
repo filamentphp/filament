@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"reflect"
+	"regexp"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -15,8 +18,13 @@ import (
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
+	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/model"
+	"go.laravel.com/schema"
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 )
@@ -173,7 +181,7 @@ func TestAttributeCallbacksRunOnlyWhenRequested(t *testing.T) {
 		t.Fatal("ran a deferred, disabled or replaced callback")
 	}
 	assertJSONEqual(t, attributeResult(attribute.GetOptions(ctx, nil)), []forms.SelectOption{{Value: "paid", Label: "Paid"}})
-	if !attributeResult(attribute.IsSortable(ctx)) || !errors.Is(attribute.UpdateAuthorization(ctx), failure) || calls != 3 {
+	if !attributeResult(attribute.IsSortable(ctx)) || !errors.Is(attribute.UpdateAuthorization(ctx, nil), failure) || calls != 3 {
 		t.Fatal("expected options, sort and update callbacks")
 	}
 	type labelKey struct{}
@@ -187,10 +195,10 @@ func TestAttributeCallbacksRunOnlyWhenRequested(t *testing.T) {
 	if len(attributeResult(attribute.GetRules(ctx))) != 1 {
 		t.Fatal("expected the enabled rule only")
 	}
-	if err := attribute.AuthorizeUpdate(nil).UpdateAuthorization(ctx); err != nil {
+	if err := attribute.AuthorizeUpdate(nil).UpdateAuthorization(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
-	if denial, ok := errors.AsType[*auth.Denial](attribute.ViewAuthorization(ctx)); !ok || denial.Status != 404 {
+	if denial, ok := errors.AsType[*auth.Denial](attribute.ViewAuthorization(ctx, nil)); !ok || denial.Status != 404 {
 		t.Fatalf("got %v, want a 404 denial", denial)
 	}
 }
@@ -387,4 +395,262 @@ func TestAttributeCallbacksCopiedToAFieldRunForEachRequest(t *testing.T) {
 	body := map[string]any{"component": "form", "method": "submit", "state": map[string]any{"cost": "15"}}
 	assertSubmitted(t, client.PostJSON(editPage+"?limit=20", body))
 	assertErrors(t, client.PostJSON(editPage, body), "cost")
+}
+
+type accessOrder struct {
+	ID     int64
+	Status string
+	Total  int64
+	Note   string
+}
+
+type accessCaller struct {
+	ID   int64
+	Role string
+}
+
+func (c accessCaller) AuthIdentifier() string { return strconv.FormatInt(c.ID, 10) }
+
+func (accessCaller) AuthPassword() string { return "" }
+
+func (accessCaller) AuthRememberToken() string { return "" }
+
+type accessOrderAttribute string
+
+const (
+	accessOrderTotal accessOrderAttribute = "total"
+	accessOrderNote  accessOrderAttribute = "note"
+)
+
+func (a accessOrderAttribute) Attribute() *filament.Attribute {
+	if a != accessOrderTotal {
+		return filament.NewAttribute(string(a))
+	}
+
+	return filament.NewAttribute(string(a)).
+		AuthorizeView(func(ctx *filament.Context) error {
+			order, err := ctx.Subject[accessOrder]()
+			if err != nil {
+				return err
+			}
+			role := auth.User[accessCaller](ctx).Role
+
+			return auth.Allow(role != "guest" && !(role == "auditor" && order == nil) && (order == nil || order.Status != "disputed" || role == "finance" || role == "auditor"))
+		}).
+		AuthorizeUpdate(func(ctx *filament.Context) error {
+			if auth.User[accessCaller](ctx).Role == "finance" && ctx.PanelID() == "admin" {
+				return nil
+			}
+
+			return auth.Deny("Only finance can change totals.")
+		})
+}
+
+func TestAttributeAccessDecisionsApplyToComponentsAndTheResourceAPI(t *testing.T) {
+	data, err := os.ReadFile("../../conformance/attribute-access.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases struct {
+		Orders  []map[string]any
+		Callers []struct {
+			Role   string
+			Fields []struct {
+				Order             int
+				Visible, Disabled bool
+			}
+			Submissions []struct {
+				Order  int
+				Total  *int64
+				Error  *string
+				Stored int64
+			}
+			Cells   []any
+			Records []struct {
+				Order      int
+				Attributes map[string]any
+			}
+			Columns         []string
+			SelectionStatus int
+			OpenAPI         []string `json:"openApi"`
+		}
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	// Each caller gets a fresh database, as submissions change the orders.
+	newOrders := func(t *testing.T) *laraveltest.Client {
+		orders := filament.NewResource[accessOrder]().Slug("orders").
+			Table(tables.NewTable().
+				Columns(tables.NewTextColumnFromAttribute(accessOrderTotal).Sortable(true), tables.NewTextColumn("note")).
+				DefaultSort("total").
+				Filters([]filament.ListFilter{filters.NewTextFilterFromAttribute(accessOrderTotal).Attribute("note")})).
+			API(true)
+		editor := func(key string, id int64) filament.Component {
+			return forms.NewForm(key).
+				Subject(filament.NewSubject[accessOrder]().ResolveUsing(func(ctx *filament.Context) (*accessOrder, error) {
+					record, err := model.Find[accessOrder](ctx, id)
+
+					return &record, err
+				})).
+				Persistence(filament.NewModelPersistence[accessOrder]().AuthorizeUsing(func(*filament.Context, filament.PersistenceOperation) error { return nil })).
+				Schema([]filament.Component{
+					forms.NewTextInputFromAttribute(accessOrderTotal).Integer().Disabled(false).Visible(filament.State("note").IsFilled()),
+					forms.NewTextInputFromAttribute(accessOrderNote),
+				})
+		}
+		page := filament.NewPage("orders").Content([]filament.Component{
+			editor("order1", 1),
+			editor("order2", 2),
+			schemas.NewSection("Disputed").Schema(filament.NewSchema(
+				infolists.NewTextEntryFromAttribute(accessOrderTotal),
+				infolists.NewTextEntry("note"),
+			).Subject(orders.GetRecordSubject(2))),
+			orders.GetTable().Key("orders"),
+		})
+		client := newClient(t, filament.NewPanel("admin").CanAccessPanel[accessCaller](true).OpenAPI(true).Resources(orders).Pages(page))
+		if err := schema.Create(client.Context(), "access_orders", func(columns *schema.Blueprint) {
+			columns.ID()
+			columns.String("status")
+			columns.BigInteger("total")
+			columns.String("note")
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, order := range cases.Orders {
+			if err := db.Table("access_orders").Insert(client.Context(), db.Values(order)); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		return client
+	}
+	// A JSON number holding 900, which a digest's hexadecimal text can't be.
+	disputedTotal := regexp.MustCompile(`[:,\[]"?900"?[,\]}]`)
+
+	for _, caller := range cases.Callers {
+		t.Run(caller.Role, func(t *testing.T) {
+			client := newOrders(t).ActingAs(&accessCaller{ID: 1, Role: caller.Role})
+			api := client.WithHeader("Accept", apiMediaType)
+			response := client.WithHeader("X-Inertia", "true").Get("/admin/orders").AssertOK()
+			rendered := response.JSON[map[string]any]()["props"].(map[string]any)["page"].(map[string]any)["schema"].([]any)
+			node := func(path ...int) map[string]any {
+				current := map[string]any{"schema": rendered}
+				for _, index := range path {
+					current = current["schema"].([]any)[index].(map[string]any)
+				}
+
+				return current
+			}
+			for index, want := range caller.Fields {
+				total := node(index, 0)
+				disabled, sent := total["props"].(map[string]any)["disabled"].(bool)
+				_, held := node(index)["props"].(map[string]any)["state"].(map[string]any)["total"]
+				got := map[string]any{"order": want.Order, "visible": total["hidden"] != true, "disabled": disabled || !sent, "held": held}
+				assertJSONEqual(t, got, map[string]any{"order": want.Order, "visible": want.Visible, "disabled": want.Disabled, "held": want.Visible})
+			}
+			// The infolist shows the disputed order.
+			if visible := node(2, 0)["hidden"] != true; visible != caller.Fields[1].Visible {
+				t.Errorf("the disputed order's total entry is visible: %v, want %v", visible, caller.Fields[1].Visible)
+			}
+			var wantTotal any
+			if caller.Fields[1].Visible {
+				wantTotal = cases.Orders[1]["total"]
+			}
+			entryProps, _ := node(2, 0)["props"].(map[string]any)
+			assertJSONEqual(t, entryProps["state"], wantTotal)
+			assertJSONEqual(t, node(2, 1)["props"].(map[string]any)["state"], "Late")
+			if !caller.Fields[1].Visible && disputedTotal.MatchString(response.Body) {
+				t.Error("the page sent the disputed order's total")
+			}
+
+			table := client.PostJSON("/admin/orders", call("orders", "getRecords", map[string]any{}, nil)).AssertOK().JSON[map[string]any]()["result"].(map[string]any)
+			var columns []string
+			for _, column := range table["columns"].([]any) {
+				columns = append(columns, column.(map[string]any)["name"].(string))
+			}
+			totalColumn := slices.Index(columns, "total")
+			var cells []any
+			for _, record := range table["records"].([]any) {
+				if totalColumn < 0 {
+					cells = append(cells, nil)
+				} else {
+					cells = append(cells, record.(map[string]any)["cells"].([]any)[totalColumn].(map[string]any)["props"].(map[string]any)["state"])
+				}
+			}
+			assertJSONEqual(t, columns, caller.Columns)
+			assertJSONEqual(t, cells, caller.Cells)
+
+			for _, record := range caller.Records {
+				api.Get(fmt.Sprintf("/api/admin/orders/%d", record.Order)).AssertOK().AssertJSONPath("data.attributes", record.Attributes)
+			}
+			api.Get("/api/admin/orders?sort=total").AssertStatus(caller.SelectionStatus)
+			// The filter matches notes, so only the attribute's view decision can refuse it.
+			api.Get("/api/admin/orders?filter[total]=Gift").AssertStatus(caller.SelectionStatus)
+			paths := client.Get("/api/admin/openapi.json").AssertOK().JSON[map[string]any]()["paths"].(map[string]any)
+			for _, path := range []string{"/api/admin/orders/{key}", "/api/admin/orders"} {
+				data := paths[path].(map[string]any)["get"].(map[string]any)["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)[apiMediaType].(map[string]any)["schema"].(map[string]any)["properties"].(map[string]any)["data"].(map[string]any)
+				if items, ok := data["items"].(map[string]any); ok {
+					data = items
+				}
+				properties := data["properties"].(map[string]any)["attributes"].(map[string]any)["properties"].(map[string]any)
+				assertJSONEqual(t, slices.Sorted(maps.Keys(properties)), slices.Sorted(slices.Values(caller.OpenAPI)))
+			}
+
+			for _, submission := range caller.Submissions {
+				state := node(submission.Order - 1)["props"].(map[string]any)["state"].(map[string]any)
+				// Send the total in the representation the browser received, as a disabled field does.
+				total := state["total"]
+				if submission.Total != nil {
+					total = *submission.Total
+					if _, text := state["total"].(string); text {
+						total = strconv.FormatInt(*submission.Total, 10)
+					}
+				}
+				body := client.PostJSON("/admin/orders", map[string]any{
+					"component": fmt.Sprintf("order%d", submission.Order), "method": "submit",
+					"state": map[string]any{"total": total, "note": "Changed"},
+				}).AssertOK().JSON[map[string]any]()
+				var message any
+				if errors, ok := body["errors"].(map[string]any); ok {
+					message = errors["total"]
+				}
+				assertJSONEqual(t, message, submission.Error)
+				stored, err := model.Find[accessOrder](client.Context(), submission.Order)
+				if err != nil {
+					t.Fatal(err)
+				}
+				note := "Changed"
+				if submission.Error != nil {
+					note = cases.Orders[submission.Order-1]["note"].(string)
+				}
+				assertJSONEqual(t, map[string]any{"total": stored.Total, "note": stored.Note}, map[string]any{"total": submission.Stored, "note": note})
+			}
+		})
+	}
+}
+
+type lockedAttribute string
+
+func (a lockedAttribute) Attribute() *filament.Attribute {
+	return filament.NewAttribute(string(a)).AuthorizeUpdate(func(*filament.Context) error {
+		return auth.Deny("Locked.")
+	})
+}
+
+func TestAnUpdateDeniedRepeaterAcceptsItsUnchangedItemKeys(t *testing.T) {
+	var submitted map[string]any
+	client := newPage(t, recordingForm(&submitted).
+		FillUsing(func(*filament.Context) (any, error) {
+			return map[string]any{"lines": []any{map[string]any{"name": "Gift wrap"}}}, nil
+		}).
+		Schema([]filament.Component{
+			forms.NewRepeaterFromAttribute(lockedAttribute("lines")).DefaultItems(0).Schema([]filament.Component{forms.NewTextInput("name")}),
+			forms.NewTextInput("note"),
+		}))
+
+	// The browser holds the repeater as its item keys.
+	assertSubmitted(t, submit(client, map[string]any{"lines": []any{"0"}, "lines.0.name": "Gift wrap", "note": "Changed"}))
+	errors := assertErrors(t, submit(client, map[string]any{"lines": []any{"0", "new"}, "lines.0.name": "Gift wrap", "lines.new.name": "Rush", "note": "Added"}), "lines")
+	assertJSONEqual(t, errors["lines"], "Locked.")
 }

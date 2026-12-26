@@ -12,6 +12,8 @@ pub struct User {
     pub email: String,
     pub organization_id: u64,
     pub editor: bool,
+    pub can_view_orders: bool,
+    pub can_change_totals: bool,
     #[serde(skip)]
     pub password: PasswordHash,
     #[serde(skip)]

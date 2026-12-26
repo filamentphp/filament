@@ -122,6 +122,7 @@ abstract class Column
         $attribute = $case->getAttribute();
         $column = static::make($attribute->getName());
         $column->attributeCase = $case;
+        $column->attribute->attributeCase($case);
 
         if (($label = $attribute->getLabel()) !== null) {
             $column->label($label);

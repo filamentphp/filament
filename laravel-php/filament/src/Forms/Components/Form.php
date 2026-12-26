@@ -1907,6 +1907,21 @@ class Form extends Component
                 $itemPaths[$entry->path] = [];
             }
             $here = $entry->context($context, $state);
+
+            // The form keeps the stored value, but a request that changes it is refused rather than ignored.
+            // Compare with what the browser got: JSON, so a date or a whole float comes back as text or an
+            // integer, and a collection's item keys.
+            if (($field->getAttributeCase() !== null) && array_key_exists($entry->path, $input)
+                && ($input[$entry->path] !== ($field->getItemSchema() === null
+                    ? json_decode(json_encode($state->get($entry->path), JSON_THROW_ON_ERROR), true)
+                    : array_map(strval(...), array_keys(Items::keyed($state->get($entry->path))))))
+                && ($denial = $field->getAttributeUpdateResponse($here))->denied()) {
+                $errors[$entry->path] = $denial->message() ?? 'This action is unauthorized.';
+                $skipped[$entry->location] = true;
+
+                continue;
+            }
+
             $hidden = $entry->isHidden($context, $state);
             $disabled = $entry->isDisabled($context, $state);
             $submitHidden = ! $hidden;

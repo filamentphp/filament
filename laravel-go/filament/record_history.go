@@ -90,7 +90,15 @@ func (h *RecordHistory[T]) Page(ctx *Context, cursor, focus *string) (*TimelineP
 	if tracking == nil {
 		return nil, nil
 	}
-	fields, err := h.resource.fields(reader, nil)
+	// Each field's view decision gets this record, so read the fields without
+	// the decision for no record, which lists use.
+	attributes, err := h.resource.readableAttributes(reader, nil)
+	if err != nil {
+		return nil, err
+	}
+	fields, err := h.resource.modelFields(reader, slices.DeleteFunc(attributes, func(attribute *Attribute) bool {
+		return strings.Contains(attribute.name, ".")
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -100,7 +108,7 @@ func (h *RecordHistory[T]) Page(ctx *Context, cursor, focus *string) (*TimelineP
 		if !ok {
 			continue
 		}
-		allowed, err := resourceAllowed(field.attribute.ViewAuthorization(reader))
+		allowed, err := resourceAllowed(field.attribute.ViewAuthorization(reader, record))
 		if err != nil {
 			return nil, err
 		}

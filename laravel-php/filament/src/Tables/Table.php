@@ -458,7 +458,7 @@ class Table extends Component
             $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults);
             $selection->columnInputs = $requirements;
             $inputs = clone $selection;
-            $inputs->attributes += array_diff_key($readable, $bound);
+            $inputs->attributes += array_diff_key($this->viewableAttributes($readable), $bound);
             $inputs->aggregates = array_intersect_key($aggregates, $inputs->attributes);
             $relationships = null;
 

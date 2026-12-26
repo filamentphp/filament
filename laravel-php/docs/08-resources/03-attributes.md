@@ -40,13 +40,13 @@ enum OrderAttribute: string implements HasAttribute
 }
 ```
 
-Use `OrderAttribute::cases()` to list the fields. Each `rules()` call adds rules. `authorizeView()` and `authorizeUpdate()` declare independent access decisions that allow access by default.
+Use `OrderAttribute::cases()` to list the fields. Each `rules()` call adds rules. [`authorizeView()` and `authorizeUpdate()`](#restricting-access-to-an-attribute) decide who may see and change the field.
 
-**Your application must enforce these decisions, including on components built from attributes.** Defining attributes doesn't replace `Filament\Resources\Attribute` in the [resource API](api).
+Defining attributes doesn't replace `Filament\Resources\Attribute` in the [resource API](api).
 
 <DynamicSetting language="php" methods="label() options()" expressions="server" />
 
-<DynamicSetting language="php" methods="rules() sortable() searchable() description() authorizeView() authorizeUpdate()" expressions="none" />
+<DynamicSetting language="php" methods="rules() sortable() searchable() description()" expressions="none" />
 
 ## Inferring field types and options
 
@@ -115,4 +115,50 @@ use Filament\Forms\Components\TextInput;
 
 TextInput::fromAttribute(OrderAttribute::Total)
     ->getAttributeCase(); // OrderAttribute::Total
+```
+
+## Restricting access to an attribute
+
+Use `authorizeView()` and `authorizeUpdate()` to decide who may see and change an attribute. Each takes a `Response`, or a callback that returns one, and allows access by default. For example, only finance staff may change an order's total, and nobody may change it after a refund:
+
+```php
+use App\Enums\OrderAttribute;
+use App\Models\Order;
+use App\Models\User;
+use Filament\Attribute;
+use Illuminate\Auth\Access\Response;
+
+Attribute::make(OrderAttribute::Total)
+    ->authorizeView(static fn (User $user): Response => $user->can('viewAny', Order::class)
+        ? Response::allow()
+        : Response::deny())
+    ->authorizeUpdate(static fn (User $user, ?Order $record): Response => $user->can('changeTotals', Order::class) && ! $record?->refunded_amount
+        ? Response::allow()
+        : Response::deny('Only finance staff can change totals.'));
+```
+
+The callback may request the current `$user`, the `$record` and the `$panel`. Filament also runs it without a record, such as for a new record, sorting a list or describing the API, so accept a nullable `$record`. Outside a panel request, such as in a queued job, `$panel` is `null`.
+
+**Only components built with `fromAttribute()` apply these decisions.** A component built with `make()` ignores them, so also put restrictions that every interface must enforce in the model's policy or the resource's [`readable()`](overview#restricting-attributes) rules. Calling `hidden(false)` or `disabled(false)` on a component doesn't lift them.
+
+A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
+
+A table column leaves out the value of each record the caller may not view. A table that loads its records with `records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute. The [resource API](api) applies the same decisions to attributes inferred from the resource table's columns, rejects sorting or filtering by an attribute no record allows, and leaves it out of the OpenAPI document.
+
+### Checking access yourself
+
+Check the decision before you read or write the value somewhere else, such as in an import. `getViewAuthorizationResponse()` and `getUpdateAuthorizationResponse()` take the record, or `null` without one:
+
+```php
+use App\Enums\OrderAttribute;
+use App\Models\Order;
+
+function importTotal(Order $order, int $total): void
+{
+    OrderAttribute::Total->getAttribute()
+        ->getUpdateAuthorizationResponse($order)
+        ->authorize();
+
+    $order->setAttribute('total', $total)->save();
+}
 ```

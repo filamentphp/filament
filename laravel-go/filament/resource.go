@@ -375,11 +375,14 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 		return nil, err
 	}
 
-	fields, err := r.fields(ctx, only)
+	fields, _, err := r.fields(ctx, only)
 	if err != nil {
 		return nil, err
 	}
-	result := projectModel(*record, r.key, fields)
+	result, err := projectModel(ctx, *record, r.key, fields)
+	if err != nil {
+		return nil, err
+	}
 	result.ReadIdentifier, err = r.readIdentifier(ctx, record)
 	if err != nil {
 		return nil, err
@@ -440,10 +443,11 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 
 	pageNumber := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
 	var results *pagination.Paginator[T]
-	if resource != nil && resource.version == nil {
+	if resource != nil && resource.version == nil && !checksRecords(selection.fields) {
 		results, err = query.Select(readColumns(key.Column, selection.fields)...).Paginate[T](ctx, pageNumber)
 	} else {
-		// Preserve application eager loads, connections and complete version inputs.
+		// Preserve application eager loads, connections and complete version
+		// inputs, and give attribute checks the whole record.
 		results, err = query.Paginate(ctx, pageNumber)
 	}
 	if err != nil {
@@ -451,7 +455,11 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 	}
 
 	page := results.Map(func(record T) Record {
-		item := projectModel(record, key, selection.fields)
+		if err != nil {
+			return Record{}
+		}
+		var item Record
+		item, err = projectModel(ctx, record, key, selection.fields)
 		if resource != nil && err == nil {
 			item.ReadIdentifier, err = resource.readIdentifier(ctx, &record)
 		}
@@ -485,10 +493,11 @@ func (r *Resource[T]) resolveList(ctx context.Context, read listRead, options ..
 		read.only = intersectAllowed(read.only, override.only)
 	}
 
-	fields, err := r.fields(ctx, definition.only)
+	fields, denied, err := r.fields(ctx, definition.only)
 	if err != nil {
 		return nil, err
 	}
+	read.denied = denied
 	read.checkModel = checkFilterModels[T]
 
 	return definition.resolve(ctx, request, fields, read)
@@ -717,16 +726,22 @@ func nilResourceDefinition(definition any) bool {
 	return !value.IsValid() || value.Kind() == reflect.Pointer && value.IsNil()
 }
 
-func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]resourceField, error) {
+func (r *Resource[T]) fields(ctx context.Context, only []string) (map[string]resourceField, map[string]bool, error) {
 	attributes, err := r.readableAttributes(ctx, only)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	// Dotted names authorize display, never record or API reads.
-	return r.modelFields(ctx, slices.DeleteFunc(attributes, func(attribute *Attribute) bool {
+	attributes, denied, err := viewableWithoutRecord(ctx, slices.DeleteFunc(attributes, func(attribute *Attribute) bool {
 		return strings.Contains(attribute.name, ".")
 	}))
+	if err != nil {
+		return nil, nil, err
+	}
+	fields, err := r.modelFields(ctx, attributes)
+
+	return fields, denied, err
 }
 
 func (r *Resource[T]) readableAttributes(ctx context.Context, only []string) ([]*Attribute, error) {
@@ -774,6 +789,27 @@ func (r *Resource[T]) readableAttributes(ctx context.Context, only []string) ([]
 	}
 
 	return readableAttributes, nil
+}
+
+// viewableWithoutRecord leaves out the attributes the caller may not view
+// without a record, which a list or document may not use at all, and also
+// returns their names.
+func viewableWithoutRecord(ctx context.Context, attributes []*Attribute) ([]*Attribute, map[string]bool, error) {
+	denied := map[string]bool{}
+	viewable := make([]*Attribute, 0, len(attributes))
+	for _, attribute := range attributes {
+		denial, err := attributeDenial(ctx, attribute.attributeCase, false, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		if denial != nil {
+			denied[attribute.name] = true
+		} else {
+			viewable = append(viewable, attribute)
+		}
+	}
+
+	return viewable, denied, nil
 }
 
 func (r *Resource[T]) modelFields(ctx context.Context, attributes []*Attribute) (map[string]resourceField, error) {
@@ -832,14 +868,37 @@ func visibleColumnType(modelType reflect.Type, field db.Field) reflect.Type {
 	return modelType
 }
 
-func projectModel[T any](record T, key db.Field, fields map[string]resourceField) Record {
+// projectModel leaves out each attribute whose view decision refuses record.
+func projectModel[T any](ctx context.Context, record T, key db.Field, fields map[string]resourceField) (Record, error) {
 	value := reflect.ValueOf(&record).Elem()
 	attributes := make(map[string]any, len(fields))
 	for column, field := range fields {
-		if field.related == nil {
-			attributes[column] = field.Value(value).Interface()
+		if field.related != nil {
+			continue
+		}
+		if field.attribute != nil && field.attribute.attributeCase != nil {
+			denial, err := attributeDenial(ctx, field.attribute.attributeCase, false, recordSubject(&record, nil))
+			if err != nil {
+				return Record{}, err
+			}
+			if denial != nil {
+				continue
+			}
+		}
+		attributes[column] = field.Value(value).Interface()
+	}
+
+	return Record{Key: key.Value(value).Interface(), Attributes: attributes}, nil
+}
+
+// checksRecords reports whether an attribute's view decision needs each
+// whole record, so reads load every column.
+func checksRecords(fields map[string]resourceField) bool {
+	for _, field := range fields {
+		if field.attribute != nil && field.attribute.attributeCase != nil && field.attribute.attributeCase.Attribute().view != nil {
+			return true
 		}
 	}
 
-	return Record{Key: key.Value(value).Interface(), Attributes: attributes}
+	return false
 }

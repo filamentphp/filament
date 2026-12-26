@@ -253,6 +253,24 @@ func (c *Context) Request() *web.Request {
 	return nil
 }
 
+// PanelID returns the ID of the panel handling the request, such as "admin",
+// or "" outside one.
+func (c *Context) PanelID() string {
+	for memo := memoOf(c); memo != nil; memo = memoOf(memo.owner) {
+		if memo.panel != nil {
+			return memo.panel.id
+		}
+		if memo.owner == nil {
+			break
+		}
+	}
+	if tenant, ok := c.Value(tenantKey{}).(*identifiedTenant); ok {
+		return tenant.panel.id
+	}
+
+	return ""
+}
+
 // Get returns the value at the state path path relative to the component's
 // container, such as a sibling field's name, or nil when the form has none.
 // Each leading `../` leaves one level of the container, such as a repeater

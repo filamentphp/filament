@@ -909,11 +909,20 @@ impl Tree {
             None => return Ok(OwnFlags::default()),
         };
 
-        let authorized = match entry.component.as_ref().map(|component| &*component.0) {
-            Some(Inner::Node(node)) => node.authorized.as_ref(),
-            _ => None,
+        let (authorized, attribute) = match entry.component.as_ref().map(|component| &*component.0)
+        {
+            Some(Inner::Node(node)) => (node.authorized.as_ref(), None),
+            Some(Inner::Field(field)) => (
+                None,
+                field
+                    .base()
+                    .attribute_case()
+                    .filter(|attribute| attribute.restricts_access()),
+            ),
+            _ => (None, None),
         };
         if authorized.is_none()
+            && attribute.is_none()
             && let (Some(hidden), Some(disabled)) = (hidden.value(), disabled.value())
         {
             return Ok(OwnFlags {
@@ -938,7 +947,7 @@ impl Tree {
                 ..OwnFlags::default()
             }
         } else {
-            OwnFlags {
+            let mut flags = OwnFlags {
                 hidden: match self.hidden_by_closure.get(&index) {
                     Some(hidden) if remembered => *hidden,
                     // A closure runs without the withheld paths, as `browser_paths()` runs it, since
@@ -952,7 +961,19 @@ impl Tree {
                 disabled: disabled.resolve_in(&context, state).await?,
                 hidden_when: hidden.expression_at(&entry.container),
                 disabled_when: disabled.expression_at(&entry.container),
+            };
+            // The attribute's decisions apply on the server, so an expression can't lift them.
+            if let Some(attribute) = attribute {
+                if !attribute.view_access(&context).await?.allowed() {
+                    flags.hidden = true;
+                    flags.hidden_when = None;
+                }
+                if !attribute.update_access(&context).await?.allowed() {
+                    flags.disabled = true;
+                    flags.disabled_when = None;
+                }
             }
+            flags
         };
 
         if remembered {
@@ -2102,6 +2123,18 @@ async fn browser_paths(
             }
             None => false,
         };
+        // The browser gets no value for a field built from an attribute the user may not view.
+        let own = own
+            || match entry
+                .field()
+                .and_then(|field| field.base().attribute_case())
+            {
+                Some(attribute) if attribute.restricts_view() => !attribute
+                    .view_access(&entry.context(context))
+                    .await?
+                    .allowed(),
+                _ => false,
+            };
 
         hidden[index] = own || entry.parent.is_some_and(|parent| hidden[parent]);
 

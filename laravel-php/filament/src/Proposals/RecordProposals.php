@@ -118,7 +118,7 @@ class RecordProposals implements ProvidesSurfaces, TimelineSource
         $proposals->getAuthorizationResponse($context, Operation::Apply, $record)->authorize();
         $fields = $action->getProposalFields();
 
-        abort_unless($proposals->canReadAll($context), 403);
+        abort_unless($proposals->canReadAll($record), 403);
 
         $changes = $row['changes'];
         $resource = $this->resolveResource($context);
@@ -240,7 +240,7 @@ class RecordProposals implements ProvidesSurfaces, TimelineSource
         $hidden = 0;
 
         foreach ($changes as $name => $value) {
-            if (! isset($proposals->getAttributes()[$name]) || ! $proposals->canRead($context, $name)) {
+            if (! isset($proposals->getAttributes()[$name]) || ! $proposals->canRead($record, $name)) {
                 $hidden++;
 
                 continue;
@@ -263,7 +263,7 @@ class RecordProposals implements ProvidesSurfaces, TimelineSource
             'fields' => $fields,
             'hiddenFields' => $hidden,
             ...($open ? [] : ['decidedBy' => $this->name($row['decidedBy'])]),
-            'canApply' => $open && $hidden === 0 && $proposals->canReadAll($context) && $proposals->getAuthorizationResponse($context, Operation::Apply, $record)->allowed(),
+            'canApply' => $open && $hidden === 0 && $proposals->canReadAll($record) && $proposals->getAuthorizationResponse($context, Operation::Apply, $record)->allowed(),
             'canDismiss' => $open && $proposals->getAuthorizationResponse($context, Operation::Dismiss, $record)->allowed(),
         ];
     }

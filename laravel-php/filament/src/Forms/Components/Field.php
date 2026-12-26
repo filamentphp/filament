@@ -229,6 +229,16 @@ abstract class Field extends Component implements RendersDisabledState
         return $field;
     }
 
+    public function isHidden(Context $context): bool
+    {
+        return parent::isHidden($context) || $this->getAttributeViewResponse($context)->denied();
+    }
+
+    public function isDisabled(Context $context): bool
+    {
+        return parent::isDisabled($context) || $this->getAttributeUpdateResponse($context)->denied();
+    }
+
     public function statePath(?string $path): static
     {
         if (($path ?? '') !== '') {

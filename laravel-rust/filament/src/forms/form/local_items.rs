@@ -291,8 +291,11 @@ impl LocalItems {
                     branch.existing_only = true;
                     branch.reorder_only.insert(owner.to_owned());
                 }
-                branch.server |=
-                    !editable(&base.hidden, &base.disabled) || !base.surfaces.is_empty();
+                branch.server |= !editable(&base.hidden, &base.disabled)
+                    || !base.surfaces.is_empty()
+                    || base
+                        .attribute_case()
+                        .is_some_and(crate::Attribute::restricts_access);
                 branch.existing_only |= !field.supports_local_items()
                     || base.grow.as_ref().is_some_and(|grow| !grow.is_local())
                     || base.subject.is_some()

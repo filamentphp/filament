@@ -19,10 +19,20 @@ class DisplaySubject
     /** @var list<string> | null */
     private ?array $pending = [];
 
-    /** @param Closure(list<string>|null): array<string, mixed> $read */
+    /**
+     * @param  Closure(list<string>|null): array<string, mixed>  $read
+     * @param  (Closure(): (object | null)) | null  $record
+     */
     public function __construct(
         private readonly Closure $read,
+        private readonly ?Closure $record = null,
     ) {}
+
+    /** The record for access checks, which never reaches the browser. */
+    public function getRecord(): ?object
+    {
+        return $this->record === null ? null : ($this->record)();
+    }
 
     /** @param list<string> | null $paths */
     public function request(?array $paths): void

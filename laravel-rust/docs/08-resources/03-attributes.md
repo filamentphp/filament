@@ -13,12 +13,12 @@ use laravel::model::model;
 use laravel::validation::Rule;
 
 #[model]
-struct Order {
-    id: u64,
-    total: i64,
-    status: String,
-    country: String,
-    city: String,
+pub struct Order {
+    pub id: u64,
+    pub total: i64,
+    pub status: String,
+    pub country: String,
+    pub city: String,
 }
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize, laravel::Enum)]
@@ -49,13 +49,13 @@ impl Attributes for OrderAttribute {
 }
 ```
 
-With `laravel::Enum` in scope, use `OrderAttribute::VARIANTS` to list the fields. Each `rules()` call adds rules. `authorize_view()` and `authorize_update()` declare independent access decisions that allow access by default.
+With `laravel::Enum` in scope, use `OrderAttribute::VARIANTS` to list the fields. Each `rules()` call adds rules. [`authorize_view()` and `authorize_update()`](#restricting-access-to-an-attribute) decide who may see and change the field.
 
-**Your application must enforce these decisions, including on components built from attributes.** Defining attributes doesn't replace `filament::resources::Attribute` in the [resource API](api).
+Defining attributes doesn't replace `filament::resources::Attribute` in the [resource API](api).
 
 <DynamicSetting language="rust" methods="label() options()" expressions="server" />
 
-<DynamicSetting language="rust" methods="rules() sortable() searchable() description() authorize_view() authorize_update()" expressions="none" />
+<DynamicSetting language="rust" methods="rules() sortable() searchable() description()" expressions="none" />
 
 ## Inferring field types and options
 
@@ -147,3 +147,70 @@ let total = TextInput::from_attribute(OrderAttribute::Total);
 
 total.base().attribute_case().map(Attribute::name); // Some("total")
 ```
+
+## Restricting access to an attribute
+
+Use `authorize_view()` and `authorize_update()` to decide who may see and change an attribute. Each takes an `Access`, or an async callback that returns one, and allows access by default. For example, only finance staff may change an order's total, and nobody may change it after a refund:
+
+```rust
+use filament::{Attribute, Context};
+use laravel::auth::Access;
+
+use crate::attributes::Order;
+use crate::models::User;
+
+fn total() -> Attribute {
+    Attribute::new(Order::total)
+        .authorize_view(|context: Context| async move {
+            let user = context.request().user::<User>().await?;
+
+            Ok(Access::from(user.is_some_and(|user| user.can_view_orders)))
+        })
+        .authorize_update(|context: Context| async move {
+            let user = context.request().user::<User>().await?;
+            let order = context.subject::<Order>()?;
+
+            Ok(
+                if user.is_some_and(|user| user.can_change_totals)
+                    && order.is_none_or(|order| order.status != "refunded")
+                {
+                    Access::allow()
+                } else {
+                    Access::deny("Only finance staff can change totals.")
+                },
+            )
+        })
+}
+```
+
+The callback reads the user from `context.request()`, the record with `context.subject()` and the panel with `context.panel_id()`. Filament also runs it without a record, such as for a new record, sorting a list or describing the API, so `context.subject()` returns `None` then. Outside a panel request, such as in a background job, `context.panel_id()` returns `None`.
+
+**Only components built with `from_attribute()` apply these decisions.** A component built with `new()` ignores them, so also put restrictions that every interface must enforce in the model's policy or the resource's [`readable()`](overview#restricting-attributes) rules. Calling `hidden(false)` or `disabled(false)` on a component doesn't lift them.
+
+A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
+
+A table column leaves out the value of each record the caller may not view. A table that loads its records with `records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute. The [resource API](api) applies the same decisions to attributes inferred from the resource table's columns, rejects sorting or filtering by an attribute no record allows, and leaves it out of the OpenAPI document.
+
+### Checking access yourself
+
+Check the decision before you read or write the value somewhere else, such as in an import. `view_authorization_response()` and `update_authorization_response()` take the record, or `None` without one:
+
+```rust
+use filament::Attributes;
+
+use crate::attributes::{Order, OrderAttribute};
+
+async fn import_total(mut order: Order, total: i64) -> laravel::Result<()> {
+    OrderAttribute::Total
+        .attribute()
+        .update_authorization_response(Some(&order))
+        .await?
+        .authorize()?;
+
+    order.update().total(total).await?;
+
+    Ok(())
+}
+```
+
+Without a record, name the model type, as in `view_authorization_response(None::<&Order>)`.

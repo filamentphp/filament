@@ -1,8 +1,8 @@
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use laravel::OrAbort;
 use laravel::auth::Authenticatable;
@@ -19,6 +19,7 @@ use super::{
 use crate::forms::BoxFuture;
 use crate::infolists::{DisplaySubject, ReadDisplay};
 use crate::props::Prop;
+use crate::subject::Instance;
 use crate::tables::{Cell, ResolveAccess};
 use crate::tree::lock;
 use crate::{Context, Subject};
@@ -307,6 +308,8 @@ pub(crate) struct DisplayPlan<'a, M: Model> {
     pub(super) private: Vec<SelectedField<M>>,
     relationships: Relationships<M>,
     paths: Vec<(&'static str, &'static str, &'static str)>,
+    /// The definitions of related paths, checked against the root record.
+    cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
     aggregates: Vec<(&'static str, &'a Aggregate)>,
 }
 
@@ -327,6 +330,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             private: Vec::new(),
             relationships: Relationships(BTreeMap::new()),
             paths: Vec::new(),
+            cases: BTreeMap::new(),
             aggregates: Vec::new(),
         };
         let mut requested = BTreeMap::new();
@@ -363,7 +367,18 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         }
         let names: Vec<_> = requested.into_values().collect();
         let names = match resource.and_then(|resource| resource.attributes.as_ref()) {
-            Some(attributes) => attributes.names::<M>(access, Some(&names))?,
+            Some(attributes) => attributes
+                .names::<M>(access, Some(&names))?
+                .into_iter()
+                .map(|(name, case)| {
+                    if let Some(case) = case
+                        && name.name.contains('.')
+                    {
+                        plan.cases.insert(name.name, case);
+                    }
+                    name
+                })
+                .collect(),
             None => names,
         };
         if let Some(resource) = resource
@@ -427,7 +442,15 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
                 Entry::Vacant(entry) => entry
                     .insert((self.relationships.0[relationship].load)(self.context, models).await?),
             };
-            for (record, model) in records.iter_mut().zip(related) {
+            for ((record, model), root) in records.iter_mut().zip(related).zip(models) {
+                if let Some(case) = self.cases.get(path)
+                    && !case
+                        .view_authorization_response(Some(root))
+                        .await?
+                        .allowed()
+                {
+                    continue;
+                }
                 if let Some(value) = model.get(column) {
                     record.attributes.insert(path.to_owned(), value.clone());
                 }
@@ -534,8 +557,27 @@ struct RecordSubject<M: Model, A> {
     slug: String,
     key: Prop<M::Key>,
     caller: ResolveAccess<A>,
-    root: OnceLock<M>,
+    root: OnceLock<Arc<M>>,
     related: Mutex<BTreeMap<&'static str, Value>>,
+}
+
+impl<M: Model + Serialize, A: Send + Sync + 'static> RecordSubject<M, A> {
+    /// Finds the record once, as the caller may view it.
+    async fn root(
+        &self,
+        context: &Context,
+        resource: &Resource<M, A>,
+        access: &A,
+    ) -> laravel::Result<&Arc<M>> {
+        if self.root.get().is_none() {
+            let record = resource
+                .find_viewable(access, self.key.resolve(context).await?, false)
+                .await?
+                .or_abort(404)?;
+            let _ = self.root.set(Arc::new(record));
+        }
+        self.root.get().or_abort(404)
+    }
 }
 
 impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubject<M, A> {
@@ -547,14 +589,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
         Box::pin(async move {
             let resource = context.panel.resource::<M, A>(&self.slug)?;
             let access = (self.caller)(context).await?;
-            if self.root.get().is_none() {
-                let record = resource
-                    .find_viewable(&access, self.key.resolve(context).await?, false)
-                    .await?
-                    .or_abort(404)?;
-                let _ = self.root.set(record);
-            }
-            let model = self.root.get().or_abort(404)?;
+            let model = &**self.root(context, resource, &access).await?;
             let (Some(attributes), table) = resource.readable_attributes() else {
                 return Ok(Value::Object(Map::new()));
             };
@@ -562,7 +597,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
             let relationships = resource.allowed_relationships(&access);
             let mut fields = Vec::new();
             let mut values = Map::new();
-            for field in names {
+            for (field, case) in names {
                 if let Some((name, column)) = field.name.split_once('.') {
                     let Some(relation) = relationships
                         .0
@@ -571,6 +606,15 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
                     else {
                         continue;
                     };
+                    // The root record decides, as the related record is never loaded for checks.
+                    if let Some(case) = &case
+                        && !case
+                            .view_authorization_response(Some(model))
+                            .await?
+                            .allowed()
+                    {
+                        continue;
+                    }
                     if !lock(&self.related).contains_key(name) {
                         let mut related =
                             (relation.load)(context, std::slice::from_ref(model)).await?;
@@ -583,11 +627,22 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> ReadDisplay for RecordSubje
                         branch[column] = value.clone();
                     }
                 } else if !table.is_some_and(|table| table.has_aggregate(field.name)) {
-                    fields.push(SelectedField::new(field)?);
+                    fields.push(SelectedField::new(field)?.with_case(case));
                 }
             }
-            values.extend(project(model, &fields)?.attributes);
+            let mut record = project(model, &fields)?;
+            SelectedField::hide_denied(&fields, model, &mut record.attributes).await?;
+            values.extend(record.attributes);
             Ok(Value::Object(values))
+        })
+    }
+
+    fn record<'a>(&'a self, context: &'a Context) -> BoxFuture<'a, (TypeId, Instance)> {
+        Box::pin(async move {
+            let resource = context.panel.resource::<M, A>(&self.slug)?;
+            let access = (self.caller)(context).await?;
+            let record: Instance = self.root(context, resource, &access).await?.clone();
+            Ok((TypeId::of::<M>(), record))
         })
     }
 }

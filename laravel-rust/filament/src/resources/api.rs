@@ -427,7 +427,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             .into_response());
         }
 
-        let mut lookup = self.find(access, request.route_as("key")?);
+        let mut lookup = self.find(access, request.route_as("key")?).for_api();
         if let Some(only) = api.record_fields::<M>()? {
             lookup = lookup.only(only);
         }

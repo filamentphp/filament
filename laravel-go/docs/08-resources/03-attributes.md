@@ -51,9 +51,9 @@ func (a OrderAttribute) Attribute() *filament.Attribute {
 }
 ```
 
-Each `Rules()` call adds rules. `AuthorizeView()` and `AuthorizeUpdate()` declare independent access decisions that allow access by default.
+Each `Rules()` call adds rules. [`AuthorizeView()` and `AuthorizeUpdate()`](#restricting-access-to-an-attribute) decide who may see and change the field.
 
-**Your application must enforce these decisions, including on components built from attributes.** When you register an attribute on a [resource](overview), `Readable()` and `Sortable()` still control access to the column and sorting.
+Defining attributes doesn't replace `filament.ResourceAttribute` in the [resource API](api).
 
 <DynamicSetting language="go" methods="Label() Options()" expressions="server" />
 
@@ -155,4 +155,78 @@ import (
 
 var attributeCase = forms.NewTextInputFromAttribute(models.OrderTotal).
 	AttributeCase() // models.OrderTotal
+```
+
+## Restricting access to an attribute
+
+Use `AuthorizeView()` and `AuthorizeUpdate()` to decide who may see and change an attribute. Each takes a callback that returns `nil` to allow access or a denial such as `auth.Deny()`, and allows access by default. For example, only finance staff may change an order's total, and nobody may change it after a refund:
+
+```go
+package models
+
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
+
+type User struct {
+	ID              int64
+	CanViewOrders   bool
+	CanChangeTotals bool
+}
+
+type Order struct {
+	ID             int64
+	Total          int64
+	RefundedAmount int64
+}
+
+var total = filament.NewAttribute("total").
+	AuthorizeView(func(ctx *filament.Context) error {
+		user := auth.User[User](ctx)
+
+		return auth.Allow(user != nil && user.CanViewOrders)
+	}).
+	AuthorizeUpdate(func(ctx *filament.Context) error {
+		order, err := ctx.Subject[Order]()
+		if err != nil {
+			return err
+		}
+		if user := auth.User[User](ctx); user == nil || !user.CanChangeTotals || order != nil && order.RefundedAmount > 0 {
+			return auth.Deny("Only finance staff can change totals.")
+		}
+
+		return nil
+	})
+```
+
+The callback may read the current user with `auth.User()`, the record with `ctx.Subject[Order]()` and the panel with `ctx.PanelID()`. Filament also runs it without a record, such as for a new record, sorting a list or describing the API, so `Subject()` may return nil. Outside a panel request, `PanelID()` returns `""`, and a job that checks access itself must first attach the user with `auth.WithUser()`. Any error other than a denial fails the request.
+
+**Only components built with a `…FromAttribute()` constructor apply these decisions.** A component built with a name ignores them, so also put restrictions that every interface must enforce in the resource's [authorization](overview#authorizing-resource-access) or [`Readable()`](overview#restricting-attributes) checks. Calling `Hidden(false)` or `Disabled(false)` on a component doesn't lift them.
+
+A field the caller may not view isn't sent to the browser. A field they may not update is disabled, and a request that changes it anyway fails with the denial's message as the field's error. An entry the caller may not view isn't sent either.
+
+A table column leaves out the value of each record the caller may not view. A table that loads its records with `Records()` has no model to check, so only the decision without a record applies to it. When the decision denies access without a record, the table leaves out the column and its sorting, and lists leave out filters built from the attribute. The [resource API](api) applies the same decisions to attributes inferred from the resource table's columns, rejects sorting or filtering by an attribute no record allows, and leaves it out of the OpenAPI document.
+
+### Checking access yourself
+
+Check the decision before you read or write the value somewhere else, such as in an import. `ViewAuthorization()` and `UpdateAuthorization()` take the context and the record, or nil without one:
+
+```go
+import (
+	"context"
+
+	"app/models"
+
+	"go.laravel.com/model"
+)
+
+func importTotal(ctx context.Context, order *models.Order, total int64) error {
+	if err := models.OrderTotal.Attribute().UpdateAuthorization(ctx, order); err != nil {
+		return err
+	}
+	order.Total = total
+
+	return model.Save(ctx, order)
+}
 ```
