@@ -6,16 +6,22 @@ use Brick\Math\BigDecimal;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
+use Filament\Forms\Components\Concerns\CanBeAutocompleted;
+use Filament\Forms\Components\Concerns\CanBeLengthConstrained;
+use Filament\Forms\Components\Concerns\CanBeReadOnly;
 use Filament\Forms\Components\Concerns\HasAffixes;
-use Filament\Forms\Components\Concerns\HasTextInputSettings;
+use Filament\Forms\Components\Concerns\HasPlaceholder;
 use Filament\Forms\Rules\NumberValue;
 use Illuminate\Support\Facades\Validator;
 use LogicException;
 
 class TextInput extends Field
 {
+    use CanBeAutocompleted;
+    use CanBeLengthConstrained;
+    use CanBeReadOnly;
     use HasAffixes;
-    use HasTextInputSettings;
+    use HasPlaceholder;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
@@ -286,7 +292,11 @@ class TextInput extends Field
             return $this->hasStateCleanup() ? $value : static::toNumber($value);
         }
 
-        return static::toText($value);
+        return match (true) {
+            is_bool($value) => $value ? 'true' : 'false',
+            is_scalar($value) => (string) $value,
+            default => $value,
+        };
     }
 
     public function toSubmitted(Context $context, mixed $value): mixed

@@ -1350,8 +1350,8 @@ export interface TextareaFieldProps extends FieldProps {
     autocomplete: string | null
     readOnly: boolean
     /** Initial rows, or the minimum while autosizing. Defaults to two. */
-    rows: TextInputLength | null
-    cols: TextInputLength | null
+    rows: number | null
+    cols: number | null
     autosize: boolean
     grammarlyDisabled: boolean
 }

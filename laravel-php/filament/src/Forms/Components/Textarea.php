@@ -5,11 +5,17 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Context;
 use Filament\Expression;
-use Filament\Forms\Components\Concerns\HasTextInputSettings;
+use Filament\Forms\Components\Concerns\CanBeAutocompleted;
+use Filament\Forms\Components\Concerns\CanBeLengthConstrained;
+use Filament\Forms\Components\Concerns\CanBeReadOnly;
+use Filament\Forms\Components\Concerns\HasPlaceholder;
 
 class Textarea extends Field
 {
-    use HasTextInputSettings;
+    use CanBeAutocompleted;
+    use CanBeLengthConstrained;
+    use CanBeReadOnly;
+    use HasPlaceholder;
 
     protected const bool CAN_CONTAIN_CHILDREN = false;
 
@@ -96,7 +102,11 @@ class Textarea extends Field
 
     public function toBrowser(Context $context, mixed $value): mixed
     {
-        return static::toText($value);
+        return match (true) {
+            is_bool($value) => $value ? 'true' : 'false',
+            is_scalar($value) => (string) $value,
+            default => $value,
+        };
     }
 
     public function toSubmitted(Context $context, mixed $value): mixed

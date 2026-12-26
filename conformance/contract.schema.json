@@ -6179,24 +6179,16 @@
                     "type": "boolean"
                 },
                 "rows": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/TextInputLength"
-                        },
-                        {
-                            "type": "null"
-                        }
+                    "type": [
+                        "number",
+                        "null"
                     ],
                     "description": "Initial rows, or the minimum while autosizing. Defaults to two."
                 },
                 "cols": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/TextInputLength"
-                        },
-                        {
-                            "type": "null"
-                        }
+                    "type": [
+                        "number",
+                        "null"
                     ]
                 },
                 "autosize": {

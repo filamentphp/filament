@@ -5,8 +5,14 @@
         @apply w-full resize-y;
     }
 
+    /* `rows` sets the minimum height while autosizing. */
     &.fi-autosizable textarea {
         @apply resize-none;
+
+        min-height: calc(
+            var(--fi-textarea-rows, 2) * 1lh + var(--fi-control-padding-block) *
+                2
+        );
     }
 }
 

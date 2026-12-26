@@ -1,5 +1,11 @@
 import { Textarea } from '@ui-sdk/react/textarea'
-import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
+import {
+    type CSSProperties,
+    type ReactNode,
+    useLayoutEffect,
+    useRef,
+    useState,
+} from 'react'
 
 import type { TextareaFieldProps } from '../core/contract'
 import { useField } from './component-methods'
@@ -75,10 +81,8 @@ export function TextareaField(
                     cols={positiveInteger(props.cols)}
                     autoResize={props.autosize}
                     style={
-                        props.autosize
-                            ? {
-                                  minHeight: `calc(${rows ?? 2} * 1lh + 2 * var(--fi-control-padding-block))`,
-                              }
+                        props.autosize && rows
+                            ? ({ '--fi-textarea-rows': rows } as CSSProperties)
                             : undefined
                     }
                     placeholder={props.placeholder || undefined}
