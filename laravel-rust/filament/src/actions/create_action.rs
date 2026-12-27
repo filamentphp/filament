@@ -52,7 +52,11 @@ impl<M: Model> CreateAction<M> {
             action: Arc::new(action.with_handler_kind(BUILT_IN)),
             label: None,
             schema: None,
-            form: ActionForm::new("Created", "The record could not be created.", true),
+            form: ActionForm::new(
+                "filament-actions::create.single.notifications.created.title",
+                "filament-actions::create.single.failure",
+                true,
+            ),
             customize_another: None,
             mapping: ModelPersistence::new(),
         }
@@ -118,7 +122,9 @@ impl<M: Model> CreateAction<M> {
             return None;
         }
         let mut action = Action::new("createAnother")
-            .label("Create & create another")
+            .label(Prop::translated(
+                "filament-actions::create.single.modal.actions.create_another.label",
+            ))
             .color(Color::Gray)
             .submit()
             .arguments([("another", true)])
@@ -135,7 +141,11 @@ impl<M: Model> CreateAction<M> {
     /// # Errors
     /// Returns an error if this definition isn't registered on the resource.
     pub fn get_form<A: Authenticatable>(&self, resource: &Resource<M, A>) -> laravel::Result<Form> {
-        let mut form = self.make_form(resource, self.action.name())?;
+        let mut form = self
+            .make_form(resource, self.action.name())?
+            .submit_action_label(Prop::translated(
+                "filament-actions::create.single.modal.actions.create.label",
+            ));
         self.action.fill_action_form(&mut form);
         Ok(ActionForm::inline(
             form,
@@ -217,12 +227,17 @@ impl<M: Model> CreateAction<M> {
             |owner, user, _| Box::pin(owner.create_authorization_response(user)),
             self.form.failure,
         )?;
-        defaults.heading = Some(format!("Create {}", resource.title_case_label()).into());
+        defaults.heading = Some(Prop::translated_with(
+            "filament-actions::create.single.modal.heading",
+            vec![("label", resource.title_case_label())],
+        ));
         action.prebuilt = Some(Box::new(defaults));
-        let label = self
-            .label
-            .clone()
-            .unwrap_or_else(|| format!("New {}", resource.get_model_label()).into());
+        let label = self.label.clone().unwrap_or_else(|| {
+            Prop::translated_with(
+                "filament-actions::create.single.label",
+                vec![("label", resource.get_model_label().to_owned())],
+            )
+        });
         Ok(action.label(label).with_submit_form(
             self.make_form(resource, "form")?,
             self.get_create_another_action(),

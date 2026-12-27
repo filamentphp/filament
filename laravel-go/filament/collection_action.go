@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -24,8 +25,8 @@ const extraItemActions = "extraItemActions"
 
 // actionLabels are the default labels of the buttons besides add.
 var actionLabels = map[string]string{
-	"addBetween": "Insert between", "clone": "Clone", "delete": "Delete", "reorder": "Move", "moveUp": "Move up", "moveDown": "Move down",
-	"collapse": "Collapse", "expand": "Expand", "collapseAll": "Collapse all", "expandAll": "Expand all",
+	"addBetween": "add_between", "clone": "clone", "delete": "delete", "reorder": "reorder", "moveUp": "move_up", "moveDown": "move_down",
+	"collapse": "collapse", "expand": "expand", "collapseAll": "collapse_all", "expandAll": "expand_all",
 }
 
 // collectionButton is an action a collection configures as one of its
@@ -87,7 +88,7 @@ func (r *ItemsBase[Self]) collectionActionUsing(operation string, label *Prop[st
 		if item != "" && operation != "addBetween" {
 			itemOperation = operation
 		}
-		action.asCollectionButton(custom, actionLabels[operation], itemOperation, disabled, func(button collectionButton) Method {
+		action.asCollectionButton(custom, localization.Get(ctx, "filament-forms::components.repeater.actions."+actionLabels[operation]+".label"), itemOperation, disabled, func(button collectionButton) Method {
 			if browser {
 				return Method{writes: true, repeaterOperation: operation, call: func(*Context, map[string]any) (any, error) { return false, nil }}
 			}
@@ -99,7 +100,7 @@ func (r *ItemsBase[Self]) collectionActionUsing(operation string, label *Prop[st
 				collection := &ctx.where.tree.entries[owner]
 				if identity := collection.field.ItemIdentity(); identity != "" && item != "" {
 					if captured, ok := arguments["identity"]; ok && !reflect.DeepEqual(captured, ctx.Get(identity)) {
-						return nil, wire.InvalidArguments("arguments", "The item has changed. Open the confirmation again.")
+						return nil, wire.InvalidArguments("arguments", localization.Get(ctx, "filament-forms::validation.items.stale_confirmation"))
 					}
 				}
 
@@ -188,14 +189,14 @@ type buttonLabel struct {
 func (b buttonLabel) resolveProp(ctx *Context) (any, *expressionNode, error) {
 	scope := ctx.where.tree.contextFor(ctx, b.owner, ctx.State)
 	if fallback, fixed := actionLabels[b.operation]; fixed {
-		return OrIfBlank(b.label, fallback).resolveProp(scope)
+		return OrIfBlank(b.label.localized(ctx), localization.Get(ctx, "filament-forms::components.repeater.actions."+fallback+".label")).resolveProp(scope)
 	}
 	text, err := ctx.where.tree.entries[b.owner].field.label.Resolve(scope)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	return OrIfBlank(b.label, "Add to "+lcfirstPreservingAcronyms(text)).resolveProp(scope)
+	return OrIfBlank(b.label.localized(ctx), localization.Get(ctx, "filament-forms::components.repeater.actions.add.label", "label", lcfirstPreservingAcronyms(text))).resolveProp(scope)
 }
 
 func (e *entry) runButton(ctx *Context, operation, item string, buttonArguments map[string]any) (bool, error) {

@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -400,7 +401,7 @@ func (t *Table) emptyStateSchema(ctx *Context) ([]Component, error) {
 		ctx.where.container, _ = relativeScope(ctx.where.container, nil, "../")
 	}
 	configure, heading := t.emptyState, t.emptyHeading
-	state := NewEmptyState("No " + cmp.Or(t.pluralModelLabel, "records")).Icon("tables::empty-state").IconColor(ColorGray).Contained(false)
+	state := NewEmptyState(localization.Get(ctx, "filament-tables::table.empty.heading", "model", cmp.Or(t.pluralModelLabel, localization.Get(ctx, "filament-tables::table.default_plural_model_label")))).Icon("tables::empty-state").IconColor(ColorGray).Contained(false)
 	if heading != nil {
 		state.Heading(func(*Context) (string, error) { return heading.Resolve(ctx) })
 	}
@@ -479,7 +480,7 @@ func (t *Table) activeTab(ctx *Context, argument json.RawMessage) (*ListTab, err
 	var key string
 	if argument != nil {
 		if err := json.Unmarshal(argument, &key); err != nil {
-			return nil, web.Errorf(http.StatusNotFound, "Not found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 		}
 	} else if query := ctx.Request().URL.Query(); query.Has("tab") {
 		key = query.Get("tab")
@@ -492,7 +493,7 @@ func (t *Table) activeTab(ctx *Context, argument json.RawMessage) (*ListTab, err
 		}
 	}
 
-	return nil, web.Errorf(http.StatusNotFound, "Not found")
+	return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 }
 
 func (t *Table) listName(tab *ListTab) string {
@@ -515,7 +516,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		return nil, errors.New("filament: a table needs columns")
 	}
 	if operation == openRecord && (t.recordURL == nil || arguments.Key == "") {
-		return nil, web.Errorf(http.StatusNotFound, "Not found")
+		return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	tab, err := t.activeTab(ctx, arguments.Tab)
 	if err != nil {
@@ -523,7 +524,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 	}
 	request, err := arguments.options()
 	if err != nil {
-		return nil, wire.InvalidArguments("arguments", "The table selection is invalid.")
+		return nil, wire.InvalidArguments("arguments", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
 	}
 	rendering := operation == renderTable || operation == getRecords
 	read := listRead{
@@ -543,7 +544,7 @@ func (t *Table) selectedRecords(ctx *Context, arguments tableArguments, operatio
 		}
 	}
 	if field, invalid := errors.AsType[InvalidSelection](err); invalid {
-		return nil, wire.InvalidArguments("arguments."+string(field), "The table selection is invalid.")
+		return nil, wire.InvalidArguments("arguments."+string(field), localization.Get(ctx, "filament-tables::validation.invalid_selection"))
 	}
 	if err != nil {
 		return nil, err
@@ -576,11 +577,11 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 	if operation == openRecord {
 		index := slices.Index(selected.identities, arguments.Key)
 		if index < 0 {
-			return nil, web.Errorf(http.StatusNotFound, "Not found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 		}
 		url, err := t.recordURL(ctx.Clone(), selected.selection.recordFor(selected.rows[index], ""))
 		if err == nil && url == "" {
-			return nil, web.Errorf(http.StatusNotFound, "Not found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 		}
 
 		return url, err

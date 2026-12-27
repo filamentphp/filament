@@ -55,6 +55,7 @@ pub struct TestPage<'a, C> {
     client: &'a C,
     url: String,
     methods_url: String,
+    translations: Value,
     scope: Scope,
     mounted: Vec<Mounted>,
     blocked: HashSet<Vec<String>>,
@@ -103,8 +104,13 @@ impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
         let response = request.await;
         let mut schema = Vec::new();
         let mut methods_url = String::new();
+        let mut translations = Value::Null;
         if response.status() == 200 {
             let inertia = response.assert_inertia();
+            translations = inertia
+                .prop("localization.translations")
+                .cloned()
+                .unwrap_or_default();
             let page = inertia.prop("page").expect("Filament page");
             page["methodsUrl"]
                 .as_str()
@@ -127,6 +133,7 @@ impl<'a, C: MakesHttpRequests> TestPage<'a, C> {
             client,
             url: url.to_owned(),
             methods_url,
+            translations,
             scope: Scope::new(schema),
             mounted: Vec::new(),
             blocked: HashSet::new(),

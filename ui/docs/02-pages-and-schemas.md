@@ -12,6 +12,7 @@ Every panel page renders the Inertia page `filament/Page` with these props:
 
 - `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and a list of `items`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
+- `localization`: the request's `locale`, `direction` (`ltr` or `rtl`) and `translations` for browser controls. When a plural line comes from a fallback language, `pluralLocales` maps its key to that language.
 
 Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
 
@@ -34,6 +35,30 @@ Use `TopbarItem`, `SidebarItem` or `NavigationMenuItem` from `@filament-hq/ui/re
 For your own renderer, show the optional `icon`, `badge`, `badgeColor` and `badgeTooltip`. A badge of `"0"` is visible. A parent can omit `url`.
 
 Only link to relative or HTTP(S) URLs. Render `custom` links as ordinary anchors with their `extraAttributes`, and use `target="_blank"` and `rel="noopener noreferrer"` when `openUrlInNewTab` is set. Use Inertia for page links.
+
+### Translating browser controls
+
+Panel pages set the document's `lang` and `dir`. In your own component, use `useTranslations()` to read a built-in label from the nearest panel or embedded schema:
+
+```tsx
+import { useTranslations } from '@filament-hq/ui/react'
+
+function PageLink({ page }: { page: number }) {
+    const t = useTranslations()
+
+    return (
+        <a href={`?page=${page}`}>
+            {t('filament::components/pagination.actions.go_to_page.label', { page })}
+        </a>
+    )
+}
+```
+
+Pass a number as `count` to select a form from a line such as `{0} No results|{1} One result|[2,*] :count results`. Filament replaces named placeholders such as `:page` with the values you pass.
+
+Translate your application's labels on the server, since the panel only sends the built-in lines its browser controls use.
+
+An embedded `<Schema>` uses the `localization` in its response and sets `lang` and `dir` on its own root. For standalone controls, wrap them in `<TranslationProvider {...localization}>` and set `lang` and `dir` on the surrounding HTML element. Without a provider, controls use English.
 
 ### Replacing the tenant menu
 
@@ -321,6 +346,7 @@ export function Directory({ directory }: { directory: EmbeddedSchema }) {
             schema={directory.schema}
             layout={directory.schemaLayout}
             methodsUrl={directory.methodsUrl}
+            localization={directory.localization}
         />
     )
 }

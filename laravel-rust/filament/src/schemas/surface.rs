@@ -583,6 +583,9 @@ impl From<NestedRequest> for MethodRequest {
 
 fn invalid_arguments() -> laravel::Error {
     InvalidInput::new()
-        .with("arguments", "The arguments are invalid.")
+        .with(
+            "arguments",
+            crate::localization::get("filament-forms::validation.items.invalid_arguments"),
+        )
         .into()
 }

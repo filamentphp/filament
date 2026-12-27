@@ -80,6 +80,24 @@ fn archive_app(saved: Arc<Mutex<Vec<Value>>>) -> Application {
 }
 
 #[laravel::test]
+async fn notification_assertions_use_the_language_of_the_rendered_page() {
+    let archive =
+        Action::new("archive").action(Method::write(|context, _: IgnoredAny| async move {
+            context.failure("")
+        }));
+    let app = common::configure([
+        Panel::new("admin").pages([Page::new("settings").header_actions([archive])])
+    ])
+    .with_env("APP_LOCALE", "ar")
+    .create();
+    page(&app, PAGE)
+        .await
+        .call_action("archive")
+        .await
+        .assert_notified("فشل الإجراء.");
+}
+
+#[laravel::test]
 async fn a_header_action_reports_its_outcome_as_the_current_user() {
     let archived = Arc::new(Mutex::new(Vec::new()));
     let app = archive_app(archived.clone());

@@ -27,6 +27,7 @@ import { Schema, useSchemaProps, useSchemaVisibility } from './schema'
 import { SchemaPanel } from './schema-panel'
 import { TabLabel } from './tabs'
 import { withTooltip } from './tooltip'
+import { useTranslations } from './translations'
 
 interface Panel {
     key: string
@@ -306,6 +307,7 @@ export function SchemaTabs({
         extraAttributes,
     } = props
     const { plain } = useInlineContent(label, false)
+    const t = useTranslations()
     const isVisible = useSchemaVisibility()
     const resolveProps = useSchemaProps()
     const inDisabledFieldset = useContext(DisabledFieldsetContext)
@@ -398,7 +400,9 @@ export function SchemaTabs({
                 <TabsList
                     ref={list}
                     className="fi-sc-tabs-tablist"
-                    aria-label={plain || 'Tabs'}
+                    aria-label={
+                        plain || t('filament-schemas::components.tabs.label')
+                    }
                 >
                     {panels.map((panel, index) => (
                         <Header
@@ -428,7 +432,9 @@ export function SchemaTabs({
                             <Trigger
                                 className="fi-tabs-item"
                                 data-tabs-overflow-trigger=""
-                                aria-label="More tabs"
+                                aria-label={t(
+                                    'filament-schemas::components.tabs.actions.more.label',
+                                )}
                                 data-overflow={
                                     !overflow.length ? '' : undefined
                                 }

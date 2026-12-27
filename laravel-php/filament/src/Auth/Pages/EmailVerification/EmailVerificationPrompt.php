@@ -4,7 +4,9 @@ namespace Filament\Auth\Pages\EmailVerification;
 
 use Filament\Actions\Action;
 use Filament\Auth\Pages\AuthPage;
+use Filament\Localization;
 use Filament\Schema;
+use Filament\Schemas\Components\Text;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\Request;
 
@@ -12,12 +14,19 @@ class EmailVerificationPrompt extends AuthPage
 {
     public function getTitle(): string
     {
-        return filled($this->title) ? $this->title : 'Verify your email address';
+        return filled($this->title) ? $this->title : Localization::get('filament-panels::auth/pages/email-verification/email-verification-prompt.title');
+    }
+
+    public function getHeading(): string
+    {
+        return filled($this->heading) || $this->hasCustomTitle(self::class)
+            ? parent::getHeading()
+            : Localization::get('filament-panels::auth/pages/email-verification/email-verification-prompt.heading');
     }
 
     protected function getDefaultSubheadingSchema(): Schema
     {
-        return Schema::center('Follow the link we sent to your email address to verify your account.');
+        return Schema::center(Text::make(static fn (): string => Localization::get('filament-panels::auth/pages/email-verification/email-verification-prompt.messages.notification_sent')));
     }
 
     public function configureContent(Schema $schema): Schema
@@ -32,10 +41,10 @@ class EmailVerificationPrompt extends AuthPage
     public function resendNotificationAction(): Action
     {
         return Action::make('resend')
-            ->label('Resend verification email')
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/email-verification/email-verification-prompt.actions.resend_notification.label'))
             ->extraAttributes(['class' => 'fi-simple-page-action'])
             ->action($this->resendNotification(...))
-            ->successNotificationTitle('A new verification link has been sent.');
+            ->successNotificationTitle(static fn (): string => Localization::get('filament-panels::auth/pages/email-verification/email-verification-prompt.notifications.notification_resent.title'));
     }
 
     public function resendNotification(Request $request): void

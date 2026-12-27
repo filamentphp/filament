@@ -10,6 +10,7 @@ use Filament\EnumPresentation;
 use Filament\Expression;
 use Filament\Forms\SelectOption;
 use Filament\Html;
+use Filament\Localization;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 use LogicException;
@@ -97,6 +98,10 @@ trait HasOptions
 
         $cases = $enum === null ? null : array_map(static::getEnumCaseValue(...), $enum::cases());
 
+        if ($this->isBoolean) {
+            return $cases === null ? ['1', '0'] : array_values(array_intersect(['1', '0'], $cases));
+        }
+
         if (! is_array($this->options)) {
             return $cases;
         }
@@ -135,6 +140,13 @@ trait HasOptions
     /** @param array<string, mixed> $parameters */
     protected function evaluateOptions(Context $context, array $parameters = []): mixed
     {
+        if ($this->isBoolean && is_array($this->options)) {
+            return [
+                1 => $this->options[1] ?? Localization::get(self::BOOLEAN_LABELS . '.true'),
+                0 => $this->options[0] ?? Localization::get(self::BOOLEAN_LABELS . '.false'),
+            ];
+        }
+
         $isolated = clone $context;
         $isolated->state = clone $context->state;
 

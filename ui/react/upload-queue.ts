@@ -20,6 +20,7 @@ import {
 } from '../core/upload-image'
 import type { useField } from './component-methods'
 import { useFormContext } from './form'
+import { useTranslations } from './translations'
 
 export interface SavedFile {
     reference: string
@@ -92,6 +93,7 @@ export function useUploadQueue(
     target: UploadTarget,
     field: ReturnType<typeof useField>,
 ) {
+    const t = useTranslations()
     const form = useFormContext()
     const [entries, setEntries] = useState(() => initialEntries(field.value))
     // A second completion can arrive before React renders the first one.
@@ -173,7 +175,7 @@ export function useUploadQueue(
                     }
                     const prepared = transfer.editor
                         ? null
-                        : await prepareImage(file, props.image, signal)
+                        : await prepareImage(file, props.image, signal, t)
                     if (!prepared) {
                         update(controller, { status: 'ready', source: file })
                         schedule()
@@ -302,7 +304,11 @@ export function useUploadQueue(
             let transfer: Transfer
             if (!previous) {
                 transfer = {
-                    ...queued(source!, replace.saved!.name ?? 'Image'),
+                    ...queued(
+                        source!,
+                        replace.saved!.name ??
+                            t('filament-forms::components.file_upload.image'),
+                    ),
                     editor: 'existing',
                 }
             } else if (previous.invalidSize && props.image?.imageEditor) {

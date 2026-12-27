@@ -5,6 +5,7 @@ import { type ComponentProps, useMemo } from 'react'
 import type { ColorCombination, ColorMap, ColorSlot } from '../core/colors'
 import { badgeColors } from './badge'
 import { useComponentColor } from './colors'
+import { useTranslations } from './translations'
 
 export type ButtonProps = Omit<ComponentProps<typeof ButtonRoot>, 'color'> & {
     color?: string
@@ -117,6 +118,7 @@ export function Button({
     ref,
     ...props
 }: ButtonProps) {
+    const t = useTranslations()
     const isNeutral = color === 'gray' && variant === 'solid'
     const colorReference = useComponentColor(
         color,
@@ -136,6 +138,7 @@ export function Button({
 
     return (
         <ButtonRoot
+            pendingAnnouncement={t('filament::loading.label')}
             {...props}
             {...references}
             className={(state) =>

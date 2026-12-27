@@ -8,6 +8,7 @@ use DateTimeInterface;
 use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Localization;
 use Filament\Resources\AttributeGroup;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
@@ -226,7 +227,7 @@ class Approval
             }, ARRAY_FILTER_USE_BOTH);
 
             if ($snapshot['input'] === []) {
-                throw ValidationException::withMessages([array_key_first($original) => 'Change at least one value.']);
+                throw ValidationException::withMessages([array_key_first($original) => Localization::get('filament-actions::approval.validation.no_changes')]);
             }
         }
 
@@ -259,7 +260,7 @@ class Approval
         }
 
         // Authorization checks each selected record, so an empty selection would skip them all.
-        abort_if($targets === [], 422, 'Select at least one record.');
+        abort_if($targets === [], 422, Localization::get('filament-actions::approval.validation.no_records'));
 
         return ['target' => null, 'targets' => $targets, 'input' => $data, 'readIdentifier' => null];
     }
@@ -298,14 +299,14 @@ class Approval
     /** @internal */
     public function decide(string $id, string $decision, ?string $explanation): void
     {
-        abort_if($this->isAppliedByReviewer && $decision === 'approved', 409, 'Review and apply these changes together.');
+        abort_if($this->isAppliedByReviewer && $decision === 'approved', 409, Localization::get('filament-actions::approval.errors.review_and_apply'));
         $rounds = $this->rounds();
 
         // A request needs someone other than the requester to decide it, even when they could do both.
         $row = $rounds->get($id);
 
         if ($rounds->isRequester($row)) {
-            throw new AuthorizationException('Someone else needs to review your request.');
+            throw new AuthorizationException(Localization::get('filament-actions::approval.errors.self_review'));
         }
 
         $snapshot = $rounds->snapshot($row);

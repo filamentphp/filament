@@ -9,6 +9,7 @@ use laravel::db::{self, Builder, Values, col};
 use laravel::model::{AnyRelation, Column, IntoKeys, JoinRows, ManyToMany, Model, Relation};
 use laravel::stream::TryStreamExt;
 use laravel::validation::InvalidInput;
+use laravel_core::lang;
 use serde_json::{Map, Value};
 
 use super::{
@@ -513,7 +514,15 @@ impl Association {
         path: &str,
         value: &Value,
     ) -> laravel::Result<Vec<Value>> {
-        let invalid = || InvalidInput::new().with(path, "The selected option is invalid.");
+        let invalid = || {
+            InvalidInput::new().with(
+                path,
+                lang::replace(
+                    &lang::translate("The selected :attribute is invalid."),
+                    &[("attribute", lang::translate("option").into_owned())],
+                ),
+            )
+        };
         let values = match value {
             Value::Null => return Ok(Vec::new()),
             Value::Array(items) if self.foreign().is_none() && items.len() <= MAX_LABELS => {

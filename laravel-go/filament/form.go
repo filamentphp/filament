@@ -13,7 +13,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
+	"go.laravel.com/auth"
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
 )
@@ -42,7 +44,7 @@ func NewFormBase[Self any](self Self, key string) FormBase[Self] {
 		self: self,
 		formSettings: formSettings{
 			key:                   key,
-			submitActionLabel:     fixed("Save"),
+			submitActionLabel:     NewProp[string](translated("filament-forms::components.form.actions.save.label")),
 			maxItemsForProcessing: fixed(DefaultFormMaxItemsForProcessing),
 		},
 	}
@@ -684,7 +686,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 			return wireNode{}, err
 		}
 	}
-	successTitle := "Saved"
+	successTitle := localization.Get(ctx, "filament-forms::components.form.notifications.saved.title")
 	if f.submitDirectly {
 		successTitle = ""
 	}
@@ -747,7 +749,7 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 
 // A direct POST validates and submits without draft updates or a reload.
 func (f *formSettings) submitOnce(ctx context.Context, key string, input map[string]any) error {
-	bound, state, _, err := f.requestTree(ctx, key, f.submittedSource(input, true))
+	bound, state, _, err := f.requestTree(ctx, key, f.submittedSource(ctx, input, true))
 	if err != nil {
 		return err
 	}
@@ -906,7 +908,13 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 					return nil, err
 				}
 				if denial != nil {
-					invalid[entry.path] = denial.Error()
+					message := denial.Error()
+					if message == auth.Allow(false).Error() {
+						message = localization.Get(here, "filament-forms::validation.form.unauthorized")
+					} else if decision, ok := errors.AsType[*auth.Denial](denial); ok && decision.Message == "" && message == decision.Error() {
+						message = localization.Status(here, decision.Status)
+					}
+					invalid[entry.path] = message
 					skipped = append(skipped, index)
 
 					continue
@@ -1103,7 +1111,7 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 			return nil, err
 		}
 		if attempt.previous.Outcome != "" {
-			response.setResult(attempt.replay(), request.Method)
+			response.setResult(attempt.replay(claiming), request.Method)
 
 			return nil, nil
 		}
@@ -1476,7 +1484,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 				}
 			}
 			if request.EditBaseline == "" {
-				return response, true, wire.InvalidArguments("editBaseline", "The edit baseline is required.")
+				return response, true, wire.InvalidArguments("editBaseline", localization.Get(ctx, "filament-forms::validation.form.edit_baseline_required"))
 			}
 		}
 		if protected {
@@ -1493,7 +1501,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 		}
 	}
 
-	input := f.submittedSource(request.State, true)
+	input := f.submittedSource(ctx, request.State, true)
 	bound, state, resolved, err := f.requestTree(ctx, key, input)
 	if err != nil {
 		return response, true, err
@@ -1517,7 +1525,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 			return response, found, err
 		}
 		if request.readOnly && (method.writes || method.isolated) {
-			return response, true, errForbiddenSurface()
+			return response, true, errForbiddenSurface(ctx)
 		}
 		if !method.writes {
 			result, err := method.call(here, request.Arguments)
@@ -1531,7 +1539,7 @@ func (f *formSettings) call(ctx context.Context, key string, request *methodRequ
 			write.validatingAction = resolved.validatingAction(request.Component)
 		}
 	} else if request.readOnly {
-		return response, true, errForbiddenSurface()
+		return response, true, errForbiddenSurface(ctx)
 	}
 
 	if original != nil && f.persistence == nil {
@@ -1646,7 +1654,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 		}
 		extendProof(visible, request.State)
 		draft.State, draft.Updated = visible, request.Updated
-		input = f.submittedSource(draft.State, true)
+		input = f.submittedSource(ctx, draft.State, true)
 	}
 	settle := func(convertUnchanged bool) (*FormState, error) {
 		written := called.State.written
@@ -1693,7 +1701,7 @@ func (f *formSettings) applyChanges(ctx *Context, key string, request *methodReq
 	}
 
 	if hooked > MaxHookedChanges {
-		return applied{}, true, wire.InvalidArguments("updated", "Too many fields changed at once.")
+		return applied{}, true, wire.InvalidArguments("updated", localization.Get(ctx, "filament-forms::validation.form.too_many_changes"))
 	}
 
 	direct := map[hookIdentity]bool{}
@@ -2022,7 +2030,7 @@ func (f *formSettings) lookup(ctx *Context, key string, request *methodRequest, 
 	if request.Component == key {
 		method, found := f.surfaces.method(request.Method)
 		if found && (method.writes || method.isolated) && ctx.where.disabled {
-			return Method{}, nil, true, errDisabledComponent()
+			return Method{}, nil, true, errDisabledComponent(ctx)
 		}
 		here := at(ctx, ctx.where, state)
 		here.where.tree = resolved
@@ -2088,7 +2096,7 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	}
 	index := after.indexOf(request.Component)
 	if index >= 0 && !reflect.DeepEqual(write.identities, after.itemIdentities(index, ctx.State)) {
-		return nil, nil, true, wire.InvalidArguments("arguments", "The item has changed. Open the action again.")
+		return nil, nil, true, wire.InvalidArguments("arguments", localization.Get(ctx, "filament-forms::validation.items.stale_action"))
 	}
 
 	before := copyState(ctx.State)
@@ -2158,7 +2166,7 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 			}
 			nested.Schema = nested.Submitted.Schema
 			nested.Result, nested.Replacement, nested.Submitted, nested.Completion = nil, nil, nil, nil
-			nested.submissionErrors = &submissionErrors{FormErrors: []string{"The change exceeds the form item limit."}}
+			nested.submissionErrors = &submissionErrors{FormErrors: []string{localization.Get(ctx, "filament-forms::validation.form.item_limit_exceeded")}}
 		} else {
 			result = nil
 		}
@@ -2285,7 +2293,7 @@ func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, ori
 // Render from the complete post-hook projection. A newly visible collection
 // may have unchanged item keys in neither the old schema nor the delta.
 func (f *formSettings) renderAfter(ctx context.Context, key string, held map[string]any, render rendering) ([]wireNode, map[string]wireNode, error) {
-	rendered, err := f.restoreState(ctx, key, false, f.submittedSource(held, false))
+	rendered, err := f.restoreState(ctx, key, false, f.submittedSource(ctx, held, false))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -2376,8 +2384,10 @@ func levels(key string) []string {
 
 // errDisabledComponent is the 403 for a writing method, or a form's change
 // or submission, that a disabled component can't take.
-func errDisabledComponent() error {
-	return web.Errorf(http.StatusForbidden, "This component is disabled.")
+func errDisabledComponent(ctx context.Context) error {
+	return web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament-schemas::errors.disabled"))
 }
 
-func errForbiddenSurface() error { return web.Errorf(http.StatusForbidden, "Forbidden") }
+func errForbiddenSurface(ctx context.Context) error {
+	return web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament::errors.http.403"))
+}

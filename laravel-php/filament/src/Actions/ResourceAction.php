@@ -5,6 +5,7 @@ namespace Filament\Actions;
 use Closure;
 use Filament\Context;
 use Filament\Inspection;
+use Filament\Localization;
 use Filament\Panel;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
@@ -171,7 +172,7 @@ abstract class ResourceAction extends Action
         try {
             return parent::execute($context, $arguments, $data);
         } catch (ModelNotFoundException) {
-            throw new ActionInterrupted('failure', true, 'This record is no longer available.');
+            throw new ActionInterrupted('failure', true, Localization::get('filament-actions::action.errors.record_unavailable'));
         }
     }
 }

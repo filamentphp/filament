@@ -4,6 +4,8 @@ namespace Filament\Pages\Tenancy;
 
 use Filament\Actions\Action;
 use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\Operation;
@@ -20,12 +22,17 @@ class EditTenantProfile extends TenantFormPage
 
     public function getLabel(): string
     {
-        return $this->label ?? 'Tenant profile';
+        return $this->label ?? Localization::get('filament-panels::pages/tenancy/edit-tenant-profile.label');
     }
 
     public function getSubmitActionLabel(): string
     {
-        return 'Save changes';
+        return Localization::get('filament-panels::pages/tenancy/edit-tenant-profile.form.actions.save.label');
+    }
+
+    protected function getNameFormComponent(): TextInput
+    {
+        return parent::getNameFormComponent()->label(static fn (): string => Localization::get('filament-panels::pages/tenancy/edit-tenant-profile.form.name.label'));
     }
 
     public function isSimple(): bool
@@ -68,7 +75,7 @@ class EditTenantProfile extends TenantFormPage
     {
         $persistence = ModelPersistence::make()
             ->authorizeUsing(fn (Operation $operation, Model $subject): bool => in_array($operation, [Operation::Read, Operation::Update], true) && $subject->is($this->getTenant()))
-            ->afterSave(static fn () => Notification::make()->title('Saved')->success()->send());
+            ->afterSave(static fn () => Notification::make()->title(Localization::get('filament-panels::pages/tenancy/edit-tenant-profile.notifications.saved.title'))->success()->send());
 
         return parent::getFormContentComponent()
             ->subject($this->getTenant(...))

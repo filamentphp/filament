@@ -27,6 +27,7 @@ import { createPortal } from 'react-dom'
 
 import type { ModalProps } from '../core/contract'
 import { Icon, hasIcon } from './icon'
+import { useLocalization } from './translations'
 
 export const modalFieldSelector =
     ':is(input:not([type="hidden"]), textarea, select, [role="combobox"], [role="radio"][tabindex="0"]):not(:disabled, [aria-disabled="true"], [aria-hidden="true"])'
@@ -123,6 +124,7 @@ export function Modal({
     trigger?: ReactElement
     disabled?: boolean
 }) {
+    const { t, lang, dir } = useLocalization()
     const Root = alert ? AlertRoot : Dialog
     const Backdrop = alert ? AlertDialogBackdrop : DialogBackdrop
     const Content = alert ? AlertDialogContent : DialogContent
@@ -140,6 +142,7 @@ export function Modal({
     return (
         <Root
             open={open}
+            pendingAnnouncement={t('filament::loading.label')}
             closeOnOutsidePress={closeByClickingAway}
             onOpenChangeComplete={onOpenChangeComplete}
             onOpenChange={(next, details) => {
@@ -165,6 +168,8 @@ export function Modal({
                     <>
                         <Backdrop className="fi-modal-backdrop" />
                         <Content
+                            lang={lang}
+                            dir={dir}
                             className={[
                                 'fi-modal',
                                 width && `fi-width-${width}`,
@@ -185,7 +190,11 @@ export function Modal({
                             ref={slideOver ? trackScrolledContent : undefined}
                             finalFocus={finalFocus}
                             initialFocus={initialFocus}
-                            aria-label={heading.trim() ? undefined : 'Details'}
+                            aria-label={
+                                heading.trim()
+                                    ? undefined
+                                    : t('filament::components/modal.details')
+                            }
                         >
                             <div className="fi-modal-header">
                                 <div className="fi-modal-header-content">
@@ -196,7 +205,9 @@ export function Modal({
                                             tabIndex={
                                                 closeByEscaping ? -1 : undefined
                                             }
-                                            aria-label="Close dialog"
+                                            aria-label={t(
+                                                'filament::components/modal.actions.close.label',
+                                            )}
                                         >
                                             <Icon alias="modal.close-button" />
                                         </Close>
@@ -213,12 +224,12 @@ export function Modal({
                                     )}
                                     {heading.trim() && (
                                         <Title className="fi-modal-heading">
-                                            {heading}
+                                            <bdi>{heading}</bdi>
                                         </Title>
                                     )}
                                     {description && (
                                         <Description className="fi-modal-description">
-                                            {description}
+                                            <bdi>{description}</bdi>
                                         </Description>
                                     )}
                                     {afterHeader && (

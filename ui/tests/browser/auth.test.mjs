@@ -44,6 +44,7 @@ const bundle = await build({
     jsx: 'automatic',
 })
 
+const localization = { locale: 'en', direction: 'ltr', translations: {} }
 const panel = { id: 'admin', path: '/admin', brandName: 'Acme', navigation: [] }
 const signOut = {
     type: 'button',
@@ -206,6 +207,7 @@ function account(
             },
         }),
         props: {
+            localization,
             panel: route === 'verifyEmail' ? authenticated : panel,
             page: {
                 simple: true,
@@ -695,6 +697,7 @@ test('an ordinary page posts autofilled controls and hidden fields without sendi
         url: '/admin/support',
         version: null,
         props: {
+            localization,
             panel,
             errors: {},
             page: {
@@ -932,6 +935,7 @@ test('header presence follows a direct-submit field without sending its value', 
         url: '/admin/profile',
         version: null,
         props: {
+            localization,
             panel,
             errors: {},
             page: {
@@ -994,6 +998,7 @@ for (const custom of [false, true]) {
             url: '/admin/reports',
             version: null,
             props: {
+                localization,
                 panel,
                 errors: {},
                 page: {
@@ -1179,6 +1184,7 @@ test('login posts a boolean `remember`, displays validation errors and never rem
         version: null,
         encryptHistory: true,
         props: {
+            localization,
             panel: authenticated,
             page: {
                 heading: 'Dashboard',

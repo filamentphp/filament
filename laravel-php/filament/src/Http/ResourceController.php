@@ -2,6 +2,7 @@
 
 namespace Filament\Http;
 
+use Filament\Localization;
 use Filament\Panel;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
@@ -87,7 +88,7 @@ class ResourceController
     {
         return response()->json(['errors' => [[
             'status' => '400',
-            'title' => 'Invalid selection.',
+            'title' => Localization::get('filament-panels::resources/validation.invalid_selection'),
             'source' => ['parameter' => $parameter],
         ]]], 400, ['Content-Type' => JsonApi::MEDIA_TYPE]);
     }

@@ -15,6 +15,7 @@ import (
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -133,7 +134,7 @@ func (s *Select) Relationship[Parent, Related any, V string | func(*filament.Con
 			resolve = func(ctx *filament.Context, lock bool) (*Related, error) {
 				record, err := eligible(ctx, value, lock)
 				if err == nil && record == nil {
-					return nil, web.Errorf(http.StatusNotFound, "Not Found")
+					return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.http.404"))
 				}
 
 				return record, err

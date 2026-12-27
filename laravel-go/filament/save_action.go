@@ -68,10 +68,10 @@ func (a *Action) GetForm() *Form {
 	if a.create == nil {
 		button, _ := a.editFill()
 
-		return button.saveForm(a.GetKey(), nil).SubmitActionLabel("Save changes")
+		return button.saveForm(a.GetKey(), nil).SubmitActionLabel(translated("filament-actions::edit.single.modal.actions.save.label"))
 	}
 
-	return a.inlineForm(nil)
+	return a.inlineForm(nil).SubmitActionLabel(translated("filament-actions::create.single.modal.actions.create.label"))
 }
 
 // RunCreate validates the same form without a page and returns the saved
@@ -219,7 +219,7 @@ func (a *ActionBase[Self]) saveModal(modal *modalSettings) error {
 	if a.create == nil {
 		// Recheck the record and its permissions every time the editor opens.
 		modal.lazy = new(true)
-		modal.defaultSubmitActionLabel = "Save changes"
+		modal.defaultSubmitActionLabel = "filament-actions::edit.single.modal.actions.save.label"
 		var bindings map[string]any
 		modal.saveAction, bindings = button.editFill()
 		modal.fill = nil
@@ -229,7 +229,7 @@ func (a *ActionBase[Self]) saveModal(modal *modalSettings) error {
 
 		return nil
 	}
-	modal.defaultSubmitActionLabel = "Create"
+	modal.defaultSubmitActionLabel = "filament-actions::create.single.modal.actions.create.label"
 	if another := button.GetCreateAnotherAction(); another != nil {
 		modal.extraFooterActions = append(slices.Clip(modal.extraFooterActions), another)
 	}
@@ -290,7 +290,7 @@ func (f *formSettings) checkSaveArguments(ctx *Context, request *methodRequest) 
 			return err
 		}
 		if !allowed {
-			return errForbiddenSurface()
+			return errForbiddenSurface(ctx)
 		}
 	}
 

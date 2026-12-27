@@ -35,6 +35,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Resources](docs/08-resources/01-overview.md) with [list pages](docs/08-resources/03-listing-records.md), [create pages](docs/08-resources/04-creating-records.md), scoped lookups, readable attributes, named lists, filtering, sorting and pagination
 - An opt-in [resource API](docs/08-resources/02-api.md) for declared record attributes, searchable lists and shared record actions, with an optional OpenAPI 3.1 document
 - [Panel inspection](docs/02-panels/08-inspection.md) of which interfaces expose each read and action, and the restrictions each applies
+- [Localization](docs/02-panels/09-localization.md) with English and Arabic translations and right-to-left layouts
 - Opt-in [data sources](docs/08-resources/04-data-sources.md) that answer records, lists and options for views built in the browser
 - [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, [filters](docs/09-tables/02-filters.md), a [query builder](docs/09-tables/03-query-builder.md), record links and [bulk actions on resource tables](docs/09-tables/04-actions.md)
 - [Database notifications](docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups

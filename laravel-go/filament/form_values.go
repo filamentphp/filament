@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -291,14 +292,14 @@ func (t *tree) itemCheck(ctx context.Context, path, key string, formMax int, bro
 		}
 		if count > maxItemsForProcessing {
 			if browser {
-				return wire.InvalidArguments(path, fmt.Sprintf("The %s field may not have more than %d items.", path, maxItemsForProcessing))
+				return wire.InvalidArguments(path, localization.Get(ctx, "filament-forms::validation.items.max", "attribute", path, "max", maxItemsForProcessing))
 			}
 
 			return fmt.Errorf("filament: the field %q of the form %q holds %d items, more than its MaxItemsForProcessing of %d", path, key, count, maxItemsForProcessing)
 		}
 		if count > formMax-otherItems {
 			if browser {
-				return wire.InvalidArguments("state", fmt.Sprintf("The form may not have more than %d items.", formMax))
+				return wire.InvalidArguments("state", localization.Get(ctx, "filament-forms::validation.form.max_items", "max", formMax))
 			}
 
 			return fmt.Errorf("filament: the fields of the form %q exceed its MaxItemsForProcessing of %d", key, formMax)
@@ -620,7 +621,7 @@ func writtenCollection(value any) (any, error) {
 	return normalize(value)
 }
 
-func (f *formSettings) submittedSource(input map[string]any, browser bool) fieldSource {
+func (f *formSettings) submittedSource(ctx context.Context, input map[string]any, browser bool) fieldSource {
 	return func(field *formField, path string) (any, bool, error) {
 		value, ok := input[path]
 		identity := field.ItemIdentity()
@@ -632,7 +633,7 @@ func (f *formSettings) submittedSource(input map[string]any, browser bool) field
 		// Dropping invalid or repeated keys from an owned list could turn
 		// malformed input into a request to delete the omitted records.
 		if browser && f.persistence != nil && field.relationship != nil && (!isList || len(items) != len(keys)) {
-			return nil, false, wire.InvalidArguments(path, "The collection must be a list of distinct, valid item keys.")
+			return nil, false, wire.InvalidArguments(path, localization.Get(ctx, "filament-forms::validation.collection_keys"))
 		}
 		if !isList {
 			return value, true, nil
@@ -826,7 +827,7 @@ func (f *formSettings) restoreState(ctx context.Context, key string, browser boo
 	}
 
 	if browser {
-		return nil, wire.InvalidArguments("state", "The form's protected values could not be resolved.")
+		return nil, wire.InvalidArguments("state", localization.Get(ctx, "filament-forms::validation.form.protected_values"))
 	}
 
 	return nil, f.unstable(key)
@@ -897,7 +898,7 @@ func (f *formSettings) initialValue(ctx context.Context, key string, resolved *t
 				}
 			}
 			if matched == "" {
-				return nil, false, wire.InvalidArguments(path, "The record identifier is invalid.")
+				return nil, false, wire.InvalidArguments(path, localization.Get(ctx, "filament-forms::validation.invalid_identifier"))
 			}
 			loaded = append(loaded, matched)
 			index++

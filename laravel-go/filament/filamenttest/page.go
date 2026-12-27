@@ -20,6 +20,7 @@ type TestPage struct {
 	t               testing.TB
 	client          *laraveltest.Client
 	url, methodsURL string
+	translations    map[string]string
 	failedStatus    int
 	scope
 	actionResult
@@ -72,6 +73,7 @@ func Page(t testing.TB, client *laraveltest.Client, url string) *TestPage {
 		Schema        []*node `json:"schema"`
 	}]("page")
 	p.methodsURL = page.MethodsURL
+	p.translations = p.Response.Prop[map[string]string]("localization.translations")
 	p.scope = newScope(append(append(page.Header, page.HeaderActions...), page.Schema...))
 
 	return p

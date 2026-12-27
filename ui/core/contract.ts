@@ -1,5 +1,13 @@
 // The data that Filament backends send to the shared frontend as Inertia props.
 
+/** The request language, reading direction and overrides for browser text. */
+export interface Localization {
+    locale: string
+    direction: 'ltr' | 'rtl'
+    translations: Record<string, string>
+    pluralLocales?: Record<string, string>
+}
+
 export interface NotificationContentProps {
     title: TextContent
     body?: TextContent
@@ -208,6 +216,7 @@ export type ErrorNotification =
 
 /** A server-defined schema with its own read-only component methods. */
 export interface EmbeddedSchema {
+    localization?: Localization
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
     /** POST component reads to this same-origin path, including its query string. */

@@ -4,6 +4,7 @@ namespace Filament\Collaboration;
 
 use Closure;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Models\Contracts\HasTenants;
 use Filament\Panel;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -89,7 +90,7 @@ class Audience
     {
         $name = data_get($participant, 'name');
 
-        return is_string($name) && filled($name) ? $name : 'Participant';
+        return is_string($name) && filled($name) ? $name : Localization::get('filament-panels::collaboration.participant');
     }
 
     public function current(): ?Authenticatable

@@ -4,6 +4,8 @@ The [recovery case](recovery.json) reverses an address change through a register
 
 The [action testing cases](testing-actions.json) submit an archive dialog through each host's application testing helpers. The reason selects a reported outcome and the expected notification, if any.
 
+The [localization cases](localization.json) request the same panel in Arabic and then English. Each host checks the dashboard title, document direction and browser controls for each request.
+
 The [presence cases](presence.json) use two signed-in sessions on one page. Ada (1) and Ben (2) each keep one tab open. Every request returns only other participants and their visible focused fields. Native HTTP tests resolve each participant's own subscription before replaying the steps.
 
 The [record attributes](attributes.json) describe an order independently of any resource. Each host lists the fields in declaration order and checks their settings, accumulated rule count, inferred nullability and enum choices.

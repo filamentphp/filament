@@ -4,6 +4,7 @@ namespace Filament\Http;
 
 use Filament\Context;
 use Filament\Forms\FormState;
+use Filament\Localization;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Upload;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -35,18 +36,18 @@ class UploadRequest
         protected string $operation,
     ) {
         if ($request->headers->has('X-Inertia')) {
-            abort(response()->json(['message' => 'Uploads cannot be Inertia visits.'], 400));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.inertia_visit')], 400));
         }
 
         if (! in_array($operation, ['upload', 'metadata', 'sign', 'finish', 'start', 'sign-part', 'complete', 'abort'], true)) {
-            abort(response()->json(['message' => 'File not found.'], 404));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.not_found')], 404));
         }
 
         $multipart = $operation === 'upload';
         $type = strtolower(trim(explode(';', $request->headers->get('Content-Type') ?? '', 2)[0]));
 
         if ($type !== ($multipart ? 'multipart/form-data' : 'application/json')) {
-            abort(response()->json(['message' => 'Unexpected upload content type.'], 415));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.content_type')], 415));
         }
 
         $fields = $multipart ? $request->request->all() : [];
@@ -54,17 +55,17 @@ class UploadRequest
         $json = $multipart ? ($hasState ? $fields['state'] : '{}') : $request->getContent();
 
         if (! is_string($json)) {
-            abort(response()->json(['message' => 'Invalid upload request.'], 422));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.invalid_request')], 422));
         }
 
         if (strlen($json) > MethodController::MAX_BODY_BYTES) {
-            abort(response()->json(['message' => 'The POST data is too large.'], 413));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.too_large')], 413));
         }
 
         $body = json_decode($json, depth: $multipart ? 64 : 65);
 
         if (! $body instanceof stdClass || (! $multipart && property_exists($body, 'state') && ! $body->state instanceof stdClass)) {
-            abort(response()->json(['message' => 'Invalid upload request.'], 422));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.invalid_request')], 422));
         }
 
         if ($multipart) {
@@ -78,23 +79,23 @@ class UploadRequest
         $parameters = json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
         if ($parameters === false) {
-            abort(response()->json(['message' => 'Invalid upload request.'], 422));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.invalid_request')], 422));
         }
 
         if (strlen($parameters) > self::OVERHEAD || $this->stateBytes + strlen($parameters) > MethodController::MAX_BODY_BYTES) {
-            abort(response()->json(['message' => 'The POST data is too large.'], 413));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.too_large')], 413));
         }
 
         $component = $body->component ?? null;
 
         if (! is_string($component) || trim($component) === '' || strlen($component) > 1024) {
-            abort(response()->json(['message' => 'A component key is required.'], 422));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.component_required')], 422));
         }
 
         $form = $body->form ?? null;
 
         if ($form !== null && (! is_string($form) || strlen($form) > 1024)) {
-            abort(response()->json(['message' => 'Invalid form key.'], 422));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.invalid_form')], 422));
         }
 
         // Decode the verified object again to match the associative values used by component methods.
@@ -109,7 +110,7 @@ class UploadRequest
         }
 
         if (count($decoded, COUNT_RECURSIVE) > 1000) {
-            abort(response()->json(['message' => 'The POST data is too large.'], 413));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.too_large')], 413));
         }
 
         $this->component = $component;
@@ -121,11 +122,11 @@ class UploadRequest
     public function resolve(?ResolvedComponent $entry, Context $context, FormState $state, bool $isDisabled = false): Upload
     {
         if ($entry === null || $entry->component->getUpload() === null || $entry->isHidden($context, $state)) {
-            abort(response()->json(['message' => 'File not found.'], 404));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.not_found')], 404));
         }
 
         if ($this->operation !== 'metadata' && ($isDisabled || $entry->isDisabled($context, $state))) {
-            abort(response()->json(['message' => 'Upload access denied.'], 403));
+            abort(response()->json(['message' => Localization::get('filament-forms::uploads.errors.access_denied')], 403));
         }
 
         return $entry->context($context, $state)->upload();
@@ -143,7 +144,7 @@ class UploadRequest
         };
 
         if (! $enabled) {
-            return response()->json(['message' => 'File not found.'], 404);
+            return response()->json(['message' => Localization::get('filament-forms::uploads.errors.not_found')], 404);
         }
 
         $bucket = match ($operation) {
@@ -157,12 +158,12 @@ class UploadRequest
         $key = 'filament:uploads:' . hash('sha256', serialize([$request->route('filamentPanel'), $upload->getName(), $bucket, $client]));
 
         if (RateLimiter::hit($key) > $limit) {
-            return response()->json(['message' => 'Too many requests.'], 429, ['Retry-After' => RateLimiter::availableIn($key)]);
+            return response()->json(['message' => Localization::get('filament-forms::uploads.errors.too_many_requests')], 429, ['Retry-After' => RateLimiter::availableIn($key)]);
         }
 
         if ($operation === 'upload') {
             if ((int) $request->headers->get('Content-Length') - $this->stateBytes > $upload->getMaxSize() * 1024 + self::OVERHEAD) {
-                return response()->json(['message' => 'The POST data is too large.'], 413);
+                return response()->json(['message' => Localization::get('filament-forms::uploads.errors.too_large')], 413);
             }
 
             $file = count($request->allFiles()) === 1 ? $request->file('file') : null;
@@ -175,7 +176,7 @@ class UploadRequest
             $size = $body->size ?? null;
 
             if (! is_int($size) || $size < 1) {
-                return response()->json(['message' => 'A positive file size is required.'], 422);
+                return response()->json(['message' => Localization::get('filament-forms::uploads.errors.size_required')], 422);
             }
 
             return response()->json($operation === 'sign' ? $upload->sign($size) : $upload->start($size));
@@ -185,7 +186,7 @@ class UploadRequest
             $reference = $body->reference ?? null;
 
             if (! is_string($reference)) {
-                return response()->json(['message' => 'A file reference is required.'], 422);
+                return response()->json(['message' => Localization::get('filament-forms::uploads.errors.reference_required')], 422);
             }
 
             return response()->json($upload->resolve($reference));
@@ -194,7 +195,7 @@ class UploadRequest
         $ticket = $body->ticket ?? null;
 
         if (! is_string($ticket) || trim($ticket) === '') {
-            return response()->json(['message' => 'An upload ticket is required.'], 422);
+            return response()->json(['message' => Localization::get('filament-forms::uploads.errors.ticket_required')], 422);
         }
 
         if ($operation === 'abort') {
@@ -205,7 +206,7 @@ class UploadRequest
 
         if ($operation === 'sign-part') {
             if (! is_int($body->partNumber ?? null)) {
-                return response()->json(['message' => 'A part number is required.'], 422);
+                return response()->json(['message' => Localization::get('filament-forms::uploads.errors.part_number_required')], 422);
             }
 
             return response()->json($upload->signPart($ticket, $body->partNumber));

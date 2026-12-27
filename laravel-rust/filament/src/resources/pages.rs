@@ -16,7 +16,7 @@ use url::form_urlencoded;
 use super::{Resource, request_extension_access, request_user_access, valid_segment};
 pub use crate::Page;
 use crate::forms::Form;
-use crate::page::{AuthorizePage, ResourcePage};
+use crate::page::{AuthorizePage, PageTitle, ResourcePage};
 use crate::panel::Settings;
 use crate::panel::tenancy::{Verified, segment};
 use crate::props::Prop;
@@ -484,16 +484,19 @@ impl<M: Model, A: 'static> Resource<M, A> {
                                 action.link_to_create_page(&self.identity, url);
                             }
                         }
-                        label.clone()
+                        PageTitle::Fixed(label.clone())
                     }
                     Kind::Create => {
                         if !page.has_content {
                             let form = self.pages.create_form.expect("create form");
                             page = page.content(form(self));
                         }
-                        format!("Create {}", self.title_case_label())
+                        PageTitle::Translated(
+                            "filament-panels::resources/pages/create-record.title",
+                            vec![("label", self.title_case_label())],
+                        )
                     }
-                    Kind::Custom => name.headline(),
+                    Kind::Custom => PageTitle::Fixed(name.headline()),
                 };
                 let resource = ResourcePage {
                     slug: self.slug.clone(),

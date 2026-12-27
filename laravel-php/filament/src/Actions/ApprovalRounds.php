@@ -5,6 +5,7 @@ namespace Filament\Actions;
 use Filament\Actions\Concerns\EncodesActionData;
 use Filament\Collaboration\Audience;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Models\Contracts\HasName;
 use Filament\Panel;
 use Illuminate\Auth\AuthenticationException;
@@ -218,7 +219,7 @@ class ApprovalRounds
                 $changed = $this->rounds()->where('id', $previous)->where('requester', $requester)->where('target', $target)
                     ->where('origin', request()->route('filamentPanel'))
                     ->whereNull('superseded_at')->whereNull('outcome')->update(['superseded_at' => $requestedAt]);
-                abort_unless($changed === 1, 409, 'This request can no longer be revised.');
+                abort_unless($changed === 1, 409, Localization::get('filament-actions::approval.errors.cannot_revise'));
             }
 
             $this->rounds()->insert([
@@ -251,7 +252,7 @@ class ApprovalRounds
             ...($reviewed === null ? [] : ['snapshot' => $this->encode($reviewed), 'outcome' => 'unknown']),
         ]);
 
-        abort_unless($changed === 1, 409, 'This request is no longer awaiting review.');
+        abort_unless($changed === 1, 409, Localization::get('filament-actions::approval.errors.not_awaiting_review'));
     }
 
     /** @param Snapshot | null $snapshot */
@@ -259,13 +260,13 @@ class ApprovalRounds
     {
         $row = $this->get($id, $lock);
         abort_unless($this->isOrigin($row) && $row->requester === $this->participant(), 403);
-        throw_if($row->superseded_at !== null, ApprovalConflict::class, 'A newer request replaced this approval.');
+        throw_if($row->superseded_at !== null, ApprovalConflict::class, Localization::get('filament-actions::approval.errors.superseded'));
         throw_unless($row->decision === 'approved', ApprovalConflict::class, match ($row->decision) {
-            'rejected' => 'The reviewer rejected this request.',
-            'changesRequested' => 'The reviewer requested changes.',
-            default => 'This request is awaiting approval.',
+            'rejected' => Localization::get('filament-actions::approval.errors.rejected'),
+            'changesRequested' => Localization::get('filament-actions::approval.errors.changes_requested'),
+            default => Localization::get('filament-actions::approval.errors.pending'),
         });
-        throw_if($snapshot !== null && $row->snapshot !== $this->encode($snapshot), ApprovalConflict::class, 'The request has changed. Request approval again.');
+        throw_if($snapshot !== null && $row->snapshot !== $this->encode($snapshot), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.changed'));
 
         if ($record !== null) {
             abort_unless($row->target === self::target($record, $snapshot['targets'] ?? null), 404);
@@ -277,7 +278,7 @@ class ApprovalRounds
         $changed = $this->rounds()->where('id', $id)->where('requester', $this->participant())
             ->where('origin', request()->route('filamentPanel'))
             ->whereNull('superseded_at')->where('decision', 'approved')->whereNull('outcome')->update(['outcome' => 'unknown']);
-        throw_unless($changed === 1, ApprovalConflict::class, 'This approval is no longer available.');
+        throw_unless($changed === 1, ApprovalConflict::class, Localization::get('filament-actions::approval.errors.unavailable'));
     }
 
     public function finish(string $id, ?string $outcome): void

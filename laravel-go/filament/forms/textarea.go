@@ -5,6 +5,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -162,7 +163,7 @@ func (t *Textarea) SubmittedState(_ *filament.Context, value any) (any, error) {
 func (t *Textarea) ValidateState(ctx *filament.Context, value any, field filament.ResolvedField) (string, error) {
 	text, ok := value.(string)
 	if !ok && value != nil {
-		return field.ValidationMessage("string", "The :attribute field must be a string."), nil
+		return field.ValidationMessage("string", localization.Get(ctx, "The :attribute field must be a string.")), nil
 	}
 
 	if strings.TrimSpace(text) == "" {

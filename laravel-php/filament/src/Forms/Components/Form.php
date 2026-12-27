@@ -18,6 +18,7 @@ use Filament\Forms\PendingUploadMoves;
 use Filament\Forms\Submission;
 use Filament\History\Change;
 use Filament\Http\UploadRequest;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\EditConflict;
@@ -70,7 +71,7 @@ class Form extends Component
     protected bool $shouldSubmitDirectly = false;
 
     /** @var string | Expression<string> | Closure(mixed ...): string | null */
-    protected string | Expression | Closure | null $submitActionLabel = 'Save';
+    protected string | Expression | Closure | null $submitActionLabel;
 
     protected Closure | false | null $submitAction = null;
 
@@ -85,6 +86,7 @@ class Form extends Component
     public function __construct(string $key)
     {
         $this->key = $key;
+        $this->submitActionLabel = static fn (): string => Localization::get('filament-forms::components.form.actions.save.label');
     }
 
     public function __clone(): void
@@ -468,7 +470,7 @@ class Form extends Component
         }
 
         $notifications = [
-            'successNotification' => $this->successNotification ?? ($this->shouldSubmitDirectly() ? null : ['title' => 'Saved']),
+            'successNotification' => $this->successNotification ?? ($this->shouldSubmitDirectly() ? null : ['title' => Localization::get('filament-forms::components.form.notifications.saved.title')]),
             'failureNotification' => $this->failureNotification,
         ];
 
@@ -1042,7 +1044,7 @@ class Form extends Component
         }
 
         if ($isBrowserInput) {
-            throw ValidationException::withMessages(['state' => "The form's protected values could not be resolved."]);
+            throw ValidationException::withMessages(['state' => Localization::get('filament-forms::validation.form.protected_values')]);
         }
 
         throw new LogicException("The protected fields of form [{$key}] kept changing.");
@@ -1085,7 +1087,7 @@ class Form extends Component
                     return [false, null];
                 }
 
-                throw ValidationException::withMessages([$entry->path => 'The record identifier is invalid.']);
+                throw ValidationException::withMessages([$entry->path => Localization::get('filament-forms::validation.invalid_identifier')]);
             }
             $loaded[$index] = $matched;
         }
@@ -1222,8 +1224,8 @@ class Form extends Component
         $method = $entry?->component->getMethods()[$request['method']] ?? null;
 
         abort_unless($isForm || $method !== null, 404);
-        abort_if($readOnly && ($isForm || ! $method?->isReading()), 403, 'A reading request cannot run a writing method.');
-        abort_if($isForm && $isDisabled, 403, 'This component is disabled.');
+        abort_if($readOnly && ($isForm || ! $method?->isReading()), 403, Localization::get('filament-schemas::errors.read_only'));
+        abort_if($isForm && $isDisabled, 403, Localization::get('filament-schemas::errors.disabled'));
 
         if (! $isForm) {
             if ($entry === null || $method === null || $entry->isHidden($context, $state) || ($isDisabled && $entry->component instanceof Action && $entry->component->doesRequireEnabledOwner())) {
@@ -1231,7 +1233,7 @@ class Form extends Component
             }
 
             if (! $method->isWriting()) {
-                abort_if((! $method->isReading() || $entry->isRecordAction()) && ($isDisabled || $entry->isDisabled($context, $state)), 403, 'This component is disabled.');
+                abort_if((! $method->isReading() || $entry->isRecordAction()) && ($isDisabled || $entry->isDisabled($context, $state)), 403, Localization::get('filament-schemas::errors.disabled'));
 
                 try {
                     return ActionResult::response($method->call($entry->context($context, $state), $request['arguments'], $entry->component));
@@ -1240,7 +1242,7 @@ class Form extends Component
                 }
             }
 
-            abort_if($isDisabled || $entry->isDisabled($context, $state), 403, 'This component is disabled.');
+            abort_if($isDisabled || $entry->isDisabled($context, $state), 403, Localization::get('filament-schemas::errors.disabled'));
         }
 
         $itemIdentities = $entry?->getItemIdentities($state) ?? [];
@@ -1272,7 +1274,7 @@ class Form extends Component
         }
 
         if ($hooked > static::MAX_HOOKED_CHANGES) {
-            throw ValidationException::withMessages(['updated' => 'Too many fields changed at once.']);
+            throw ValidationException::withMessages(['updated' => Localization::get('filament-forms::validation.form.too_many_changes')]);
         }
 
         if (($this->persistence !== null || $restoreManual !== null) && ($hooked > 0 || $method !== null)) {
@@ -1339,9 +1341,9 @@ class Form extends Component
             abort_if($actionMethod && $validating !== ($entry->component instanceof Action && $entry->component->shouldValidateParentForm()), 404);
 
             if ($entry->getItemIdentities($state) !== $itemIdentities) {
-                throw ValidationException::withMessages(['arguments' => 'The item has changed. Open the action again.']);
+                throw ValidationException::withMessages(['arguments' => Localization::get('filament-forms::validation.items.stale_action')]);
             }
-            abort_if($isDisabled || $entry->isDisabled($context, $state), 403, 'This component is disabled.');
+            abort_if($isDisabled || $entry->isDisabled($context, $state), 403, Localization::get('filament-schemas::errors.disabled'));
             $beforeMethod = clone $state;
             $writing = $entry->context($context, $state, true)->writingSubjects();
 
@@ -1404,7 +1406,7 @@ class Form extends Component
                         }
 
                         $context->request->attributes->remove('filament.appliedForm');
-                        $result->reject('The change exceeds the form item limit.');
+                        $result->reject(Localization::get('filament-forms::validation.form.item_limit_exceeded'));
                     } elseif ($result instanceof ActionResult) {
                         $result = $result->result;
                     }
@@ -1453,7 +1455,7 @@ class Form extends Component
                 $keys = $wireState[$field->path];
 
                 if (! is_array($keys) || count(Items::browser($keys)) !== count($keys)) {
-                    throw ValidationException::withMessages([$field->path => 'The relationship must be a list of distinct item keys.']);
+                    throw ValidationException::withMessages([$field->path => Localization::get('filament-forms::validation.form.distinct_item_keys')]);
                 }
             }
 
@@ -1937,7 +1939,7 @@ class Form extends Component
                     ? json_decode(json_encode($state->get($entry->path), JSON_THROW_ON_ERROR), true)
                     : array_map(strval(...), array_keys(Items::keyed($state->get($entry->path))))))
                 && ($denial = $field->getAttributeUpdateResponse($here))->denied()) {
-                $errors[$entry->path] = $denial->message() ?? 'This action is unauthorized.';
+                $errors[$entry->path] = $denial->message() ?? Localization::get('filament-forms::validation.form.unauthorized');
                 $skipped[$entry->location] = true;
 
                 continue;

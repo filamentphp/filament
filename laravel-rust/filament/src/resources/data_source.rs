@@ -872,7 +872,7 @@ fn respond(result: laravel::Result<Value>) -> laravel::Result<Response> {
         Err(error) => match request::rejected(&error) {
             Some(parameter) => Ok((
                 StatusCode::UNPROCESSABLE_ENTITY,
-                Json(json!({ "message": "Invalid data request.", "parameter": parameter })),
+                Json(json!({ "message": crate::localization::get("filament-panels::resources/validation.invalid_data_request"), "parameter": parameter })),
             )
                 .into_response()),
             None => Err(error),

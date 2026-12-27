@@ -2,11 +2,13 @@ package filamenttest
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"maps"
 	"net/http"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/str"
 )
 
@@ -452,6 +454,12 @@ func (p *TestPage) formFeedback(current *form, failed bool) {
 }
 
 func (p *TestPage) actionFeedback(props map[string]any, response *result) {
+	translate := func(key string) string {
+		if text, ok := p.translations[key]; ok {
+			return text
+		}
+		return localization.Get(context.Background(), key)
+	}
 	message := strings.TrimSpace(response.Message)
 	status := "danger"
 	switch p.outcome {
@@ -468,16 +476,20 @@ func (p *TestPage) actionFeedback(props map[string]any, response *result) {
 		status = "success"
 	case "accepted":
 		if response.RequestID != "" {
-			p.notifications = append(p.notifications, map[string]any{"title": "Accepted", "body": "The action finishes in the background.", "status": "info"})
+			p.notifications = append(p.notifications, map[string]any{
+				"title":  translate("filament-actions::status.notifications.accepted.title"),
+				"body":   translate("filament-actions::status.notifications.accepted.body"),
+				"status": "info",
+			})
 		}
 
 		return
 	case "partialSuccess", "unknown":
-		fallback := "Only part of the action completed. Check the result before continuing."
+		fallback := "filament-actions::feedback.partial_success"
 		if p.outcome == "unknown" {
-			fallback = "We couldn't confirm what happened. Check the result before making more changes."
+			fallback = "filament-actions::feedback.unknown"
 		}
-		p.notifications = append(p.notifications, map[string]any{"title": cmp.Or(message, fallback), "status": "warning", "persistent": true})
+		p.notifications = append(p.notifications, map[string]any{"title": cmp.Or(message, translate(fallback)), "status": "warning", "persistent": true})
 
 		return
 	case "halt", "failure":
@@ -499,7 +511,7 @@ func (p *TestPage) actionFeedback(props map[string]any, response *result) {
 	} else if title := props[p.outcome+"NotificationTitle"]; title != nil && title != "" {
 		popup["title"] = title
 	} else if p.outcome == "failure" {
-		popup["title"] = "The action failed."
+		popup["title"] = translate("filament-actions::feedback.failure")
 	} else {
 		return
 	}

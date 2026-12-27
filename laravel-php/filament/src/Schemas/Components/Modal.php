@@ -10,6 +10,7 @@ use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
+use Filament\Localization;
 use Filament\Schema;
 use Filament\Schemas\Concerns\HasIcon;
 use Filament\Schemas\Method;
@@ -237,12 +238,12 @@ class Modal extends Surface
 
     protected function defaultCancelLabel(): string
     {
-        return $this->hasOperation || $this->applyForm !== null ? 'Cancel' : 'Close';
+        return $this->hasOperation || $this->applyForm !== null ? Localization::get('filament-actions::modal.actions.cancel.label') : Localization::get('filament-actions::view.single.modal.actions.close.label');
     }
 
     protected function defaultSubmitLabel(): string
     {
-        return $this->defaultSubmitActionLabel ?? ($this->applyForm === null ? 'Confirm' : 'Submit');
+        return $this->defaultSubmitActionLabel ?? ($this->applyForm === null ? Localization::get('filament-actions::modal.actions.confirm.label') : Localization::get('filament-actions::modal.actions.submit.label'));
     }
 
     /**
@@ -287,9 +288,9 @@ class Modal extends Surface
     {
         return [
             'heading' => $context->evaluate($this->heading ?? $label),
-            'description' => $context->evaluate($this->description ?? 'Are you sure you would like to do this?'),
+            'description' => $context->evaluate($this->description ?? Localization::get('filament-actions::modal.confirmation')),
             'submitActionLabel' => $context->evaluate($this->submitActionLabel ?? $this->defaultSubmitActionLabel ?? $label),
-            'cancelActionLabel' => $context->evaluate($this->cancelActionLabel ?? 'Cancel'),
+            'cancelActionLabel' => $context->evaluate($this->cancelActionLabel ?? Localization::get('filament-actions::modal.actions.cancel.label')),
         ];
     }
 
@@ -422,8 +423,8 @@ class Modal extends Surface
         $context = $context->inside('');
         $props = [
             'slideOver' => $context->evaluateBoolean($this->isSlideOver, prop: 'slideOver'),
-            'heading' => $context->prop('heading', $this->heading ?? 'Details'),
-            'description' => $context->prop('description', $this->description ?? ($this->hasOperation ? 'Are you sure you would like to do this?' : null)),
+            'heading' => $context->prop('heading', $this->heading ?? Localization::get('filament::components/modal.details')),
+            'description' => $context->prop('description', $this->description ?? ($this->hasOperation ? Localization::get('filament-actions::modal.confirmation') : null)),
             'submitActionLabel' => $context->prop('submitActionLabel', $this->submitActionLabel ?? $this->defaultSubmitLabel()),
             'cancelActionLabel' => $context->prop('cancelActionLabel', $this->cancelActionLabel ?? $this->defaultCancelLabel()),
             ...$this->getIconProps($context),

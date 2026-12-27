@@ -9,6 +9,7 @@ use Filament\Forms\Components\Item;
 use Filament\Forms\FormState;
 use Filament\Forms\HookState;
 use Filament\Forms\Items;
+use Filament\Localization;
 use Filament\Schemas\ResolvedComponent;
 use Filament\Schemas\Tree;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -151,7 +152,7 @@ class EditSnapshot
     public static function item(string $path, mixed $selector): string
     {
         if (! is_int($selector) && ! is_string($selector)) {
-            throw ValidationException::withMessages(['_record' => 'The record identifier is invalid.']);
+            throw ValidationException::withMessages(['_record' => Localization::get('filament-forms::validation.invalid_identifier')]);
         }
 
         return $path . '.@' . self::hash((string) $selector);

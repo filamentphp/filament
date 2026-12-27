@@ -9,6 +9,7 @@ use Filament\Actions\ApprovalConflict;
 use Filament\Actions\ApprovalRequest;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Resources\Api;
 use Filament\Resources\Resource;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -165,9 +166,9 @@ trait HasActionReceipts
         $approval = $this->getApproval();
 
         if ($approval !== null && $approvalId === null) {
-            throw_unless($approval->canRunDirectly($record, $key), ApprovalConflict::class, 'Request approval before running this action.');
+            throw_unless($approval->canRunDirectly($record, $key), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.required'));
         } elseif ($approval !== null) {
-            throw_if($approval->isAppliedByReviewer(), ApprovalConflict::class, 'Review and apply these changes together.');
+            throw_if($approval->isAppliedByReviewer(), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.review_and_apply'));
             // The round keeps the record version the requester saw, so callers don't have to repeat it.
             $readIdentifier ??= $approval->rounds()->snapshot($approvalId)['readIdentifier'];
             $approval->rounds()->check($approvalId, $approval->snapshot($key, $mapped ?? $data, $readIdentifier), record: $record);
@@ -176,7 +177,7 @@ trait HasActionReceipts
 
             // A used approval can only replay an existing attempt.
             if ($approval->rounds()->get($approvalId)->outcome !== null && rescue(static fn (): array => $receipts->find($identity['scope'], $requestId), report: false) === null) {
-                throw new ApprovalConflict('This approval is no longer available.');
+                throw new ApprovalConflict(Localization::get('filament-actions::approval.errors.unavailable'));
             }
         } else {
             abort_if($approvalId !== null, 409);

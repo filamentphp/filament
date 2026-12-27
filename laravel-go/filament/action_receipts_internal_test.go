@@ -43,11 +43,11 @@ func TestActionReceiptsDistinguishPrincipalsWithTheSameIDByModelTable(t *testing
 	if err != nil || second.Scope.RequesterType != "staff_accounts" {
 		t.Fatalf("admin scope %+v, %v", second.Scope, err)
 	}
-	key, err := receiptKey(first.Scope, "export-1")
+	key, err := receiptKey(ctx, first.Scope, "export-1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if other, err := receiptKey(second.Scope, "export-1"); err != nil || key == other {
+	if other, err := receiptKey(ctx, second.Scope, "export-1"); err != nil || key == other {
 		t.Fatalf("admin key %q, %v, want distinct from %q", other, err, key)
 	}
 }
@@ -63,7 +63,7 @@ func TestActionReceiptsAllowOneWorkerToSettleAcceptedWork(t *testing.T) {
 		t.Fatal(err)
 	}
 	identity := receiptIdentity{Scope: receiptScope{Requester: "7"}, Action: "export"}
-	key, err := receiptKey(identity.Scope, "export-1")
+	key, err := receiptKey(ctx, identity.Scope, "export-1")
 	if err != nil {
 		t.Fatal(err)
 	}

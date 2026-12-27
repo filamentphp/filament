@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/filamentphp/filament-laravel-go/internal/fields"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -1469,13 +1470,6 @@ func messageRules(rules []validation.Rule, messages map[string]string) []validat
 	return wrapped
 }
 
-// ruleMessages are the messages of Filament's rules that Laravel Go has
-// none for.
-var ruleMessages = map[string]string{
-	"distinct.must_be_selected":          "At least one :attribute field must be selected.",
-	"distinct.only_one_must_be_selected": "Only one :attribute field must be selected.",
-}
-
 // messageRule reports a failure of inner with the message for its rule's
 // name, or for a size rule such as `gt.numeric`, its name without the kind,
 // unless inner has a message of its own or the message is blank. A rule
@@ -1499,11 +1493,12 @@ func (r messageRule) Validate(ctx context.Context, field validation.Field) error
 	}
 
 	if strings.TrimSpace(message) == "" {
-		message = ruleMessages[failure.Rule]
-	}
-
-	if message == "" {
-		return err
+		switch failure.Rule {
+		case "distinct.must_be_selected", "distinct.only_one_must_be_selected":
+			message = localization.Get(ctx, "filament-forms::validation."+failure.Rule)
+		default:
+			return err
+		}
 	}
 
 	replaced := *failure

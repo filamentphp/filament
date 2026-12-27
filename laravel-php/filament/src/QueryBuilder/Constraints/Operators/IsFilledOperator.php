@@ -3,6 +3,7 @@
 namespace Filament\QueryBuilder\Constraints\Operators;
 
 use Closure;
+use Filament\Localization;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Database\Query\Grammars\MySqlGrammar;
@@ -18,7 +19,15 @@ class IsFilledOperator extends Operator
 
     protected function setUp(): void
     {
-        $this->name('isFilled')->label(static fn (bool $isInverse): string => $isInverse ? 'Is blank' : 'Is filled');
+        $this->name('isFilled');
+        $this->translationKey = 'filament-query-builder::query-builder.operators.is_filled';
+    }
+
+    protected function getDefaultSummary(): string
+    {
+        return $this->translationKey === null ? parent::getDefaultSummary() : Localization::get($this->translationKey . ($this->isInverse() ? '.summary.inverse' : '.summary.direct'), [
+            'attribute' => $this->getConstraint()->getAttributeLabel(),
+        ]);
     }
 
     public function castToString(bool | Closure $condition = true): static

@@ -175,11 +175,15 @@ impl ActionReceipt {
             "accepted" => ActionStop::Accepted(self.id.clone()),
             "halt" => ActionStop::Halt(String::new()),
             "cancel" => ActionStop::Cancel,
-            "failure" => ActionStop::Failure("The action did not complete.".to_owned()),
-            "partialSuccess" => {
-                ActionStop::PartialSuccess("The action completed in part.".to_owned())
-            }
-            _ => ActionStop::Unknown("Check the result before continuing.".to_owned()),
+            "failure" => ActionStop::Failure(crate::localization::get(
+                "filament-actions::action.errors.failure",
+            )),
+            "partialSuccess" => ActionStop::PartialSuccess(crate::localization::get(
+                "filament-actions::action.errors.partial_success",
+            )),
+            _ => ActionStop::Unknown(crate::localization::get(
+                "filament-actions::action.errors.unknown",
+            )),
         }
         .into())
     }
@@ -1658,9 +1662,9 @@ impl BoundReceipts {
                         .await
                         .map_err(uncertain)?
                 {
-                    return Err(ActionStop::Unknown(
-                        "Check the result before continuing.".to_owned(),
-                    )
+                    return Err(ActionStop::Unknown(crate::localization::get(
+                        "filament-actions::action.errors.unknown",
+                    ))
                     .into());
                 }
                 result
@@ -1758,5 +1762,8 @@ impl fmt::Debug for BoundReceipts {
 
 pub(super) fn uncertain(error: laravel::Error) -> laravel::Error {
     laravel::report(error);
-    ActionStop::Unknown("Check the result before continuing.".to_owned()).into()
+    ActionStop::Unknown(crate::localization::get(
+        "filament-actions::action.errors.unknown",
+    ))
+    .into()
 }

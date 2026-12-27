@@ -60,7 +60,9 @@ fn error_object(response: &Response) -> Value {
         if status == StatusCode::BAD_REQUEST
             && let Some(InvalidSelection(parameter)) = error.downcast_ref()
         {
-            object["title"] = json!("Invalid selection.");
+            object["title"] = json!(crate::localization::get(
+                "filament-panels::resources/validation.invalid_selection"
+            ));
             object["source"] = json!({"parameter": parameter});
         } else if status == StatusCode::FORBIDDEN && error.status() == status && error.is_abort() {
             // `Access::deny` uses an HTTP abort. Context added to an error is for developers.

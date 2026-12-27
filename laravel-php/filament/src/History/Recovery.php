@@ -11,6 +11,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\FormState;
 use Filament\History;
+use Filament\Localization;
 use Filament\Persistence\EditSnapshot;
 use Filament\Resources\Attribute;
 use Filament\Resources\Resource;
@@ -332,7 +333,7 @@ class Recovery
 
     private static function invalidRecovery(): ValidationException
     {
-        return ValidationException::withMessages(['recovery' => 'These values can no longer be restored.']);
+        return ValidationException::withMessages(['recovery' => Localization::get('filament-schemas::components.history.recovery.validation.unavailable')]);
     }
 
     /** @param array<string, mixed> $data */

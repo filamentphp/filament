@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/web"
@@ -149,7 +150,7 @@ func (o ComponentOrigin) bindComponent(ctx context.Context, page *Page) (*boundC
 	}
 
 	title := func(forRecord bool) (string, error) {
-		label := page.displayTitle()
+		label := page.localizedTitle(ctx)
 		if !forRecord {
 			return label, nil
 		}
@@ -170,7 +171,7 @@ func (o ComponentOrigin) bindComponent(ctx context.Context, page *Page) (*boundC
 			}
 		}
 
-		return label + " · Record discussion", nil
+		return label + " · " + localization.Get(ctx, "filament-panels::collaboration.record_discussion"), nil
 	}
 
 	return &boundComponentOrigin{component: tree.entries[component].component, ctx: tree.contextFor(ctx, component, state), title: title}, nil

@@ -6,6 +6,7 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
 use Filament\Resources\Record;
@@ -106,12 +107,12 @@ trait HasBulkActions
         $changes = array_intersect_key($arguments, array_flip(['select', 'deselect', 'selectAll']));
 
         if (count($changes) > 1 || ($changes && isset($arguments['selection']) && ! $snapshot)) {
-            throw ValidationException::withMessages(['arguments.selection' => 'Select the records again.']);
+            throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.select_again')]);
         }
 
         if (isset($changes['selectAll'])) {
             if ($pageOnly || $changes['selectAll'] !== true) {
-                throw ValidationException::withMessages(['arguments.selection' => 'Select records on this page.']);
+                throw ValidationException::withMessages(['arguments.selection' => Localization::get('filament-tables::validation.select_on_page')]);
             }
 
             $targets = RecordSelection::collectTargets($resource, $query, [], true, $selectable, $maximum);

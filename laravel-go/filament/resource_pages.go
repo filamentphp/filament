@@ -262,7 +262,8 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 				page.content = NewSchema(table)
 			}
 		case page.createRecord:
-			page.title = cmp.Or(page.title, r.createTitle())
+			page.titleKey = "filament-panels::resources/pages/create-record.title"
+			page.titleReplacements = []any{"label", r.createTitleLabel()}
 			if page.content == nil {
 				form, err := r.GetFormContentComponent()
 				if err != nil {

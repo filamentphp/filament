@@ -19,6 +19,7 @@ import {
     useSidebarPreference,
 } from './sidebar'
 import { TenantMenu, tenantMenus } from './tenant-menu'
+import { useTranslations } from './translations'
 
 export interface PanelLayoutProps {
     panel: Panel
@@ -65,9 +66,13 @@ export function PageHeader({ page }: { page: Page }) {
             }
         >
             <div>
-                <h1 className="fi-header-heading">{page.heading}</h1>
+                <h1 className="fi-header-heading">
+                    <bdi>{page.heading}</bdi>
+                </h1>
                 {page.subheading && (
-                    <p className="fi-header-subheading">{page.subheading}</p>
+                    <p className="fi-header-subheading">
+                        <bdi>{page.subheading}</bdi>
+                    </p>
                 )}
             </div>
             {!!page.headerActions?.length && (
@@ -82,6 +87,7 @@ export function PageHeader({ page }: { page: Page }) {
 }
 
 export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
+    const t = useTranslations()
     // Group menus render outside the topbar, like Classic's teleported dropdowns,
     // so they don't inherit a theme's topbar colors.
     const [layout, setLayout] = useState<HTMLDivElement | null>(null)
@@ -110,10 +116,13 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
         <div className="fi-layout" data-panel={panel.id} ref={setLayout}>
             <Head title={`${page.title} - ${panel.brandName}`} />
             <a href="#fi-main-content" className="fi-skip-link">
-                Skip to content
+                {t('filament-panels::layout.skip_to_content.label')}
             </a>
             <div className="fi-topbar-ctn">
-                <nav className="fi-topbar" aria-label="Topbar">
+                <nav
+                    className="fi-topbar"
+                    aria-label={t('filament-panels::layout.topbar.label')}
+                >
                     <div className="fi-topbar-start">
                         {!desktop && panel.navigation.length > 0 && (
                             <MobileSidebar
@@ -132,8 +141,8 @@ export function PanelLayout({ panel, page, children }: PanelLayoutProps) {
                                 }
                                 aria-label={
                                     collapsed
-                                        ? 'Expand sidebar'
-                                        : 'Collapse sidebar'
+                                        ? t('filament-panels::layout.actions.sidebar.expand.label')
+                                        : t('filament-panels::layout.actions.sidebar.collapse.label')
                                 }
                                 aria-expanded={!collapsed}
                                 aria-controls="fi-main-sidebar"

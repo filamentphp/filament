@@ -4,6 +4,7 @@ namespace Filament\Auth\Pages;
 
 use Filament\Actions\Action;
 use Filament\Auth\Notifications\VerifyEmail;
+use Filament\Localization;
 use Filament\Panel;
 use Filament\Schema;
 use Filament\Schemas\Components\Center;
@@ -15,6 +16,7 @@ use Filament\Width;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Notification;
+use ReflectionMethod;
 
 abstract class AuthPage extends SimplePage
 {
@@ -56,9 +58,15 @@ abstract class AuthPage extends SimplePage
 
     public function getHeaderComponent(): SimpleHeader
     {
-        return SimpleHeader::make($this->getHeading())
+        return SimpleHeader::make($this->getHeading(...))
             ->logo($this->panel->getBrandName())
             ->schema($this->getSubheadingSchema());
+    }
+
+    protected function hasCustomTitle(string $page): bool
+    {
+        // Both `title()` and an overridden `getTitle()` supply the default heading and submit label.
+        return filled($this->title) || new ReflectionMethod($this, 'getTitle')->getDeclaringClass()->name !== $page;
     }
 
     public function subheading(?string $subheading): static
@@ -101,7 +109,7 @@ abstract class AuthPage extends SimplePage
     public function loginAction(): Action
     {
         return Action::make('login')
-            ->label('Back to login')
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/password-reset/request-password-reset.actions.login.label'))
             ->link()
             ->url($this->panel->getLoginUrl());
     }

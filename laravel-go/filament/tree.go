@@ -1466,7 +1466,7 @@ func (t *tree) usable(ctx context.Context, index int, state *FormState, writes b
 	case err != nil || hidden || disabled && isAction && action.requiresEnabledOwner():
 		return false, false, err
 	case disabled && (writes || t.entries[index].recordAction != nil):
-		return false, true, errDisabledComponent()
+		return false, true, errDisabledComponent(ctx)
 	}
 
 	return true, disabled, nil

@@ -3,6 +3,7 @@
 namespace Filament\Resources\Filters;
 
 use Closure;
+use Filament\Localization;
 use Filament\QueryBuilder\Constraints\Constraint;
 use Filament\QueryBuilder\Constraints\Operators\Operator;
 use Filament\QueryBuilder\Constraints\TextConstraint;
@@ -43,7 +44,7 @@ class QueryBuilder extends QueryFilter
 
     public static function make(?string $name = null): static
     {
-        return parent::make($name ?? static::getDefaultName())->label('Query builder');
+        return parent::make($name ?? static::getDefaultName())->label(static fn (): string => Localization::get('filament-query-builder::query-builder.label'));
     }
 
     public static function getDefaultName(): string
@@ -378,6 +379,8 @@ class QueryBuilder extends QueryFilter
             $parts[] = $rule instanceof Operator ? $rule->getSummary() : '(' . $this->summary($rule) . ')';
         }
 
-        return implode($group['boolean'] === 'and' ? ' and ' : ' or ', $parts);
+        $separator = $group['boolean'] === 'and' ? Localization::get('filament-query-builder::query-builder.form.rules.item.and') : Localization::get('filament-query-builder::query-builder.form.or_groups.block.or');
+
+        return implode(' ' . $separator . ' ', $parts);
     }
 }

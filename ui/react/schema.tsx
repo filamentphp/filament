@@ -18,6 +18,7 @@ import type {
     ColumnSpan,
     ExtraAttributes,
     FormValue,
+    Localization,
     ModalSurfaceDefinition,
     PreparedProps,
     SchemaComponent,
@@ -86,6 +87,7 @@ import { convertTextInputValue, TextInputField } from './text-input'
 import { TextareaField } from './textarea'
 import { Timeline } from './timeline'
 import { ToggleField } from './toggle'
+import { TranslationProvider, useTranslations } from './translations'
 import { UnorderedList } from './unordered-list'
 import { canCloneFiles } from './upload-queue'
 import { type SurfaceAnchor, SurfaceOwner, SurfaceTrigger } from './use-surface'
@@ -454,11 +456,12 @@ function withNestedResults(
 }
 
 export function RefreshNotice({ retry }: { retry: () => Promise<void> }) {
+    const t = useTranslations()
     return (
         <div className="fi-sc-refresh-notice">
             <p role="status">
                 <Icon alias="schemas::refresh-notice" size="sm" />
-                This content may be out of date.
+                {t('filament-schemas::refresh.outdated')}
             </p>
             <Button
                 type="button"
@@ -467,7 +470,7 @@ export function RefreshNotice({ retry }: { retry: () => Promise<void> }) {
                 size="sm"
                 onClick={retry}
             >
-                Try again
+                {t('filament-schemas::refresh.retry')}
             </Button>
         </div>
     )
@@ -691,6 +694,7 @@ export function useSchemaVisibility() {
 }
 
 interface SchemaProps {
+    localization?: Localization
     schema: SchemaComponent[]
     /** The server-provided URL for reads outside a Filament page. */
     methodsUrl?: string
@@ -717,6 +721,21 @@ export function Schema(props: SchemaProps) {
     const targets = useContext(FormTargetsContext)
     const scope = useContext(RefreshScopeContext)
     const form = useContext(FormContext)
+    if (props.localization) {
+        const { localization, ...schema } = props
+        return (
+            <TranslationProvider {...localization}>
+                <Schema
+                    {...schema}
+                    attributes={{
+                        lang: localization.locale.replaceAll('_', '-'),
+                        dir: localization.direction,
+                        ...schema.attributes,
+                    }}
+                />
+            </TranslationProvider>
+        )
+    }
     if (props.methodsUrl !== undefined) {
         return <EmbeddedSchema key={props.methodsUrl} {...props} />
     }
@@ -1088,6 +1107,7 @@ function SchemaContent({
     unwrapped,
     growable,
 }: SchemaProps) {
+    const t = useTranslations()
     const form = useFieldState()
     const values = form?.shownValues ?? noValues
     const isVisible = useSchemaVisibility()
@@ -1191,7 +1211,9 @@ function SchemaContent({
 
             if (unavailableSubject in component)
                 return wrap(
-                    <p role="status">This content is no longer available.</p>,
+                    <p role="status">
+                        {t('filament-schemas::refresh.unavailable')}
+                    </p>,
                 )
 
             const slots: Record<string, ReactNode> = Object.create(null)

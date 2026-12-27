@@ -75,6 +75,7 @@ async function start(context, tenantMenu, id = 'admin') {
         version: null,
         props: {
             errors: {},
+            localization: { locale: 'en', direction: 'ltr', translations: {} },
             panel: {
                 id,
                 path: '/',

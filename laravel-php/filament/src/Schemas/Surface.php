@@ -11,6 +11,7 @@ use Filament\Expression;
 use Filament\Expression\Operand;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
+use Filament\Localization;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Illuminate\Contracts\Support\Htmlable;
@@ -378,8 +379,8 @@ abstract class Surface
             abort_if($entry->isHidden($mounted, $mounted->state), 404);
             $isSubmit = $request['component'] === $entry->key && $request['method'] === 'submit';
             $isApply = $isSubmit && $entry->key === $this->applyForm;
-            abort_if($isApply && ! $applying, 403, 'Applying requires the owner write boundary.');
-            abort_if($applying && ! $isApply, 403, 'This request does not apply the surface.');
+            abort_if($isApply && ! $applying, 403, Localization::get('filament-schemas::errors.owner_write_required'));
+            abort_if($applying && ! $isApply, 403, Localization::get('filament-schemas::errors.not_applying'));
 
             $response = $entry->component->call(
                 $mounted,

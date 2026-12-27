@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -94,7 +95,7 @@ func (p *Panel) registerAPIRoutes(route *routing.Router, routes *inspectedRoutes
 	requireUser := web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
 		// Shared middleware may assume the session guard is installed on web routes.
 		if auth.ID(r) == "" {
-			return web.Abort(http.StatusUnauthorized)
+			return localization.Abort(r.Context(), http.StatusUnauthorized)
 		}
 
 		return next(r)
@@ -147,7 +148,7 @@ func (a resourceAPI) find(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 	if record == nil {
-		return web.Abort(http.StatusNotFound)
+		return localization.Abort(r.Context(), http.StatusNotFound)
 	}
 	data, err := a.object(*record, selection.fields)
 	if err != nil {

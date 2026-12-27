@@ -66,6 +66,7 @@ import { flattenOptions, plainLabel, Select, toSingle } from './select'
 import { MethodTransportContext } from './surface-context'
 import { ListTabs } from './tabs'
 import { textColors } from './text'
+import { useTranslations, type Translate, withDetails } from './translations'
 
 export function TextColumn({
     state,
@@ -128,6 +129,39 @@ type Selection = Pick<TableProps, 'cursor' | 'sort' | 'direction'> & {
 type SelectionChange =
     { select: string[] } | { deselect: string[] } | { selectAll: true }
 
+function selectionSummary(
+    t: Translate,
+    selected: TableProps['recordSelection'],
+    checked?: number,
+) {
+    const count = selected?.count ?? 0
+    if (selected?.all) {
+        if (selected.excluded)
+            return t(
+                checked === undefined
+                    ? 'filament-tables::table.selection_indicator.announcements.selected_count_all_except'
+                    : 'filament-tables::table.selection_indicator.selected_count_all_except',
+                { count, excluded: selected.excluded },
+            )
+        return t(
+            'filament-tables::table.selection_indicator.selected_count_all',
+            {
+                count,
+            },
+        )
+    }
+    if (!selected || checked === undefined)
+        return t('filament-tables::table.selection_indicator.selected_count', {
+            count,
+        })
+    return t(
+        count === checked
+            ? 'filament-tables::table.selection_indicator.selected_count_on_page'
+            : 'filament-tables::table.selection_indicator.selected_count_across_pages',
+        { count },
+    )
+}
+
 function isBulk(
     node: SchemaComponent,
 ): node is SchemaComponent & { props: ActionProps } {
@@ -142,7 +176,7 @@ function bulkResult(value: unknown): BulkActionResult | undefined {
         return value as BulkActionResult
 }
 
-function bulkFeedback(response: MethodResponse): MethodResponse {
+function bulkFeedback(response: MethodResponse, t: Translate): MethodResponse {
     const result = bulkResult(response.result)
     if (!result || response.outcome) return response
     const statuses = result.bulkResults.map(({ status }) => status)
@@ -159,8 +193,11 @@ function bulkFeedback(response: MethodResponse): MethodResponse {
         message:
             response.message ??
             (statuses.includes('unknown')
-                ? "We couldn't confirm the outcome for every record. Check the results before making more changes."
-                : `${completed} of ${statuses.length} records completed. Review the results by record before continuing.`),
+                ? t('filament-tables::table.bulk_actions.feedback.unknown')
+                : t('filament-tables::table.bulk_actions.feedback.incomplete', {
+                      completed,
+                      count: statuses.length,
+                  })),
     }
 }
 
@@ -210,6 +247,7 @@ function TableFilters({
     apply: (filters: Filters) => void
     reset: () => void
 }) {
+    const t = useTranslations()
     const [open, setOpen] = useState(false)
     const trigger = useRef<HTMLButtonElement>(null)
     const [values, setValues] = useState(() => ({ ...drafts, ...applied }))
@@ -330,7 +368,10 @@ function TableFilters({
                                     key={`${filter}:${removeField}:${index}`}
                                     variant="badge"
                                     color={color ?? undefined}
-                                    aria-label={`Remove filter ${label}`}
+                                    aria-label={t(
+                                        'filament-tables::table.filters.actions.remove.indicator_label',
+                                        { indicator: label },
+                                    )}
                                     disabled={loading}
                                     onClick={() => remove(filter, removeField)}
                                 >
@@ -360,7 +401,7 @@ function TableFilters({
                     render={<Button color="gray" />}
                 >
                     <Icon alias="tables::actions.filter" size="sm" />
-                    Filters
+                    {t('filament-tables::table.actions.filter.label')}
                 </PopoverTrigger>
                 <PopoverContent
                     className="fi-ta-filters-dropdown"
@@ -371,7 +412,7 @@ function TableFilters({
                 >
                     <div className="fi-ta-filters">
                         <PopoverTitle className="fi-ta-filters-heading">
-                            Filters
+                            {t('filament-tables::table.filters.heading')}
                         </PopoverTitle>
                         {schema.length > 0 && renderFields(schema)}
                         {Object.entries(forms).map(([name, components]) =>
@@ -387,14 +428,18 @@ function TableFilters({
                                     reset()
                                 }}
                             >
-                                Reset
+                                {t(
+                                    'filament-tables::table.filters.actions.reset.label',
+                                )}
                             </Button>
                             <Button
                                 disabled={loading}
                                 focusableWhenDisabled
                                 onClick={applyDraft}
                             >
-                                Apply filters
+                                {t(
+                                    'filament-tables::table.filters.actions.apply.label',
+                                )}
                             </Button>
                         </div>
                     </div>
@@ -414,6 +459,8 @@ function TableSorting({
     load: (change: Partial<Selection>) => void
 }) {
     const { sorts = [], columns, sort, direction } = table
+    const t = useTranslations()
+    const sortBy = t('filament-tables::table.sorting.fields.column.label')
     const choices = [...sorts, ...columns.filter((column) => column.sortable)]
     const selectProps = {
         wrapper: { hiddenLabel: true },
@@ -427,11 +474,16 @@ function TableSorting({
         <div className="fi-ta-sorting-settings">
             <Select
                 {...selectProps}
-                label="Sort by"
+                label={sortBy}
                 name="sort"
-                prefix="Sort by"
+                prefix={sortBy}
                 options={[
-                    { value: '', label: 'Default' },
+                    {
+                        value: '',
+                        label: t(
+                            'filament-tables::table.sorting.fields.column.default',
+                        ),
+                    },
                     ...choices.map(({ name, label }) => ({
                         value: name,
                         label,
@@ -449,11 +501,23 @@ function TableSorting({
             {sort !== null && (
                 <Select
                     {...selectProps}
-                    label="Sort direction"
+                    label={t(
+                        'filament-tables::table.sorting.fields.direction.label',
+                    )}
                     name="direction"
                     options={[
-                        { value: 'asc', label: 'Ascending' },
-                        { value: 'desc', label: 'Descending' },
+                        {
+                            value: 'asc',
+                            label: t(
+                                'filament-tables::table.sorting.fields.direction.options.asc',
+                            ),
+                        },
+                        {
+                            value: 'desc',
+                            label: t(
+                                'filament-tables::table.sorting.fields.direction.options.desc',
+                            ),
+                        },
                     ]}
                     value={direction}
                     onValueChange={(value) =>
@@ -605,6 +669,7 @@ function TableRow({
     open: () => void
     refresh: (recordsUpdated: boolean) => void
 }) {
+    const t = useTranslations()
     const { key, cells, recordActions, recordAction } = record
     const id = useId()
     const trigger = useRef<((element: HTMLElement) => void) | null>(null)
@@ -622,7 +687,7 @@ function TableRow({
             } else if (node.key === recordAction) {
                 return (
                     (typeof props.label === 'string' && props.label.trim()) ||
-                    'Continue'
+                    t('filament-actions::trigger.continue.label')
                 )
             }
         }
@@ -635,7 +700,7 @@ function TableRow({
     const title = typeof state === 'string' && state.trim()
     const reordering = 'reordering' in table && table.reordering === true
     const label = table.hasRecordUrl
-        ? 'Open record'
+        ? t('filament-tables::table.actions.open.label')
         : recordAction && actionLabel(recordActions ?? [])
     const clickable = !reordering && !!label
     const actions = !reordering && recordActions && (
@@ -651,8 +716,14 @@ function TableRow({
                     dropdownPlacement: before ? 'bottom-start' : 'bottom-end',
                     labelSuffix:
                         title && title !== key
-                            ? `for ${title} (${key})`
-                            : `for record ${key}`,
+                            ? t(
+                                  'filament-tables::table.record_actions.for_title',
+                                  { title, key },
+                              )
+                            : t(
+                                  'filament-tables::table.record_actions.for_record',
+                                  { key },
+                              ),
                     color: 'primary',
                     busy: loading,
                 }}
@@ -735,6 +806,7 @@ export function Table({
     schema: SchemaComponent[]
     retry?: () => Promise<void>
 }) {
+    const t = useTranslations()
     const { read } = useComponentMethod(componentKey)
     const errorNotifications = useContext(ErrorNotificationsContext)
     const form = useContext(FormContext)
@@ -747,7 +819,9 @@ export function Table({
     const [filterResets, setFilterResets] = useState(0)
     const [badgeVersion, setBadgeVersion] = useState(0)
     const [status, setStatus] = useState('')
-    const [announcement, setAnnouncement] = useState('')
+    const [announcement, setAnnouncement] = useState<
+        { bulk: string } | { selection: string }
+    >()
     const [selectionError, setSelectionError] = useState('')
     const [outcomes, setOutcomes] = useState<{
         records: BulkActionResult['bulkResults']
@@ -881,6 +955,7 @@ export function Table({
             shownKey.current === componentKey ? wanted.current : null
         if (shownKey.current !== componentKey) {
             setActionPending(false)
+            setAnnouncement(undefined)
             setOutcomes(undefined)
             setSelectionError('')
         }
@@ -993,9 +1068,7 @@ export function Table({
             ? available.length > 1
             : cap !== undefined &&
               (selected?.count ?? 0) + available.length - checked > cap
-    const summary = selected
-        ? `${selected.count} ${selected.count === 1 ? 'record' : 'records'} selected${selected.all ? ` across all matching results${selected.excluded ? ` (${selected.excluded} excluded)` : ''}` : selected.count === checked ? ' on this page' : ' across pages'}.`
-        : 'No records selected.'
+    const summary = selectionSummary(t, selected, checked)
 
     const actionTransport = useMemo<FormTransport>(
         () => async (methodRequest, signal, mode, repeat, unsavedDraft) => {
@@ -1016,7 +1089,9 @@ export function Table({
                 current.current.token === token
             if (!isCurrent())
                 throw new Error(
-                    'The table selection changed. Close the dialog and try again.',
+                    t(
+                        'filament-tables::table.selection_indicator.errors.changed',
+                    ),
                 )
             const transportRequest = {
                 ...methodRequest,
@@ -1056,7 +1131,7 @@ export function Table({
                     : callMethod(methodsUrl, transportRequest, signal))
                 if (!isCurrent() || signal?.aborted) return response
                 if (methodRequest.method === 'action')
-                    response = bulkFeedback(response)
+                    response = bulkFeedback(response, t)
                 else if (
                     applies &&
                     response.result &&
@@ -1064,7 +1139,10 @@ export function Table({
                 )
                     response = {
                         ...response,
-                        result: bulkFeedback(response.result as MethodResponse),
+                        result: bulkFeedback(
+                            response.result as MethodResponse,
+                            t,
+                        ),
                     }
                 const result =
                     methodRequest.method === 'action'
@@ -1088,16 +1166,20 @@ export function Table({
                             (counts.get(outcome.status) ?? 0) + 1,
                         )
                     }
-                    const summary = Array.from(
-                        counts,
-                        ([status, count]) => `${count} ${status}`,
-                    ).join(', ')
+                    const summary = Array.from(counts, ([status, count]) =>
+                        t(
+                            `filament-tables::table.bulk_actions.counts.${status}`,
+                            {
+                                count,
+                            },
+                        ),
+                    ).join(t('filament-tables::table.bulk_actions.separator'))
                     setOutcomes({
                         records: other.concat(completed),
                         summary,
                         offset: 0,
                     })
-                    setAnnouncement(`Bulk action finished: ${summary}.`)
+                    setAnnouncement({ bulk: summary })
                     request.current?.abort()
                     request.current = null
                     queued.current = true
@@ -1134,7 +1216,11 @@ export function Table({
                     const validation = error.errors?.['arguments.selection']
                     if (conflict || validation) {
                         const message = conflict
-                            ? `The selected records or action state changed. ${applies ? 'Close this dialog and review the refreshed selection before continuing.' : 'Review the refreshed selection before continuing.'}`
+                            ? t(
+                                  applies
+                                      ? 'filament-tables::table.selection_indicator.errors.modal_conflict'
+                                      : 'filament-tables::table.selection_indicator.errors.conflict',
+                              )
                             : Array.isArray(validation)
                               ? validation.join(' ')
                               : validation!
@@ -1181,6 +1267,7 @@ export function Table({
             methodsUrl,
             schema,
             table,
+            t,
         ],
     )
 
@@ -1222,7 +1309,9 @@ export function Table({
         if (key === undefined) wanted.current = next
         if (!refreshing.current)
             setStatus(
-                key === undefined ? 'Loading records…' : 'Opening record…',
+                key === undefined
+                    ? 'filament-tables::table.loading'
+                    : 'filament-tables::table.opening',
             )
         setFilterErrors(undefined)
 
@@ -1311,20 +1400,56 @@ export function Table({
                     selection: page.recordSelection?.token,
                 }
                 if (token && !page.recordSelection)
-                    setAnnouncement(
-                        (message) =>
-                            `${message.startsWith('Bulk action finished:') ? `${message} ` : ''}Selection cleared.`,
-                    )
+                    setAnnouncement((previous) => ({
+                        selection:
+                            previous && 'bulk' in previous
+                                ? t(
+                                      'filament-tables::table.bulk_actions.finished_and_cleared',
+                                      {
+                                          summary: previous.bulk,
+                                      },
+                                  )
+                                : t(
+                                      'filament-tables::table.selection_indicator.announcements.cleared',
+                                  ),
+                    }))
                 else if (mutation && page.recordSelection) {
-                    const changed =
-                        'selectAll' in mutation
-                            ? 'Selected all matching records.'
-                            : 'select' in mutation
-                              ? `Selected ${mutation.select.length === 1 ? `record ${mutation.select[0]}` : 'records on this page'}.`
-                              : `Deselected ${mutation.deselect.length === 1 ? `record ${mutation.deselect[0]}` : 'records on this page'}.`
-                    setAnnouncement(
-                        `${changed} ${page.recordSelection.count} ${page.recordSelection.count === 1 ? 'record' : 'records'} selected${page.recordSelection.all ? ' across all matching results' : ''}${page.recordSelection.excluded ? `, ${page.recordSelection.excluded} excluded` : ''}.`,
-                    )
+                    let change: string
+                    if ('selectAll' in mutation)
+                        change = t(
+                            'filament-tables::table.selection_indicator.announcements.selected_all',
+                        )
+                    else {
+                        const selecting = 'select' in mutation
+                        const keys = selecting
+                            ? mutation.select
+                            : mutation.deselect
+                        change =
+                            keys.length === 1
+                                ? t(
+                                      selecting
+                                          ? 'filament-tables::table.selection_indicator.announcements.selected_record'
+                                          : 'filament-tables::table.selection_indicator.announcements.deselected_record',
+                                      { key: keys[0] },
+                                  )
+                                : t(
+                                      selecting
+                                          ? 'filament-tables::table.selection_indicator.announcements.selected_page'
+                                          : 'filament-tables::table.selection_indicator.announcements.deselected_page',
+                                  )
+                    }
+                    setAnnouncement({
+                        selection: t(
+                            'filament-tables::table.selection_indicator.announcements.changed',
+                            {
+                                change,
+                                summary: selectionSummary(
+                                    t,
+                                    page.recordSelection,
+                                ),
+                            },
+                        ),
+                    })
                 }
                 if (mutation || page.activeTab !== table.activeTab)
                     setOutcomes(undefined)
@@ -1395,8 +1520,8 @@ export function Table({
                     {
                         title:
                             key === undefined
-                                ? 'Could not load records. Try again.'
-                                : 'Could not open this record. Try again.',
+                                ? t('filament-tables::table.load_failed')
+                                : t('filament-tables::table.open_failed'),
                     },
                 )
         } finally {
@@ -1446,6 +1571,7 @@ export function Table({
                     <ButtonRoot
                         className="fi-ta-header-cell-sort-btn"
                         disabled={loading}
+                        pendingAnnouncement={t('filament::loading.label')}
                         focusableWhenDisabled
                         onClick={nextSort}
                     >
@@ -1494,7 +1620,10 @@ export function Table({
                 <td className="fi-ta-cell fi-ta-selection-cell">
                     <Checkbox
                         className="fi-checkbox-input fi-ta-record-checkbox"
-                        aria-label={`Select record ${key}`}
+                        aria-label={t(
+                            'filament-tables::table.fields.bulk_select_record.label',
+                            { key },
+                        )}
                         aria-describedby={selectionDescription}
                         checked={!!isSelected}
                         readOnly={loading}
@@ -1555,7 +1684,9 @@ export function Table({
             {table.recordActionsColumnLabel ? (
                 <OptionLabel label={table.recordActionsColumnLabel} />
             ) : (
-                <span className="fi-sr-only">Actions</span>
+                <span className="fi-sr-only">
+                    {t('filament-tables::table.record_actions.label')}
+                </span>
             )}
         </th>
     )
@@ -1654,8 +1785,15 @@ export function Table({
                         {selectable && (
                             <div className="fi-ta-selection-indicator">
                                 <span id={selectionDescription} dir="auto">
-                                    {summary}
-                                    {cap !== undefined && ` Maximum ${cap}.`}
+                                    {cap === undefined
+                                        ? summary
+                                        : t(
+                                              'filament-tables::table.selection_indicator.maximum',
+                                              {
+                                                  summary,
+                                                  count: cap,
+                                              },
+                                          )}
                                 </span>
                                 <div className="fi-ta-selection-indicator-actions-ctn">
                                     {!table.selectsCurrentPageOnly &&
@@ -1676,7 +1814,9 @@ export function Table({
                                                     )
                                                 }
                                             >
-                                                Select all matching
+                                                {t(
+                                                    'filament-tables::table.selection_indicator.actions.select_all.label',
+                                                )}
                                             </Button>
                                         )}
                                     {selected && (
@@ -1692,7 +1832,9 @@ export function Table({
                                                 void requestRecords(next)
                                             }}
                                         >
-                                            Clear selection
+                                            {t(
+                                                'filament-tables::table.selection_indicator.actions.deselect_all.label',
+                                            )}
                                         </Button>
                                     )}
                                 </div>
@@ -1734,7 +1876,15 @@ export function Table({
                     aria-live="polite"
                     aria-atomic="true"
                 >
-                    {announcement}
+                    {announcement &&
+                        ('bulk' in announcement
+                            ? t(
+                                  'filament-tables::table.bulk_actions.finished',
+                                  {
+                                      summary: announcement.bulk,
+                                  },
+                              )
+                            : announcement.selection)}
                 </div>
                 <div className="fi-ta-selection-error" role="alert">
                     {selectionError}
@@ -1748,7 +1898,14 @@ export function Table({
                     >
                         <CollapsibleTrigger>
                             <Icon alias="section.collapse-button" size="sm" />
-                            <bdi>Bulk action results: {outcomes.summary}</bdi>
+                            <bdi>
+                                {t(
+                                    'filament-tables::table.bulk_actions.heading',
+                                    {
+                                        summary: outcomes.summary,
+                                    },
+                                )}
+                            </bdi>
                         </CollapsibleTrigger>
                         <CollapsiblePanel>
                             <ul className="fi-ta-bulk-result-list">
@@ -1760,7 +1917,12 @@ export function Table({
                                     .map(({ key, status }) => (
                                         <li key={key}>
                                             <span dir="auto">
-                                                Record <bdi>{key}</bdi>
+                                                {withDetails(
+                                                    t(
+                                                        'filament-tables::table.bulk_actions.record',
+                                                    ),
+                                                    { key },
+                                                )}
                                             </span>
                                             <Badge
                                                 color={
@@ -1775,8 +1937,9 @@ export function Table({
                                                             : 'gray'
                                                 }
                                             >
-                                                {status[0].toUpperCase() +
-                                                    status.slice(1)}
+                                                {t(
+                                                    `filament-tables::table.bulk_actions.statuses.${status}`,
+                                                )}
                                             </Badge>
                                         </li>
                                     ))}
@@ -1784,7 +1947,12 @@ export function Table({
                             {outcomes.records.length > resultPageSize && (
                                 <Pagination
                                     compact
-                                    label={`Bulk action results for ${componentKey}`}
+                                    label={t(
+                                        'filament-tables::table.bulk_actions.pagination.label',
+                                        {
+                                            table: componentKey,
+                                        },
+                                    )}
                                     page={outcomes.offset / resultPageSize + 1}
                                     total={outcomes.records.length}
                                     perPage={resultPageSize}
@@ -1800,7 +1968,7 @@ export function Table({
                     </Collapsible>
                 )}
                 <div className="fi-ta-table-loading-ctn" role="status">
-                    {status && <span className="fi-sr-only">{status}</span>}
+                    {status && <span className="fi-sr-only">{t(status)}</span>}
                 </div>
                 <div className="fi-ta-content-ctn" aria-busy={loading}>
                     <table className="fi-ta-table" aria-label={componentKey}>
@@ -1816,7 +1984,9 @@ export function Table({
                                         <Checkbox
                                             ref={pageCheckbox}
                                             className="fi-checkbox-input fi-ta-page-checkbox"
-                                            aria-label="Select current page"
+                                            aria-label={t(
+                                                'filament-tables::table.fields.bulk_select_page.label',
+                                            )}
                                             aria-describedby={
                                                 selectionDescription
                                             }
@@ -1878,7 +2048,12 @@ export function Table({
                                       onCursorChange: (cursor: string) =>
                                           load({ cursor }),
                                   })}
-                            label={`Pagination for ${componentKey}`}
+                            label={t(
+                                'filament-tables::table.pagination.label',
+                                {
+                                    table: componentKey,
+                                },
+                            )}
                             pageOptions={table.paginationPageOptions}
                             onPerPageChange={(perPage) => load({ perPage })}
                             loading={loading}

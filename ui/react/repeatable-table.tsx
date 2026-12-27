@@ -10,6 +10,7 @@ import {
 import type { SchemaComponent, TableColumn } from '../core/contract'
 import { Schema, useSchemaVisibility } from './schema'
 import { renderKeys } from './schema-values'
+import { useTranslations } from './translations'
 
 const TableColumns = createContext<TableColumn[] | null>(null)
 const TableWide = createContext(false)
@@ -27,6 +28,7 @@ export function RepeatableTable({
     actions?: boolean
     children: ReactNode
 }) {
+    const t = useTranslations()
     const element = useRef<HTMLDivElement>(null)
     const [wide, setWide] = useState(false)
     // Matches the stylesheet's `fi-repeatable` container query.
@@ -77,7 +79,11 @@ export function RepeatableTable({
                                 scope="col"
                                 className="fi-repeatable-table-actions"
                             >
-                                <span data-hidden="">Actions</span>
+                                <span data-hidden="">
+                                    {t(
+                                        'filament-forms::components.repeater.columns.actions.label',
+                                    )}
+                                </span>
                             </th>
                         )}
                     </tr>

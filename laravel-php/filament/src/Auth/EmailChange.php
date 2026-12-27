@@ -5,6 +5,7 @@ namespace Filament\Auth;
 use Filament\Auth\Events\EmailChangeVerified;
 use Filament\Auth\Notifications\NoticeOfEmailChangeRequest;
 use Filament\Auth\Notifications\VerifyEmailChange;
+use Filament\Localization;
 use Filament\Notifications\Notification as FilamentNotification;
 use Filament\Panel;
 use Filament\Persistence\SaveRejectedException;
@@ -148,8 +149,8 @@ class EmailChange
             Auth::setUser($result->getUser());
             $user->getConnection()->afterCommit(static fn () => event($result));
             $result = FilamentNotification::make()
-                ->title('Email address changed')
-                ->body("Your email address has been successfully changed to {$newEmail}.")
+                ->title(Localization::get('filament-panels::auth/http/controllers/email-change-verification-controller.notifications.verified.title'))
+                ->body(Localization::get('filament-panels::auth/http/controllers/email-change-verification-controller.notifications.verified.body', ['email' => $newEmail]))
                 ->success();
         }
 
@@ -178,8 +179,8 @@ class EmailChange
 
                 if ($block) {
                     return FilamentNotification::make()
-                        ->title('Email address change blocked')
-                        ->body("You have successfully blocked an email address change attempt to {$newEmail}. If you did not make the original request, please contact us immediately.")
+                        ->title(Localization::get('filament-panels::auth/http/controllers/block-email-change-verification-controller.notifications.blocked.title'))
+                        ->body(Localization::get('filament-panels::auth/http/controllers/block-email-change-verification-controller.notifications.blocked.body', ['email' => $newEmail]))
                         ->success()
                         ->persistent();
                 }
@@ -213,8 +214,8 @@ class EmailChange
             });
         } catch (SaveRejectedException) {
             return FilamentNotification::make()
-                ->title('Email address could not be changed')
-                ->body('The email change could not be completed. Please try changing your email address again.')
+                ->title(Localization::get('filament-panels::auth/http/controllers/email-change-verification-controller.notifications.rejected.title'))
+                ->body(Localization::get('filament-panels::auth/http/controllers/email-change-verification-controller.notifications.rejected.body'))
                 ->danger();
         } catch (UniqueConstraintViolationException $exception) {
             if (! $this->isEmailTaken($user, $newEmail)) {
@@ -227,14 +228,16 @@ class EmailChange
 
     private function getStaleNotification(): FilamentNotification
     {
-        return FilamentNotification::make()->title('This email change is no longer pending.')->danger();
+        return FilamentNotification::make()
+            ->title(Localization::get('filament-panels::auth/http/controllers/email-change-verification-controller.notifications.stale.title'))
+            ->danger();
     }
 
     private function getUnavailableNotification(): FilamentNotification
     {
         return FilamentNotification::make()
-            ->title('That email address is no longer available.')
-            ->body('It was claimed by another account while your verification link was outstanding.')
+            ->title(Localization::get('filament-panels::auth/http/controllers/email-change-verification-controller.notifications.unavailable.title'))
+            ->body(Localization::get('filament-panels::auth/http/controllers/email-change-verification-controller.notifications.unavailable.body'))
             ->danger();
     }
 

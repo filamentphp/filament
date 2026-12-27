@@ -7,11 +7,10 @@ import (
 	"reflect"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 )
-
-const missingActionRecord = "This record is no longer available."
 
 // The resource supplies the native model type at registration, so the action
 // definition can be reused across resources without repeating that type.
@@ -88,7 +87,7 @@ func (a *Action) RequestApproval[T any](ctx context.Context, resource *Resource[
 // ReviseApproval replaces an unused request for the same record.
 func (a *Action) ReviseApproval[T any](ctx context.Context, resource *Resource[T], key any, previous *ApprovalRequest) (*ApprovalRequest, error) {
 	if previous == nil {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 
 	return a.requestApproval(ctx, resource, key, nil, &previous.ID)
@@ -102,7 +101,7 @@ func (a *Action) RequestApprovalWithReadIdentifier[T any](ctx context.Context, r
 // ReviseApprovalWithReadIdentifier binds the replacement request to a read of the same record.
 func (a *Action) ReviseApprovalWithReadIdentifier[T any](ctx context.Context, resource *Resource[T], key any, identifier string, previous *ApprovalRequest) (*ApprovalRequest, error) {
 	if previous == nil {
-		return nil, errApprovalUnavailable()
+		return nil, errApprovalUnavailable(ctx)
 	}
 
 	return a.requestApproval(ctx, resource, key, &identifier, &previous.ID)
@@ -126,9 +125,9 @@ func (a *Action) RunWithApproval[T any](ctx context.Context, resource *Resource[
 	approval := bindApproval(registered.template, resource)
 	switch {
 	case approval == nil:
-		return false, errApprovalNotRequired()
+		return false, errApprovalNotRequired(ctx)
 	case request == nil:
-		return false, errApprovalRequired()
+		return false, errApprovalRequired(ctx)
 	}
 	var target *string
 	if key != nil {
@@ -182,7 +181,7 @@ func runResourceAction(ctx context.Context, registered registeredAction, key any
 			target = &value
 		}
 		var err error
-		if approved, err = registered.approvals.bound.directRun(target, identifier); err != nil {
+		if approved, err = registered.approvals.bound.directRun(ctx, target, identifier); err != nil {
 			return false, err
 		}
 	}
@@ -378,7 +377,7 @@ func (r *Resource[T]) resourceApprovalMethods(template *Action, handler Method) 
 		run = func(ctx context.Context, key string, request *ApprovalRequest) error {
 			completed, err := template.resourceAction.definition.RunWithApproval(ctx, r, key, request)
 			if err == nil && !completed {
-				return resourceActionFailure{cause: errors.New(template.resourceAction.failure)}
+				return resourceActionFailure{cause: errors.New(localization.Get(ctx, template.resourceAction.failure))}
 			}
 
 			return err

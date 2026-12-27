@@ -142,7 +142,9 @@ impl Form {
             columns: None,
             spacing: crate::schemas::Spacing::default(),
             column_span: Responsive::default(),
-            submit_action_label: Prop::fixed("Save".to_owned()),
+            submit_action_label: Prop::translated(
+                "filament-forms::components.form.actions.save.label",
+            ),
             submit_action: DefaultAction::Default,
             success_notification: Feedback::Default,
             failure_notification: Feedback::Default,
@@ -943,12 +945,13 @@ impl Form {
             (
                 "successNotification",
                 &self.success_notification,
-                (!self.submits_directly).then_some("Saved"),
+                (!self.submits_directly)
+                    .then_some("filament-forms::components.form.notifications.saved.title"),
             ),
             ("failureNotification", &self.failure_notification, None),
         ] {
             let title = match notification {
-                Feedback::Default => default.map(str::to_owned),
+                Feedback::Default => default.map(crate::localization::get),
                 Feedback::Without => None,
                 Feedback::Title(title) => Some(title.resolve(&root).await?),
                 Feedback::Message(message) => {
@@ -1629,7 +1632,10 @@ impl Form {
                                     && !error.is::<InvalidInput>() =>
                             {
                                 laravel::report(error);
-                                return Err(ActionStop::Failure(action.failure.to_owned()).into());
+                                return Err(ActionStop::Failure(crate::localization::get(
+                                    action.failure,
+                                ))
+                                .into());
                             }
                             Err(error) => return Err(error),
                         }
@@ -2451,7 +2457,10 @@ impl Form {
         }
         if index.map(|index| tree.identities(index, called.state())) != write.identities {
             return Err(InvalidInput::new()
-                .with("arguments", "The item has changed. Open the action again.")
+                .with(
+                    "arguments",
+                    crate::localization::get("filament-forms::validation.items.stale_action"),
+                )
                 .into());
         }
         Ok(Some((method, index)))
@@ -3386,7 +3395,9 @@ fn reject_handoff(context: &Context, result: &mut Value) -> laravel::Result<()> 
         response.insert("result".to_owned(), Value::Null);
         response.insert(
             "formErrors".to_owned(),
-            json!(["The change exceeds the form item limit."]),
+            json!([crate::localization::get(
+                "filament-forms::validation.form.item_limit_exceeded"
+            )]),
         );
     }
     Ok(())
@@ -3395,7 +3406,10 @@ fn reject_handoff(context: &Context, result: &mut Value) -> laravel::Result<()> 
 /// The `403` for a writing method, or a form's change or submission, that a disabled component
 /// can't take.
 pub(crate) fn disabled_component() -> laravel::Error {
-    laravel::abort_with(403, "This component is disabled.")
+    laravel::abort_with(
+        403,
+        crate::localization::get("filament-schemas::errors.disabled"),
+    )
 }
 
 /// The levels of a form's absolute key `key`, which the keys inside it start from: one level,

@@ -6,7 +6,9 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
+use Filament\Localization;
 use Filament\Schema;
+use Filament\Schemas\Components\Text;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
@@ -15,20 +17,30 @@ class Login extends AuthFormPage
 {
     public function getTitle(): string
     {
-        return filled($this->title) ? $this->title : 'Sign in';
+        return filled($this->title) ? $this->title : Localization::get('filament-panels::auth/pages/login.title');
+    }
+
+    public function getHeading(): string
+    {
+        return filled($this->heading) || $this->hasCustomTitle(self::class) ? parent::getHeading() : Localization::get('filament-panels::auth/pages/login.heading');
+    }
+
+    public function getSubmitActionLabel(): string
+    {
+        return $this->hasCustomTitle(self::class) ? $this->getTitle() : Localization::get('filament-panels::auth/pages/login.form.actions.authenticate.label');
     }
 
     protected function getDefaultSubheadingSchema(): Schema
     {
         return $this->panel->getRegistrationUrl() === null
             ? Schema::make()
-            : Schema::center(['Or', $this->registerAction()]);
+            : Schema::center([Text::make(static fn (): string => Localization::get('filament-panels::auth/pages/login.actions.register.before')), $this->registerAction()]);
     }
 
     public function registerAction(): Action
     {
         return Action::make('register')
-            ->label('sign up for an account')
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/login.actions.register.label'))
             ->link()
             ->url($this->panel->getRegistrationUrl());
     }
@@ -57,7 +69,7 @@ class Login extends AuthFormPage
         $guard = Auth::guard();
 
         if (! $guard->attemptWhen($credentials, $this->panel->allowsAccess(...), (bool) ($data['remember'] ?? false))) {
-            throw ValidationException::withMessages(['email' => 'These credentials do not match our records.']);
+            throw ValidationException::withMessages(['email' => Localization::get('filament-panels::auth/pages/login.messages.failed')]);
         }
     }
 
@@ -75,15 +87,22 @@ class Login extends AuthFormPage
 
     protected function getEmailFormComponent(): TextInput
     {
-        return parent::getEmailFormComponent()->autofocus();
+        return parent::getEmailFormComponent()
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/login.form.email.label'))
+            ->autofocus();
     }
 
     protected function getPasswordFormComponent(): TextInput
     {
-        $password = $this->getPasswordInput()->autocomplete('current-password');
+        $password = $this->getPasswordInput()
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/login.form.password.label'))
+            ->autocomplete('current-password');
 
         if ($url = $this->panel->getRequestPasswordResetUrl()) {
-            $password->hintAction(Action::make('requestPasswordReset')->label('Forgot password?')->link()->url($url));
+            $password->hintAction(Action::make('requestPasswordReset')
+                ->label(static fn (): string => Localization::get('filament-panels::auth/pages/login.actions.request_password_reset.label'))
+                ->link()
+                ->url($url));
         }
 
         return $password;
@@ -91,6 +110,6 @@ class Login extends AuthFormPage
 
     protected function getRememberFormComponent(): Checkbox
     {
-        return Checkbox::make('remember')->label('Remember me');
+        return Checkbox::make('remember')->label(static fn (): string => Localization::get('filament-panels::auth/pages/login.form.remember.label'));
     }
 }

@@ -4,6 +4,7 @@ namespace Filament\Actions;
 
 use Filament\Context;
 use Filament\Forms\Components\Form;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Panel;
 use Filament\Resources\Resource;
@@ -59,8 +60,8 @@ class Approvals implements ProvidesSurfaces, TimelineSource
     {
         return [
             'applyApproval' => Modal::make()
-                ->heading('Review changes')
-                ->submitActionLabel('Approve and apply')
+                ->heading(static fn (): string => Localization::get('filament-actions::approval.modal.heading'))
+                ->submitActionLabel(static fn (): string => Localization::get('filament-actions::approval.modal.actions.apply.label'))
                 ->lazy()
                 ->applyUsing('approval', static fn (): null => null)
                 ->schema(fn (Context $context, array $arguments): array => [$this->reviewForm($context, $arguments)]),
@@ -95,7 +96,7 @@ class Approvals implements ProvidesSurfaces, TimelineSource
                     return;
                 }
 
-                Notification::make()->title('Changes applied')->success()->send();
+                Notification::make()->title(Localization::get('filament-actions::approval.notifications.applied.title'))->success()->send();
             });
     }
 
@@ -326,7 +327,7 @@ class Approvals implements ProvidesSurfaces, TimelineSource
 
     private static function notifyInterruption(ActionFailed | ActionInterrupted $exception): void
     {
-        $notification = Notification::make()->title($exception->getMessage() ?: 'The action did not complete.');
+        $notification = Notification::make()->title($exception->getMessage() ?: Localization::get('filament-actions::action.errors.failure'));
 
         if ($exception instanceof ActionInterrupted && $exception->outcome !== 'failure') {
             $notification->warning()->send();

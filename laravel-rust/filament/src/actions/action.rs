@@ -182,7 +182,9 @@ impl Lifecycle {
                             if let Some(ActionStop::Accepted(id)) = error.downcast_ref() {
                                 return Err(ActionStop::Uncommitted(id.clone()).into());
                             }
-                            return Err(ActionStop::Unknown(UNCOMMITTED.to_owned()).into());
+                            return Err(
+                                ActionStop::Unknown(crate::localization::get(UNCOMMITTED)).into()
+                            );
                         }
                         Some(outcome) => {
                             return Err(laravel::Error::msg(format!(
@@ -218,9 +220,10 @@ impl Lifecycle {
             // Report commit errors at the submitting surface, not its owner.
             if completed && let Err(error) = result {
                 laravel::report(error);
-                return Err(
-                    ActionStop::Unknown("Check the result before continuing.".to_owned()).into(),
-                );
+                return Err(ActionStop::Unknown(crate::localization::get(
+                    "filament-actions::action.errors.unknown",
+                ))
+                .into());
             }
             result
         } else {
@@ -853,10 +856,10 @@ impl Action {
 
     #[cfg(feature = "database")]
     pub(super) fn default_submit_label(&self, label: &'static str) -> Prop<String> {
-        self.lifecycle
-            .approvals
-            .as_ref()
-            .map_or_else(|| label.into(), |approval| approval.submit_label(label))
+        self.lifecycle.approvals.as_ref().map_or_else(
+            || Prop::translated(label),
+            |approval| approval.submit_label(label),
+        )
     }
 
     #[cfg(feature = "database")]
@@ -1198,7 +1201,7 @@ impl Action {
     }
 
     pub(crate) fn modal_button(key: &'static str, label: &'static str) -> Self {
-        let mut action = Self::new(key).label(label);
+        let mut action = Self::new(key).label(Prop::translated(label));
         action.modal_label = Some(key);
         action
     }
@@ -1794,12 +1797,12 @@ impl Action {
         let label = if form.protects_against_conflicts {
             // The draft and baseline must come from the record at open, not page render.
             modal.surface.lazy = Some(true);
-            "Save changes"
+            "filament-actions::edit.single.modal.actions.save.label"
         } else {
-            "Create"
+            "filament-actions::create.single.modal.actions.create.label"
         };
         modal.surface.schema = Prop::fixed(Schema::new([form.submit_action(false)]));
-        modal.with_submit_defaults(label, another);
+        modal.with_submit_defaults(Prop::translated(label), another);
         Ok(())
     }
 

@@ -26,7 +26,8 @@ fields!(ResetPasswordFields {
 
 impl Default for AuthPage<ResetPasswordFields> {
     fn default() -> Self {
-        Self::new("Reset your password").submit_action_label("Reset password")
+        Self::new("filament-panels::auth/pages/password-reset/reset-password.title")
+            .submit_action_label(Prop::translated("filament-panels::auth/pages/password-reset/reset-password.form.actions.reset.label"))
     }
 }
 
@@ -37,12 +38,14 @@ pub(super) fn page<User: Authenticatable>(
     let has_email = |context: Context| async move { Ok(!reset_email(&context).is_empty()) };
     let reset = ResetPasswordFields {
         email: email()
+            .label(Prop::translated("filament-panels::auth/pages/password-reset/reset-password.form.email.label"))
             .default(|context: Context| async move { Ok(reset_email(&context).to_owned()) })
             .read_only(has_email)
             .autofocus(!Prop::from(has_email)),
-        password: accounts.new_password().autofocus(has_email),
-        password_confirmation: accounts.password_confirmation(),
+        password: accounts.new_password().label(Prop::translated("filament-panels::auth/pages/password-reset/reset-password.form.password.label")).autofocus(has_email),
+        password_confirmation: accounts.password_confirmation().label(Prop::translated("filament-panels::auth/pages/password-reset/reset-password.form.password_confirmation.label")),
         token: Hidden::new("token")
+            .label(Prop::translated("filament-panels::auth/pages/password-reset/reset-password.form.token.label"))
             .default(|context: Context| async move {
                 Ok(context
                     .request()
@@ -52,10 +55,15 @@ pub(super) fn page<User: Authenticatable>(
             })
             .required(true),
     };
-    accounts
-        .pages
-        .reset_password
-        .build(RESET, login_link(panel), reset, reset_password::<User>)
+    accounts.pages.reset_password.build(
+        RESET,
+        login_link(
+            panel,
+            "filament-panels::auth/pages/password-reset/request-password-reset.actions.login.label",
+        ),
+        reset,
+        reset_password::<User>,
+    )
 }
 
 fn reset_email(context: &Context) -> &str {
@@ -80,7 +88,9 @@ async fn reset_password<User: Authenticatable>(
         .ok_or_else(|| {
             InvalidInput::new().with(
                 "email",
-                "This password reset link is invalid or has expired.",
+                crate::localization::get(
+                    "filament-panels::auth/pages/password-reset/reset-password.messages.invalid",
+                ),
             )
         })?;
     accounts.authorize(&user)?;
@@ -88,7 +98,9 @@ async fn reset_password<User: Authenticatable>(
         .reset(&input.email, &input.token, &input.password)
         .await?;
     Notification::new()
-        .title("Your password has been reset.")
+        .title(crate::localization::get(
+            "filament-panels::auth/pages/password-reset/reset-password.notifications.reset.title",
+        ))
         .success()
         .send(context.request())
 }

@@ -12,6 +12,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Persistence\AfterSaveException;
 use Filament\Persistence\SaveRejectedException;
@@ -39,7 +40,7 @@ trait SavesRecords
 
     private ?SaveRecord $submission = null;
 
-    protected string | Expression | Closure | null $successNotificationTitle = self::SUCCESS_TITLE;
+    protected string | Expression | Closure | null $successNotificationTitle = null;
 
     protected Notification | Closure | null $successNotification = null;
 
@@ -207,7 +208,7 @@ trait SavesRecords
         $notification = (is_string($title) && filled($title)) ? Notification::make()->success()->title($title) : null;
 
         if ($this->successNotification !== null) {
-            $notification = $this->evaluate($this->successNotification, $saved, [...$parameters, 'notification' => Notification::make()->success()->title(static::SUCCESS_TITLE)]);
+            $notification = $this->evaluate($this->successNotification, $saved, [...$parameters, 'notification' => Notification::make()->success()->title(Localization::get(static::SUCCESS_TITLE_KEY))]);
 
             if (! ($notification === null || $notification instanceof Notification)) {
                 throw new LogicException('A success notification callback must return a notification or `null`.');
@@ -313,7 +314,7 @@ trait SavesRecords
                 return $record;
             }, $connection);
         } catch (QueryException | SaveRejectedException $exception) {
-            throw new ActionFailed($this->requiresRecordLock ? 'The record could not be saved.' : 'The record could not be created.', previous: $exception);
+            throw new ActionFailed(Localization::get($this->requiresRecordLock ? 'filament-actions::edit.single.notifications.failed.title' : 'filament-actions::create.single.failure'), previous: $exception);
         }
 
         if ($result instanceof ActionInterrupted) {

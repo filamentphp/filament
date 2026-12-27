@@ -46,6 +46,7 @@ pub struct Prop<T>(Inner<T>);
 
 enum Inner<T> {
     Fixed(T),
+    Default(Arc<dyn Fn() -> T + Send + Sync>),
     Using(UsingFn<T>),
     Expression(Node, FromJson<T>),
 }
@@ -93,6 +94,7 @@ impl<T: Clone + Send + 'static> Prop<T> {
     pub(crate) fn beside_items(self) -> Self {
         Self(match self.0 {
             Inner::Fixed(value) => Inner::Fixed(value),
+            Inner::Default(callback) => Inner::Default(callback),
             Inner::Using(callback) => {
                 Inner::Using(Arc::new(move |context| callback(context.beside_items())))
             }
@@ -128,6 +130,7 @@ impl<T: Clone + Send + 'static> Prop<T> {
     ) -> laravel::Result<T> {
         match &self.0 {
             Inner::Fixed(value) => Ok(value.clone()),
+            Inner::Default(callback) => Ok(callback()),
             Inner::Using(_) if context.entry_scope.local_items.is_some() => Err(
                 laravel::Error::msg("item templates cannot evaluate callbacks"),
             ),
@@ -143,6 +146,7 @@ impl<T: Clone + Send + DeserializeOwned + 'static> Prop<T> {
     pub(crate) fn optional(self) -> Prop<Option<T>> {
         Prop(match self.0 {
             Inner::Fixed(value) => Inner::Fixed(Some(value)),
+            Inner::Default(callback) => Inner::Default(Arc::new(move || Some(callback()))),
             Inner::Using(callback) => Inner::Using(Arc::new(move |context| {
                 let value = callback(context);
                 Box::pin(async move { value.await.map(Some) })
@@ -159,9 +163,53 @@ impl<T: Clone + Send + DeserializeOwned + 'static> Prop<T> {
 }
 
 impl Prop<String> {
+    pub(crate) fn translated(key: impl Into<String>) -> Self {
+        let key = key.into();
+        Self(Inner::Default(Arc::new(move || {
+            crate::localization::get(&key)
+        })))
+    }
+
+    pub(crate) fn translated_with(
+        key: &'static str,
+        replacements: Vec<(&'static str, String)>,
+    ) -> Self {
+        Self(Inner::Default(Arc::new(move || {
+            crate::localization::replace(key, &replacements)
+        })))
+    }
+
+    pub(crate) fn or_translated_if_blank(self, key: &'static str) -> Self {
+        let or = move |text: String| {
+            if text.trim().is_empty() {
+                crate::localization::get(key)
+            } else {
+                text
+            }
+        };
+        Self(match self.0 {
+            Inner::Fixed(text) if !text.trim().is_empty() => Inner::Fixed(text),
+            Inner::Fixed(_) => Inner::Default(Arc::new(move || crate::localization::get(key))),
+            Inner::Default(callback) => Inner::Default(Arc::new(move || or(callback()))),
+            Inner::Using(callback) => Inner::Using(Arc::new(move |context| {
+                let text = callback(context);
+                Box::pin(async move { text.await.map(or) })
+            })),
+            Inner::Expression(node, decode) => {
+                Inner::Expression(Node::or_if_blank(node, Node::Translation(key)), decode)
+            }
+        })
+    }
+
     pub(crate) fn is_blank(&self) -> Prop<bool> {
         match &self.0 {
             Inner::Fixed(text) => Prop::fixed(text.trim().is_empty()),
+            Inner::Default(callback) => {
+                let callback = Arc::clone(callback);
+                Prop(Inner::Default(Arc::new(move || {
+                    callback().trim().is_empty()
+                })))
+            }
             Inner::Expression(node, _) => Operand(node.clone()).is_blank().into(),
             Inner::Using(callback) => {
                 let callback = Arc::clone(callback);
@@ -202,12 +250,13 @@ impl Prop<String> {
 
         Self(match self.0 {
             Inner::Fixed(text) => Inner::Fixed(or(text)),
+            Inner::Default(callback) => Inner::Default(Arc::new(move || or(callback()))),
             Inner::Using(callback) => Inner::Using(Arc::new(move |context| {
                 let (text, or) = (callback(context), or.clone());
                 Box::pin(async move { text.await.map(or) })
             })),
             Inner::Expression(node, from_json) => Inner::Expression(
-                Node::or_if_blank(node, Value::String(or(String::new()))),
+                Node::or_if_blank(node, Node::Value(Value::String(or(String::new())))),
                 from_json,
             ),
         })
@@ -221,6 +270,7 @@ impl std::ops::Not for Prop<bool> {
     fn not(self) -> Self {
         Self(match self.0 {
             Inner::Fixed(value) => Inner::Fixed(!value),
+            Inner::Default(callback) => Inner::Default(Arc::new(move || !callback())),
             Inner::Using(callback) => Inner::Using(Arc::new(move |context| {
                 let shown = callback(context);
                 Box::pin(async move { shown.await.map(|shown| !shown) })
@@ -534,6 +584,7 @@ impl<T: Clone> Clone for Prop<T> {
     fn clone(&self) -> Self {
         Self(match &self.0 {
             Inner::Fixed(value) => Inner::Fixed(value.clone()),
+            Inner::Default(callback) => Inner::Default(Arc::clone(callback)),
             Inner::Using(callback) => Inner::Using(Arc::clone(callback)),
             Inner::Expression(node, from_json) => Inner::Expression(node.clone(), *from_json),
         })
@@ -544,6 +595,7 @@ impl<T: fmt::Debug> fmt::Debug for Prop<T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.0 {
             Inner::Fixed(value) => value.fmt(formatter),
+            Inner::Default(_) => formatter.write_str("<translated default>"),
             Inner::Using(_) => formatter.write_str("<callback>"),
             Inner::Expression(node, _) => write!(formatter, "{}", node.to_json()),
         }

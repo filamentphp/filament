@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"reflect"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
 	"go.laravel.com/model"
@@ -245,7 +246,7 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 	table, index := owningTable(ctx)
 	input := memoOf(ctx).method.Table
 	if _, row := input["key"]; table == nil || row {
-		return nil, nil, web.Errorf(http.StatusNotFound, "Not found")
+		return nil, nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	raw, err := json.Marshal(input)
 	if err != nil {
@@ -253,7 +254,7 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 	}
 	var arguments tableArguments
 	if err := json.Unmarshal(raw, &arguments); err != nil {
-		return nil, nil, wire.InvalidArguments("table", "The table selection is invalid.")
+		return nil, nil, wire.InvalidArguments("table", localization.Get(ctx, "filament-tables::validation.invalid_selection"))
 	}
 	here := ctx.where.tree.contextFor(ctx, index, ctx.State)
 	selected, err := table.selectedRecords(here, arguments, resolveBulk)
@@ -270,9 +271,9 @@ func resolveTableSelection[T any](ctx *Context) (*Resource[T], *RecordSelection[
 		return nil, nil, err
 	}
 	if len(snapshot.Targets) == 0 || (settings.pageOnly && snapshot.restrictToPage(selected.identities)) {
-		return nil, nil, web.Errorf(http.StatusConflict, "Select the records again.")
+		return nil, nil, web.Errorf(http.StatusConflict, "%s", localization.Get(ctx, "filament-tables::validation.select_again"))
 	}
-	if err := snapshot.checkLimit(settings.maximum); err != nil {
+	if err := snapshot.checkLimit(ctx, settings.maximum); err != nil {
 		return nil, nil, err
 	}
 	name := table.listName(list.tab)

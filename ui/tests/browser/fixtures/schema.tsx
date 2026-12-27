@@ -14,6 +14,7 @@ import {
     Link,
     LoadingIndicator,
     Pagination,
+    type Localization,
     registerComponents,
     Schema,
     type SchemaComponent,
@@ -38,6 +39,7 @@ import { timelineRenderers } from '../../../react/timeline-source'
 declare global {
     interface Window {
         exampleSchema: SchemaComponent[]
+        exampleLocalization?: Localization
         realtime?: Realtime
         entryRenders?: EntryProps[]
     }
@@ -211,8 +213,16 @@ registerComponents({
     'status-column': ({ state }: TextColumnProps) => (
         <Badge>{state === 'open' ? 'Open' : 'Closed'}</Badge>
     ),
-    embedded: ({ nodes, url }: { nodes: SchemaComponent[]; url: string }) => (
-        <Schema schema={nodes} methodsUrl={url} />
+    embedded: ({
+        nodes,
+        url,
+        localization,
+    }: {
+        nodes: SchemaComponent[]
+        url: string
+        localization?: Localization
+    }) => (
+        <Schema schema={nodes} methodsUrl={url} localization={localization} />
     ),
     'browser-built': BrowserBuilt,
     // Records the props each render receives, to prove deferred entries only render loaded props.
@@ -236,6 +246,7 @@ createRoot(document.getElementById('root')!).render(
                 <h1>Workspace settings</h1>
                 <Schema
                     schema={window.exampleSchema}
+                    localization={window.exampleLocalization}
                     layout={{ columns: { lg: 2 } }}
                 />
             </main>

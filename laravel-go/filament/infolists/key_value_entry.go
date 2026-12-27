@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -30,12 +31,14 @@ var _ filament.EntryStateNormalizer = (*KeyValueEntry)(nil)
 // "key" and "value", displayed in their order. Nested values display as JSON.
 func NewKeyValueEntry(name string) *KeyValueEntry {
 	entry := &KeyValueEntry{
-		keyLabel:   filament.NewProp[string]("Key"),
-		valueLabel: filament.NewProp[string]("Value"),
+		keyLabel:   orTranslated(filament.Prop[string]{}, "filament-infolists::components.entries.key_value.columns.key.label"),
+		valueLabel: orTranslated(filament.Prop[string]{}, "filament-infolists::components.entries.key_value.columns.value.label"),
 	}
 	entry.EntryBase = filament.NewEntryBase(entry, name)
 
-	return entry.Placeholder("No entries")
+	return entry.Placeholder(func(ctx *filament.Context) (string, error) {
+		return localization.Get(ctx, "filament-infolists::components.entries.key_value.placeholder"), nil
+	})
 }
 
 // NewKeyValueEntryFromAttribute returns a key-value entry named after the
@@ -46,14 +49,14 @@ func NewKeyValueEntryFromAttribute(attributeCase filament.HasAttribute) *KeyValu
 
 // KeyLabel sets the heading of the key column. Blank text falls back to "Key".
 func (e *KeyValueEntry) KeyLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *KeyValueEntry {
-	e.keyLabel = filament.OrIfBlank(filament.NewProp[string](label), "Key")
+	e.keyLabel = orTranslated(filament.NewProp[string](label), "filament-infolists::components.entries.key_value.columns.key.label")
 
 	return e
 }
 
 // ValueLabel sets the heading of the value column. Blank text falls back to "Value".
 func (e *KeyValueEntry) ValueLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *KeyValueEntry {
-	e.valueLabel = filament.OrIfBlank(filament.NewProp[string](label), "Value")
+	e.valueLabel = orTranslated(filament.NewProp[string](label), "filament-infolists::components.entries.key_value.columns.value.label")
 
 	return e
 }

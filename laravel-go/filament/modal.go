@@ -302,7 +302,7 @@ func footerActions[Button actionBuilder[Button]](newAction func(string) Button) 
 		return func(label string) ActionGroupItem {
 			action := newAction(key)
 			base := action.actionBase()
-			base.Label(label)
+			base.Label(translated(label))
 			base.modalLabel = key
 			if key == "submit" {
 				base.Submit()
@@ -362,20 +362,18 @@ func (m *modalSettings) footerSchema() *Schema {
 func (m *modalSettings) defaultLabels() (submit, cancel string) {
 	switch {
 	case m.applyForm != "":
-		return "Submit", "Cancel"
+		return "filament-actions::modal.actions.submit.label", "filament-actions::modal.actions.cancel.label"
 	case m.operation:
-		return "Confirm", "Cancel"
+		return "filament-actions::modal.actions.confirm.label", "filament-actions::modal.actions.cancel.label"
 	default:
-		return "Confirm", "Close"
+		return "filament-actions::modal.actions.confirm.label", "filament-actions::view.single.modal.actions.close.label"
 	}
 }
 
-const confirmationDescription = "Are you sure you would like to do this?"
-
 func (m *modalSettings) textSettings(submit anyProp, cancel string, description anyProp) map[string]any {
 	return map[string]any{
-		"heading": cmp.Or(m.heading, anyProp(fixed("Details"))), "description": cmp.Or(m.description, description),
-		"submitActionLabel": cmp.Or(m.submitActionLabel, submit), "cancelActionLabel": cmp.Or(m.cancelActionLabel, anyProp(fixed(cancel))),
+		"heading": cmp.Or(m.heading, anyProp(NewProp[string](translated("filament::components/modal.details")))), "description": cmp.Or(m.description, description),
+		"submitActionLabel": cmp.Or(m.submitActionLabel, submit), "cancelActionLabel": cmp.Or(m.cancelActionLabel, anyProp(NewProp[string](translated(cancel)))),
 	}
 }
 
@@ -383,9 +381,9 @@ func (m *modalSettings) definition(ctx *Context, name string) (modalDefinition, 
 	submit, cancel := m.defaultLabels()
 	var description anyProp = fixed[*string](nil)
 	if m.operation {
-		description = fixed(confirmationDescription)
+		description = NewProp[string](translated("filament-actions::modal.confirmation"))
 	}
-	settings := m.textSettings(fixed(cmp.Or(m.defaultSubmitActionLabel, submit)), cancel, description)
+	settings := m.textSettings(NewProp[string](translated(cmp.Or(m.defaultSubmitActionLabel, submit))), cancel, description)
 	maps.Copy(settings, m.options)
 	if m.alignment != nil {
 		alignment, err := AlignmentProp(ctx, *m.alignment)

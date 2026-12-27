@@ -9,6 +9,7 @@ use Filament\Expression\Operand;
 use Filament\Forms\Components\Form;
 use Filament\Heroicon;
 use Filament\Inspection;
+use Filament\Localization;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Resource;
 use Filament\Subject\SubjectScope;
@@ -21,7 +22,7 @@ class EditAction extends ResourceAction
 {
     use SavesRecords;
 
-    protected const string SUCCESS_TITLE = 'Saved';
+    protected const string SUCCESS_TITLE_KEY = 'filament-actions::edit.single.notifications.saved.title';
 
     protected bool $requiresRecordLock = true;
 
@@ -34,7 +35,9 @@ class EditAction extends ResourceAction
 
     public static function make(?string $key = null): static
     {
-        return parent::make($key ?? static::getDefaultName())->action(SaveRecord::class)->label('Edit');
+        return parent::make($key ?? static::getDefaultName())->action(SaveRecord::class)
+            ->label(static fn (): string => Localization::get('filament-actions::edit.single.label'))
+            ->successNotificationTitle(static fn (): string => Localization::get(static::SUCCESS_TITLE_KEY));
     }
 
     public function mutateRecordDataUsing(?Closure $callback): static
@@ -61,7 +64,7 @@ class EditAction extends ResourceAction
     protected function resourceAuthorizationResponse(Resource $resource, ?Model $record): Response
     {
         if ($record === null || ! $resource->canView($record) || (method_exists($record, 'trashed') && $record->trashed())) {
-            return Response::denyAsNotFound('This record is no longer available.');
+            return Response::denyAsNotFound(Localization::get('filament-actions::edit.single.unavailable'));
         }
 
         return $resource->getEditAuthorizationResponse($record);
@@ -134,7 +137,7 @@ class EditAction extends ResourceAction
 
     public function getForm(): Form
     {
-        return $this->makeForm($this->key ?? static::getDefaultName())->submitActionLabel('Save changes')
+        return $this->makeForm($this->key ?? static::getDefaultName())->submitActionLabel(static fn (): string => Localization::get('filament-actions::edit.single.modal.actions.save.label'))
             ->subject(function (Context $context) {
                 $bound = $this->bindSubjectContext($context, 'record');
                 abort_unless($this->isAuthorized($bound), 404);
@@ -152,12 +155,12 @@ class EditAction extends ResourceAction
             $attribute = $resource->getRecordTitleAttribute();
             $title = $record instanceof Model && $attribute !== null && $resource->canReadFormAttribute($record, $attribute) ? $record->getAttribute($attribute) : null;
 
-            return 'Edit ' . (is_scalar($title) && filled($title) ? $title : $resource->getTitleCaseModelLabel());
+            return Localization::get('filament-actions::edit.single.modal.heading', ['label' => is_scalar($title) && filled($title) ? (string) $title : $resource->getTitleCaseModelLabel()]);
         });
 
         $bindings = is_array($this->fillForm) ? array_filter($this->fillForm, static fn (mixed $value): bool => $value instanceof Operand) : null;
 
-        return [...$this->surfaces, 'modal' => $modal->lazy()->withSubmitForm($form, null, 'Save changes', $bindings)];
+        return [...$this->surfaces, 'modal' => $modal->lazy()->withSubmitForm($form, null, Localization::get('filament-actions::edit.single.modal.actions.save.label'), $bindings)];
     }
 
     public function getProps(Context $context): array

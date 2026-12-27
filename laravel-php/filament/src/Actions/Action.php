@@ -12,6 +12,7 @@ use Filament\Context;
 use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Inspection;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Resources\RecordSelection;
 use Filament\Resources\Resource;
@@ -21,6 +22,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Trigger;
 use Filament\Schemas\Method;
+use Filament\Schemas\Surface;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Container\ContextualAttribute;
@@ -53,6 +55,8 @@ class Action extends ActionTrigger
     protected bool | Expression | Closure | null $requiresConfirmation = null;
 
     protected ?string $modalLabel = null;
+
+    protected bool $usesDefaultModal = true;
 
     protected bool | string $cancelParentActions = false;
 
@@ -268,20 +272,34 @@ class Action extends ActionTrigger
     public function modal(Modal | Closure | null $modal): static
     {
         if ($modal instanceof Closure) {
-            $current = clone $this->configuredModal();
+            $current = clone $this->configuredModal(forConfiguration: true);
             $result = $modal($current);
 
             if ($result !== null && ! $result instanceof Modal) {
                 throw new LogicException('A modal callback must return a modal or nothing.');
             }
 
-            $modal = $result ?? $current;
+            // Customizing the existing modal keeps its request-time defaults. Replacing it does not.
+            if ($result === null || $result === $current) {
+                return parent::surface('modal', $current);
+            }
+
+            $modal = $result;
         }
 
         return $this->surface('modal', $modal);
     }
 
-    protected function configuredModal(): Modal
+    public function surface(string $name, ?Surface $surface): static
+    {
+        if ($name === 'modal') {
+            $this->usesDefaultModal = $surface === null;
+        }
+
+        return parent::surface($name, $surface);
+    }
+
+    protected function configuredModal(bool $forConfiguration = false): Modal
     {
         $modal = $this->surfaces['modal'] ?? Modal::make();
 
@@ -364,14 +382,14 @@ class Action extends ActionTrigger
                 $approval = $this->getApproval();
 
                 if (! $approval?->hasDirectRunAuthorization()) {
-                    return 'Request approval';
+                    return Localization::get('filament-actions::approval.actions.request.label');
                 }
 
                 $key = $this->pageActionKey($context);
 
                 return $approval->canRunDirectly($key === null ? null : $this->resolveHandlerRecord(null, $context), $key)
                     ? $default
-                    : 'Request approval';
+                    : Localization::get('filament-actions::approval.actions.request.label');
             });
         }
 
@@ -671,7 +689,7 @@ class Action extends ActionTrigger
         abort_if($this->isRetryable() !== ($requestId !== null), 400);
         $receipt = null;
 
-        throw_if($this->approval !== null && $approvalId === null && ! $this->approval->hasDirectRunAuthorization(), ApprovalConflict::class, 'Request approval before running this action.');
+        throw_if($this->approval !== null && $approvalId === null && ! $this->approval->hasDirectRunAuthorization(), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.required'));
         abort_if($this->approval === null && $approvalId !== null, 409);
         $approved = $approvalId === null ? null : $this->getApproval()?->rounds()->snapshot($approvalId)['input'];
 
@@ -980,7 +998,7 @@ class Action extends ActionTrigger
             $record = $this->resolveHandlerRecord($key, $context, $query, $this->requiresRecordLock || $this->approval !== null || $check || $selection !== null);
 
             if ($check && ($identifier === null || ($current = $resource->getReadIdentifier($record)) === null || ! hash_equals($current, $identifier))) {
-                throw new StaleRecord('Refresh the record and review your changes before continuing.');
+                throw new StaleRecord(Localization::get('filament-actions::action.errors.stale_record'));
             }
 
             $action = clone $this;
@@ -1022,7 +1040,7 @@ class Action extends ActionTrigger
 
     protected function invokeHandler(int | string | null $key, mixed $data, ?Context $context, ?ActionReceipt $receipt = null): mixed
     {
-        abort_if($this->approval !== null && ! $this->isApprovedRun, 409, 'Request approval before running this action.');
+        abort_if($this->approval !== null && ! $this->isApprovedRun, 409, Localization::get('filament-actions::approval.errors.required'));
 
         if ($this->handler === null) {
             throw new LogicException("Action [{$this->key}] needs a handler class to run outside a page.");

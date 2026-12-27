@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/web"
@@ -284,7 +285,7 @@ func (b receiptBinding[Input, Result]) result(ctx context.Context, id string) (A
 	if err != nil {
 		return ActionReceipt{}, err
 	}
-	key, err := receiptKey(identity.Scope, id)
+	key, err := receiptKey(ctx, identity.Scope, id)
 	if err != nil {
 		return ActionReceipt{}, err
 	}
@@ -317,10 +318,10 @@ func (b receiptBinding[Input, Result]) visibleReceipt(ctx context.Context, ident
 		return ActionReceipt{}, err
 	}
 	if stored.Scope != identity.Scope || stored.Action != identity.Action || stored.Resource != identity.Resource {
-		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "Not found")
+		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	if b.row != nil && (stored.Target == nil || *stored.Target != b.row.key) {
-		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "Not found")
+		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	request := ActionRequest[Input]{ID: id}
 	if stored.Target != nil {
@@ -333,7 +334,7 @@ func (b receiptBinding[Input, Result]) visibleReceipt(ctx context.Context, ident
 	}
 	if b.row != nil && b.row.missing && !missing {
 		// A surviving record outside the selected page cannot use deletion recovery.
-		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "Not found")
+		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	if b.approval != nil {
 		// The result stays tied to the approval that authorized it, under current permissions.
@@ -386,7 +387,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 	if err != nil {
 		return nil, err
 	}
-	key, err := receiptKey(identity.Scope, request.ID)
+	key, err := receiptKey(ctx, identity.Scope, request.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -407,9 +408,9 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 	var approved *approvedRun
 	switch {
 	case b.approval == nil && approvalID != "":
-		return nil, errApprovalNotRequired()
+		return nil, errApprovalNotRequired(ctx)
 	case b.approval != nil && approvalID == "":
-		if approved, err = b.approval.directRun(identity.Target, identifier); err != nil {
+		if approved, err = b.approval.directRun(ctx, identity.Target, identifier); err != nil {
 			return nil, err
 		}
 		if err := b.approval.checkDirect(ctx, request.Key); err != nil {
@@ -434,7 +435,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 		}
 		if round.Outcome != nil {
 			if _, err := lookupReceipt(ctx, key); db.IsNotFound(err) {
-				return nil, errApprovalUnavailable()
+				return nil, errApprovalUnavailable(ctx)
 			} else if err != nil {
 				return nil, err
 			}
@@ -448,7 +449,7 @@ func (b receiptBinding[Input, Result]) prepare(ctx context.Context, target any, 
 	}
 	if !fresh {
 		if missing && (row.Outcome == "unknown" || row.Outcome == "accepted") {
-			return nil, web.Errorf(http.StatusNotFound, "Not found")
+			return nil, web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 		}
 		previous, err := b.visibleReceipt(ctx, identity, request.ID, row)
 

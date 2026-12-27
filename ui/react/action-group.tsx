@@ -19,6 +19,7 @@ import { Dropdown, position, useActionGroup } from './dropdown'
 import { hasIcon, Icon } from './icon'
 import { OperationScopeContext } from './operation-scope'
 import { withTooltip } from './tooltip'
+import { useTranslations } from './translations'
 
 /** Arranges actions inline, as a section of the parent menu, or in a menu with nested submenus. */
 export function ActionGroup({
@@ -37,10 +38,14 @@ export function ActionGroup({
     children,
     ...look
 }: ActionGroupProps & { children: ReactNode }) {
+    const t = useTranslations()
     const parent = useActionGroup()
     const { labelSuffix, dropdownPlacement: defaultPlacement } =
         useContext(ButtonScopeContext)
-    const name = [label.trim() || 'Actions', labelSuffix]
+    const name = [
+        label.trim() || t('filament-actions::group.trigger.label'),
+        labelSuffix,
+    ]
         .filter(Boolean)
         .join(' ')
     const operation = useContext(OperationScopeContext)

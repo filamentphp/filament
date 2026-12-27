@@ -10,6 +10,7 @@ class StartsWithOperator extends TextOperator
     {
         parent::setUp();
 
-        $this->name('startsWith')->label(static fn (bool $isInverse): string => $isInverse ? 'Does not start with' : 'Starts with');
+        $this->name('startsWith');
+        $this->translationKey = 'filament-query-builder::query-builder.operators.text.starts_with';
     }
 }

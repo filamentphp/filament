@@ -11,6 +11,7 @@ import (
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/presence"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
@@ -136,7 +137,7 @@ func (t *tree) callPresence(ctx context.Context, request *methodRequest) (respon
 	}
 	tab, _ := request.Arguments["tab"].(string)
 	if !presenceTab.MatchString(tab) {
-		return response, true, wire.InvalidArguments("tab", "Invalid presence tab.")
+		return response, true, wire.InvalidArguments("tab", localization.Get(ctx, "filament-schemas::validation.presence_tab"))
 	}
 	input, _ := request.Arguments["focus"].(map[string]any)
 	form, _ := input["form"].(string)

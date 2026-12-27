@@ -6,6 +6,7 @@ import type {
 } from '../core/contract'
 import { sameValue } from '../core/expression'
 import { ownValue } from '../core/object'
+import { translate, type Translate } from '../core/translations'
 import type { FormTransport } from './form'
 import { editItems, isCollection, type ItemEdit } from './local-items'
 import {
@@ -266,26 +267,27 @@ export function blocksResubmission(response: MethodResponse) {
 
 export function outcomeMessage(
     { outcome, message }: MethodResponse,
-    failure = 'The action failed.',
+    t: Translate = translate,
 ) {
     switch (outcome) {
         case 'halt':
             return message?.trim() || null
         case 'failure':
-            return message?.trim() || failure
+            return message?.trim() || t('filament-actions::feedback.failure')
         case 'partialSuccess':
             return (
                 message?.trim() ||
-                'Only part of the action completed. Check the result before continuing.'
+                t('filament-actions::feedback.partial_success')
             )
         case 'unknown':
-            return message?.trim() || unknownOutcome.message
+            return message?.trim() || unknownOutcome(t).message
         default:
             return null
     }
 }
 
 export interface FormUpdatesOptions {
+    t?: Translate
     /** The form's values now, by state path. */
     values: () => Record<string, FormValue>
     /** The current schema, including identity metadata omitted by partial renders. */
@@ -394,6 +396,7 @@ export class FormUpdates {
     private resetVersion = 0
     private readonly destroyed = new AbortController()
     private readonly options: FormUpdatesOptions
+    private readonly t: Translate
     private editBaseline?: string
     private review?: EditReview
     // The values the server last saw, which tell what changed since.
@@ -417,6 +420,7 @@ export class FormUpdates {
         serverValues: Record<string, FormValue>,
     ) {
         this.options = options
+        this.t = options.t ?? translate
         this.serverValues = serverValues
         this.editBaseline = options.editBaseline
     }
@@ -502,7 +506,7 @@ export class FormUpdates {
                 ),
             })
             const failure = new FormResponseError(
-                'These choices cannot be saved together. Choose another combination.',
+                this.t('filament-forms::form.errors.incompatible_choices'),
             )
             this.options.failed(failure)
             throw failure
@@ -850,7 +854,7 @@ export class FormUpdates {
                         )
                     ) {
                         const failure = new FormResponseError(
-                            'The list changed. Check the items and try again.',
+                            this.t('filament-forms::form.errors.list_changed'),
                         )
                         this.options.failed(failure)
                         throw failure
@@ -871,7 +875,7 @@ export class FormUpdates {
 
                 if (canStart && !canStart()) {
                     const failure = new FormResponseError(
-                        'This action changed. Check the form and try again.',
+                        this.t('filament-forms::form.errors.action_changed'),
                     )
                     this.options.failed(failure)
                     throw failure
@@ -1057,16 +1061,17 @@ export class FormUpdates {
                     this.options.clearFailure()
                 if (method === 'applySurface') {
                     if (signal?.aborted)
-                        onDetached?.({ result: unknownOutcome })
+                        onDetached?.({ result: unknownOutcome(this.t) })
                     throw error
                 }
                 if (isSubmit || method === 'action') {
-                    if (signal?.aborted) onDetached?.(unknownOutcome)
+                    const outcome = unknownOutcome(this.t)
+                    if (signal?.aborted) onDetached?.(outcome)
                     if (isSubmit) {
                         if (this.review) this.setReview()
                         this.destroy()
                     }
-                    return unknownOutcome
+                    return outcome
                 }
             }
             if (
@@ -1359,7 +1364,7 @@ export class FormUpdates {
             }
 
             const failure = new FormResponseError(
-                "The form couldn't be updated. Reload the page to continue.",
+                this.t('filament-forms::form.errors.update_failed'),
                 { cause: error },
             )
             // The server already processed the request. Stop queued writes
@@ -1391,7 +1396,7 @@ export class FormUpdates {
                 const { outcome, message } = response
                 return outcome
                     ? { result: null, outcome, message }
-                    : unknownOutcome
+                    : unknownOutcome(this.t)
             }
             throw failure
         } finally {
@@ -1473,7 +1478,10 @@ function refusedMethod(error: unknown): error is MethodError {
 }
 
 /** What the form shows when sending its changes fails with `error`. */
-export function failureMessage(error: unknown): string {
+export function failureMessage(
+    error: unknown,
+    t: Translate = translate,
+): string {
     if (error instanceof FormResponseError) {
         return error.message
     }
@@ -1482,27 +1490,27 @@ export function failureMessage(error: unknown): string {
         if (error.displayMessage) return error.displayMessage
 
         if (error.csrfTokenMismatch) {
-            return 'This page has expired. Reload it to continue.'
+            return t('filament-forms::form.errors.expired')
         }
 
         if (error.status === 401) {
-            return "You're no longer signed in. Sign in again to continue."
+            return t('filament-forms::form.errors.unauthenticated')
         }
 
         if (error.recordUnavailable) {
-            return 'This record or action is no longer available. Refresh the table and try again.'
+            return t('filament-tables::table.record_actions.unavailable')
         }
 
         if (error.status === 403) {
-            return "You aren't allowed to make these changes."
+            return t('filament-forms::form.errors.forbidden')
         }
     }
 
     if (refused(error)) {
-        return "Your changes couldn't be applied. Check them and try again."
+        return t('filament-forms::form.errors.refused')
     }
 
-    return "Your changes couldn't be sent. Check your connection and try again."
+    return t('filament-forms::form.errors.connection')
 }
 
 /**

@@ -130,7 +130,13 @@ class Page
 
     public function getTitle(): string
     {
-        return filled($this->title) ? $this->title : ucwords(str_replace('-', ' ', $this->getSlug()));
+        if (filled($this->title)) {
+            return $this->title;
+        }
+
+        $slug = $this->getSlug();
+
+        return $slug === 'dashboard' ? Localization::get('filament-panels::pages/dashboard.title') : ucwords(str_replace('-', ' ', $slug));
     }
 
     public function getSlug(): string

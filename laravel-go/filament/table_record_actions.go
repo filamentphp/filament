@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
 
@@ -245,7 +246,7 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 		return nil
 	}
 	if _, bulk := request.Table["selection"]; bulk {
-		return web.Errorf(http.StatusNotFound, "Not found")
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	index := t.indexOf(component)
 	if index < 0 {
@@ -279,7 +280,7 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 	if here == nil {
 		// Only a registered result read can outlive its row. Never inherit a page subject.
 		if request.Method != "actionResult" || table.resource == nil {
-			return web.Errorf(http.StatusNotFound, missingActionRecord)
+			return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-actions::action.errors.record_unavailable"))
 		}
 		missingFrom, err = table.resource(source)
 		if err != nil {
@@ -302,7 +303,7 @@ func (t *tree) appendRecordActions(ctx context.Context, request *methodRequest, 
 		if missingFrom != nil {
 			action, ok := t.entries[target].component.(*Action)
 			if !ok || action.receipts == nil || action.recordBinding == nil || action.lookup == nil || action.lookup.source != missingFrom {
-				return web.Errorf(http.StatusNotFound, missingActionRecord)
+				return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-actions::action.errors.record_unavailable"))
 			}
 		}
 		t.entries[target].recordAction = &recordActionTarget{key: key, missing: missingFrom != nil}

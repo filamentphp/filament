@@ -14,6 +14,7 @@ import (
 	"uuid"
 
 	"github.com/filamentphp/filament-laravel-go/internal/history"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
@@ -266,7 +267,7 @@ func (h *RecordHistory[T]) previewRecovery(ctx *Context, arguments recoveryArgum
 
 func (h *RecordHistory[T]) comparison(ctx *Context, arguments recoveryArguments, lock bool) (*historyTarget, *recoveryPreview, error) {
 	if id, err := uuid.Parse(arguments.ID); err != nil || id.String() != arguments.ID {
-		return nil, nil, wire.InvalidArguments("id", "Invalid history entry.")
+		return nil, nil, wire.InvalidArguments("id", localization.Get(ctx, "filament-schemas::components.history.recovery.validation.invalid_entry"))
 	}
 	target, err := h.target(ctx, lock)
 	if err != nil {
@@ -299,7 +300,7 @@ func (h *RecordHistory[T]) comparison(ctx *Context, arguments recoveryArguments,
 		}
 		name := field["name"].(string)
 		if seen[name] {
-			return nil, nil, invalidRecovery()
+			return nil, nil, invalidRecovery(ctx)
 		}
 		seen[name] = true
 		current, previous := r.current[name], field["before"]
@@ -324,7 +325,7 @@ func (h *RecordHistory[T]) comparison(ctx *Context, arguments recoveryArguments,
 
 func (h *RecordHistory[T]) recover(ctx *Context, arguments recoveryArguments) (any, error) {
 	if arguments.Token == "" || len(arguments.Restore) == 0 {
-		return nil, wire.InvalidArguments("restore", "Confirm the values to restore.")
+		return nil, wire.InvalidArguments("restore", localization.Get(ctx, "filament-schemas::components.history.recovery.validation.confirm"))
 	}
 
 	var failure error
@@ -369,16 +370,16 @@ func (h *RecordHistory[T]) applyRecovery(target *historyTarget, preview *recover
 		}
 	}
 	if len(expected) != len(arguments.Restore) {
-		return wire.InvalidArguments("restore", "Unknown recovery field.")
+		return wire.InvalidArguments("restore", localization.Get(ctx, "filament-schemas::components.history.recovery.validation.unknown_field"))
 	}
 	if r.mode == "run" && len(expected) != len(preview.Fields) {
-		return errApprovalUnavailable()
+		return errApprovalUnavailable(ctx)
 	}
 	ctx = newContext(ctx, NewFormState(values))
 	if allowed, err := r.available(ctx); err != nil {
 		return err
 	} else if !allowed {
-		return invalidRecovery()
+		return invalidRecovery(ctx)
 	}
 
 	// Keep the synthetic form separate from the timeline's parent form and its draft.
@@ -395,7 +396,7 @@ func (h *RecordHistory[T]) applyRecovery(target *historyTarget, preview *recover
 		return err
 	}
 	if changedValue(data, values) {
-		return invalidRecovery()
+		return invalidRecovery(ctx)
 	}
 	if r.mode == "request" {
 		return target.requestRecovery(arguments.ID, data, expected)
@@ -444,14 +445,14 @@ func (r *recovery) readIdentifier() *string {
 	return nil
 }
 
-func invalidRecovery() error {
-	return wire.InvalidArguments("recovery", "These values can no longer be restored.")
+func invalidRecovery(ctx context.Context) error {
+	return wire.InvalidArguments("recovery", localization.Get(ctx, "filament-schemas::components.history.recovery.validation.unavailable"))
 }
 
 func (h *RecordHistory[T]) verifyRecovery(ctx *Context, target *historyTarget, record *T, report *history.Recovery, result any, values map[string]any, expected map[string]map[string]any) error {
 	// A handler may have caught an observer error or deferred the work.
 	if result != nil || report.Reports.Load() != 1 {
-		return invalidRecovery()
+		return invalidRecovery(ctx)
 	}
 
 	// Also reject muted writes to unrelated columns, including untracked ones.
@@ -465,7 +466,7 @@ func (h *RecordHistory[T]) verifyRecovery(ctx *Context, target *historyTarget, r
 		return err
 	}
 	if !tracked {
-		return invalidRecovery()
+		return invalidRecovery(ctx)
 	}
 	var timestamp string
 	for _, column := range db.Fields(reflect.TypeFor[T]()) {
@@ -483,7 +484,7 @@ func (h *RecordHistory[T]) verifyRecovery(ctx *Context, target *historyTarget, r
 			want = previous.Interface()
 		}
 		if changedValue(column.Value(reflect.ValueOf(saved)).Interface(), want) {
-			return invalidRecovery()
+			return invalidRecovery(ctx)
 		}
 	}
 
@@ -495,7 +496,7 @@ func (t *historyTarget) verifyRecoveryReport(ctx *Context, id, timestamp string,
 	// tenantquery:allow db.Table: Scoped to the authorized record and entry inserted by this action.
 	payload, err := db.Table("filament_history").WhereEq("subject", t.identity).WhereEq("id", id).Value[string](ctx, "payload")
 	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
-		return invalidRecovery()
+		return invalidRecovery(ctx)
 	}
 	if err != nil {
 		return err
@@ -514,12 +515,12 @@ func (t *historyTarget) verifyRecoveryReport(ctx *Context, id, timestamp string,
 			continue
 		}
 		if expected[name] == nil || changedValue(field, expected[name]) {
-			return invalidRecovery()
+			return invalidRecovery(ctx)
 		}
 		delete(expected, name)
 	}
 	if len(expected) != 0 {
-		return invalidRecovery()
+		return invalidRecovery(ctx)
 	}
 
 	return nil

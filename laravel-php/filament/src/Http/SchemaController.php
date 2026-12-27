@@ -3,6 +3,7 @@
 namespace Filament\Http;
 
 use Filament\Context;
+use Filament\Localization;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Resource;
@@ -95,6 +96,7 @@ class SchemaController
         $url = $request->attributes->get('filament.pageUrl') ?? $request->getRequestUri();
 
         return response()->json([
+            'localization' => Localization::getProps(),
             'methodsUrl' => $url,
             'schema' => Schema::render($schema, $context),
             ...$schema->getLayoutProps(),

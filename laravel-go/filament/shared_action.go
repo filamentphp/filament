@@ -206,13 +206,13 @@ func (h *recordHandler[T, Input, Result]) RunWithReadIdentifier(ctx context.Cont
 	return h.run(ctx, resource, key, &identifier, nil, nil, func(context.Context, *T) (Input, error) { return input, nil })
 }
 
-func (b *boundApproval) directRecordRun(key any, identifier *string) (*approvedRun, error) {
+func (b *boundApproval) directRecordRun(ctx context.Context, key any, identifier *string) (*approvedRun, error) {
 	target, err := keys.Model(key)
 	if err != nil {
 		return nil, err
 	}
 
-	return b.directRun(&target, identifier)
+	return b.directRun(ctx, &target, identifier)
 }
 
 func (h *recordHandler[T, Input, Result]) run(ctx context.Context, resource *Resource[T], key any, identifier *string, output *actionAPIResult, approved *approvedRun, prepare func(context.Context, *T) (Input, error)) (Result, error) {
@@ -222,7 +222,7 @@ func (h *recordHandler[T, Input, Result]) run(ctx context.Context, resource *Res
 	}
 	if h.template.approval != nil && approved == nil {
 		var err error
-		if approved, err = bindApproval(h.template, resource).directRecordRun(key, identifier); err != nil {
+		if approved, err = bindApproval(h.template, resource).directRecordRun(ctx, key, identifier); err != nil {
 			return zero, err
 		}
 	}
@@ -305,7 +305,7 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 				return Method{}, err
 			}
 			if approvals != nil {
-				approved, err := approvals.bound.directRecordRun(key, identifier)
+				approved, err := approvals.bound.directRecordRun(ctx, key, identifier)
 				if err != nil {
 					return Method{}, err
 				}
@@ -438,7 +438,7 @@ func (h *inputHandler[Input, Result]) Run(ctx context.Context, source ActionSour
 
 	resource, _ := source.(ResourceReader)
 	if h.template.approval != nil {
-		approved, err := bindKeylessApproval(h.template, source).directRun(nil, nil)
+		approved, err := bindKeylessApproval(h.template, source).directRun(ctx, nil, nil)
 		if err == nil {
 			ctx, err = approved.authorize(ctx, nil, input)
 		}

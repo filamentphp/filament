@@ -286,14 +286,18 @@ impl Modal {
 
     pub(crate) fn submit_label(&self) -> &'static str {
         if self.surface.apply.is_some() {
-            "Submit"
+            "filament-actions::modal.actions.submit.label"
         } else {
-            "Confirm"
+            "filament-actions::modal.actions.confirm.label"
         }
     }
 
     fn cancel_label(&self) -> &'static str {
-        if self.has_submit() { "Cancel" } else { "Close" }
+        if self.has_submit() {
+            "filament-actions::modal.actions.cancel.label"
+        } else {
+            "filament-actions::view.single.modal.actions.close.label"
+        }
     }
 
     pub(crate) fn validate_footer(&self) -> laravel::Result<()> {
@@ -356,7 +360,7 @@ impl Modal {
         context: &Context,
         run_label: Option<&str>,
     ) -> laravel::Result<Props> {
-        let confirmation = Prop::from("Are you sure you would like to do this?");
+        let confirmation = Prop::translated("filament-actions::modal.confirmation");
         let description = if (self.operation || run_label.is_some())
             && self.description.value().is_some_and(String::is_empty)
         {
@@ -368,19 +372,29 @@ impl Modal {
             .prop_map("description", description, context, non_empty)
             .await?;
         for (name, setting, default) in [
-            ("heading", &self.heading, run_label.unwrap_or("Details")),
+            (
+                "heading",
+                &self.heading,
+                run_label.map_or_else(
+                    || crate::localization::get("filament::components/modal.details"),
+                    str::to_owned,
+                ),
+            ),
             (
                 "submitActionLabel",
                 &self.submit_action_label,
-                run_label.unwrap_or_else(|| self.submit_label()),
+                run_label.map_or_else(
+                    || crate::localization::get(self.submit_label()),
+                    str::to_owned,
+                ),
             ),
             (
                 "cancelActionLabel",
                 &self.cancel_action_label,
                 if run_label.is_some() {
-                    "Cancel"
+                    crate::localization::get("filament-actions::modal.actions.cancel.label")
                 } else {
-                    self.cancel_label()
+                    crate::localization::get(self.cancel_label())
                 },
             ),
         ] {

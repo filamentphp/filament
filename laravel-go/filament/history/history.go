@@ -12,6 +12,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	store "github.com/filamentphp/filament-laravel-go/internal/history"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	laravel "go.laravel.com"
 	"go.laravel.com/auth"
@@ -109,7 +110,7 @@ func ReportChange[T any](ctx context.Context, record *T, before, after db.Values
 	current := store.CurrentChange(ctx)
 	recovery, _ := current.(*store.Recovery)
 	if recovery != nil && recovery.Reports.Add(1) != 1 {
-		return wire.InvalidArguments("restore", "The action reported an additional change.")
+		return wire.InvalidArguments("restore", localization.Get(ctx, "filament-schemas::components.history.recovery.validation.additional_change"))
 	}
 	if track, err := tracking.ShouldTrack(ctx, record); err != nil || !track {
 		return err
@@ -177,7 +178,7 @@ func ReportChange[T any](ctx context.Context, record *T, before, after db.Values
 	var id string
 	if recovery != nil {
 		if subject != recovery.Subject || !db.InTransaction(ctx) {
-			return wire.InvalidArguments("restore", "The action did not update the reviewed record.")
+			return wire.InvalidArguments("restore", localization.Get(ctx, "filament-schemas::components.history.recovery.validation.not_updated"))
 		}
 		id = recovery.ID
 	} else {

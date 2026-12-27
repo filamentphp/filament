@@ -15,6 +15,7 @@ use Filament\Context;
 use Filament\Forms\Components\Field;
 use Filament\History\Change;
 use Filament\History\CurrentChange;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Persistence\EditConflict;
 use Filament\Resources\AttributeGroup;
@@ -199,12 +200,12 @@ trait RequiresApproval
         $this->resource?->authorizeViewAny();
 
         if ($id === null) {
-            throw_unless($approval->hasDirectRunAuthorization(), ApprovalConflict::class, 'Request approval before running this action.');
+            throw_unless($approval->hasDirectRunAuthorization(), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.required'));
             $direct = static function (self $action, ?Model $record = null) use ($approval, $key, $run, $map, $data): mixed {
                 if ($record !== null) {
                     $action->resource?->authorizeView($record);
                 }
-                throw_unless($approval->canRunDirectly($record, $key), ApprovalConflict::class, 'Request approval before running this action.');
+                throw_unless($approval->canRunDirectly($record, $key), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.required'));
                 $action->isApprovedRun = true;
 
                 return $run($action, $map === null ? $data : $map($action, $record));
@@ -214,7 +215,7 @@ trait RequiresApproval
                 ? $direct(clone $this)
                 : $this->withCurrentRecord($key, null, $identifier, $direct);
         }
-        throw_if($approval->isAppliedByReviewer(), ApprovalConflict::class, 'Review and apply these changes together.');
+        throw_if($approval->isAppliedByReviewer(), ApprovalConflict::class, Localization::get('filament-actions::approval.errors.review_and_apply'));
         $rounds = $approval->rounds();
         // The round keeps the record version the requester saw, so callers don't have to repeat it.
         $identifier ??= $rounds->snapshot($id)['readIdentifier'];

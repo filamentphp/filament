@@ -236,7 +236,7 @@ impl Prebuilt {
                         if !error.status().is_client_error() && !error.is::<ActionStop>() =>
                     {
                         laravel::report(error);
-                        Err(ActionStop::Failure(failure.to_owned()).into())
+                        Err(ActionStop::Failure(crate::localization::get(failure)).into())
                     }
                     result => result,
                 }

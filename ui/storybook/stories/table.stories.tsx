@@ -1,4 +1,4 @@
-import { Schema } from '@filament-hq/ui/react'
+import { Schema, TranslationProvider } from '@filament-hq/ui/react'
 import type {
     BulkActionResult,
     FormValue,
@@ -342,6 +342,37 @@ function beforeColumns(selection: Selection): TableProps {
         recordActionsPosition: 'before_columns',
         recordActionsColumnLabel: 'Actions',
     }
+}
+
+export const Arabic: Story = {
+    globals: { direction: 'rtl' },
+    render: () => (
+        <TranslationProvider
+            locale="ar"
+            translations={{
+                'filament-tables::table.actions.filter.label': 'عوامل التصفية',
+                'filament-tables::table.filters.heading': 'عوامل التصفية',
+                'filament-tables::table.filters.actions.apply.label':
+                    'تطبيق عوامل التصفية',
+                'filament-tables::table.filters.actions.reset.label':
+                    'إعادة تعيين',
+                'filament::components/pagination.fields.records_per_page.label':
+                    'لكل صفحة',
+                'filament::components/pagination.overview':
+                    'عرض :first إلى :last من :total نتيجة',
+                'filament::components/pagination.actions.next.label': 'التالي',
+                'filament::components/pagination.actions.previous.label':
+                    'السابق',
+                'filament::components/pagination.actions.go_to_page.label':
+                    'الانتقال إلى الصفحة :page',
+            }}
+        >
+            <SchemaStory
+                wide
+                schema={[table(page({ ...firstPage, perPage: 5 }))]}
+            />
+        </TranslationProvider>
+    ),
 }
 
 function uncounted(

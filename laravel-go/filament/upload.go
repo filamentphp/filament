@@ -30,6 +30,7 @@ import (
 	"go.laravel.com/storage"
 	"go.laravel.com/web"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/uploads"
 )
 
@@ -330,7 +331,7 @@ type BoundUpload struct {
 func (c *Context) Upload(key string) BoundUpload {
 	resolved := c.where.tree
 	if resolved == nil || memoOf(c).page == nil || key == "" {
-		return BoundUpload{err: web.Errorf(http.StatusNotFound, "Upload unavailable.")}
+		return BoundUpload{err: web.Errorf(http.StatusNotFound, "%s", localization.Get(c, "filament-forms::uploads.errors.unavailable"))}
 	}
 
 	return resolved.bindUpload(c, key)
@@ -359,7 +360,7 @@ func init() {
 func (t *tree) bindUpload(ctx context.Context, key string) BoundUpload {
 	index := t.indexOf(key)
 	if index < 0 || t.entries[index].upload == nil || t.values == nil {
-		return BoundUpload{err: web.Errorf(http.StatusNotFound, "Upload unavailable.")}
+		return BoundUpload{err: web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-forms::uploads.errors.unavailable"))}
 	}
 	usable, disabled, err := t.usable(ctx, index, t.values, false)
 	if err != nil {
@@ -367,7 +368,7 @@ func (t *tree) bindUpload(ctx context.Context, key string) BoundUpload {
 	}
 	place := whereOf(ctx)
 	if !usable && (!place.validatingHidden || place.key != key) {
-		return BoundUpload{err: web.Errorf(http.StatusNotFound, "Upload unavailable.")}
+		return BoundUpload{err: web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-forms::uploads.errors.unavailable"))}
 	}
 	here := t.contextFor(ctx, index, copyState(t.values))
 	for parent := t.entries[index].parent; parent >= 0; parent = t.entries[parent].parent {
@@ -390,10 +391,15 @@ func (b BoundUpload) check(operation string) error {
 		return b.err
 	}
 	if b.policy == nil || b.inspectionOnly && operation != "inspect" {
-		return web.Errorf(http.StatusNotFound, "Upload unavailable.")
+		ctx := context.Context(context.Background())
+		if b.ctx != nil {
+			ctx = b.ctx
+		}
+
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-forms::uploads.errors.unavailable"))
 	}
 	if b.disabled && operation != "inspect" && operation != "metadata" {
-		return errDisabledComponent()
+		return errDisabledComponent(b.ctx)
 	}
 
 	return nil
@@ -749,35 +755,35 @@ func permanentPath(name string) bool {
 func (p *Page) handleUpload(ctx context.Context, operations []string) *web.Response {
 	request := memoOf(ctx).request
 	if _, visit := request.Header["X-Inertia"]; visit {
-		return web.Abort(http.StatusBadRequest)
+		return localization.Abort(ctx, http.StatusBadRequest)
 	}
 	if len(operations) != 1 {
-		return web.Abort(http.StatusUnprocessableEntity)
+		return localization.Abort(ctx, http.StatusUnprocessableEntity)
 	}
 	operation := operations[0]
 	switch operation {
 	case "upload", "metadata", "sign", "finish", "start", "sign-part", "complete", "abort":
 	default:
-		return web.Abort(http.StatusNotFound)
+		return localization.Abort(ctx, http.StatusNotFound)
 	}
 	mediaType, _, _ := mime.ParseMediaType(request.Header.Get("Content-Type"))
 	if operation == "upload" && mediaType != "multipart/form-data" || operation != "upload" && mediaType != "application/json" {
-		return web.Abort(http.StatusUnsupportedMediaType)
+		return localization.Abort(ctx, http.StatusUnsupportedMediaType)
 	}
 
 	input, stateBytes, err := uploadInput(request, operation)
 	if err != nil || strings.TrimSpace(input.Component) == "" || len(input.Component) > maxNameBytes || len(input.Form) > maxNameBytes {
-		return invalidUploadBody(err)
+		return invalidUploadBody(ctx, err)
 	}
 	if operation != "upload" {
 		limit := uploadOverhead + stateBytes
 		if request.ContentLength < 0 {
 			data, err := request.PeekBody(limit + 1)
 			if err != nil || len(data) > limit {
-				return web.Abort(http.StatusRequestEntityTooLarge)
+				return localization.Abort(ctx, http.StatusRequestEntityTooLarge)
 			}
 		} else if request.ContentLength > int64(limit) {
-			return web.Abort(http.StatusRequestEntityTooLarge)
+			return localization.Abort(ctx, http.StatusRequestEntityTooLarge)
 		}
 	}
 	resolved, err := p.tree(ctx, NewFormState(nil))
@@ -786,7 +792,7 @@ func (p *Page) handleUpload(ctx context.Context, operations []string) *web.Respo
 	}
 	index := resolved.requestTarget(input.Component, input.Form)
 	if index < 0 {
-		return web.Abort(http.StatusNotFound)
+		return localization.Abort(ctx, http.StatusNotFound)
 	}
 	entry := &resolved.entries[index]
 	if form := entry.form(); form != nil {
@@ -795,10 +801,10 @@ func (p *Page) handleUpload(ctx context.Context, operations []string) *web.Respo
 			return uploadFailure(request, err)
 		}
 		if !usable {
-			return web.Abort(http.StatusNotFound)
+			return localization.Abort(ctx, http.StatusNotFound)
 		}
 		outer := at(ctx, where{disabled: disabled, locked: disabled}, nil)
-		ctx, _, resolved, err = form.requestTree(outer, entry.key, form.submittedSource(input.State, true))
+		ctx, _, resolved, err = form.requestTree(outer, entry.key, form.submittedSource(outer, input.State, true))
 		if err != nil {
 			return uploadFailure(request, err)
 		}
@@ -809,7 +815,7 @@ func (p *Page) handleUpload(ctx context.Context, operations []string) *web.Respo
 	}
 	upload := bound.policy
 	if operation == "upload" && request.ContentLength-int64(stateBytes) > upload.maxBytes()+uploadOverhead {
-		return web.Abort(http.StatusRequestEntityTooLarge)
+		return localization.Abort(ctx, http.StatusRequestEntityTooLarge)
 	}
 
 	return bound.handle(operation)
@@ -944,13 +950,13 @@ func (b BoundUpload) handle(operation string) *web.Response {
 	case operation == "metadata":
 		handle, bucket, limit = b.metadata, "metadata", u.metadataRateLimit
 	case !u.direct:
-		return web.Abort(http.StatusNotFound)
+		return localization.Abort(ctx, http.StatusNotFound)
 	case operation == "sign":
 		handle, bucket = u.sign, "sign"
 	case operation == "finish":
 		handle = u.finish
 	case !u.hasChunkSize:
-		return web.Abort(http.StatusNotFound)
+		return localization.Abort(ctx, http.StatusNotFound)
 	case operation == "start":
 		handle, bucket = u.sign, "sign"
 	case operation == "sign-part":
@@ -958,7 +964,7 @@ func (b BoundUpload) handle(operation string) *web.Response {
 	case operation == "complete" || operation == "abort":
 		handle = u.multipart
 	default:
-		return web.Abort(http.StatusNotFound)
+		return localization.Abort(ctx, http.StatusNotFound)
 	}
 	key := fmt.Sprintf("filament.uploads:%q:%q:%s", memoOf(ctx).panel.id, u.name, bucket)
 
@@ -979,7 +985,7 @@ func uploadFailure(request *web.Request, err error) *web.Response {
 	}
 	request.Report(err)
 
-	return web.Abort(web.StatusOf(err))
+	return localization.Abort(request, web.StatusOf(err))
 }
 
 func (b BoundUpload) metadata(ctx *Context) (*web.Response, error) {
@@ -987,7 +993,7 @@ func (b BoundUpload) metadata(ctx *Context) (*web.Response, error) {
 		Reference string `json:"reference"`
 	}]()
 	if err != nil {
-		return invalidUploadBody(err), nil
+		return invalidUploadBody(ctx, err), nil
 	}
 	file, err := b.Resolve(body.Reference)
 	if err != nil {
@@ -1006,13 +1012,13 @@ func (u *Upload) panelUpload(ctx *Context) (*web.Response, error) {
 		File *web.Upload `json:"file"`
 	}]()
 	if err != nil {
-		return invalidUploadBody(err), nil
+		return invalidUploadBody(ctx, err), nil
 	}
 	if body.File != nil && body.File.Size > u.maxBytes()+uploadOverhead {
-		return web.Abort(http.StatusRequestEntityTooLarge), nil
+		return localization.Abort(ctx, http.StatusRequestEntityTooLarge), nil
 	}
 	if body.File == nil || body.File.Size < u.minBytes() || body.File.Size > u.maxBytes() {
-		return web.Abort(http.StatusUnprocessableEntity), nil
+		return localization.Abort(ctx, http.StatusUnprocessableEntity), nil
 	}
 	contents, err := os.ReadFile(body.File.Path())
 	if err != nil {
@@ -1031,14 +1037,14 @@ func (u *Upload) sign(ctx *Context) (*web.Response, error) {
 		Size int64 `json:"size"`
 	}]()
 	if err != nil {
-		return invalidUploadBody(err), nil
+		return invalidUploadBody(ctx, err), nil
 	}
 	start := ctx.Request().Header.Get("X-Filament-Upload") == "start"
 	if body.Size > u.maxBytes() || !start && body.Size > maxSinglePutBytes {
-		return web.Abort(http.StatusRequestEntityTooLarge), nil
+		return localization.Abort(ctx, http.StatusRequestEntityTooLarge), nil
 	}
 	if body.Size < u.minBytes() {
-		return web.Abort(http.StatusUnprocessableEntity), nil
+		return localization.Abort(ctx, http.StatusUnprocessableEntity), nil
 	}
 	if start {
 		return u.startMultipart(ctx, scope, body.Size)
@@ -1077,25 +1083,25 @@ func (u *Upload) finish(ctx *Context) (*web.Response, error) {
 		Ticket string `json:"ticket"`
 	}]()
 	if err != nil || strings.TrimSpace(body.Ticket) == "" {
-		return invalidUploadBody(err), nil
+		return invalidUploadBody(ctx, err), nil
 	}
 
 	ticket, ok := u.open(ctx, scope, "stage:", body.Ticket)
 	if !ok || ticket.UploadID != "" {
-		return web.Abort(http.StatusNotFound), nil
+		return localization.Abort(ctx, http.StatusNotFound), nil
 	}
 	contents, err := storage.Use(u.temporaryDisk).GetWithLimit(ctx, ticket.Key, min(u.maxBytes(), maxSinglePutBytes))
 	if errors.Is(err, storage.ErrTooLarge) {
-		return web.Abort(http.StatusRequestEntityTooLarge), nil
+		return localization.Abort(ctx, http.StatusRequestEntityTooLarge), nil
 	}
 	if errors.Is(err, fs.ErrNotExist) {
-		return web.Abort(http.StatusNotFound), nil
+		return localization.Abort(ctx, http.StatusNotFound), nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	if int64(len(contents)) != ticket.Size {
-		return web.Abort(http.StatusUnprocessableEntity), nil
+		return localization.Abort(ctx, http.StatusUnprocessableEntity), nil
 	}
 
 	return u.create(ctx, scope, contents)
@@ -1109,7 +1115,7 @@ func (u *Upload) create(ctx *Context, scope string, contents []byte) (*web.Respo
 		return nil, err
 	}
 	if mimeType == "" {
-		return web.Abort(http.StatusUnprocessableEntity), nil
+		return localization.Abort(ctx, http.StatusUnprocessableEntity), nil
 	}
 
 	file := UploadFile{
@@ -1128,7 +1134,7 @@ func (u *Upload) publish(ctx *Context, scope string, file UploadFile) (*web.Resp
 		file.ExpiresAt = date.Now(ctx).Add(u.expiresAfter).Truncate(time.Second)
 	}
 	if !file.ExpiresAt.After(date.Now(ctx)) {
-		return web.Abort(http.StatusNotFound), nil
+		return localization.Abort(ctx, http.StatusNotFound), nil
 	}
 	reference, err := u.seal(ctx, scope, "tmp:", uploadToken{Key: file.Path, Size: file.Size, MIMEType: file.MIMEType, Expires: file.ExpiresAt.Unix()})
 	if err != nil {
@@ -1143,12 +1149,12 @@ func (u *Upload) publish(ctx *Context, scope string, file UploadFile) (*web.Resp
 	return web.Created(file), nil
 }
 
-func invalidUploadBody(err error) *web.Response {
+func invalidUploadBody(ctx context.Context, err error) *web.Response {
 	if web.StatusOf(err) == http.StatusRequestEntityTooLarge {
-		return web.Abort(http.StatusRequestEntityTooLarge)
+		return localization.Abort(ctx, http.StatusRequestEntityTooLarge)
 	}
 
-	return web.Abort(http.StatusUnprocessableEntity)
+	return localization.Abort(ctx, http.StatusUnprocessableEntity)
 }
 
 func (u *Upload) scope(ctx *Context) (string, error) {
@@ -1164,7 +1170,7 @@ func (u *Upload) scope(ctx *Context) (string, error) {
 		}
 	}
 	if strings.TrimSpace(scope) == "" {
-		return "", web.Errorf(http.StatusForbidden, "Upload access denied.")
+		return "", web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament-forms::uploads.errors.access_denied"))
 	}
 
 	return scope, nil
@@ -1259,10 +1265,10 @@ func (b BoundUpload) locate(reference string, temporaryOnly bool) (UploadFile, e
 		return UploadFile{}, err
 	}
 	if strings.TrimSpace(reference) == "" {
-		return UploadFile{}, web.Errorf(http.StatusUnprocessableEntity, "A file reference is required.")
+		return UploadFile{}, web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-forms::uploads.errors.reference_required"))
 	}
 
-	unavailable := web.Errorf(http.StatusNotFound, "File unavailable.")
+	unavailable := web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-forms::components.file_upload.errors.unavailable"))
 	if strings.HasPrefix(reference, "tmp:") {
 		token, ok := u.open(ctx, scope, "tmp:", reference)
 		if !ok || !slices.Contains(u.accepted, token.MIMEType) {
@@ -1423,7 +1429,7 @@ func (b BoundUpload) savesFileIDs() (bool, error) {
 }
 
 func (u *Upload) inspect(ctx *Context, file *UploadFile, needsContents bool, snapshot *os.File) ([]byte, error) {
-	unavailable := web.Errorf(http.StatusNotFound, "File unavailable.")
+	unavailable := web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament-forms::components.file_upload.errors.unavailable"))
 	stream, err := file.Disk.ReadStream(ctx, file.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, unavailable
@@ -1439,7 +1445,7 @@ func (u *Upload) inspect(ctx *Context, file *UploadFile, needsContents bool, sna
 
 	rejected := unavailable
 	if file.Reference == "" {
-		rejected = web.Errorf(http.StatusUnprocessableEntity, "Upload rejected.")
+		rejected = web.Errorf(http.StatusUnprocessableEntity, "%s", localization.Get(ctx, "filament-forms::uploads.errors.rejected"))
 		// A retry after S3 consumed the upload ID must not renew the reference.
 		if !stream.LastModified.IsZero() {
 			file.ExpiresAt = stream.LastModified.Add(u.expiresAfter).Truncate(time.Second)

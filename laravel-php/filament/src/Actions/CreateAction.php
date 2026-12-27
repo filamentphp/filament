@@ -11,6 +11,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\FormState;
 use Filament\Heroicon;
 use Filament\Inspection;
+use Filament\Localization;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -23,7 +24,7 @@ class CreateAction extends ResourceAction
 {
     use SavesRecords;
 
-    protected const string SUCCESS_TITLE = 'Created';
+    protected const string SUCCESS_TITLE_KEY = 'filament-actions::create.single.notifications.created.title';
 
     protected bool | Expression | Closure $canCreateAnother = true;
 
@@ -40,7 +41,8 @@ class CreateAction extends ResourceAction
     public static function make(?string $key = null): static
     {
         return parent::make($key ?? static::getDefaultName())->action(SaveRecord::class)
-            ->label(static fn (CreateAction $action): string => 'New ' . $action->resource()->getModelLabel());
+            ->label(static fn (CreateAction $action): string => Localization::get('filament-actions::create.single.label', ['label' => $action->resource()->getModelLabel()]))
+            ->successNotificationTitle(static fn (): string => Localization::get(static::SUCCESS_TITLE_KEY));
     }
 
     protected function inspectPolicy(Inspection $inspection): ?array
@@ -82,7 +84,7 @@ class CreateAction extends ResourceAction
             return null;
         }
 
-        $action = Action::make('createAnother')->label('Create & create another')
+        $action = Action::make('createAnother')->label(static fn (): string => Localization::get('filament-actions::create.single.modal.actions.create_another.label'))
             ->color('gray')
             ->submit()->arguments(['another' => true])
             ->resetFormAfterSubmit();
@@ -138,9 +140,9 @@ class CreateAction extends ResourceAction
 
         $resource = $this->resource();
         $form = $this->makeForm('form')->submitAction(false);
-        $modal = $this->configuredModal()->withDefaultHeading('Create ' . $resource->getTitleCaseModelLabel());
+        $modal = $this->configuredModal()->withDefaultHeading(Localization::get('filament-actions::create.single.modal.heading', ['label' => $resource->getTitleCaseModelLabel()]));
 
-        return [...$this->surfaces, 'modal' => $modal->withSubmitForm($form, $this->getCreateAnotherAction(), 'Create', $this->fillForm)];
+        return [...$this->surfaces, 'modal' => $modal->withSubmitForm($form, $this->getCreateAnotherAction(), Localization::get('filament-actions::create.single.modal.actions.create.label'), $this->fillForm)];
     }
 
     public function getProps(Context $context): array
@@ -160,7 +162,7 @@ class CreateAction extends ResourceAction
             throw new LogicException('Retryable create actions require a modal or slide-over.');
         }
 
-        return $this->inlineForm();
+        return $this->inlineForm('filament-actions::create.single.modal.actions.create.label');
     }
 
     /** @internal */
@@ -179,19 +181,19 @@ class CreateAction extends ResourceAction
         if ($resource->hasPage('index')) {
             $index = static fn (): string => $resource->getUrl();
             $action->redirect ??= $index;
-            $cancel = Action::make('cancel')->label('Cancel')->color('gray')->url($index);
+            $cancel = Action::make('cancel')->label(static fn (): string => Localization::get('filament-panels::resources/pages/create-record.form.actions.cancel.label'))->color('gray')->url($index);
         }
 
-        return $action->inlineForm($cancel)->claimSubmissionUsing(static function (array $input, array $arguments) use ($action): ?ActionReceipt {
+        return $action->inlineForm('filament-panels::resources/pages/create-record.form.actions.create.label', $cancel)->claimSubmissionUsing(static function (array $input, array $arguments) use ($action): ?ActionReceipt {
             abort_if(array_key_exists('approvalId', $arguments), 409);
 
             return $action->claimPageReceipt(null, ['state' => $input, 'arguments' => $arguments], $arguments['requestId'] ?? null);
         });
     }
 
-    private function inlineForm(?Action $cancel = null): Form
+    private function inlineForm(string $submitLabelKey, ?Action $cancel = null): Form
     {
-        $form = $this->makeForm($this->key ?? static::getDefaultName())->submitActionLabel('Create');
+        $form = $this->makeForm($this->key ?? static::getDefaultName())->submitActionLabel(static fn (): string => Localization::get($submitLabelKey));
 
         if ($this->fillForm !== null) {
             $form->fillUsing(fn (Context $context): array => $this->evaluate($this->fillForm, $context) ?? []);

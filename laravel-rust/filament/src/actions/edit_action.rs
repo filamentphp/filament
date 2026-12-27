@@ -40,7 +40,7 @@ impl<M: Model + Serialize> EditAction<M> {
     #[must_use]
     pub fn new() -> Self {
         let action = Action::new("edit")
-            .label("Edit")
+            .label(Prop::translated("filament-actions::edit.single.label"))
             .icon(|context: Context| async move {
                 Ok(if context.in_menu {
                     Heroicon::PencilSquare.as_str().to_owned()
@@ -53,7 +53,11 @@ impl<M: Model + Serialize> EditAction<M> {
             action: Arc::new(action.with_handler_kind(BUILT_IN)),
             label: None,
             schema: None,
-            form: ActionForm::new("Saved", "The record could not be saved.", false),
+            form: ActionForm::new(
+                "filament-actions::edit.single.notifications.saved.title",
+                "filament-actions::edit.single.notifications.failed.title",
+                false,
+            ),
             mapping: ModelPersistence::new(),
         }
     }
@@ -118,7 +122,9 @@ impl<M: Model + Serialize> EditAction<M> {
     pub fn get_form<A: Authenticatable>(&self, resource: &Resource<M, A>) -> laravel::Result<Form> {
         let mut form = self
             .make_form(resource, self.action.name())?
-            .submit_action_label("Save changes");
+            .submit_action_label(Prop::translated(
+                "filament-actions::edit.single.modal.actions.save.label",
+            ));
         self.action.fill_action_form(&mut form);
         Ok(form)
     }
@@ -198,12 +204,18 @@ impl<M: Model + Serialize> EditAction<M> {
             async move {
                 let owner = owner?;
                 if context.is_mounted() {
-                    let record = context.mount_owner().subject::<M>()?.or_abort(404)?;
+                    let record = context
+                        .mount_owner()
+                        .subject::<M>()?
+                        .ok_or_else(unavailable)?;
                     return Ok((*record).clone());
                 }
                 let key = page_key(&owner, &context).or_abort(404)?;
                 let user = context.request().user::<A>().await?.or_abort(404)?;
-                owner.find_viewable(&user, key, false).await?.or_abort(404)
+                owner
+                    .find_viewable(&user, key, false)
+                    .await?
+                    .ok_or_else(unavailable)
             }
         });
         let source = resolve.clone();
@@ -308,4 +320,11 @@ impl<M: Model> fmt::Debug for EditAction<M> {
             .field("action", &self.action)
             .finish_non_exhaustive()
     }
+}
+
+fn unavailable() -> laravel::Error {
+    laravel::abort_with(
+        404,
+        crate::localization::get("filament-actions::edit.single.unavailable"),
+    )
 }

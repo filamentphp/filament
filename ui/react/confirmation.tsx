@@ -5,7 +5,9 @@ import type { ModalProps } from '../core/contract'
 import { notifyError } from './action-effects'
 import { Button } from './button'
 import { failureMessage } from './form-updates'
+import { MethodError } from './method-error'
 import { Modal } from './modal'
+import { useTranslations } from './translations'
 
 /** A confirmation that retains its operation until it succeeds or is dismissed. */
 export function Confirmation({
@@ -32,6 +34,7 @@ export function Confirmation({
     open?: boolean
     onOpenChange?: (open: boolean) => void
 }) {
+    const t = useTranslations()
     return (
         <Modal
             alert
@@ -52,9 +55,10 @@ export function Confirmation({
                         await action()
                     } catch (error) {
                         notifyError(
-                            error instanceof Error
+                            error instanceof Error &&
+                                !(error instanceof MethodError)
                                 ? error.message
-                                : failureMessage(error),
+                                : failureMessage(error, t),
                         )
                         throw error
                     }
@@ -62,14 +66,20 @@ export function Confirmation({
                 render={(props) => (
                     <div className="fi-modal-footer">
                         <Button {...props} color={color}>
-                            {confirmLabel.trim() || 'Confirm'}
+                            {confirmLabel.trim() ||
+                                t(
+                                    'filament-actions::modal.actions.confirm.label',
+                                )}
                         </Button>
                         <AlertDialogClose
                             type="button"
                             render={<Button color="gray" />}
                             data-fi-surface-close=""
                         >
-                            {cancelLabel.trim() || 'Cancel'}
+                            {cancelLabel.trim() ||
+                                t(
+                                    'filament-actions::modal.actions.cancel.label',
+                                )}
                         </AlertDialogClose>
                     </div>
                 )}

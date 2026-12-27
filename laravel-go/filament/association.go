@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/validation"
@@ -52,7 +53,7 @@ func (a persistedAssociation) authorizedKeys(ctx *Context, value any) ([]any, er
 	keys, err := a.AuthorizedKeys(ctx, value)
 	if errors.Is(err, ErrInvalidOption) {
 		var invalid validation.Errors
-		invalid.Add(a.source.where.path, "The selected option is invalid.")
+		invalid.Add(a.source.where.path, localization.Get(ctx, "filament-forms::validation.select.invalid_option"))
 
 		return nil, associationInputError{&web.InputError{Fields: invalid}}
 	}

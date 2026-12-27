@@ -4,6 +4,7 @@ namespace Filament\Auth\Pages;
 
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\TextInput;
+use Filament\Localization;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -31,7 +32,7 @@ abstract class AuthFormPage extends AuthPage
         return Form::make('form')
             ->submitDirectly()
             ->schema($this->getForm())
-            ->submitActionLabel($this->getSubmitActionLabel());
+            ->submitActionLabel($this->getSubmitActionLabel(...));
     }
 
     public function getSubmitActionLabel(): string
@@ -67,7 +68,15 @@ abstract class AuthFormPage extends AuthPage
     {
         // A replacement schema can omit or transform fields the default operation needs.
         if (! is_string($data[$name] ?? null) || blank($data[$name])) {
-            throw ValidationException::withMessages([$name => "The {$name} field is required."]);
+            $attribute = match ($name) {
+                'name' => Localization::get('filament-panels::auth/validation.attributes.name'),
+                'email' => Localization::get('filament-panels::auth/validation.attributes.email'),
+                'password' => Localization::get('filament-panels::auth/validation.attributes.password'),
+                'token' => Localization::get('filament-panels::auth/validation.attributes.token'),
+                default => $name,
+            };
+
+            throw ValidationException::withMessages([$name => __('validation.required', ['attribute' => $attribute])]);
         }
 
         return $data[$name];
@@ -80,7 +89,7 @@ abstract class AuthFormPage extends AuthPage
 
         // The broker and hasher need the same plain text the user confirmed before field transformations.
         if ($password !== request()->post('password')) {
-            throw ValidationException::withMessages(['password' => 'The password must be submitted unchanged.']);
+            throw ValidationException::withMessages(['password' => Localization::get('filament-panels::auth/validation.password_unchanged')]);
         }
 
         return $password;
@@ -98,13 +107,18 @@ abstract class AuthFormPage extends AuthPage
 
     protected function getNameFormComponent(): TextInput
     {
-        return TextInput::make('name')->autocomplete('name')->required()->maxLength(255)->autofocus();
+        return TextInput::make('name')
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/register.form.name.label'))
+            ->autocomplete('name')
+            ->required()
+            ->maxLength(255)
+            ->autofocus();
     }
 
     protected function getEmailFormComponent(): TextInput
     {
         return TextInput::make('email')
-            ->label('Email address')
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/register.form.email.label'))
             ->email()
             ->autocomplete('email')
             ->required();
@@ -122,6 +136,7 @@ abstract class AuthFormPage extends AuthPage
     protected function getPasswordFormComponent(): TextInput
     {
         return $this->getPasswordInput()
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/register.form.password.label'))
             ->rule(static fn (): Password => Password::default())
             ->confirmed();
     }
@@ -129,7 +144,7 @@ abstract class AuthFormPage extends AuthPage
     protected function getPasswordConfirmationFormComponent(): TextInput
     {
         return $this->getPasswordInput('password_confirmation')
-            ->label('Confirm password')
+            ->label(static fn (): string => Localization::get('filament-panels::auth/pages/register.form.password_confirmation.label'))
             ->submitted(false);
     }
 }

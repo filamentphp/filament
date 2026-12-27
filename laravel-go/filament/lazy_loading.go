@@ -157,7 +157,7 @@ func (t *tree) lazyLoading(ctx *Context, index int) (*lazyLoading, error) {
 }
 
 func (t *tree) load(ctx context.Context, key string, arguments map[string]any, state *FormState) (response methodResponse, ok bool, err error) {
-	keys, digest, grouped, err := lazyStateRequest(key, arguments)
+	keys, digest, grouped, err := lazyStateRequest(ctx, key, arguments)
 	if err != nil {
 		return response, true, err
 	}

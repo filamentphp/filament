@@ -5,23 +5,26 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/str"
 )
 
 // NewEditAction opens the resource's form to edit the current record.
 func NewEditAction() *Action {
-	action := NewAction("edit").Label("Edit").SuccessNotificationTitle("Saved").Icon(func(ctx *Context) (string, error) {
-		if ctx.where.inMenu {
-			return HeroiconPencilSquare, nil
-		}
+	action := NewAction("edit").Label(translated("filament-actions::edit.single.label")).
+		SuccessNotificationTitle(translated("filament-actions::edit.single.notifications.saved.title")).
+		Icon(func(ctx *Context) (string, error) {
+			if ctx.where.inMenu {
+				return HeroiconPencilSquare, nil
+			}
 
-		return "", nil
-	})
+			return "", nil
+		})
 	action.save = &saveSettings{}
 	action.requiresRecordLock = true
 	action.resourceAction = &resourceAction{
-		failure: "The record could not be saved.",
+		failure: "filament-actions::edit.single.notifications.failed.title",
 		builtIn: "actions.NewEditAction",
 		ability: abilityEdit,
 		bind: func(source ActionSource, template *Action) registeredAction {
@@ -81,7 +84,7 @@ func (r *Resource[T]) bindEdit(template *Action) registeredAction {
 			}
 		}
 
-		return "Edit " + label, nil
+		return localization.Get(ctx, "filament-actions::edit.single.modal.heading", "label", label), nil
 	})
 
 	return r.bindSave(template)

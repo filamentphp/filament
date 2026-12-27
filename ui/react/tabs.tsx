@@ -7,6 +7,7 @@ import { Badge } from './badge'
 import { useComponentMethod } from './component-methods'
 import { Icon } from './icon'
 import { withAttributes } from './input-attributes'
+import { useTranslations } from './translations'
 
 type Tabs = NonNullable<TableProps['tabs']>
 
@@ -59,6 +60,7 @@ export function ListTabs({
     loading: boolean
     select: (key: string) => void
 }) {
+    const t = useTranslations()
     const { call } = useComponentMethod(componentKey)
     const [badges, setBadges] = useState<Record<string, string>>()
     const requested = JSON.stringify(
@@ -84,7 +86,7 @@ export function ListTabs({
         <div className="fi-tabs">
             <ToggleGroup
                 className="fi-sc-tabs-tablist"
-                aria-label="Filter records"
+                aria-label={t('filament-tables::table.tabs.label')}
                 value={[activeTab]}
                 deselectable={false}
                 disabled={loading}

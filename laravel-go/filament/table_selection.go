@@ -1,6 +1,7 @@
 package filament
 
 import (
+	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/subjects"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 	"go.laravel.com/cache"
@@ -176,13 +178,13 @@ func (t *Table) selectionControls(ctx *Context, arguments tableArguments, page *
 	selecting, deselecting, all := arguments.Select != nil, arguments.Deselect != nil, arguments.SelectAll != nil
 	changed := selecting || deselecting || all
 	if (selecting && deselecting) || (all && (selecting || deselecting)) || (changed && arguments.Selection != nil && rules.token == "") {
-		return wire.InvalidArguments("arguments.selection", "Select the records again.")
+		return wire.InvalidArguments("arguments.selection", localization.Get(ctx, "filament-tables::validation.select_again"))
 	}
 	if arguments.SelectAll.Kind() == 'n' {
-		return wire.InvalidArguments("arguments.selection", "Choose records by key.")
+		return wire.InvalidArguments("arguments.selection", localization.Get(ctx, "filament-tables::validation.choose_by_key"))
 	}
 	if all && (rules.pageOnly || arguments.SelectAll.Kind() != 't') {
-		return wire.InvalidArguments("arguments.selection", "Select records on this page.")
+		return wire.InvalidArguments("arguments.selection", localization.Get(ctx, "filament-tables::validation.select_on_page"))
 	}
 	available, err := list.tableRecords.collectTargets(ctx, page, all, rules.maximum)
 	if err != nil {
@@ -191,7 +193,7 @@ func (t *Table) selectionControls(ctx *Context, arguments tableArguments, page *
 	if all {
 		snapshot.Targets, snapshot.All, snapshot.Excluded = available, true, map[string]bool{}
 	} else if changed {
-		if err := snapshot.change(arguments, available); err != nil {
+		if err := snapshot.change(ctx, arguments, available); err != nil {
 			return err
 		}
 	}
@@ -203,7 +205,7 @@ func (t *Table) selectionControls(ctx *Context, arguments tableArguments, page *
 		changed = snapshot.restrictToPage(keys) || changed
 	}
 	if len(snapshot.Targets) > 0 {
-		if err := snapshot.checkLimit(rules.maximum); err != nil {
+		if err := snapshot.checkLimit(ctx, rules.maximum); err != nil {
 			return err
 		}
 		if changed {
@@ -226,14 +228,14 @@ func (t *Table) selectionControls(ctx *Context, arguments tableArguments, page *
 	return nil
 }
 
-func (s *tableSelection) change(arguments tableArguments, available map[string]string) error {
+func (s *tableSelection) change(ctx context.Context, arguments tableArguments, available map[string]string) error {
 	input := arguments.Select
 	if input == nil {
 		input = arguments.Deselect
 	}
 	var keys []string
 	if err := json.Unmarshal(input, &keys); err != nil || len(keys) == 0 || slices.Contains(keys, "") {
-		return wire.InvalidArguments("arguments.selection", "Choose records by key.")
+		return wire.InvalidArguments("arguments.selection", localization.Get(ctx, "filament-tables::validation.choose_by_key"))
 	}
 	for _, key := range keys {
 		_, selected := s.Targets[key]
@@ -247,7 +249,7 @@ func (s *tableSelection) change(arguments tableArguments, available map[string]s
 		}
 		identifier, ok := available[key]
 		if !ok {
-			return wire.InvalidArguments("arguments.selection", "Choose selectable records on this page.")
+			return wire.InvalidArguments("arguments.selection", localization.Get(ctx, "filament-tables::validation.choose_selectable"))
 		}
 		if !selected {
 			s.Targets[key] = identifier
@@ -269,14 +271,14 @@ func (s *tableSelection) restrictToPage(keys []string) bool {
 	return len(s.Targets) != before
 }
 
-func (s *tableSelection) checkLimit(maximum int) error {
+func (s *tableSelection) checkLimit(ctx context.Context, maximum int) error {
 	if maximum > 0 && len(s.Targets) > maximum {
-		return selectionLimitError(maximum)
+		return selectionLimitError(ctx, maximum)
 	}
 
 	return nil
 }
 
-func selectionLimitError(maximum int) error {
-	return wire.InvalidArguments("arguments.selection", fmt.Sprintf("Select at most %d records.", maximum))
+func selectionLimitError(ctx context.Context, maximum int) error {
+	return wire.InvalidArguments("arguments.selection", localization.Get(ctx, "filament-tables::validation.max_selectable_records", "max", maximum))
 }

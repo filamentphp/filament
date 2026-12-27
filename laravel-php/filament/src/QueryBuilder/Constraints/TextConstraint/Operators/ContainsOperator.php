@@ -12,6 +12,7 @@ class ContainsOperator extends TextOperator
     {
         parent::setUp();
 
-        $this->name('contains')->label(static fn (bool $isInverse): string => $isInverse ? 'Does not contain' : 'Contains');
+        $this->name('contains');
+        $this->translationKey = 'filament-query-builder::query-builder.operators.text.contains';
     }
 }

@@ -630,7 +630,7 @@ impl Field for Repeater {
         let add_between_action_label = self
             .add_between_action_label
             .clone()
-            .or_if_blank(RepeaterAction::AddBetween.label());
+            .or_translated_if_blank(RepeaterAction::AddBetween.label());
         Box::pin(async move {
             let mut props = Props::new();
             let headers = if self.table_from_schema {
@@ -818,9 +818,9 @@ impl Field for Repeater {
 
 /// The add button's default label for the repeater's `label`, in sentence case.
 fn add_label(label: &str) -> String {
-    format!(
-        "Add to {}",
-        ResolvedField::lcfirst_preserving_acronyms(label)
+    crate::localization::replace(
+        "filament-forms::components.repeater.actions.add.label",
+        &[("label", ResolvedField::lcfirst_preserving_acronyms(label))],
     )
 }
 
@@ -849,9 +849,12 @@ impl HasItemActions for Repeater {
                         add.or_if_blank(label).scoped(&field).await
                     }
                     RepeaterAction::AddBetween => {
-                        between.or_if_blank(operation.label()).scoped(&field).await
+                        between
+                            .or_translated_if_blank(operation.label())
+                            .scoped(&field)
+                            .await
                     }
-                    _ => Ok(operation.label().into()),
+                    _ => Ok(Prop::translated(operation.label())),
                 }
             })
         })

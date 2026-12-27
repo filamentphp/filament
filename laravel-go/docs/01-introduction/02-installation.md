@@ -83,6 +83,8 @@ Replace the `viteReactRefresh` and `vite` calls in your root view's `<head>` wit
 
 Panel pages load the panel's theme. Only pages outside the panel load your application's stylesheets. See [themes](../panels/themes) for custom themes and dark mode.
 
+For [right-to-left panels](../panels/localization#using-a-right-to-left-layout), set the language and direction on the root view's `<html>` element.
+
 ## Creating a panel
 
 Create `filament/panel.go` in your application, and define a panel in it:

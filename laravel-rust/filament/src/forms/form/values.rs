@@ -706,7 +706,7 @@ impl Form {
             return Err(InvalidInput::new()
                 .with(
                     "state",
-                    "The form's protected values could not be resolved.",
+                    crate::localization::get("filament-forms::validation.form.protected_values"),
                 )
                 .into());
         }
@@ -817,7 +817,12 @@ impl Form {
                 })
             }) {
                 return Err(InvalidInput::new()
-                    .with(path, "The collection must be a list of distinct item keys.")
+                    .with(
+                        path,
+                        crate::localization::get(
+                            "filament-forms::validation.form.collection_distinct_item_keys",
+                        ),
+                    )
                     .into());
             }
         }
@@ -989,13 +994,19 @@ fn check_items(
         () if count > max && browser => Err(InvalidInput::new()
             .with(
                 path,
-                format!("The {path} field may not have more than {max} items."),
+                crate::localization::replace(
+                    "filament-forms::validation.items.max",
+                    &[("attribute", path.to_owned()), ("max", max.to_string())],
+                ),
             )
             .into()),
         () if total > form_max && browser => Err(InvalidInput::new()
             .with(
                 "state",
-                format!("The form may not have more than {form_max} items."),
+                crate::localization::replace(
+                    "filament-forms::validation.form.max_items",
+                    &[("max", form_max.to_string())],
+                ),
             )
             .into()),
         () if count > max => Err(laravel::Error::msg(format!(
@@ -1221,7 +1232,10 @@ fn initial_value<'a>(
             });
             let Some((key, _)) = matched else {
                 return Err(InvalidInput::new()
-                    .with(path, "The record identifier is invalid.")
+                    .with(
+                        path,
+                        crate::localization::get("filament-forms::validation.invalid_identifier"),
+                    )
                     .into());
             };
             loaded.push(key);

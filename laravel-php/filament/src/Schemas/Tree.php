@@ -14,6 +14,7 @@ use Filament\Forms\FormState;
 use Filament\Forms\Items;
 use Filament\Infolists\Components\Entry;
 use Filament\Infolists\Components\RepeatableEntry;
+use Filament\Localization;
 use Filament\Realtime;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
@@ -65,20 +66,20 @@ class Tree
         $limit = $this->maxItemsForProcessingByPath[$path];
 
         if ($count > $limit) {
-            $error = $path;
-            $message = "The {$path} field may not have more than {$limit} items.";
-        } elseif ($count > $this->maxItemsForProcessing - $otherItems) {
-            $error = 'state';
-            $message = "The form may not have more than {$this->maxItemsForProcessing} items.";
-        } else {
-            return;
+            if (! $this->isBrowserInput) {
+                throw new LogicException("The {$path} field may not have more than {$limit} items.");
+            }
+
+            throw ValidationException::withMessages([$path => Localization::get('filament-forms::validation.items.max', ['attribute' => $path, 'max' => $limit])]);
         }
 
-        if ($this->isBrowserInput) {
-            throw ValidationException::withMessages([$error => $message]);
-        }
+        if ($count > $this->maxItemsForProcessing - $otherItems) {
+            if (! $this->isBrowserInput) {
+                throw new LogicException("The form may not have more than {$this->maxItemsForProcessing} items.");
+            }
 
-        throw new LogicException($message);
+            throw ValidationException::withMessages(['state' => Localization::get('filament-forms::validation.form.max_items', ['max' => $this->maxItemsForProcessing])]);
+        }
     }
 
     /** @return list<string> */
@@ -554,14 +555,14 @@ class Tree
                 $method->isWriting() &&
                 $entry->context($context, $state)->getSubject() === null
             ) {
-                return ['result' => null, 'outcome' => 'failure', 'message' => 'This record is no longer available.'];
+                return ['result' => null, 'outcome' => 'failure', 'message' => Localization::get('filament-actions::action.errors.record_unavailable')];
             }
 
             abort(404);
         }
 
-        abort_if($readOnly && ! $method->isReading(), 403, 'A reading request cannot run a writing method.');
-        abort_if((! $method->isReading() || $entry->isRecordAction()) && $entry->isDisabled($context, $state), 403, 'This component is disabled.');
+        abort_if($readOnly && ! $method->isReading(), 403, Localization::get('filament-schemas::errors.read_only'));
+        abort_if((! $method->isReading() || $entry->isRecordAction()) && $entry->isDisabled($context, $state), 403, Localization::get('filament-schemas::errors.disabled'));
 
         $here = $entry->context($context, $state);
 

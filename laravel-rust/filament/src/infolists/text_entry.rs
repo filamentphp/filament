@@ -24,7 +24,7 @@ type FormatFn = Arc<dyn Fn(Context, Value) -> CallbackFuture<FormattedState> + S
 const DATE: &str = "%b %-d, %Y";
 const DATE_TIME: &str = "%b %-d, %Y %H:%M:%S";
 const TIME: &str = "%H:%M:%S";
-const COPY_MESSAGE: &str = "Copied";
+const COPY_MESSAGE: &str = "filament::components/copyable.messages.copied";
 
 /// Displays a labelled value, or a list of values, as text without registering a form field.
 ///
@@ -578,7 +578,7 @@ impl TextEntry {
     /// Sets the message shown after copying. Defaults to "Copied", which blank text restores.
     #[must_use]
     pub fn copy_message(mut self, message: impl Into<Prop<String>>) -> Self {
-        self.text().copy_message = message.into().or_if_blank(COPY_MESSAGE);
+        self.text().copy_message = message.into().or_translated_if_blank(COPY_MESSAGE);
         self
     }
 
@@ -1326,7 +1326,7 @@ impl Default for TextSettings {
             wrap: true.into(),
             copyable: false.into(),
             copyable_state: None,
-            copy_message: COPY_MESSAGE.into(),
+            copy_message: Prop::translated(COPY_MESSAGE),
             list_with_line_breaks: false.into(),
             bulleted: false.into(),
             limit_list: Prop::fixed(None),

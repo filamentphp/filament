@@ -67,6 +67,8 @@ Replace the `@viteReactRefresh` and `@vite` directives in your root view's `<hea
 
 Panel pages load the panel's theme. Only pages outside the panel load your application's stylesheets. See [themes](../panels/themes) for custom themes and dark mode.
 
+For [right-to-left panels](../panels/localization#using-a-right-to-left-layout), set the language and direction on the root view's `<html>` element.
+
 ## Creating a panel
 
 Create a service provider with `php artisan make:provider FilamentServiceProvider`, and register a panel in its `boot()` method:

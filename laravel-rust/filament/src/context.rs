@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 #[cfg(feature = "database")]
@@ -53,8 +54,7 @@ pub(crate) struct ActionState {
     pub(crate) serialization_error: Option<serde_json::Error>,
 }
 
-pub(crate) const UNCOMMITTED: &str =
-    "The transaction has not committed yet. Check the result before continuing.";
+pub(crate) const UNCOMMITTED: &str = "filament-actions::action.errors.uncommitted";
 
 #[derive(Clone, Debug)]
 pub(crate) enum ActionStop {
@@ -75,17 +75,17 @@ impl ActionStop {
         !matches!(self, Self::Halt(_) | Self::Cancel | Self::Failure(_))
     }
 
-    pub(crate) fn feedback(&self) -> (&'static str, &str) {
+    pub(crate) fn feedback(&self) -> (&'static str, Cow<'_, str>) {
         match self {
             #[cfg(feature = "database")]
-            Self::Accepted(_) => ("accepted", ""),
+            Self::Accepted(_) => ("accepted", Cow::Borrowed("")),
             #[cfg(feature = "database")]
-            Self::Uncommitted(_) => ("unknown", UNCOMMITTED),
-            Self::Halt(message) => ("halt", message),
-            Self::Cancel => ("cancel", ""),
-            Self::Failure(message) => ("failure", message),
-            Self::PartialSuccess(message) => ("partialSuccess", message),
-            Self::Unknown(message) => ("unknown", message),
+            Self::Uncommitted(_) => ("unknown", Cow::Owned(crate::localization::get(UNCOMMITTED))),
+            Self::Halt(message) => ("halt", Cow::Borrowed(message)),
+            Self::Cancel => ("cancel", Cow::Borrowed("")),
+            Self::Failure(message) => ("failure", Cow::Borrowed(message)),
+            Self::PartialSuccess(message) => ("partialSuccess", Cow::Borrowed(message)),
+            Self::Unknown(message) => ("unknown", Cow::Borrowed(message)),
         }
     }
 
@@ -97,7 +97,7 @@ impl ActionStop {
             response["requestId"] = Value::from(id.clone());
         }
         if !message.is_empty() {
-            response["message"] = Value::from(message);
+            response["message"] = Value::from(message.into_owned());
         }
     }
 }

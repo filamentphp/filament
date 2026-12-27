@@ -105,7 +105,7 @@ impl ActionForm {
             limit: None,
             another: another.into(),
             preserve: Preserve::Paths(Vec::new()),
-            notification: Some(Feedback::Title(title.into())),
+            notification: Some(Feedback::Title(Prop::translated(title))),
             redirect: None,
         }
     }
@@ -120,18 +120,22 @@ impl ActionForm {
             Some(|context, id, data| Box::pin(Attempt::<A, M>::create(context, id, data)));
         action.redirect.get_or_insert_with(|| index.clone());
         let cancel = Action::new("cancel")
-            .label("Cancel")
+            .label(Prop::translated(
+                "filament-panels::resources/pages/create-record.form.actions.cancel.label",
+            ))
             .color(Color::Gray)
             .url(index.clone())
             .visible(move |context: Context| {
                 let index = index.clone();
                 async move { Ok(!index.resolve(&context).await?.is_empty()) }
             });
+        let form = form.submit_action_label(Prop::translated(
+            "filament-panels::resources/pages/create-record.form.actions.create.label",
+        ));
         Self::inline(form, another, Some(cancel))
     }
 
-    pub(super) fn inline(form: Form, another: Option<Action>, cancel: Option<Action>) -> Form {
-        let mut form = form.submit_action_label("Create");
+    pub(super) fn inline(mut form: Form, another: Option<Action>, cancel: Option<Action>) -> Form {
         let actions = another.into_iter().chain(cancel).collect::<Vec<_>>();
         if !actions.is_empty() {
             form = form.footer(Schema::start(actions));
@@ -410,7 +414,7 @@ macro_rules! save_action_methods {
                     after.await?;
                     // Like an error, reported feedback rolls back the write.
                     if let Some(stop) = lock(&state).feedback.take() {
-                        return Err(ActionStop::Failure(stop.feedback().1.to_owned()).into());
+                        return Err(ActionStop::Failure(stop.feedback().1.into_owned()).into());
                     }
                     Ok(())
                 })

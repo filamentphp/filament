@@ -53,13 +53,13 @@ var _ filament.Field = (*KeyValue)(nil)
 func NewKeyValue(name string) *KeyValue {
 	field := &KeyValue{
 		name:               name,
-		keyLabel:           filament.NewProp[string]("Key"),
-		valueLabel:         filament.NewProp[string]("Value"),
+		keyLabel:           orTranslated(filament.Prop[string]{}, "filament-forms::components.key_value.fields.key.label"),
+		valueLabel:         orTranslated(filament.Prop[string]{}, "filament-forms::components.key_value.fields.value.label"),
 		editableKeys:       filament.NewProp[bool](true),
 		editableValues:     filament.NewProp[bool](true),
-		addActionLabel:     filament.NewProp[string]("Add row"),
-		deleteActionLabel:  filament.NewProp[string]("Delete row"),
-		reorderActionLabel: filament.NewProp[string]("Reorder row"),
+		addActionLabel:     orTranslated(filament.Prop[string]{}, "filament-forms::components.key_value.actions.add.label"),
+		deleteActionLabel:  orTranslated(filament.Prop[string]{}, "filament-forms::components.key_value.actions.delete.label"),
+		reorderActionLabel: orTranslated(filament.Prop[string]{}, "filament-forms::components.key_value.actions.reorder.label"),
 		addable:            filament.NewProp[bool](true),
 		deletable:          filament.NewProp[bool](true),
 	}
@@ -97,7 +97,7 @@ func (k *KeyValue) Default[V map[string]any | map[string]string | []any | []map[
 // string, a callback, or an [filament.Expression] the browser follows. It's
 // "Key" until it's set, or while it's blank.
 func (k *KeyValue) KeyLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *KeyValue {
-	k.keyLabel = filament.OrIfBlank(filament.NewProp[string](label), "Key")
+	k.keyLabel = orTranslated(filament.NewProp[string](label), "filament-forms::components.key_value.fields.key.label")
 
 	return k.buildRows()
 }
@@ -106,7 +106,7 @@ func (k *KeyValue) KeyLabel[V string | func(ctx *filament.Context) (string, erro
 // input, as [KeyValue.KeyLabel] takes it. It's "Value" until it's set, or
 // while it's blank.
 func (k *KeyValue) ValueLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *KeyValue {
-	k.valueLabel = filament.OrIfBlank(filament.NewProp[string](label), "Value")
+	k.valueLabel = orTranslated(filament.NewProp[string](label), "filament-forms::components.key_value.fields.value.label")
 
 	return k.buildRows()
 }
@@ -187,7 +187,7 @@ func (k *KeyValue) SubmitAsList(condition bool) *KeyValue {
 // [filament.Expression] the browser follows. It's "Add row" until it's set, or
 // while it's blank. [KeyValue.AddAction]'s own label wins over it.
 func (k *KeyValue) AddActionLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *KeyValue {
-	k.addActionLabel = filament.OrIfBlank(filament.NewProp[string](label), "Add row")
+	k.addActionLabel = orTranslated(filament.NewProp[string](label), "filament-forms::components.key_value.actions.add.label")
 
 	return k
 }
@@ -196,7 +196,7 @@ func (k *KeyValue) AddActionLabel[V string | func(ctx *filament.Context) (string
 // [KeyValue.AddActionLabel] takes it. It's "Delete row" until it's set, or
 // while it's blank.
 func (k *KeyValue) DeleteActionLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *KeyValue {
-	k.deleteActionLabel = filament.OrIfBlank(filament.NewProp[string](label), "Delete row")
+	k.deleteActionLabel = orTranslated(filament.NewProp[string](label), "filament-forms::components.key_value.actions.delete.label")
 
 	return k
 }
@@ -205,7 +205,7 @@ func (k *KeyValue) DeleteActionLabel[V string | func(ctx *filament.Context) (str
 // [KeyValue.AddActionLabel] takes it. It's "Reorder row" until it's set, or
 // while it's blank.
 func (k *KeyValue) ReorderActionLabel[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](label V) *KeyValue {
-	k.reorderActionLabel = filament.OrIfBlank(filament.NewProp[string](label), "Reorder row")
+	k.reorderActionLabel = orTranslated(filament.NewProp[string](label), "filament-forms::components.key_value.actions.reorder.label")
 
 	return k
 }

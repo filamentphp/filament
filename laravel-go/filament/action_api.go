@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 
 	"go.laravel.com/validation"
@@ -304,7 +305,7 @@ func actionInput[T, Input any](ctx context.Context, record *T, action *Action, r
 		if !ok {
 			var invalid validation.Errors
 			// An unexpected public name may coincide with a private field name.
-			invalid.Add("", "Unexpected action input.")
+			invalid.Add("", localization.Get(ctx, "filament-actions::action.validation.unexpected_input"))
 
 			return input, &web.InputError{Fields: invalid}
 		}

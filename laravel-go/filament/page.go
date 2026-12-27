@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
 
@@ -28,6 +29,8 @@ type Page struct {
 	header               *Schema
 	headerActions        *Schema
 	title                string
+	titleKey             string
+	titleReplacements    []any
 	simple               bool
 	isLogin              bool
 	heading              string
@@ -279,6 +282,20 @@ func (p *Page) displayTitle() string {
 	return strings.Join(words, " ")
 }
 
+func (p *Page) localizedTitle(ctx context.Context) string {
+	if p.title != "" {
+		return p.title
+	}
+	if p.titleKey != "" {
+		return localization.Get(ctx, p.titleKey, p.titleReplacements...)
+	}
+	if p.slug == "dashboard" {
+		return localization.Get(ctx, "filament-panels::pages/dashboard.title")
+	}
+
+	return p.displayTitle()
+}
+
 type pageProps struct {
 	Title         string       `json:"title"`
 	Simple        bool         `json:"simple,omitzero"`
@@ -324,7 +341,7 @@ func (p *Page) props(ctx context.Context, url string) (pageProps, error) {
 	if err != nil {
 		return pageProps{}, err
 	}
-	title := p.displayTitle()
+	title := p.localizedTitle(ctx)
 
 	props := pageProps{
 		Title:        title,
@@ -357,18 +374,18 @@ func (p *Page) submitForm(ctx context.Context, key string, input map[string]any)
 
 	index := resolved.indexOf(key)
 	if index < 0 {
-		return web.Errorf(http.StatusNotFound, "Not found")
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	form := resolved.entries[index].form()
 	if form == nil || !form.submitDirectly {
-		return web.Errorf(http.StatusNotFound, "Not found")
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	usable, _, err := resolved.usable(ctx, index, state, true)
 	if err != nil {
 		return err
 	}
 	if !usable {
-		return web.Errorf(http.StatusNotFound, "Not found")
+		return web.Errorf(http.StatusNotFound, "%s", localization.Get(ctx, "filament::errors.not_found"))
 	}
 	if p.isLogin && !form.throttlesSubmission {
 		r := memoOf(ctx).request
@@ -483,7 +500,7 @@ func (p *Page) call(ctx context.Context, request *methodRequest) (response metho
 	if p.embedded {
 		switch request.Method {
 		case "action", "prepareSurface", "readSurface", "surface", "applySurface":
-			return response, true, web.Errorf(http.StatusForbidden, "Forbidden")
+			return response, true, web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament::errors.http.403"))
 		}
 	}
 	resolved, err := p.tree(ctx, NewFormState(nil))
@@ -510,7 +527,7 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 		// A removed page target must not move a read into a same-prefix form.
 		if (request.Method == "filament:refresh" || request.Method == "filament:load") && form == "" {
 			if surface != nil && surface.applying {
-				return response, true, errForbiddenSurface()
+				return response, true, errForbiddenSurface(ctx)
 			}
 			if request.Method == "filament:load" {
 				return t.load(ctx, request.Component, request.Arguments, NewFormState(nil))
@@ -555,7 +572,7 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 		if surface != nil {
 			applying := request.Component == entry.key && request.Method == submit && entry.key == surface.modal.applyForm
 			if applying != surface.applying {
-				return response, true, errForbiddenSurface()
+				return response, true, errForbiddenSurface(ctx)
 			}
 		}
 
@@ -563,7 +580,7 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	}
 
 	if surface != nil && surface.applying {
-		return response, true, errForbiddenSurface()
+		return response, true, errForbiddenSurface(ctx)
 	}
 	if request.Method == "filament:load" {
 		return t.load(ctx, request.Component, request.Arguments, NewFormState(nil))
@@ -579,13 +596,13 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 
 	if usable, _, err := t.usable(ctx, index, NewFormState(nil), method.writes || method.isolated); !usable {
 		if action, ok := entry.component.(actionComponent); err == nil && ok && request.Method == "action" && method.writes && action.pageSubject() != nil && (entry.subject == nil || entry.subject.instance == nil) {
-			return methodResponse{Outcome: "failure", Message: missingActionRecord}, true, nil
+			return methodResponse{Outcome: "failure", Message: localization.Get(ctx, "filament-actions::action.errors.record_unavailable")}, true, nil
 		}
 
 		return response, err != nil, err
 	}
 	if request.readOnly && (method.writes || method.isolated) {
-		return response, true, errForbiddenSurface()
+		return response, true, errForbiddenSurface(ctx)
 	}
 
 	called := t.contextFor(ctx, index, NewFormState(nil))

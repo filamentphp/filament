@@ -578,7 +578,12 @@ impl<M: Model, A: Send + Sync + 'static> Review<'_, M, A> {
 
 fn invalid_recovery() -> laravel::Error {
     InvalidInput::new()
-        .with("recovery", "These values can no longer be restored.")
+        .with(
+            "recovery",
+            crate::localization::get(
+                "filament-schemas::components.history.recovery.validation.unavailable",
+            ),
+        )
         .into()
 }
 

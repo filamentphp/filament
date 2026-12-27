@@ -20,9 +20,9 @@ func (a *PanelLogin[U]) buildRegistrationPage(brand string) authScreen {
 		Email:                authEmail().MaxLength(255).Unique[U](),
 		Password:             a.newPassword(),
 		PasswordConfirmation: a.passwordConfirmation(),
-		LoginAction:          a.loginAction(),
+		LoginAction:          a.loginAction().Label(translated("filament-panels::auth/pages/register.actions.login.label")),
 	}
-	register.AuthFormPage = a.newAuthFormPage(brand, "register", "Sign up", register.Name, register.Email, register.Password, register.PasswordConfirmation)
+	register.AuthFormPage = a.newAuthFormPage(brand, "register", "filament-panels::auth/pages/register.title", register.Name, register.Email, register.Password, register.PasswordConfirmation)
 	register.Form.Persistence(NewModelPersistence[U]().
 		AuthorizeUsing(func(ctx *Context, operation PersistenceOperation) error {
 			return auth.Allow(operation == PersistenceOperationCreate && !auth.Check(ctx))
@@ -37,7 +37,7 @@ func (a *PanelLogin[U]) buildRegistrationPage(brand string) authScreen {
 				return err
 			}
 			if !inserted {
-				return accountError("email", "The email has already been taken.")
+				return accountValidationError(ctx, "email", "The :attribute has already been taken.")
 			}
 			*user = created
 
@@ -56,17 +56,17 @@ func (a *PanelLogin[U]) buildRegistrationPage(brand string) authScreen {
 }
 
 func mutateFormDataBeforeRegister(ctx *Context, values map[string]any) (map[string]any, error) {
-	if _, err := submittedString(values, "name"); err != nil {
+	if _, err := submittedString(ctx, values, "name"); err != nil {
 		return nil, err
 	}
-	if _, err := submittedString(values, "email"); err != nil {
+	if _, err := submittedString(ctx, values, "email"); err != nil {
 		return nil, err
 	}
 	input, err := ctx.Request().Bind[map[string]any]()
 	if err != nil {
 		return nil, err
 	}
-	password, err := accountNewPassword(values, input)
+	password, err := accountNewPassword(ctx, values, input)
 	if err != nil {
 		return nil, err
 	}

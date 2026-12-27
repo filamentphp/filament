@@ -9,17 +9,18 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/web"
 )
 
 func (a resourceAPI) run(action registeredAction) web.Handler {
 	return func(r *web.Request) *web.Response {
 		if !action.isRegistered(nil) {
-			return web.Abort(http.StatusNotFound)
+			return localization.Abort(r.Context(), http.StatusNotFound)
 		}
 		mediaType, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";")
 		if !strings.EqualFold(strings.TrimSpace(mediaType), jsonAPIMediaType) {
-			return web.Abort(http.StatusUnsupportedMediaType)
+			return localization.Abort(r.Context(), http.StatusUnsupportedMediaType)
 		}
 		var document map[string]any
 		var err error
@@ -35,19 +36,19 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 		meta, _ := document["meta"].(map[string]any)
 		input, ok := meta["input"].(map[string]any)
 		if err != nil || r.URL.RawQuery != "" || len(document) != 1 || !ok {
-			return web.Abort(http.StatusBadRequest)
+			return localization.Abort(r.Context(), http.StatusBadRequest)
 		}
 		id, requested := meta["requestId"]
 		requestID, _ := id.(string)
 		if requested != action.template.retryable || (requested && !validRequestID(requestID)) {
-			return web.Abort(http.StatusBadRequest)
+			return localization.Abort(r.Context(), http.StatusBadRequest)
 		}
 		delete(meta, "requestId")
 		approvalID := ""
 		if value, present := meta["approvalId"]; present {
 			text, ok := value.(string)
 			if !ok || !approvalIDPattern.MatchString(text) || action.template.approval == nil {
-				return web.Abort(http.StatusBadRequest)
+				return localization.Abort(r.Context(), http.StatusBadRequest)
 			}
 			approvalID = text
 			delete(meta, "approvalId")
@@ -56,11 +57,11 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 		if value, present := meta["readIdentifier"]; present {
 			text, ok := value.(string)
 			if !ok || len(meta) != 2 {
-				return web.Abort(http.StatusBadRequest)
+				return localization.Abort(r.Context(), http.StatusBadRequest)
 			}
 			identifier = &text
 		} else if len(meta) != 1 {
-			return web.Abort(http.StatusBadRequest)
+			return localization.Abort(r.Context(), http.StatusBadRequest)
 		}
 
 		ctx := a.panel.withMemo(r, nil)
@@ -73,7 +74,7 @@ func (a resourceAPI) run(action registeredAction) web.Handler {
 		}
 		// A nested action's refusal says nothing about the outer handler's effects.
 		if result.started && errors.Is(err, errApprovalConflict) && web.StatusOf(err) == http.StatusConflict {
-			return web.Abort(http.StatusConflict)
+			return localization.Abort(r.Context(), http.StatusConflict)
 		}
 		if err != nil {
 			return web.Fail(err)
@@ -132,11 +133,11 @@ func (a resourceAPI) submittedReceipt(receipt ActionReceipt, err error) *web.Res
 func (a resourceAPI) result(action registeredAction) web.Handler {
 	return func(r *web.Request) *web.Response {
 		if !action.isRegistered(nil) {
-			return web.Abort(http.StatusNotFound)
+			return localization.Abort(r.Context(), http.StatusNotFound)
 		}
 		id := r.PathValue("requestId")
 		if r.URL.RawQuery != "" || !validRequestID(id) {
-			return web.Abort(http.StatusBadRequest)
+			return localization.Abort(r.Context(), http.StatusBadRequest)
 		}
 
 		return a.receipt(action.receipts.read(a.panel.withMemo(r, nil), id))
@@ -169,9 +170,9 @@ func (a *ActionAPI) response(r *web.Request, next web.Next) *web.Response {
 	switch {
 	case response.Status >= http.StatusInternalServerError:
 		outcome = "unknown"
-		problems = []map[string]any{{"status": "500", "title": "Check the result before continuing."}}
+		problems = []map[string]any{{"status": "500", "title": localization.Get(r.Context(), "filament-actions::action.errors.unknown")}}
 	case response.Status == http.StatusConflict && errors.Is(response.Cause(), ErrStaleRecord):
-		problems = []map[string]any{{"status": "409", "code": "stale", "detail": staleRecordMessage}}
+		problems = []map[string]any{{"status": "409", "code": "stale", "detail": localization.Get(r.Context(), "filament-actions::action.errors.stale_record")}}
 	case response.Status == http.StatusConflict:
 		conflict, ok := errors.AsType[*web.Error](response.Cause())
 		if !ok || !errors.Is(conflict.Err, errApprovalConflict) {

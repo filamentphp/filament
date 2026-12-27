@@ -11,6 +11,7 @@ import {
 } from './disclosure'
 import { hasIcon, Icon } from './icon'
 import { withAttributes } from './input-attributes'
+import { useTranslations } from './translations'
 
 const iconColors: ColorMap = {
     authored: 'color',
@@ -81,6 +82,7 @@ export function Section({
     children?: ReactNode
     slots?: SectionSlots
 }) {
+    const t = useTranslations()
     const headingId = useId()
     const descriptionId = useId()
     const labelId = useId()
@@ -217,8 +219,12 @@ export function Section({
                                             hasHeading
                                                 ? undefined
                                                 : state.open
-                                                  ? 'Collapse section'
-                                                  : 'Expand section'
+                                                  ? t(
+                                                        'filament::components/section.actions.collapse.label',
+                                                    )
+                                                  : t(
+                                                        'filament::components/section.actions.expand.label',
+                                                    )
                                         }
                                     />
                                 )}

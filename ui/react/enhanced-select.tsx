@@ -19,6 +19,7 @@ import {
     ComboboxValue,
 } from '@ui-sdk/react/combobox'
 import {
+    type ListAnnouncement,
     Select as SelectRoot,
     SelectClear,
     SelectContent,
@@ -45,6 +46,7 @@ import {
 } from 'react'
 import type { KeyboardEvent, ReactNode, Ref, RefObject } from 'react'
 
+import { choose, replacePlaceholders } from '../core/choice'
 import type { SelectOption, TextContent } from '../core/contract'
 import { ownValue } from '../core/object'
 import { lcfirstPreservingAcronyms } from '../core/string'
@@ -63,6 +65,7 @@ import {
     toList,
     toSingle,
 } from './select'
+import { useLocalization } from './translations'
 
 const emptyLabels = {}
 
@@ -105,6 +108,7 @@ export function EnhancedSelect({
     wrapper,
     ...affixes
 }: SelectControlProps) {
+    const { t, lang = 'en' } = useLocalization()
     const { prefixActions, suffixActions } = wrapper?.slots ?? {}
     const inputWrapper = { ...affixes, prefixActions, suffixActions }
     const search = optionsPage ?? searchList
@@ -263,6 +267,24 @@ export function EnhancedSelect({
         disabled: isOptionDisabled(option),
     })
     const root = {
+        announcement: (change: ListAnnouncement) => {
+            if (change.type === 'removed')
+                return t(
+                    'filament-forms::components.select.announcements.removed',
+                    { label: change.label },
+                )
+            if (change.loading)
+                return t(
+                    'filament-forms::components.select.announcements.loading',
+                )
+            return change.count
+                ? t('filament-forms::components.select.announcements.results', {
+                      count: change.count,
+                  })
+                : t(
+                      'filament-forms::components.select.announcements.no_results',
+                  )
+        },
         onOpenChange: (next: boolean) => {
             if (paging) setClosing(next ? null : { pages, query })
             setOpen(next)
@@ -358,13 +380,17 @@ export function EnhancedSelect({
     const panelClass = wrapOptionLabels
         ? 'fi-dropdown-panel'
         : 'fi-dropdown-panel fi-select-input-ctn-option-labels-not-wrapped'
-    const maxItemsText = (count: number) =>
-        maxSelected !== undefined && count >= maxSelected
-            ? (maxItemsMessage || 'Only :count can be selected.').replaceAll(
-                  ':count',
-                  () => String(maxSelected),
-              )
-            : null
+    function maxItemsText(count: number) {
+        if (maxSelected === undefined || count < maxSelected) return null
+
+        const key = 'filament-forms::components.select.max_items_message'
+        if (!maxItemsMessage || maxItemsMessage === t(key))
+            return t(key, { count: maxSelected })
+
+        return replacePlaceholders(choose(maxItemsMessage, maxSelected, lang), {
+            count: maxSelected,
+        })
+    }
     const failed = results.status === 'error'
     const canPage = paging && open && results.status !== 'loading'
     // A sparse source can return a page with no new keys. Let the user continue
@@ -470,11 +496,19 @@ export function EnhancedSelect({
                         (search && (failed || stalled))
                             ? null
                             : search && searchable && !remoteQuery
-                              ? searchPrompt || 'Start typing to search'
+                              ? searchPrompt ||
+                                t(
+                                    'filament-forms::components.select.search_prompt',
+                                )
                               : state.query
                                 ? noSearchResultsMessage ||
-                                  'No options match your search.'
-                                : noOptionsMessage || 'No options available.'
+                                  t(
+                                      'filament-forms::components.select.no_search_results_message',
+                                  )
+                                : noOptionsMessage ||
+                                  t(
+                                      'filament-forms::components.select.no_options_message',
+                                  )
                     }
                 </Empty>
                 {search && (
@@ -494,33 +528,65 @@ export function EnhancedSelect({
                                     return (
                                         searchingMessage ||
                                         (remoteQuery
-                                            ? 'Searching...'
-                                            : 'Loading options...')
+                                            ? t(
+                                                  'filament-forms::components.select.searching_message',
+                                              )
+                                            : t(
+                                                  'filament-forms::components.select.loading_options',
+                                              ))
                                     )
                                 if (failed && !paging)
-                                    return 'The search failed. Try again.'
+                                    return t(
+                                        'filament-forms::components.select.error_message',
+                                    )
                                 if (needsAction)
                                     return (
                                         <>
                                             {failed
                                                 ? remoteQuery
-                                                    ? 'The search failed.'
-                                                    : 'Could not load options.'
-                                                : 'No new matches.'}
+                                                    ? t(
+                                                          'filament-forms::components.select.search_failed',
+                                                      )
+                                                    : t(
+                                                          'filament-forms::components.select.load_failed',
+                                                      )
+                                                : t(
+                                                      'filament-forms::components.select.no_new_matches',
+                                                  )}
                                             <span className="fi-sr-only">
+                                                {' '}
                                                 {failed
-                                                    ? ' Press Page Down to retry.'
-                                                    : ' Press Page Down to continue.'}
+                                                    ? t(
+                                                          'filament-forms::components.select.actions.retry.description',
+                                                      )
+                                                    : t(
+                                                          'filament-forms::components.select.actions.continue.description',
+                                                      )}
                                             </span>
                                         </>
                                     )
                                 if (!count) return null
+                                const totals = {
+                                    count,
+                                    total: new Intl.NumberFormat('en').format(
+                                        count,
+                                    ),
+                                }
                                 if (results.hasMore)
-                                    return `${countMessage(count)} loaded. More available.`
+                                    return t(
+                                        'filament-forms::components.select.announcements.more_available',
+                                        totals,
+                                    )
 
                                 return pages.length > 1
-                                    ? `${countMessage(count)}. End of results.`
-                                    : countMessage(count)
+                                    ? t(
+                                          'filament-forms::components.select.announcements.end_of_results',
+                                          totals,
+                                      )
+                                    : t(
+                                          'filament-forms::components.select.announcements.loaded',
+                                          totals,
+                                      )
                             }}
                         </Status>
                         {needsAction && (
@@ -532,8 +598,18 @@ export function EnhancedSelect({
                                 onMouseDown={(event) => event.preventDefault()}
                                 onClick={pageAction}
                             >
-                                {failed ? 'Retry' : 'Continue'}
-                                <kbd aria-hidden="true">Page Down</kbd>
+                                {failed
+                                    ? t(
+                                          'filament-forms::components.select.actions.retry.label',
+                                      )
+                                    : t(
+                                          'filament-forms::components.select.actions.continue.label',
+                                      )}
+                                <kbd aria-hidden="true">
+                                    {t(
+                                        'filament-forms::components.select.page_down',
+                                    )}
+                                </kbd>
                             </button>
                         )}
                     </div>
@@ -595,7 +671,14 @@ export function EnhancedSelect({
                                                 />
                                                 <ComboboxChipRemove
                                                     className="fi-badge-delete-btn"
-                                                    aria-label={`Remove ${plainLabel(chosenLabel)}`}
+                                                    aria-label={t(
+                                                        'filament-forms::components.select.actions.remove_option.label',
+                                                        {
+                                                            label: plainLabel(
+                                                                chosenLabel,
+                                                            ),
+                                                        },
+                                                    )}
                                                 >
                                                     <Icon
                                                         alias="badge.delete-button"
@@ -705,7 +788,14 @@ export function EnhancedSelect({
                                             <button
                                                 type="button"
                                                 className="fi-badge-delete-btn"
-                                                aria-label={`Remove ${plainLabel(chosenLabel)}`}
+                                                aria-label={t(
+                                                    'filament-forms::components.select.actions.remove_option.label',
+                                                    {
+                                                        label: plainLabel(
+                                                            chosenLabel,
+                                                        ),
+                                                    },
+                                                )}
                                                 onClick={() =>
                                                     root.onValueChange(
                                                         choices.filter(
@@ -813,7 +903,14 @@ export function EnhancedSelect({
                             {selectablePlaceholder && (
                                 <SelectClear
                                     className="fi-select-input-value-remove-btn"
-                                    aria-label={`Clear ${lcfirstPreservingAcronyms(label)}`}
+                                    aria-label={t(
+                                        'filament-forms::components.select.actions.clear.label',
+                                        {
+                                            label: lcfirstPreservingAcronyms(
+                                                label,
+                                            ),
+                                        },
+                                    )}
                                 >
                                     <Icon
                                         alias="forms::components.select.actions.clear"
@@ -830,8 +927,13 @@ export function EnhancedSelect({
                         {searchable && (
                             <SelectInput
                                 className="fi-select-input-search-ctn"
-                                aria-label={`Search ${lcfirstPreservingAcronyms(label)}`}
-                                placeholder="Search…"
+                                aria-label={t(
+                                    'filament-forms::components.select.search_label',
+                                    { label: lcfirstPreservingAcronyms(label) },
+                                )}
+                                placeholder={t(
+                                    'filament-forms::components.select.search_placeholder',
+                                )}
                             />
                         )}
                         {selectList}
@@ -1078,8 +1180,4 @@ function limitOptions(entries: SelectEntry[], limit: number): SelectEntry[] {
 
         return [{ label: entry.label, options }]
     })
-}
-
-function countMessage(count: number) {
-    return `${new Intl.NumberFormat('en').format(count)} ${count === 1 ? 'result' : 'results'}`
 }

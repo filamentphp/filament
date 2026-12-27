@@ -31,10 +31,12 @@ import { MethodError } from './method-error'
 import { independentRead, nextRefreshSequence } from './poll'
 import { denied } from './realtime'
 import { PanelActiveContext } from './schema-panel'
+import { type Translate, useTranslations } from './translations'
 
 type VisibleNode = Exclude<SchemaComponent, { hidden: true }>
 
 interface Latest {
+    t: Translate
     method: ReturnType<typeof useComponentMethod>
     replace: (
         node: VisibleNode | null,
@@ -187,7 +189,7 @@ async function load(candidates: Member[], group?: string) {
     if (nodes === undefined) {
         for (const member of current) member.fail()
         notifyRequestFailure(first.latest.current.errorNotifications, status, {
-            title: 'Could not load this content.',
+            title: first.latest.current.t('filament::loading.failed'),
         })
         return
     }
@@ -242,8 +244,15 @@ export function LazyContent({
     const form = useContext(FormContext)
     const method = useComponentMethod(component)
     const errorNotifications = useContext(ErrorNotificationsContext)
-    const latest = useRef<Latest>({ method, replace, form, errorNotifications })
-    latest.current = { method, replace, form, errorNotifications }
+    const t = useTranslations()
+    const latest = useRef<Latest>({
+        method,
+        replace,
+        form,
+        errorNotifications,
+        t,
+    })
+    latest.current = { method, replace, form, errorNotifications, t }
     const [failure, setFailure] = useState<VisibleNode>()
     const failed = failure === definition
     const active = useContext(PanelActiveContext)
@@ -350,13 +359,14 @@ export function LazyContent({
         />
     ) : undefined
 
+    const loadingLabel = t('filament::loading.indicator')
     const indicator = placeholder ? (
         <div role="status">
-            <span className="fi-sr-only">Loading...</span>
+            <span className="fi-sr-only">{loadingLabel}</span>
             {placeholder}
         </div>
     ) : (
-        <LoadingIndicator label="Loading..." />
+        <LoadingIndicator label={loadingLabel} />
     )
 
     if (entry) {
@@ -383,15 +393,18 @@ export function LazyContent({
                                     alias="lazy-loaded-state.error"
                                     size="sm"
                                 />
-                                <span>Unable to load.</span>
+                                <span>{t('filament::loading.error')}</span>
                                 <Button
                                     type="button"
-                                    aria-label={`Retry loading ${entry.label}`}
+                                    aria-label={t(
+                                        'filament::loading.retry_label',
+                                        { label: entry.label },
+                                    )}
                                     color="gray"
                                     size="xs"
                                     onClick={retry}
                                 >
-                                    Retry
+                                    {t('filament::loading.retry')}
                                 </Button>
                             </span>
                         ) : (
@@ -423,7 +436,7 @@ export function LazyContent({
                         size="sm"
                         onClick={retry}
                     >
-                        Retry
+                        {t('filament::loading.retry')}
                     </Button>
                 </div>
             ) : (

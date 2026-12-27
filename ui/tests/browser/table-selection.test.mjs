@@ -247,6 +247,84 @@ test('table selection supports keyboard, mixed page state, cross-page snapshots,
     await checkAccessibility(page)
 })
 
+test('selection and bulk results translate counts and announcements without translating keys or action labels', async (context) => {
+    const example = fixture({ cap: 5 })
+    example.keep()
+    const localization = {
+        locale: 'ar',
+        direction: 'rtl',
+        translations: {
+            'filament-tables::table.fields.bulk_select_page.label':
+                'تحديد الصفحة',
+            'filament-tables::table.fields.bulk_select_record.label':
+                'تحديد :key',
+            'filament-tables::table.selection_indicator.actions.deselect_all.label':
+                'إلغاء التحديد',
+            'filament-tables::table.selection_indicator.maximum':
+                'الحد :count — :summary',
+            'filament-tables::table.selection_indicator.selected_count_on_page':
+                'لا سجلات|سجل واحد في الصفحة|سجلان في الصفحة|:count سجلات|:count سجلًا|:count سجل',
+            'filament-tables::table.selection_indicator.selected_count':
+                'لا سجلات|سجل واحد|سجلان|:count سجلات|:count سجلًا|:count سجل',
+            'filament-tables::table.selection_indicator.announcements.changed':
+                ':summary — :change',
+            'filament-tables::table.selection_indicator.announcements.selected_record':
+                'تم تحديد :key',
+            'filament-tables::table.bulk_actions.feedback.incomplete':
+                'اكتمل :completed من :count.',
+            'filament-tables::table.bulk_actions.counts.completed':
+                'مكتمل: :count',
+            'filament-tables::table.bulk_actions.counts.rejected':
+                'مرفوض: :count',
+            'filament-tables::table.bulk_actions.separator': '، ',
+            'filament-tables::table.bulk_actions.heading': 'النتائج: :summary',
+            'filament-tables::table.bulk_actions.finished':
+                'انتهى الإجراء: :summary',
+            'filament-tables::table.bulk_actions.finished_and_cleared':
+                'أُلغي التحديد بعد الإجراء: :summary',
+            'filament-tables::table.bulk_actions.record': 'السجل :key (:KEY)',
+            'filament-tables::table.bulk_actions.statuses.rejected': 'مرفوض',
+            'oak/2': 'بلوط',
+            'Archive selected': 'أرشفة المحدد',
+        },
+    }
+    const page = await schemaPage(
+        context,
+        [example.node],
+        example.respond,
+        (page) =>
+            page.addInitScript((localization) => {
+                window.exampleLocalization = localization
+            }, localization),
+    )
+    const announcement = page.locator(
+        '.fi-ta [role="status"][aria-live="polite"]',
+    )
+    const summary = page.locator('.fi-ta-selection-indicator > span')
+    await page.getByRole('checkbox', { name: `تحديد ${keys[0]}` }).click()
+    await expect(summary).toHaveText('الحد 5 — سجل واحد في الصفحة')
+    await page.getByRole('checkbox', { name: 'تحديد oak/2' }).click()
+    await expect(summary).toHaveText('الحد 5 — سجلان في الصفحة')
+    await expect(announcement).toHaveText('سجلان — تم تحديد oak/2')
+    await expect(
+        page.getByRole('checkbox', { name: 'تحديد الصفحة' }),
+    ).toHaveAttribute('aria-checked', 'mixed')
+    await page.getByRole('button', { name: 'Bulk actions' }).click()
+    await page.getByRole('menuitem', { name: 'Archive selected' }).click()
+    await expect(page.getByText('اكتمل 1 من 2.', { exact: true })).toBeVisible()
+    const results = page.locator('.fi-ta-bulk-results')
+    await expect(results).toContainText('النتائج: مكتمل: 1، مرفوض: 1')
+    await expect(results.locator('li').first()).toContainText(
+        'السجل oak/2 (OAK/2)',
+    )
+    await expect(results.locator('.fi-badge').first()).toHaveText('مرفوض')
+    await expect(announcement).toHaveText('انتهى الإجراء: مكتمل: 1، مرفوض: 1')
+    await page.getByRole('button', { name: 'إلغاء التحديد' }).click()
+    await expect(announcement).toHaveText(
+        'أُلغي التحديد بعد الإجراء: مكتمل: 1، مرفوض: 1',
+    )
+})
+
 test('only a successful tab switch clears and announces the selection, and bulk actions use the accepted tab', async (context) => {
     const example = fixture()
     const tabs = [

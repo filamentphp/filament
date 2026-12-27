@@ -776,11 +776,24 @@ impl<A> Table<A> {
         Ok(default.into())
     }
 
-    fn default_empty_state_heading(&self) -> String {
-        format!(
-            "No {}",
-            self.plural_model_label.as_deref().unwrap_or("records")
-        )
+    fn default_empty_state_heading(&self) -> Prop<String> {
+        match &self.plural_model_label {
+            Some(label) => Prop::translated_with(
+                "filament-tables::table.empty.heading",
+                vec![("model", label.clone())],
+            ),
+            None => Prop::from(|_: Context| async {
+                Ok(crate::localization::replace(
+                    "filament-tables::table.empty.heading",
+                    &[(
+                        "model",
+                        crate::localization::get(
+                            "filament-tables::table.default_plural_model_label",
+                        ),
+                    )],
+                ))
+            }),
+        }
     }
 
     /// The empty state when it needs no callback, so the slot's schema is fixed.
@@ -1315,7 +1328,10 @@ fn applied_filters<'de, D: Deserializer<'de>>(
 
 fn invalid_selection_input(field: &str) -> laravel::Error {
     InvalidInput::new()
-        .with(field, "The table selection is invalid.")
+        .with(
+            field,
+            crate::localization::get("filament-tables::validation.invalid_selection"),
+        )
         .into()
 }
 

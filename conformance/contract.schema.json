@@ -1,6 +1,40 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema#",
     "definitions": {
+        "Localization": {
+            "type": "object",
+            "properties": {
+                "locale": {
+                    "type": "string"
+                },
+                "direction": {
+                    "type": "string",
+                    "enum": [
+                        "ltr",
+                        "rtl"
+                    ]
+                },
+                "translations": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "pluralLocales": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            },
+            "required": [
+                "locale",
+                "direction",
+                "translations"
+            ],
+            "additionalProperties": false,
+            "description": "The request language, reading direction and overrides for browser text."
+        },
         "NotificationContentProps": {
             "type": "object",
             "properties": {
@@ -10344,6 +10378,9 @@
         "EmbeddedSchema": {
             "type": "object",
             "properties": {
+                "localization": {
+                    "$ref": "#/definitions/Localization"
+                },
                 "schema": {
                     "type": "array",
                     "items": {

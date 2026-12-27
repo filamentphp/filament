@@ -415,20 +415,41 @@ test('only the focused row handles a shared shortcut and reports lost access wit
             },
         ],
     }))
-    const page = await schemaPage(context, [
-        { ...table, props: { ...table.props, records, hasRecordUrl: false } },
-    ])
+    const page = await schemaPage(
+        context,
+        [{ ...table, props: { ...table.props, records, hasRecordUrl: false } }],
+        undefined,
+        (page) =>
+            page.addInitScript(() => {
+                window.exampleLocalization = {
+                    locale: 'ar',
+                    direction: 'rtl',
+                    translations: {
+                        'filament-tables::table.record_actions.label':
+                            'الإجراءات',
+                        'filament-tables::table.record_actions.for_title':
+                            'للسجل :title (:key)',
+                        'filament-tables::table.record_actions.unavailable':
+                            'السجل غير متاح',
+                    },
+                }
+            }),
+    )
     const calls = []
     await page.route('http://filament.test/', (route) => {
         calls.push(route.request().postDataJSON())
         return route.fulfill({ status: 404, json: {} })
     })
     await checkAccessibility(page)
+    await expect(
+        page.getByRole('columnheader', { name: 'الإجراءات' }),
+    ).toHaveCount(1)
+    await expect(
+        page.getByRole('button', { name: 'Close للسجل Oak (p2)' }),
+    ).toBeVisible()
     await page.getByRole('button', { name: 'Close: Oak (p2)' }).focus()
     await page.keyboard.press('Control+Shift+p')
-    await expect(
-        page.getByText(/This record or action is no longer available/).first(),
-    ).toBeVisible()
+    await expect(page.getByText('السجل غير متاح').first()).toBeVisible()
     expect(calls.map(({ component }) => component)).toEqual([
         'projects.p2.close',
     ])
@@ -720,6 +741,68 @@ test('list tabs drop only settings the destination list rejects', async (context
         sort: null,
         direction: 'asc',
     })
+})
+
+test('embedded tables translate their own controls without changing records or siblings', async (context) => {
+    const props = { nodes: [table], url: '/_schemas/resources/projects' }
+    const localization = {
+        locale: 'ar_EG',
+        direction: 'rtl',
+        translations: {
+            'filament-tables::table.actions.open.label': 'فتح السجل',
+            'filament::components/pagination.actions.next.label': 'التالي',
+            'filament::components/pagination.overview':
+                '{1} عرض نتيجة واحدة|{2} عرض نتيجتين|[3,10] عرض :first إلى :last من :total نتائج|[11,*] عرض :first إلى :last من :total نتيجة',
+            'filament-tables::table.opening': 'جارٍ فتح السجل',
+            Oak: 'بلوط',
+        },
+    }
+    const page = await schemaPage(context, [
+        { type: 'embedded', key: 'first', props: { ...props, localization } },
+        { type: 'embedded', key: 'second', props },
+    ])
+    const arabic = page.locator('[lang="ar-EG"][dir="rtl"]')
+    await expect(arabic.getByRole('button', { name: 'التالي' })).toBeEnabled()
+    await expect(arabic).toContainText('عرض 1 إلى 1 من 3 نتائج')
+    await expect(page.getByRole('button', { name: 'Next' })).toHaveCount(1)
+    await expect(page.getByText('Showing 1 to 1 of 3 results')).toHaveCount(1)
+    await expect(page.getByRole('table')).toContainText(['Oak', 'Oak'])
+
+    const pending = Promise.withResolvers()
+    await page.route('**/_schemas/resources/projects', (route) =>
+        pending.resolve(route),
+    )
+    await arabic.getByRole('button', { name: 'فتح السجل: Oak' }).click()
+    const request = await pending.promise
+    await expect(
+        arabic.getByRole('status').filter({ hasText: 'جارٍ فتح السجل' }),
+    ).toBeAttached()
+    await request.fulfill({ json: { result: null } })
+})
+
+test('a fallback translation uses its own plural rules and keeps the requested language', async (context) => {
+    const key = 'filament::components/pagination.overview'
+    const page = await schemaPage(context, [
+        {
+            type: 'embedded',
+            key: 'projects',
+            props: {
+                nodes: [table],
+                url: '/_schemas/resources/projects',
+                localization: {
+                    locale: 'fr',
+                    direction: 'rtl',
+                    translations: {
+                        [key]: 'لا نتائج|نتيجة واحدة|نتيجتان|:COUNT نتائج|:COUNT نتيجة|:COUNT نتيجة',
+                    },
+                    pluralLocales: { [key]: 'ar' },
+                },
+            },
+        },
+    ])
+    await expect(page.locator('[lang="fr"][dir="rtl"]')).toContainText(
+        '3 نتائج',
+    )
 })
 
 test('two embedded tables with the same key and URL page independently', async (context) => {

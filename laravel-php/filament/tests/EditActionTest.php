@@ -29,6 +29,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Lang;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -164,6 +165,36 @@ it('loads a fresh scoped record and only confirms a committed update', function 
     $this->postJson('/studio/projects', saveProject($baseline, 'Deleted'))->assertStatus($fixture['deleted']);
     $this->postJson('/studio/projects', openProject())->assertStatus($fixture['deleted']);
     expect(Project::count())->toBe(0);
+});
+
+it('resolves edit labels and save feedback in the request locale after registration', function (): void {
+    $edit = $this->projects->getAction('edit')->subject($this->project)
+        ->using(static fn (Project $record, array $data): bool => $data['name'] !== 'Rejected' && $record->forceFill($data)->save())
+        ->successNotification(static fn (Notification $notification): Notification => $notification);
+    Panel::make('studio')->resources([$this->projects])->pages([
+        Page::make('projects')->content([$edit]),
+    ])->register();
+
+    Lang::addLines([
+        'edit.single.label' => 'Modifier',
+        'edit.single.modal.heading' => 'Modifier :label',
+        'edit.single.modal.actions.save.label' => 'Enregistrer',
+        'edit.single.notifications.saved.title' => 'Enregistré',
+        'edit.single.notifications.failed.title' => 'Enregistrement impossible.',
+    ], 'fr', 'filament-actions');
+    app()->setLocale('fr');
+    $this->get('/studio/projects', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.label', 'Modifier')
+        ->assertJsonPath('props.page.schema.0.surfaces.modal.props.submitActionLabel', 'Enregistrer');
+    $baseline = $this->postJson('/studio/projects', openProject())->assertOk()
+        ->assertJsonPath('result.heading', 'Modifier Atlas')->json('result.schema.0.props.editBaseline');
+    $this->postJson('/studio/projects', saveProject($baseline, 'Rejected'))->assertOk()
+        ->assertJsonPath('result.message', 'Enregistrement impossible.');
+    $this->postJson('/studio/projects', saveProject($baseline, 'Horizon'))->assertOk()
+        ->assertJsonPath('notifications.0.title', 'Enregistré');
+
+    app()->setLocale('en');
+    $this->postJson('/studio/projects', openProject())->assertOk()->assertJsonPath('result.heading', 'Edit Horizon');
 });
 
 it('rejects a required approval rather than saving outside its approval round', function (): void {

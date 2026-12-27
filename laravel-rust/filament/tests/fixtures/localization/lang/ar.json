@@ -1,0 +1,8 @@
+{
+    "filament-panels::pages/dashboard.title": "لوحتي",
+    "filament::components/pagination.actions.previous.label": "السابق المخصص",
+    "The :attribute field is required.": "أدخل :attribute.",
+    "The :attribute field must only contain letters.": "استخدم أحرفًا في :attribute.",
+    "The :attribute field must be at least :min characters.": "أدخل :min أحرف على الأقل في :attribute.",
+    "private.application.secret": "Do not send this to the browser"
+}

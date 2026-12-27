@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
@@ -102,15 +103,17 @@ func (a *PanelLogin[U]) buildProfilePage(brand string) authScreen {
 	profile := ProfilePage{
 		Name:  NewTextInput("name").Autocomplete("name").Required(true).MaxLength(255).Autofocus(true),
 		Email: authEmail().MaxLength(255).NotRegex("[<>]").Unique[U](),
-		Password: a.newPassword().Label("New password").Required(false).ShowAllValidationMessages(true).
+		Password: a.newPassword().Required(false).ShowAllValidationMessages(true).
 			FillUsing(func(*Context, any) (any, error) { return nil, nil }).Submitted(changingPassword),
-		PasswordConfirmation: a.passwordConfirmation().Label("Confirm new password").Visible(changingPassword),
+		PasswordConfirmation: a.passwordConfirmation().Visible(changingPassword),
 		CurrentPassword: a.passwordInput("current_password").Autocomplete("current-password").CurrentPassword().
-			ValidationMessages(map[string]string{"current_password": "The current password is incorrect."}).
+			ValidationMessages(func(ctx *Context) (map[string]string, error) {
+				return map[string]string{"current_password": localization.Get(ctx, "filament-panels::auth/validation.current_password")}, nil
+			}).
 			Visible(changingPassword.Or(State("email").IsNot(State("original_email")))).Submitted(false),
-		BackAction: NewAction("back").Link().Label("Back").URL(a.path),
+		BackAction: NewAction("back").Link().Label(translated("filament-panels::auth/pages/edit-profile.actions.back.label")).URL(a.path),
 	}
-	profile.AuthFormPage = a.newAuthFormPage(brand, "profile", "Profile", profile.Name, profile.Email, profile.Password, profile.PasswordConfirmation, profile.CurrentPassword)
+	profile.AuthFormPage = a.newAuthFormPage(brand, "profile", "filament-panels::auth/pages/edit-profile.label", profile.Name, profile.Email, profile.Password, profile.PasswordConfirmation, profile.CurrentPassword)
 	if len(a.pages) > 0 {
 		profile.Header.Schema(Center(NewSchema(profile.BackAction)))
 	}
@@ -137,7 +140,7 @@ func (a *PanelLogin[U]) buildProfilePage(brand string) authScreen {
 		}
 
 		return user, nil
-	})).Persistence(mapping).SubmitActionLabel("Save changes").SubmitAction(func(action *Action) *Action {
+	})).Persistence(mapping).SubmitActionLabel(translated("filament-panels::auth/pages/edit-profile.form.actions.save.label")).SubmitAction(func(action *Action) *Action {
 		return action.KeyBindings("mod+s").ResetFormAfterSubmit()
 	})
 	if a.profilePage != nil {
@@ -145,7 +148,7 @@ func (a *PanelLogin[U]) buildProfilePage(brand string) authScreen {
 	}
 	// Keep the browser's password visibility check independent of the field layout.
 	schema := profile.Form.schema
-	schema.components = append(schema.components, NewHidden("original_email").Attribute("email").Disabled(true).Submitted(false))
+	schema.components = append(schema.components, NewHidden("original_email").Label(translated("filament-panels::auth/pages/edit-profile.form.original_email.label")).Attribute("email").Disabled(true).Submitted(false))
 
 	return authScreen{name: "profile", page: profile.page, redirectURL: profile.redirectURL}
 }
@@ -155,7 +158,7 @@ func (a *PanelLogin[U]) buildProfilePage(brand string) authScreen {
 func (a *PanelLogin[U]) profileScope(r *web.Request) (string, error) {
 	submitted, ok := methodsSignature(r)
 	if !ok {
-		return "", auth.Deny("Forbidden")
+		return "", auth.Deny(localization.Get(r.Context(), "filament::errors.http.403"))
 	}
 	encrypter, err := crypt.From(r)
 	if err != nil {
@@ -165,7 +168,7 @@ func (a *PanelLogin[U]) profileScope(r *web.Request) (string, error) {
 	_, _ = fmt.Fprintf(mac, "filament.profile:%q:%q:%q:%q", a.id, reflect.TypeFor[U](), auth.ID(r), r.URL.RawQuery)
 	scope := hex.EncodeToString(mac.Sum(nil))
 	if r.Method == http.MethodPost && !hmac.Equal([]byte(submitted), []byte(scope)) {
-		return "", auth.Deny("Forbidden")
+		return "", auth.Deny(localization.Get(r.Context(), "filament::errors.http.403"))
 	}
 
 	return scope, nil
@@ -233,14 +236,14 @@ func (a *PanelLogin[U]) lockedAccount(ctx context.Context) (*U, error) {
 	// tenantquery:allow model.Query: Profile changes lock the signed-in user's account independently of tenant membership.
 	user, err := model.Query[U]().LockForUpdate().Find(ctx, auth.ID(ctx))
 	if db.IsNotFound(err) {
-		return nil, auth.Deny("Forbidden")
+		return nil, auth.Deny(localization.Get(ctx, "filament::errors.http.403"))
 	}
 	if err != nil {
 		return nil, err
 	}
 	verified, _ := emailVerified(&user)
 	if !a.allows(&user) || a.verification && !verified && a.verificationRequired(&user) {
-		return nil, auth.Deny("Forbidden")
+		return nil, auth.Deny(localization.Get(ctx, "filament::errors.http.403"))
 	}
 
 	return &user, nil
@@ -287,7 +290,7 @@ func (a *PanelLogin[U]) mutateProfileData(ctx *Context, data map[string]any) (ma
 	}
 	previous := accountString(account, "Email")
 	if !reflect.DeepEqual(accountField(account, "Email"), accountField(user, "Email")) || !reflect.DeepEqual(accountField(account, "Password"), accountField(auth.User[U](ctx), "Password")) {
-		return nil, auth.Deny("The account has changed. Reload your profile.")
+		return nil, auth.Deny(localization.Get(ctx, "filament-panels::auth/validation.account_changed"))
 	}
 	input, err := ctx.Request().Bind[map[string]any]()
 	if err != nil {
@@ -297,7 +300,7 @@ func (a *PanelLogin[U]) mutateProfileData(ctx *Context, data map[string]any) (ma
 	save.previousEmail, save.previousPassword = accountField(account, "Email"), accountField(account, "Password")
 	address := previous
 	if _, present := data["email"]; present {
-		address, err = submittedString(data, "email")
+		address, err = submittedString(ctx, data, "email")
 		if err != nil {
 			return nil, err
 		}
@@ -310,15 +313,15 @@ func (a *PanelLogin[U]) mutateProfileData(ctx *Context, data map[string]any) (ma
 	if changingEmail || changingPassword {
 		current, ok := input["current_password"].(string)
 		if !ok || !auth.CheckPassword(ctx.Request(), current) {
-			return nil, accountError("current_password", "The current password is incorrect.")
+			return nil, accountError("current_password", localization.Get(ctx, "filament-panels::auth/validation.current_password"))
 		}
 	}
 	if changingEmail {
 		if address != input["email"] {
-			return nil, accountError("email", "The email must be submitted unchanged.")
+			return nil, accountError("email", localization.Get(ctx, "filament-panels::auth/validation.email_unchanged"))
 		}
 		if strings.ContainsAny(address, "<>") || rule.Email.Validate(ctx, validation.Field{Value: address}) != nil {
-			return nil, accountError("email", "The email must be a valid email address.")
+			return nil, accountError("email", localization.Get(ctx, "filament-panels::auth/validation.email"))
 		}
 		verify, err := a.emailChangeVerification.Resolve(recordContext(ctx, account))
 		if err != nil {
@@ -331,16 +334,16 @@ func (a *PanelLogin[U]) mutateProfileData(ctx *Context, data map[string]any) (ma
 		}
 	}
 	if changingPassword {
-		password, err := accountNewPassword(data, input)
+		password, err := accountNewPassword(ctx, data, input)
 		if err != nil {
 			return nil, err
 		}
 		if password != input["password_confirmation"] {
-			return nil, accountError("password", "The password confirmation does not match.")
+			return nil, accountError("password", localization.Get(ctx, "filament-panels::auth/validation.password_confirmation"))
 		}
 		field := validation.Field{Value: password}
 		if rule.Password.Validate(ctx, field) != nil || hash.Password.Validate(ctx, field) != nil {
-			return nil, accountError("password", "The password does not meet the password requirements.")
+			return nil, accountError("password", localization.Get(ctx, "filament-panels::auth/validation.password_requirements"))
 		}
 		// auth.UpdatePassword also refreshes the session before an outer
 		// transaction can roll back. Save the hash here and log in after commit.
@@ -367,7 +370,7 @@ func (a *PanelLogin[U]) afterProfileUpdate(ctx *Context, _ map[string]any, user 
 		password = accountValue[U]("Password", save.password)
 	}
 	if !reflect.DeepEqual(accountField(user, "Email"), save.previousEmail) || !reflect.DeepEqual(accountField(user, "Password"), password) {
-		return auth.Deny("Forbidden")
+		return auth.Deny(localization.Get(ctx, "filament::errors.http.403"))
 	}
 
 	if save.directEmail != "" {
@@ -377,7 +380,7 @@ func (a *PanelLogin[U]) afterProfileUpdate(ctx *Context, _ map[string]any, user 
 			return model.Update(ctx, user, db.Values{"email": accountValue[U]("Email", save.directEmail)})
 		})
 		if isEmailConflict[U](ctx, save.directEmail, err) {
-			return accountError("email", "The email has already been taken.")
+			return accountValidationError(ctx, "email", "The :attribute has already been taken.")
 		}
 		if err != nil {
 			return err
@@ -428,7 +431,7 @@ func (a *PanelLogin[U]) afterProfileSave(ctx *Context) error {
 		}
 		ctx.Request().Session().DestroyOtherSessions(auth.ID(ctx))
 	}
-	notification := NewNotification().Title("Saved").Success()
+	notification := NewNotification().Title(localization.Get(ctx, "filament-panels::auth/pages/edit-profile.notifications.saved.title")).Success()
 	if change := save.emailChange; change.Version != 0 {
 		// An outer transaction may commit after the HTTP request has ended.
 		committed, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
@@ -443,8 +446,8 @@ func (a *PanelLogin[U]) afterProfileSave(ctx *Context) error {
 				return err
 			}
 			notification = NewNotification().
-				Title("Email address change request sent").
-				Body("A request to change your email address has been sent to " + change.NewEmail + ". Please check your email to verify the change.").
+				Title(localization.Get(ctx, "filament-panels::auth/pages/edit-profile.notifications.email_change_verification_sent.title")).
+				Body(localization.Get(ctx, "filament-panels::auth/pages/edit-profile.notifications.email_change_verification_sent.body", "email", change.NewEmail)).
 				Success()
 		} else if a.verification {
 			if err := a.sendVerification(ctx.Request().WithContext(committed), user); err != nil {

@@ -15,7 +15,7 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
 name = "filament"
 
 [features]
-database = ["laravel/database", "dep:laravel-core", "dep:laravel-database", "dep:tower", "dep:tokio", "dep:ulid"]
+database = ["laravel/database", "dep:laravel-database", "dep:tower", "dep:tokio", "dep:ulid"]
 s3 = ["laravel/s3"]
 
 [[test]]
@@ -49,8 +49,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 infer = "0.22"
 jiff = "1.1"
 laravel = { version = "0.7", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
-# Laravel's typed request-local storage and HMAC helpers.
-laravel-core = { version = "=0.7.0", package = "laravel-rust-core", default-features = false, optional = true }
+# Laravel's request-local storage, translation placeholders and HMAC helpers.
+laravel-core = { version = "=0.7.0", package = "laravel-rust-core", default-features = false }
 # Laravel's query metadata exposes the owner key of a belongs-to relationship.
 laravel-database = { version = "=0.7.0", package = "laravel-rust-database", default-features = false, optional = true }
 # Type-erased identities, signed URL helpers and configured error status mappings aren't re-exported by `laravel`.

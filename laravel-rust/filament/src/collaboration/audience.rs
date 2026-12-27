@@ -166,7 +166,7 @@ pub(crate) fn display_name<User: Model>(user: &User) -> String {
     {
         return name.into_owned();
     }
-    "Participant".to_owned()
+    crate::localization::get("filament-panels::collaboration.participant")
 }
 
 #[test]

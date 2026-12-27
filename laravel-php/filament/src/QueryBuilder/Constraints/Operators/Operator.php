@@ -3,6 +3,7 @@
 namespace Filament\QueryBuilder\Constraints\Operators;
 
 use Closure;
+use Filament\Localization;
 use Filament\QueryBuilder\Constraints\Constraint;
 use Filament\Resources\Concerns\EvaluatesResourceCallbacks;
 use Filament\Resources\Filters\FilterForm;
@@ -28,6 +29,8 @@ class Operator
 
     /** @var string | Closure(mixed ...): (string | null) | null */
     protected string | Closure | null $label = null;
+
+    protected ?string $translationKey = null;
 
     /** @var string | Closure(mixed ...): (string | null) | null */
     protected string | Closure | null $summary = null;
@@ -76,12 +79,17 @@ class Operator
     public function label(string | Closure | null $label): static
     {
         $this->label = $label;
+        $this->translationKey = null;
 
         return $this;
     }
 
     public function getLabel(): string
     {
+        if ($this->translationKey !== null) {
+            return Localization::get($this->translationKey . ($this->isInverse() ? '.label.inverse' : '.label.direct'));
+        }
+
         $label = $this->label instanceof Closure ? $this->evaluate($this->label, $this->parameters()) : $this->label;
 
         return $label ?? Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab($this->getName())));

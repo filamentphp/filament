@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/str"
 )
 
@@ -43,7 +44,7 @@ func (r *Resource[T]) CanCreate(ctx context.Context) (bool, error) {
 
 // NewCreateAction opens the resource's form to create a record.
 func NewCreateAction() *Action {
-	action := NewAction("create").SuccessNotificationTitle("Created").Icon(func(ctx *Context) (string, error) {
+	action := NewAction("create").SuccessNotificationTitle(translated("filament-actions::create.single.notifications.created.title")).Icon(func(ctx *Context) (string, error) {
 		if ctx.where.inMenu {
 			return HeroiconPlus, nil
 		}
@@ -54,7 +55,7 @@ func NewCreateAction() *Action {
 	action.save = &saveSettings{}
 	action.create = &createSettings{another: fixed(true)}
 	action.resourceAction = &resourceAction{
-		failure: "The record could not be created.",
+		failure: "filament-actions::create.single.failure",
 		builtIn: "actions.NewCreateAction",
 		ability: abilityCreate,
 		bind: func(source ActionSource, template *Action) registeredAction {
@@ -103,7 +104,7 @@ func (a *Action) GetCreateAnotherAction() *Action {
 	if enabled, fixed := settings.another.Value(); fixed && !enabled {
 		return nil
 	}
-	button := NewAction("createAnother").Label("Create & create another").Color(ColorGray).Submit().
+	button := NewAction("createAnother").Label(translated("filament-actions::create.single.modal.actions.create_another.label")).Color(ColorGray).Submit().
 		Arguments(map[string]any{"another": true}).ResetFormAfterSubmit()
 	switch {
 	case settings.another.using != nil:
@@ -136,14 +137,14 @@ func (r *Resource[T]) GetFormContentComponent() (*Form, error) {
 	if action.options["successRedirectUrl"] == nil {
 		action.SuccessRedirectURL(index)
 	}
-	cancel := NewAction("cancel").Label("Cancel").Color(ColorGray).URL(index).
+	cancel := NewAction("cancel").Label(translated("filament-panels::resources/pages/create-record.form.actions.cancel.label")).Color(ColorGray).URL(index).
 		Visible(func(*Context) (bool, error) { return r.HasPage("index"), nil })
 
-	return action.inlineForm(cancel), nil
+	return action.inlineForm(cancel).SubmitActionLabel(translated("filament-panels::resources/pages/create-record.form.actions.create.label")), nil
 }
 
 func (a *Action) inlineForm(cancel *Action) *Form {
-	form := a.saveForm(a.GetKey(), nil).SubmitActionLabel("Create")
+	form := a.saveForm(a.GetKey(), nil)
 	var actions []Component
 	if another := a.GetCreateAnotherAction(); another != nil {
 		actions = append(actions, another)
@@ -169,19 +170,23 @@ func (a *Action) createSettings() *createSettings {
 
 func (r *Resource[T]) inheritCreateDefaults(button *Action) {
 	if button.label == nil {
-		button.Label("New " + r.singularLabel())
+		button.Label(func(ctx *Context) (string, error) {
+			return localization.Get(ctx, "filament-actions::create.single.label", "label", r.singularLabel()), nil
+		})
 	}
 	button.resourceAction = new(*button.resourceAction)
-	button.resourceAction.heading = fixed(r.createTitle())
+	button.resourceAction.heading = NewProp[string](func(ctx *Context) (string, error) {
+		return localization.Get(ctx, "filament-actions::create.single.modal.heading", "label", r.createTitleLabel()), nil
+	})
 }
 
-func (r *Resource[T]) createTitle() string {
+func (r *Resource[T]) createTitleLabel() string {
 	label := r.singularLabel()
 	if r.titleCaseModelLabel {
 		label = str.Title(label)
 	}
 
-	return "Create " + label
+	return label
 }
 
 func (r *Resource[T]) bindCreate(template *Action) registeredAction {
@@ -196,7 +201,7 @@ func (r *Resource[T]) prepareCreateAttempt(ctx *Context, state map[string]any) (
 		return nil, err
 	}
 	id, _ := ctx.mount["requestId"].(string)
-	key, err := receiptKey(identity.Scope, id)
+	key, err := receiptKey(ctx, identity.Scope, id)
 	if err != nil {
 		return nil, err
 	}

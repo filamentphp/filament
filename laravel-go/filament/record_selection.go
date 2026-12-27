@@ -161,7 +161,7 @@ func (s *RecordSelection[T]) captureVisible(ctx context.Context, key string, rec
 		}
 	}
 	if maximum > 0 && len(s.targets) >= maximum {
-		return selectionLimitError(maximum)
+		return selectionLimitError(ctx, maximum)
 	}
 	identifier, err := s.resource.readIdentifier(ctx, &record)
 	if err != nil {

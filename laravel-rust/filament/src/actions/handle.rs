@@ -655,9 +655,9 @@ impl RecordBinding {
                             match result {
                                 Err(error) if completed => {
                                     laravel::report(error);
-                                    Err(ActionStop::Unknown(
-                                        "Check the result before continuing.".to_owned(),
-                                    )
+                                    Err(ActionStop::Unknown(crate::localization::get(
+                                        "filament-actions::action.errors.unknown",
+                                    ))
                                     .into())
                                 }
                                 Err(error)
@@ -686,7 +686,10 @@ impl RecordBinding {
 
 #[cfg(feature = "database")]
 fn missing_record() -> laravel::Error {
-    ActionStop::Failure("This record is no longer available.".to_owned()).into()
+    ActionStop::Failure(crate::localization::get(
+        "filament-actions::action.errors.record_unavailable",
+    ))
+    .into()
 }
 
 // Like Laravel's policy methods, a UI handler must return a Send future for every user lifetime.

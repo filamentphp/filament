@@ -1874,7 +1874,7 @@ pub(crate) struct InvalidArguments(pub(crate) &'static str);
 
 impl InvalidArguments {
     pub(crate) fn input(&self) -> InvalidInput {
-        InvalidInput::new().with("arguments", self.0)
+        InvalidInput::new().with("arguments", crate::localization::get(self.0))
     }
 
     pub(crate) fn error(self, context: &Context) -> laravel::Error {
@@ -1887,7 +1887,7 @@ impl InvalidArguments {
 
 impl fmt::Display for InvalidArguments {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.0)
+        formatter.write_str(&crate::localization::get(self.0))
     }
 }
 
@@ -1949,7 +1949,9 @@ impl Method {
                         column = error.column(),
                         "A component method's arguments are invalid."
                     );
-                    let invalid = InvalidArguments("The arguments are invalid.").error(&context);
+                    let invalid =
+                        InvalidArguments("filament-forms::validation.items.invalid_arguments")
+                            .error(&context);
                     return Box::pin(async move { Err(invalid) });
                 }
             };

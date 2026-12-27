@@ -9,6 +9,7 @@ use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Inspection;
+use Filament\Localization;
 use Filament\Resources\Attribute;
 use Filament\Resources\Concerns\ReadsModels;
 use Filament\Resources\Filters\BaseFilter;
@@ -66,7 +67,7 @@ class Table extends Component
 
     private ?string $resourceSlug = null;
 
-    private string $pluralModelLabel = 'records';
+    private ?string $pluralModelLabel = null;
 
     protected bool $isPaginated = false;
 
@@ -142,7 +143,7 @@ class Table extends Component
     }
 
     /** @internal */
-    public function listDefaults(RecordList $list, string $resourceSlug, ?string $name = null, string $pluralModelLabel = 'records'): static
+    public function listDefaults(RecordList $list, string $resourceSlug, ?string $name = null, ?string $pluralModelLabel = null): static
     {
         $this->key ??= ($name === null) ? $resourceSlug : "{$resourceSlug}:{$name}";
         $this->defaults = RecordList::make()->withDefaults($list);
@@ -327,11 +328,9 @@ class Table extends Component
     private function getDefaultEmptyState(): EmptyState
     {
         $heading = $this->emptyStateHeading;
-        $default = "No {$this->pluralModelLabel}";
 
-        return EmptyState::make($heading instanceof Closure
-            ? fn (Context $context) => $this->evaluate($heading, $context->forComponent($this)) ?? $default
-            : ($heading ?? $default))
+        return EmptyState::make(is_string($heading) ? $heading : fn (Context $context) => $this->evaluate($heading, $context->forComponent($this))
+            ?? Localization::get('filament-tables::table.empty.heading', ['model' => $this->pluralModelLabel ?? Localization::get('filament-tables::table.default_plural_model_label')]))
             ->icon('tables::empty-state')
             ->iconColor(Color::Gray)
             ->contained(false);
@@ -472,14 +471,14 @@ class Table extends Component
         $perPage = $arguments['perPage'] ?? null;
 
         if (! is_array($input) || (($sort !== null) && ! is_string($sort)) || ! is_string($direction) || ! is_int($page) || (($perPage !== null) && ! is_int($perPage)) || (($cursor !== null) && ! is_string($cursor))) {
-            throw ValidationException::withMessages(['arguments' => 'The table selection is invalid.']);
+            throw ValidationException::withMessages(['arguments' => Localization::get('filament-tables::validation.invalid_selection')]);
         }
 
         $filters = [];
 
         foreach ($input as $name => $value) {
             if (! is_string($name)) {
-                throw ValidationException::withMessages(['arguments.filters' => 'The table filters are invalid.']);
+                throw ValidationException::withMessages(['arguments.filters' => Localization::get('filament-tables::validation.invalid_filters')]);
             }
 
             if (($value !== null) && ($value !== '')) {
@@ -793,7 +792,7 @@ class Table extends Component
 
             $fields[] = match (true) {
                 $filter instanceof QueryFilter => $filter->getFormField(),
-                $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder('All')->options($filter->getFormOptions()),
+                $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder(Localization::get('filament-tables::table.filters.select.placeholder'))->options($filter->getFormOptions()),
                 default => TextInput::make($filter->getName()),
             };
         }

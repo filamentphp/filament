@@ -6,18 +6,27 @@ import type {
     RadioFieldProps,
 } from '../core/contract'
 import { FormContext, LocalFieldContext } from './form'
+import type { Translate } from './translations'
 
-export function reviewValue(value?: FormValue) {
-    if (value === undefined) return 'Not set'
-    if (value === null) return 'No value'
-    if (value === '') return 'Empty text'
+export function reviewValue(value: FormValue | undefined, t: Translate) {
+    const notSet = t('filament-forms::review.values.not_set')
+    const noValue = t('filament-forms::review.values.no_value')
+    const emptyText = t('filament-forms::review.values.empty_text')
+    if (value === undefined) return notSet
+    if (value === null) return noValue
+    if (value === '') return emptyText
     if (
         typeof value === 'string' &&
         (value.trim() !== value ||
-            /^(Not set|No value|Empty text|".*")$/s.test(value))
+            [notSet, noValue, emptyText].includes(value) ||
+            /^".*"$/s.test(value))
     )
         return JSON.stringify(value)
     if (typeof value !== 'object') return String(value)
+}
+
+export function recoveryValue(value: FormValue, t: Translate) {
+    return reviewValue(value, t) ?? JSON.stringify(value)
 }
 
 export function reviewChoice(

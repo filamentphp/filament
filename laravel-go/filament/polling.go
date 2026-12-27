@@ -9,6 +9,7 @@ import (
 
 	"go.laravel.com/web"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -22,14 +23,14 @@ func (t *tree) callPolling(ctx context.Context, request *methodRequest, state *F
 	if raw, batch := request.Arguments["components"]; batch {
 		components, valid := raw.([]any)
 		if !valid || len(components) < 1 || len(components) > 50 {
-			return response, true, wire.InvalidArguments("arguments.components", "The components must be a list of 1 to 50 distinct component keys.")
+			return response, true, wire.InvalidArguments("arguments.components", localization.Get(ctx, "filament-schemas::validation.polling_components"))
 		}
 		keys := make([]string, len(components))
 		seen := make(map[string]bool, len(components))
 		for index, component := range components {
 			key, valid := component.(string)
 			if !valid || strings.TrimSpace(key) == "" || len(key) > maxNameBytes || seen[key] || index == 0 && key != request.Component {
-				return response, true, wire.InvalidArguments("arguments.components", "The component keys are invalid.")
+				return response, true, wire.InvalidArguments("arguments.components", localization.Get(ctx, "filament-schemas::validation.component_keys"))
 			}
 			keys[index], seen[key] = key, true
 		}
@@ -49,7 +50,7 @@ func (t *tree) callPolling(ctx context.Context, request *methodRequest, state *F
 					return web.Fail(err)
 				}
 				if !found {
-					return web.Abort(http.StatusNotFound)
+					return localization.Abort(ctx, http.StatusNotFound)
 				}
 				result.Result = &node
 

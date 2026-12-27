@@ -6,6 +6,7 @@ import type { TenantMenuProps } from '../core/contract'
 import { navigationUrl } from './action-effects'
 import { Icon } from './icon'
 import { Avatar, PanelMenu } from './panel-menu'
+import { useTranslations } from './translations'
 
 /** Props a replacement tenant menu receives. */
 export type TenantMenuComponentProps = TenantMenuProps & {
@@ -35,6 +36,7 @@ function TenantList({
     tenants,
     searchable,
 }: Pick<TenantMenuProps, 'tenants' | 'searchable'>) {
+    const t = useTranslations()
     const [search, setSearch] = useState('')
     const query = normalize(search)
     const matches = query
@@ -48,8 +50,12 @@ function TenantList({
                     <Input
                         className="fi-input"
                         type="search"
-                        aria-label="Tenant search"
-                        placeholder="Search"
+                        aria-label={t(
+                            'filament-panels::layout.tenant_menu.search_field.label',
+                        )}
+                        placeholder={t(
+                            'filament-panels::layout.tenant_menu.search_field.placeholder',
+                        )}
                         value={search}
                         onValueChange={setSearch}
                     />
@@ -79,7 +85,7 @@ function TenantList({
             })}
             {!matches.length && (
                 <div className="fi-tenant-menu-empty" role="status">
-                    No tenants found.
+                    {t('filament-panels::layout.tenant_menu.empty')}
                 </div>
             )}
         </div>
@@ -95,6 +101,7 @@ export function TenantMenu({
     groups,
     container,
 }: TenantMenuComponentProps) {
+    const t = useTranslations()
     const links = tenants.filter(({ url }) => navigationUrl(url))
     return (
         <div className="fi-tenant-menu">
@@ -102,7 +109,9 @@ export function TenantMenu({
                 className="fi-tenant-menu"
                 container={container}
                 searchLabel={
-                    searchable && links.length ? 'Switch tenant' : undefined
+                    searchable && links.length
+                        ? t('filament-panels::layout.tenant_menu.switch')
+                        : undefined
                 }
                 trigger={
                     <>

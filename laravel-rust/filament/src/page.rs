@@ -34,6 +34,12 @@ pub(crate) struct ResourcePage {
     pub(crate) authorize: AuthorizePage,
 }
 
+#[derive(Clone, Debug)]
+pub(crate) enum PageTitle {
+    Fixed(String),
+    Translated(&'static str, Vec<(&'static str, String)>),
+}
+
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
 pub struct Page {
@@ -49,7 +55,7 @@ pub struct Page {
     header_key: Option<&'static str>,
     pub(crate) is_simple: bool,
     pub(crate) is_login: bool,
-    title: Option<String>,
+    title: Option<PageTitle>,
     heading: Option<String>,
     subheading: Option<String>,
     navigation_label: Option<String>,
@@ -154,7 +160,12 @@ impl Page {
     /// Sets the page's title, which is also its heading and navigation label unless they're set.
     #[must_use]
     pub fn title(mut self, title: impl Into<String>) -> Self {
-        self.title = filled(title.into());
+        self.title = filled(title.into()).map(PageTitle::Fixed);
+        self
+    }
+
+    pub(crate) fn translated_title(mut self, key: &'static str) -> Self {
+        self.title = Some(PageTitle::Translated(key, Vec::new()));
         self
     }
 
@@ -409,7 +420,7 @@ impl Page {
         mut self,
         resource: ResourcePage,
         defaults: &Self,
-        title: String,
+        title: PageTitle,
     ) -> Self {
         format!("{}/{}", resource.slug, self.slug.trim_start_matches('/'))
             .trim_end_matches('/')
@@ -438,8 +449,30 @@ impl Page {
         &self.slug
     }
 
+    fn page_title(&self) -> PageTitle {
+        self.title.clone().unwrap_or_else(|| {
+            if self.slug == "dashboard" {
+                PageTitle::Translated("filament-panels::pages/dashboard.title", Vec::new())
+            } else {
+                PageTitle::Fixed(headline(&self.slug))
+            }
+        })
+    }
+
     pub(crate) fn title_text(&self) -> String {
-        self.title.clone().unwrap_or_else(|| headline(&self.slug))
+        match self.page_title() {
+            PageTitle::Fixed(title) => title,
+            PageTitle::Translated(key, replacements) => {
+                crate::localization::replace(key, &replacements)
+            }
+        }
+    }
+
+    pub(crate) fn title_prop(&self) -> Prop<String> {
+        match self.page_title() {
+            PageTitle::Fixed(title) => Prop::fixed(title),
+            PageTitle::Translated(key, replacements) => Prop::translated_with(key, replacements),
+        }
     }
 
     pub(crate) fn navigation_label_text(&self) -> String {
@@ -787,8 +820,10 @@ impl Page {
             if let Some(stop) = stop {
                 stop.write_to(&mut response);
             } else {
-                ActionStop::Unknown("Check the result before continuing.".to_owned())
-                    .write_to(&mut response);
+                ActionStop::Unknown(crate::localization::get(
+                    "filament-actions::action.errors.unknown",
+                ))
+                .write_to(&mut response);
             }
             *depth
         } else {

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
@@ -774,7 +775,7 @@ func (r *Resource[T]) verifiedTenant(ctx context.Context) (*identifiedTenant, er
 		return nil, nil
 	}
 
-	return nil, web.Errorf(http.StatusForbidden, "A verified tenant is required for this resource.")
+	return nil, web.Errorf(http.StatusForbidden, "%s", localization.Get(ctx, "filament-panels::resources/validation.tenant_required"))
 }
 
 func (r *Resource[T]) findModel(ctx context.Context, key any, lock bool) (T, error) {

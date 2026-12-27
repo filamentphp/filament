@@ -13,6 +13,12 @@ class FilamentServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        foreach (glob(__DIR__ . '/../resources/lang/*', GLOB_ONLYDIR) ?: [] as $path) {
+            $namespace = basename($path);
+            $this->loadTranslationsFrom($path, $namespace);
+            $this->publishes([$path => lang_path("vendor/{$namespace}")], "{$namespace}-translations");
+        }
+
         $this->publishesMigrations([
             __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php' => database_path('migrations/2026_12_21_000000_create_filament_action_receipts_table.php'),
             __DIR__ . '/../database/migrations/2026_12_22_000000_create_filament_approval_rounds_table.php' => database_path('migrations/2026_12_22_000000_create_filament_approval_rounds_table.php'),
@@ -32,8 +38,8 @@ class FilamentServiceProvider extends ServiceProvider
             /** @var string $action */
             $action = $request->route('screen');
             $response = static fn (Request $request, array $headers) => $request->header('X-Inertia')
-                ? back()->withErrors(['rateLimit' => 'Too many attempts. Please try again in a minute.'])
-                : response()->json(['message' => 'Too many attempts.'], 429, $headers);
+                ? back()->withErrors(['rateLimit' => Localization::get('filament-panels::auth/messages.throttled')])
+                : response()->json(['message' => Localization::get('filament-panels::auth/messages.too_many_attempts')], 429, $headers);
 
             if ($action === 'profile') {
                 $isMethod = ! $request->hasHeader('X-Filament-Form') && $request->isJson() && $request->json()->has('component') && $request->json()->has('method');

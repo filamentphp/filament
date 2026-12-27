@@ -4,6 +4,7 @@ namespace Filament\Resources\Pages;
 
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\Form;
+use Filament\Localization;
 use Filament\Schema;
 use LogicException;
 
@@ -11,7 +12,7 @@ class CreateRecord extends Page
 {
     public function getTitle(): string
     {
-        return filled($this->title) ? $this->title : 'Create ' . $this->getResource()->getTitleCaseModelLabel();
+        return filled($this->title) ? $this->title : Localization::get('filament-panels::resources/pages/create-record.title', ['label' => $this->getResource()->getTitleCaseModelLabel()]);
     }
 
     public function getFormContentComponent(): Form

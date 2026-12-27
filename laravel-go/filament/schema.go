@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -138,7 +139,7 @@ func decodeMethodArguments[Arguments any](ctx *Context, input map[string]any) (A
 		// Decoder errors and map keys can contain browser values.
 		slog.DebugContext(ctx, "A component method's arguments are invalid.")
 
-		return arguments, wire.InvalidArguments("arguments", "The arguments are invalid.")
+		return arguments, wire.InvalidArguments("arguments", localization.Get(ctx, "filament-forms::validation.items.invalid_arguments"))
 	}
 
 	return arguments, nil

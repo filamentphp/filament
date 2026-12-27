@@ -11,6 +11,7 @@ use Filament\Actions\ActionResult;
 use Filament\Actions\ResourceAction;
 use Filament\Actions\StaleRecord;
 use Filament\Context;
+use Filament\Localization;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Method;
 use Illuminate\Auth\Access\Response;
@@ -65,6 +66,7 @@ trait RunsActions
             }
             $approval = $this->getApproval();
             $key = $this->pageActionKey($context);
+
             if (! $approval?->canReadFields($record) || (! $approval->canRunDirectly($record, $key) && ! $approval->canRequest($record, $key, []))) {
                 return false;
             }
@@ -236,9 +238,9 @@ trait RunsActions
             'success' => null,
             'accepted' => throw new ActionInterrupted('accepted', false, requestId: $requestId),
             'halt', 'cancel' => throw new ActionInterrupted($outcome, false),
-            'failure' => throw new ActionInterrupted('failure', false, 'The action did not complete.'),
-            'partialSuccess' => throw new ActionInterrupted('partialSuccess', false, 'The action completed in part.'),
-            default => throw new ActionInterrupted('unknown', false, 'Check the result before continuing.'),
+            'failure' => throw new ActionInterrupted('failure', false, Localization::get('filament-actions::action.errors.failure')),
+            'partialSuccess' => throw new ActionInterrupted('partialSuccess', false, Localization::get('filament-actions::action.errors.partial_success')),
+            default => throw new ActionInterrupted('unknown', false, Localization::get('filament-actions::action.errors.unknown')),
         };
     }
 
@@ -277,6 +279,7 @@ trait RunsActions
             $target = $action->pageActionKey($context);
             $approvalId = $arguments['approvalId'] ?? null;
             $previous = $arguments['previousApprovalId'] ?? null;
+
             if (($approvalId !== null && ! is_string($approvalId)) || ($previous !== null && ! is_string($previous))) {
                 abort(422);
             }
@@ -284,7 +287,7 @@ trait RunsActions
             if ($approvalId === null && ! $approval->canRunDirectly($target === null ? null : $this->resource?->resolveActionRecord($target), $target)) {
                 // Submitting again replaces the requester's open request, so an earlier approval stops being current.
                 $action->requestApproval($target, $data, $previous === null ? $approval->findOpenRequest($target) : $approval->find($previous), $identifier);
-                Notification::make('filament:approval-requested')->title('Approval requested')->success()->send();
+                Notification::make('filament:approval-requested')->title(Localization::get('filament-actions::approval.notifications.requested.title'))->success()->send();
 
                 // The action hasn't run, so close the modal without its success feedback or redirect.
                 throw new ActionInterrupted('cancel', false);
@@ -375,7 +378,7 @@ trait RunsActions
             }
 
             if ($receipt !== null && $started && $result instanceof ActionInterrupted && in_array($result->outcome, ['halt', 'cancel'], true)) {
-                $result = new ActionInterrupted('unknown', false, 'Check the result before continuing.');
+                $result = new ActionInterrupted('unknown', false, Localization::get('filament-actions::action.errors.unknown'));
             }
 
             if ($receipt !== null && ! $action->finishReceipt($receipt, $handlerResult, $result instanceof ActionInterrupted ? $result->outcome : 'success')) {
@@ -388,7 +391,7 @@ trait RunsActions
 
             report($exception);
 
-            throw new ActionInterrupted('unknown', false, 'Check the result before continuing.');
+            throw new ActionInterrupted('unknown', false, Localization::get('filament-actions::action.errors.unknown'));
         }
 
         if ($result instanceof ActionInterrupted) {
@@ -397,7 +400,7 @@ trait RunsActions
 
         if ($action->action?->isWriting()) {
             // A later form hook or render can fail after this write is permanent.
-            $context->request->attributes->set('filament.actionFeedback', ['outcome' => 'unknown', 'message' => 'Check the result before continuing.']);
+            $context->request->attributes->set('filament.actionFeedback', ['outcome' => 'unknown', 'message' => Localization::get('filament-actions::action.errors.unknown')]);
         }
 
         return $result;
@@ -433,7 +436,7 @@ trait RunsActions
 
             report($exception);
 
-            throw new ActionInterrupted('unknown', false, 'Check the result before continuing.');
+            throw new ActionInterrupted('unknown', false, Localization::get('filament-actions::action.errors.unknown'));
         }
     }
 }

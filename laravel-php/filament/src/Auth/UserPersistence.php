@@ -5,6 +5,7 @@ namespace Filament\Auth;
 use Filament\Context;
 use Filament\Forms\FormState;
 use Filament\History\Change;
+use Filament\Localization;
 use Filament\Persistence\ModelPersistence;
 use Filament\Persistence\SaveRejectedException;
 use Filament\Schemas\Tree;
@@ -40,7 +41,7 @@ class UserPersistence extends ModelPersistence
             }
 
             if (is_string($storedEmail) && $query->where('email', $storedEmail)->sharedLock()->exists()) {
-                throw ValidationException::withMessages(['email' => 'The email has already been taken.']);
+                throw ValidationException::withMessages(['email' => __('validation.unique', ['attribute' => Localization::get('filament-panels::auth/validation.attributes.email')])]);
             }
 
             throw $exception;

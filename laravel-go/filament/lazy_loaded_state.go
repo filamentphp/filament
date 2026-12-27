@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
@@ -320,7 +321,7 @@ func (t *tree) loadTargets(ctx context.Context, keys []string, state *FormState,
 	return nil
 }
 
-func lazyStateRequest(key string, arguments map[string]any) (keys []string, group string, grouped bool, err error) {
+func lazyStateRequest(ctx context.Context, key string, arguments map[string]any) (keys []string, group string, grouped bool, err error) {
 	rawComponents, hasComponents := arguments["components"]
 	rawGroup, hasGroup := arguments["group"]
 	if !hasComponents && !hasGroup {
@@ -328,9 +329,9 @@ func lazyStateRequest(key string, arguments map[string]any) (keys []string, grou
 	}
 	group, valid := rawGroup.(string)
 	if !valid || strings.TrimSpace(group) == "" {
-		return nil, "", true, wire.InvalidArguments("arguments.group", "The group must be text.")
+		return nil, "", true, wire.InvalidArguments("arguments.group", localization.Get(ctx, "filament-schemas::validation.group"))
 	}
-	invalid := wire.InvalidArguments("arguments.components", "The components must be a list of 1 to 500 distinct component keys, starting with the requested component.")
+	invalid := wire.InvalidArguments("arguments.components", localization.Get(ctx, "filament-schemas::validation.lazy_components"))
 	components, valid := rawComponents.([]any)
 	if !valid || len(components) < 1 || len(components) > maxLoadedStates {
 		return nil, "", true, invalid

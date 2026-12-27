@@ -544,6 +544,7 @@ class Panel
         }
 
         $response = Inertia::render('filament/Page', [
+            'localization' => Inertia::always(Localization::getProps()),
             'panel' => $panel,
             'page' => $props,
         ])->withViewData('filament', [

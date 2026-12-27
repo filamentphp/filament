@@ -17,6 +17,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/crypt"
 	"go.laravel.com/db"
@@ -237,13 +238,13 @@ func (p *Panel) callDatabaseNotifications(ctx context.Context, request *methodRe
 	}
 	scope, _ := request.Arguments["scope"].(string)
 	if center == nil || !hmac.Equal([]byte(center.token), []byte(scope)) {
-		return web.Abort(http.StatusNotFound)
+		return localization.Abort(ctx, http.StatusNotFound)
 	}
 	page := 1
 	if value := request.Arguments["page"]; value != nil {
 		number, ok := value.(float64)
 		if !ok || number < 1 || number > 1_000_000 || float64(int(number)) != number {
-			return web.Abort(http.StatusUnprocessableEntity)
+			return localization.Abort(ctx, http.StatusUnprocessableEntity)
 		}
 		page = int(number)
 	}
@@ -252,11 +253,11 @@ func (p *Panel) callDatabaseNotifications(ctx context.Context, request *methodRe
 	case "removeNotification", "markNotificationAsRead", "markNotificationAsUnread":
 		id, _ = request.Arguments["id"].(string)
 		if _, err := uuid.Parse(id); err != nil {
-			return web.Abort(http.StatusUnprocessableEntity)
+			return localization.Abort(ctx, http.StatusUnprocessableEntity)
 		}
 	case "getNotifications", "markAllNotificationsAsRead", "clearNotifications":
 	default:
-		return web.Abort(http.StatusNotFound)
+		return localization.Abort(ctx, http.StatusNotFound)
 	}
 
 	references, err := center.references(ctx, center.query())

@@ -13,6 +13,7 @@ import { FieldWrapper } from './field-wrapper'
 import { withInputAttributes } from './input-attributes'
 import { InputWrapper } from './input-wrapper'
 import { limitTextLength, textLengthError } from './text-length'
+import { useTranslations } from './translations'
 
 const positiveInteger = (value: number | null) =>
     value !== null && Number.isInteger(value) && value > 0 ? value : undefined
@@ -20,6 +21,7 @@ const positiveInteger = (value: number | null) =>
 export function TextareaField(
     props: TextareaFieldProps & { slots?: Record<string, ReactNode> },
 ) {
+    const t = useTranslations()
     const field = useField(props)
     const input = useRef<HTMLTextAreaElement>(null)
     const [composition, setComposition] = useState<string | null>(null)
@@ -35,9 +37,9 @@ export function TextareaField(
 
     useLayoutEffect(() => {
         input.current?.setCustomValidity(
-            textLengthError(shownValue, minLength, maxLength),
+            textLengthError(t, shownValue, minLength, maxLength),
         )
-    }, [shownValue, minLength, maxLength])
+    }, [t, shownValue, minLength, maxLength])
 
     const commit = (text: string) => {
         const next = limitTextLength(input.current, value, text, maxLength)

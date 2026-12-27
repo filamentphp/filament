@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/localization"
 	"go.laravel.com/auth"
 	"go.laravel.com/inertia"
 	"go.laravel.com/mail"
@@ -356,7 +357,7 @@ func (a *PanelLogin[U]) guest(r *web.Request, next web.Next) *web.Response {
 		return next(r)
 	}
 	if r.Method != http.MethodGet || !a.allows(user) {
-		return web.Abort(http.StatusForbidden)
+		return localization.Abort(r.Context(), http.StatusForbidden)
 	}
 
 	return a.afterLogin(r, user)
@@ -400,7 +401,7 @@ func authThrottle(screen string) web.Middleware {
 func throttleAccount(r *web.Request, key string, maximum int) error {
 	_, err := rate.Attempt(r, key, rate.PerMinute(maximum))
 	if limit, ok := errors.AsType[*rate.TooManyAttemptsError](err); ok && r.Header.Get("X-Inertia") != "" {
-		return limit.On("rateLimit", "Too many attempts. Please try again in a minute.")
+		return limit.On("rateLimit", localization.Get(r, "filament-panels::auth/messages.throttled"))
 	}
 
 	return err
@@ -411,7 +412,7 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 		user := auth.User[U](r)
 		if user == nil {
 			if !a.login || r.Method != http.MethodGet || r.ExpectsJSON() {
-				return web.Abort(http.StatusUnauthorized)
+				return localization.Abort(r.Context(), http.StatusUnauthorized)
 			}
 			switch screen {
 			case "verify":
@@ -423,7 +424,7 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 			return web.Redirect(a.authURL("login"))
 		}
 		if !a.allows(user) {
-			return web.Abort(http.StatusForbidden)
+			return localization.Abort(r.Context(), http.StatusForbidden)
 		}
 		if a.verification && screen != "verify" {
 			verified, _ := emailVerified(user)
@@ -432,7 +433,7 @@ func (a *PanelLogin[U]) protect(screen string) web.Middleware {
 			}
 			if screen == "" && !verified && a.verificationRequired(user) {
 				if r.Method != http.MethodGet || r.ExpectsJSON() {
-					return web.Abort(http.StatusForbidden)
+					return localization.Abort(r.Context(), http.StatusForbidden)
 				}
 				r.Session().Put(a.sessionKey("intended"), r.URL.RequestURI())
 
@@ -478,7 +479,7 @@ func (a *PanelLogin[U]) afterSubmit(screen authScreen) web.Handler {
 	return func(r *web.Request) *web.Response {
 		if user := auth.User[U](r); user != nil && (screen.name == "login" || screen.name == "register") {
 			if !a.allows(user) {
-				return web.Abort(http.StatusForbidden)
+				return localization.Abort(r.Context(), http.StatusForbidden)
 			}
 
 			return a.afterLogin(r, user)
@@ -493,7 +494,7 @@ func (a *PanelLogin[U]) afterSubmit(screen authScreen) web.Handler {
 
 func (a *PanelLogin[U]) logout(r *web.Request) *web.Response {
 	if !auth.Check(r) {
-		return web.Abort(http.StatusUnauthorized)
+		return localization.Abort(r.Context(), http.StatusUnauthorized)
 	}
 	if err := auth.Logout(r); err != nil {
 		return web.Fail(err)

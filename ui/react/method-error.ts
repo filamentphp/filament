@@ -1,4 +1,5 @@
 import type { MethodResponse } from '../core/contract'
+import { translate, type Translate } from '../core/translations'
 
 /** A method call the server refused or failed, with its HTTP `status`. */
 export class MethodError extends Error {
@@ -61,12 +62,13 @@ export function unconfirmed(error: unknown) {
     )
 }
 
-export const unknownOutcome = {
-    result: null,
-    outcome: 'unknown',
-    message:
-        "We couldn't confirm what happened. Check the result before making more changes.",
-} as const
+export function unknownOutcome(t: Translate = translate) {
+    return {
+        result: null,
+        outcome: 'unknown',
+        message: t('filament-actions::feedback.unknown'),
+    } as const
+}
 
 /** Whether a refused write means the shown data is out of date. */
 export function needsRefresh(error: unknown) {

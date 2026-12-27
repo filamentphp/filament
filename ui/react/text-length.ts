@@ -1,3 +1,5 @@
+import type { Translate } from './translations'
+
 // HTML length attributes count UTF-16 units. Limit the insertion by code point,
 // keeping the text after the caret intact, even when replacing a selection.
 export function limitTextLength(
@@ -30,13 +32,19 @@ export function limitTextLength(
 }
 
 export function textLengthError(
+    t: Translate,
     value: string,
     minimum?: number,
     maximum?: number,
 ) {
     const length = minimum || maximum ? Array.from(value).length : 0
     if (minimum && length && length < minimum)
-        return `Use at least ${minimum} characters.`
-    if (maximum && length > maximum) return `Use at most ${maximum} characters.`
+        return t('filament-forms::components.text_input.min_length', {
+            count: minimum,
+        })
+    if (maximum && length > maximum)
+        return t('filament-forms::components.text_input.max_length', {
+            count: maximum,
+        })
     return ''
 }

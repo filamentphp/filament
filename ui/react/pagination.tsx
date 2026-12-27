@@ -12,6 +12,7 @@ import { type ReactElement, useLayoutEffect, useRef } from 'react'
 import { Button } from './button'
 import { Icon } from './icon'
 import { Select } from './select'
+import { useTranslations } from './translations'
 
 type NumberedPages = { page: number } & (
     | { total: number; perPage: number; count?: number; compact?: boolean }
@@ -65,7 +66,19 @@ export function Pagination(
 ): ReactElement | null
 export function Pagination(props: PaginationProps): ReactElement | null
 export function Pagination(props: PaginationProps) {
-    const { label = 'Pagination', loading, pageOptions } = props
+    const t = useTranslations()
+    const {
+        label = t('filament::components/pagination.label'),
+        loading,
+        pageOptions,
+    } = props
+    const perPageLabel = t(
+        'filament::components/pagination.fields.records_per_page.label',
+    )
+    const previousLabel = t(
+        'filament::components/pagination.actions.previous.label',
+    )
+    const nextLabel = t('filament::components/pagination.actions.next.label')
     const navigation = useRef<HTMLElement>(null)
     const focused = useRef<HTMLElement | null>(null)
 
@@ -84,10 +97,10 @@ export function Pagination(props: PaginationProps) {
     const size = pageOptions && pageOptions.length > 1 && (
         <div className="fi-pagination-records-per-page-select-ctn">
             <Select
-                label="Per page"
+                label={perPageLabel}
                 name="perPage"
                 wrapper={{ hiddenLabel: true }}
-                prefix="Per page"
+                prefix={perPageLabel}
                 extraInputAttributes={{ form: '' }}
                 selectablePlaceholder={false}
                 disabled={loading}
@@ -144,7 +157,7 @@ export function Pagination(props: PaginationProps) {
                             size="sm"
                             fallback="‹"
                         />
-                        Previous
+                        {previousLabel}
                     </Button>
                 )}
                 {size}
@@ -156,7 +169,7 @@ export function Pagination(props: PaginationProps) {
                         focusableWhenDisabled
                         {...next}
                     >
-                        Next
+                        {nextLabel}
                         <Icon
                             alias="pagination.next-button"
                             size="sm"
@@ -185,15 +198,22 @@ export function Pagination(props: PaginationProps) {
             onPageChange={(page) => props.onPageChange?.(page)}
         >
             <span className="fi-pagination-overview" role="status">
-                {compact ? (
-                    `Page ${page} of ${pageCount}`
-                ) : (
-                    <>
-                        {count > 0 &&
-                            `Showing ${offset + 1} to ${offset + count} of `}
-                        {total} {total === 1 ? 'result' : 'results'}
-                    </>
-                )}
+                {compact
+                    ? t('filament::components/pagination.page_count', {
+                          page,
+                          pageCount,
+                      })
+                    : count > 0
+                      ? t('filament::components/pagination.overview', {
+                            first: offset + 1,
+                            last: offset + count,
+                            total,
+                            count: total,
+                        })
+                      : t('filament::components/pagination.total', {
+                            total,
+                            count: total,
+                        })}
             </span>
             {size}
             {pageCount > 1 && (
@@ -203,7 +223,7 @@ export function Pagination(props: PaginationProps) {
                             <PaginationItem className="fi-pagination-item">
                                 <PaginationPrevious
                                     className="fi-pagination-item-btn"
-                                    aria-label="Previous"
+                                    aria-label={previousLabel}
                                 >
                                     <Icon
                                         alias="pagination.previous-button"
@@ -229,6 +249,10 @@ export function Pagination(props: PaginationProps) {
                                             <PaginationLink
                                                 className="fi-pagination-item-btn"
                                                 page={item}
+                                                aria-label={t(
+                                                    'filament::components/pagination.actions.go_to_page.label',
+                                                    { page: item },
+                                                )}
                                             />
                                         ) : (
                                             <PaginationEllipsis />
@@ -238,7 +262,7 @@ export function Pagination(props: PaginationProps) {
                             <PaginationItem className="fi-pagination-item">
                                 <PaginationNext
                                     className="fi-pagination-item-btn"
-                                    aria-label="Next"
+                                    aria-label={nextLabel}
                                 >
                                     <Icon
                                         alias="pagination.next-button"
