@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/keys"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 	"go.laravel.com/pagination"
@@ -142,13 +143,19 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	selection.inputs = inputs
 	selection.source = selection.tableCursorSource(ctx, read)
+	selection.standaloneQuery = resource == nil
+	if read.withSubjects {
+		selection.actionSubjects = make(map[string]func(*Context) (*Context, error))
+		// On overrides the request connection, which registered handlers use to reload a key.
+		selection.explicitConnection = resource == nil && !reflect.DeepEqual(query, query.On(nil))
+	}
+	key, _ := modelKey[T]()
 	if resource != nil {
 		query, err = resource.tableQuery(ctx, list, read.tab, selection.mode)
 		if err != nil {
 			return nil, nil, err
 		}
 	}
-	key, _ := modelKey[T]()
 	// Select leaves the model builder, losing With and On. Only project an
 	// untouched standalone builder: Laravel doesn't expose those settings.
 	// tenantquery:allow model.Query: Compare with a fresh builder without executing it.
@@ -213,8 +220,8 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 	}
 	columns := readColumns(key.Column, fields)
-	if checksRecords(fields) {
-		// An attribute's view decision gets the whole record.
+	if read.withSubjects || checksRecords(fields) {
+		// Actions and an attribute's view decision get the whole record.
 		for _, field := range db.Fields(reflect.TypeFor[T]()) {
 			if !slices.Contains(columns, field.Column) {
 				columns = append(columns, field.Column)
@@ -240,7 +247,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 		rows := make([]Record, len(models))
 		for index, record := range models {
-			if rows[index], err = projectModel(ctx, record, key, fields); err != nil {
+			if rows[index], err = selection.projectRow(ctx, record, key, fields, resource); err != nil {
 				return nil, err
 			}
 			if values != nil {
@@ -268,6 +275,36 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 
 	return countedPage(results, selection), selection, nil
+}
+
+// Keep model instances out of the projected records that columns and URLs see.
+// Check view access only for rows on the final page, not the cursor lookahead.
+func (s *resolvedList) projectRow[T any](ctx context.Context, record T, key db.Field, fields map[string]resourceField, resource *Resource[T]) (Record, error) {
+	row, err := projectModel(ctx, record, key, fields)
+	if err != nil || s.actionSubjects == nil {
+		return row, err
+	}
+	identity, err := keys.Model(row.Key)
+	if err != nil {
+		return Record{}, err
+	}
+	s.actionSubjects[identity] = func(ctx *Context) (*Context, error) {
+		if resource != nil {
+			if allowed, err := resource.CanView(ctx, &record); err != nil || !allowed {
+				return nil, err
+			}
+			if source, ok := s.tableRecords.(*tableSource[T]); ok {
+				source.visible[identity] = record
+			}
+		}
+		here := recordContext(ctx, &record)
+		here.subject.resource = resource
+		here.subject.explicitConnection = s.explicitConnection
+
+		return here, nil
+	}
+
+	return row, nil
 }
 
 type tableSummary struct {

@@ -17,6 +17,7 @@ use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use LogicException;
+use stdClass;
 use Throwable;
 
 trait HasActionReceipts
@@ -99,6 +100,11 @@ trait HasActionReceipts
 
         if (! is_int($key) && ! is_string($key)) {
             abort(404);
+        }
+
+        // An approval or receipt keeps only the key, so check the row's identity first.
+        if ($context->getResolvedComponent()?->isRecordAction()) {
+            $this->resolveHandlerRecord(null, $context);
         }
 
         return $key;
@@ -220,7 +226,7 @@ trait HasActionReceipts
     }
 
     /** @internal */
-    public function resolveResult(string $requestId, ?Api $api): ActionReceipt
+    public function resolveResult(string $requestId, ?Api $api, ?Context $row = null): ActionReceipt
     {
         $resource = $this->receiptResource();
         $identity = $this->receiptIdentity($resource);
@@ -228,11 +234,19 @@ trait HasActionReceipts
         abort_unless($stored['action'] === $identity['action'] && $stored['resource'] === $identity['resource'], 404);
         $key = $stored['target'];
 
-        if (! is_string($key) && $key !== null) {
+        $table = $row->wireRequest->table ?? null;
+
+        if ((! is_string($key) && $key !== null) || ($row !== null && (! $table instanceof stdClass || $key !== ($table->key ?? null)))) {
             abort(404);
         }
 
         $record = $this->authorizeReceipt($resource, $key, $requestId, null);
+
+        if ($row !== null) {
+            $subject = $row->getSubject();
+            // A deleted row can recover its outcome only when both lookups agree it is gone.
+            abort_unless($subject instanceof Model ? $subject->is($record) : $subject === null && $record === null, 404);
+        }
 
         $approval = $this->getApproval();
 

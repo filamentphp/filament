@@ -140,23 +140,34 @@ func (s *RecordSelection[T]) capture(ctx context.Context, query *model.Builder[T
 			continue
 		}
 		allowed, err := r.CanView(ctx, &record)
-		if err == nil && allowed && s.selectable != nil {
-			allowed, err = s.selectable(ctx, record)
-		}
 		if err != nil {
 			return err
 		}
 		if !allowed {
 			continue
 		}
-		if maximum > 0 && len(s.targets) >= maximum {
-			return selectionLimitError(maximum)
-		}
-		s.targets[key], err = r.readIdentifier(ctx, &record)
-		if err != nil {
+		if err := s.captureVisible(ctx, key, record, maximum); err != nil {
 			return err
 		}
 	}
+
+	return nil
+}
+
+func (s *RecordSelection[T]) captureVisible(ctx context.Context, key string, record T, maximum int) error {
+	if s.selectable != nil {
+		if allowed, err := s.selectable(ctx, record); err != nil || !allowed {
+			return err
+		}
+	}
+	if maximum > 0 && len(s.targets) >= maximum {
+		return selectionLimitError(maximum)
+	}
+	identifier, err := s.resource.readIdentifier(ctx, &record)
+	if err != nil {
+		return err
+	}
+	s.targets[key] = identifier
 
 	return nil
 }

@@ -114,6 +114,8 @@ type entry struct {
 	fromDynamicSchema bool
 	// Direct-submit forms have no component-method endpoint.
 	direct bool
+	// A row must still be enabled when preparing a surface, even for a read.
+	recordAction *recordActionTarget
 	// dynamic is whether the components inside it come from a
 	// [ComponentBase.Schema] callback.
 	dynamic     bool
@@ -212,14 +214,15 @@ func (e *entry) kind() string {
 // holds its own values. dynamic is whether a [ComponentBase.Schema]
 // callback returned the components, which the startup checks couldn't check.
 type resolveMode struct {
-	live       bool
-	page       bool // Only the page schema can contain forms that submit directly.
-	modal      *modalSettings
-	direct     bool
-	dynamic    bool
-	ctx        context.Context
-	state      *FormState
-	entryScope entryScope
+	live          bool
+	page          bool // Only the page schema can contain forms that submit directly.
+	recordActions bool // A reused action or group must not replace the row selected by the table.
+	modal         *modalSettings
+	direct        bool
+	dynamic       bool
+	ctx           context.Context
+	state         *FormState
+	entryScope    entryScope
 	// Descendants inherit this restriction until another form owns their state.
 	fieldRestriction error
 	// Only the persistent form and mapped relationships change the owner.
@@ -264,9 +267,9 @@ func resolveTree(schema *Schema, keys []string, mode resolveMode) (*tree, error)
 	targets := resolved
 	if mode.live {
 		if memo := memoOf(mode.ctx); memo != nil {
-			if len(keys) == 0 {
+			if mode.page || mode.modal != nil {
 				memo.formTargets = resolved
-			} else {
+			} else if len(keys) > 0 {
 				targets = memo.formTargets
 			}
 		}
@@ -538,7 +541,7 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 		body.dynamic = true
 	}
 	body.entryScope = schema.entryScope(inherited.entryScope)
-	if inherited.live && schema != nil && schema.subject.set {
+	if inherited.live && !inherited.recordActions && schema != nil && schema.subject.set {
 		location := ""
 		if parent >= 0 {
 			location = t.entries[parent].location
@@ -695,6 +698,9 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 				}
 			}
 			action, _ := component.(actionComponent)
+			if mode.recordActions {
+				setting = subjectSetting{}
+			}
 			if setting.set || action != nil && action.pageSubject() != nil {
 				address := strings.Join(keys, ".") + "/" + location + "/" + ownKey
 				bound, err := setting.context(at(mode.ctx, place, copyState(mode.state)), address)
@@ -948,6 +954,11 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 			children, _ := settings.schema.Value()
 			mode.fieldRestriction = cmp.Or(settings.fieldRestriction, mode.fieldRestriction)
 			childMode := mode
+			if table, ok := component.(*Table); ok && !mode.live && len(table.recordActions) > 0 {
+				if err := t.walk(NewSchema(table.recordActions...), with(innerKeys, "recordActions-*"), innerState, index, mode); err != nil {
+					return err
+				}
+			}
 			if _, display := component.(DisplayItemComponent); display {
 				if !mode.live && !here.dynamic {
 					if err := validateFixedItemSchema(component, &settings.schema); err != nil {
@@ -1117,9 +1128,13 @@ func (t *tree) contextFor(ctx context.Context, index int, state *FormState) *Con
 	outside := whereOf(ctx)
 
 	here := at(ctx, where{container: entry.container, path: entry.path, disabled: outside.disabled, locked: outside.locked, tree: cmp.Or(t.source, t)}, state)
+	if t.source != nil {
+		here.where.disabledWhen = slices.Clip(outside.disabledWhen)
+	}
 	here.where.key = entry.key
 	here.where.entryScope = entry.entryScope
 	here.subject = entry.subject
+	here.recordAction = entry.recordAction
 	if !entry.entryScope.displayItem {
 		here.itemKey, here.itemIndex = entry.item, entry.position
 		if _, action := entry.component.(ActionGroupItem); action {
@@ -1182,16 +1197,19 @@ func (t *tree) contextAround(ctx context.Context, index int, state *FormState) (
 
 		here.where.hidden = here.where.hidden || flags.hidden
 		here.where.rendersHidden = here.where.rendersHidden || flags.hidden && flags.hiddenWhen == nil
-		here.where.disabled = here.where.disabled || flags.disabled
-
-		if flags.disabledWhen != nil {
-			here.where.disabledWhen = append(here.where.disabledWhen, flags.disabledWhen)
-		} else if flags.disabled {
-			here.where.locked = true
-		}
+		here.where.inheritDisabled(flags)
 	}
 
 	return here, nil
+}
+
+func (w *where) inheritDisabled(flags ownFlags) {
+	w.disabled = w.disabled || flags.disabled
+	if flags.disabledWhen != nil {
+		w.disabledWhen = append(w.disabledWhen, flags.disabledWhen)
+	} else if flags.disabled {
+		w.locked = true
+	}
 }
 
 // ownFlags is whether a component is hidden, and whether it's disabled, by
@@ -1447,7 +1465,7 @@ func (t *tree) usable(ctx context.Context, index int, state *FormState, writes b
 	switch {
 	case err != nil || hidden || disabled && isAction && action.requiresEnabledOwner():
 		return false, false, err
-	case disabled && writes:
+	case disabled && (writes || t.entries[index].recordAction != nil):
 		return false, true, errDisabledComponent()
 	}
 

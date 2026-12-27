@@ -6,6 +6,8 @@ title: Overview
 
 A `Table` displays a [resource list](../resources/overview), [records from a query](#displaying-records-from-a-query) or [records you supply](#supplying-your-own-records). Add it to a page's schema where you want it to appear.
 
+Use [`record_actions()`](actions) to add actions to each row, such as editing a project in a modal.
+
 When the table or its surrounding layout refreshes, Filament keeps the current position, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page with counted pagination or the first page with simple or cursor pagination. If the server rejects the table settings, Filament restores the initial settings.
 
 Use `table()` on the resource to configure its columns and list defaults. The callback receives a table without columns. This example uses the `Project` model and signed-in `User` from the [resources guide](../resources/overview#defining-a-resource), with an additional `active: bool` field on `Project`:
@@ -476,6 +478,8 @@ Table::new()
 ```
 
 <DynamicSetting language="rust" methods="query()" expressions="none" />
+
+If the panel scopes the model to a tenant, Filament applies the current tenant's restriction to the query on every request.
 
 For request-specific restrictions, pass a callback. For example, if your middleware verifies project access and stores the current project ID in the session:
 

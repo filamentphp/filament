@@ -441,6 +441,7 @@ type listRead struct {
 	tab           *ListTab
 	sortColumns   []Column
 	controls      bool
+	withSubjects  bool
 	describe      bool
 	fromAPI       bool
 	optionRead    bool
@@ -458,34 +459,37 @@ type listRead struct {
 
 // No resolved settings live on the shared declarations.
 type resolvedList struct {
-	definition     *RecordList
-	tab            *ListTab
-	tableRecords   tableRecords
-	activeFilters  map[string]listCondition
-	fields         map[string]resourceField
-	inputs         map[string][]string
-	filters        []ListFilter
-	options        ListOptions
-	sizes          []int
-	conditions     []listCondition
-	controls       []Component
-	active         []activeFilter
-	appliedFilters map[string]any
-	filterDrafts   map[string]any
-	filterForms    map[string][]wireNode
-	indicators     []map[string]any
-	sortable       map[string]bool
-	namedSorts     []string
-	sortQuery      any
-	mode           PaginationMode
-	source         any
-	searchTerm     *string
-	position       cursorPosition
-	cursorColumn   string
-	cursorScope    string
-	previousCursor *string
-	nextCursor     *string
-	hasMore        bool
+	definition         *RecordList
+	tab                *ListTab
+	tableRecords       tableRecords
+	activeFilters      map[string]listCondition
+	fields             map[string]resourceField
+	inputs             map[string][]string
+	actionSubjects     map[string]func(*Context) (*Context, error)
+	standaloneQuery    bool
+	explicitConnection bool
+	filters            []ListFilter
+	options            ListOptions
+	sizes              []int
+	conditions         []listCondition
+	controls           []Component
+	active             []activeFilter
+	appliedFilters     map[string]any
+	filterDrafts       map[string]any
+	filterForms        map[string][]wireNode
+	indicators         []map[string]any
+	sortable           map[string]bool
+	namedSorts         []string
+	sortQuery          any
+	mode               PaginationMode
+	source             any
+	searchTerm         *string
+	position           cursorPosition
+	cursorColumn       string
+	cursorScope        string
+	previousCursor     *string
+	nextCursor         *string
+	hasMore            bool
 }
 
 func (r *RecordList) resolve(ctx context.Context, request ListOptions, fields map[string]resourceField, read listRead) (*resolvedList, error) {
@@ -961,9 +965,30 @@ func (s *resolvedList) filteredQuery[T any](ctx context.Context, query *model.Bu
 }
 
 func (s *resolvedList) pageQuery[T any](ctx context.Context, query *model.Builder[T], key string) (*model.Builder[T], error) {
+	var outer *model.Builder[T]
+	if s.standaloneQuery {
+		ownership, err := scopedOwnership[T](ctx)
+		if err != nil {
+			return nil, err
+		}
+		if ownership != nil {
+			// WhereGroup starts a clean builder retaining On and With. Keep the
+			// source joins available to filters but all union branches inside the tenant scope.
+			query.WhereGroup(func(group *model.Builder[T]) *model.Builder[T] {
+				outer = ownership.scope(group)
+
+				return group
+			})
+			// Scope groups the source's WHERE clauses under the tenant condition, keeping its joins.
+			query = outer.Scope(func(*model.Builder[T]) *model.Builder[T] { return query })
+		}
+	}
 	query, err := s.filteredQuery(ctx, query, key, s.mode)
 	if err != nil {
 		return nil, err
+	}
+	if outer != nil {
+		query = restrictQuery(outer, query.Reorder().Select(key), key, s.mode)
 	}
 	if s.mode == PaginationModeCursor {
 		if err := s.resolveCursor(ctx, []any{s.source, reflect.TypeFor[T]().String()}); err != nil {

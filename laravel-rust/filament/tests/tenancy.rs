@@ -11,7 +11,7 @@ use std::task::Poll;
 
 use filament::actions::{
     Action, ActionFailed, ActionReceipt, ActionReceipts, Approval, ApprovalContext, ApprovalRounds,
-    Approvals, BulkAction, CreateAction, DeleteAction, EditAction, StaleRecord,
+    Approvals, BulkAction, CreateAction, DeleteAction, EditAction, ResultContext, StaleRecord,
 };
 use filament::forms::{FileUpload, Form, Repeater, Select, TextInput};
 use filament::history::Tracking;
@@ -1697,6 +1697,11 @@ fn resource_page_tabs_app() -> Application {
                 table
                     .columns([TextColumn::new(Project::sponsor_id).sortable(true)])
                     .record_url("/project")
+                    .record_actions([Action::new("inspect").action(Method::write(
+                        |context: Context, _: Value| async move {
+                            Ok(context.subject::<Project>()?.unwrap().id)
+                        },
+                    ))])
             })
             .lists([(
                 "latest",
@@ -1819,6 +1824,26 @@ async fn resource_page_tabs_scope_records_row_links_and_deferred_counts() -> lar
         .assert_json_path("result", "/project");
     open("12").await.assert_not_found();
     open("13").await.assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn record_actions_recheck_the_active_resource_tab() -> laravel::Result<()> {
+    let app = resource_page_tabs_app();
+    app.scope(seed_projects).await?;
+    let url = methods_url(&app, "/app/north/projects/filtered").await;
+    let inspect = |tab: &str| {
+        app.post(&url).acting_as(&member()).json(json!({
+            "component": common::record_action_component("projects:latest", "13", "inspect"),
+            "method": "action",
+            "table": {"component":"projects:latest", "key":"13", "tab":tab}
+        }))
+    };
+    inspect("recent")
+        .await
+        .assert_ok()
+        .assert_json_path("result", 13);
+    inspect("first-two").await.assert_not_found();
     Ok(())
 }
 
@@ -3175,6 +3200,197 @@ async fn an_action_reads_the_original_project_through_the_panels_current_scope()
     .await
     .unwrap();
     post(&url).await.assert_not_found();
+}
+
+#[laravel::test]
+async fn record_actions_bind_scoped_query_models_and_registered_deletes() -> laravel::Result<()> {
+    let delete = DeleteAction::new();
+    let projects = Resource::<_, User>::new(Project::query)
+        .table(|table| table.columns([TextColumn::new(Project::name)]))
+        .authorize_delete_using(|_: &User, project: &Project| project.id != 13)
+        .actions([&delete]);
+    let table = projects
+        .get_table()
+        .record_actions([delete.for_subject(&projects)?])
+        .record_action("delete");
+    let inspect = Action::new("inspect").action(Method::new(|context, _: Value| async move {
+        let record = context.subject::<Project>()?.or_abort(404)?;
+        Ok((record.id, record.organization_id))
+    }));
+    let query = Table::new()
+        .key("query")
+        .query(Project::query().filter(Project::id.eq(12) | Project::id.eq(11)))
+        .columns([TextColumn::new(Project::name)])
+        .record_actions([inspect.clone()]);
+    let catalogue = Resource::<_, User>::new(Project::query)
+        .slug("catalogue")
+        .scope_to_tenant(false)
+        .table(|table| table.columns([TextColumn::new(Project::name)]));
+    let shared = catalogue.get_table().record_actions([inspect]);
+    let page = Page::new("projects").content((table, query, shared));
+    let app = app([panel().resources([projects, catalogue]).pages([page])]);
+    app.scope(seed_projects).await?;
+    let north = methods_url(&app, "/app/north/projects").await;
+    let south = methods_url(&app, "/app/south/projects").await;
+    let run = |url: &str, table: &str, key: &str, action: &str| {
+        app.post(url).acting_as(&member()).json(json!({
+            "component":common::record_action_component(table, key, action),
+            "method":"action", "table":{"component":table,"key":key},
+            "arguments":{"record":13}
+        }))
+    };
+    for (url, key, other, expected) in [
+        (&north, "11", "12", json!([11, 1])),
+        (&south, "12", "11", json!([12, 2])),
+    ] {
+        run(url, "query", key, "inspect")
+            .await
+            .assert_ok()
+            .assert_json_path("result", expected);
+        run(url, "query", other, "inspect").await.assert_not_found();
+        run(url, "catalogue", other, "inspect").await.assert_ok();
+        run(url, "projects", other, "delete")
+            .await
+            .assert_not_found();
+    }
+    run(&north, "projects", "13", "delete")
+        .await
+        .assert_not_found();
+    let records = app
+        .post(&north)
+        .acting_as(&member())
+        .json(common::call("projects", "getRecords", json!({}), json!({})))
+        .await
+        .assert_ok()
+        .json();
+    let row = records["result"]["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["key"] == "11")
+        .unwrap();
+    assert_eq!(row["recordAction"], "projects.recordActions-3131.delete");
+    assert_eq!(
+        row["recordActions"][0]["props"]["successNotificationTitle"],
+        "Deleted"
+    );
+    run(&north, "projects", "11", "delete")
+        .await
+        .assert_ok()
+        .assert_exact_json(json!({"result":null}));
+    run(&north, "projects", "11", "delete")
+        .await
+        .assert_not_found();
+    let remaining = app
+        .scope(async || {
+            Project::query()
+                .order_by(Project::id.asc())
+                .pluck(Project::id)
+                .await
+        })
+        .await?;
+    assert_eq!(remaining, vec![12, 13]);
+    Ok(())
+}
+
+#[laravel::test]
+async fn record_actions_recover_a_shared_handlers_receipt_only_for_its_original_scope()
+-> laravel::Result<()> {
+    let mark = Action::new("mark")
+        .retryable(true)
+        .handler(mark_project)
+        .authorize_result_using(|_: &Member, result: ResultContext<'_, Project>| {
+            result
+                .record
+                .is_some_and(|project| project.name != "Restricted")
+        });
+    let resource = |slug| {
+        Arc::new(
+            Resource::<_, Member>::new(Project::query)
+                .slug(slug)
+                .table(|table| table.columns([TextColumn::new(Project::name)]))
+                .actions([&mark]),
+        )
+    };
+    let projects = resource("projects");
+    let archive = resource("archive");
+    let page = Page::new("tasks").content([
+        projects
+            .get_table()
+            .record_actions([mark.for_subject(&projects)?]),
+        archive
+            .get_table()
+            .record_actions([mark.for_subject(&archive)?]),
+    ]);
+    let workspace = Panel::new("app")
+        .login::<Member>()
+        .can_access_panel(true)
+        .tenant::<Organization>()
+        .tenant_slug_attribute(Organization::slug)
+        .resources([projects, archive])
+        .pages([page]);
+    let app = common::without_test_transaction([])
+        .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_providers(|providers| {
+            providers.add(workspace);
+        })
+        .with_migrations(migrations())
+        .create();
+    app.scope(async || {
+        db::migrate().await?;
+        seed_projects().await?;
+        db::default_connection()?
+            .transaction(ActionReceipts::migrate)
+            .await
+    })
+    .await?;
+
+    let invoke =
+        async |actor, tenant: &str, table: &str, key: &str, method: &str| {
+            let user = Member {
+                id: actor,
+                ..Member::default()
+            };
+            let page = app
+                .get(format!("/app/{tenant}/tasks"))
+                .acting_as(&user)
+                .header("X-Inertia", "true")
+                .await
+                .assert_ok()
+                .json();
+            app.post(page["props"]["page"]["methodsUrl"].as_str().unwrap()).acting_as(&user)
+            .json(json!({
+                "component": common::record_action_component(table, key, "mark"), "method": method,
+                "table": {"component": table, "key": key}, "arguments": {"requestId": "mark-11"}
+            })).await
+        };
+    invoke(7, "north", "projects", "11", "action")
+        .await
+        .assert_ok();
+    invoke(7, "north", "projects", "11", "actionResult")
+        .await
+        .assert_ok()
+        .assert_json_path("result.outcome", "success");
+    for (actor, tenant, table, key) in [
+        (8, "north", "projects", "11"),
+        (7, "south", "projects", "11"),
+        (7, "north", "archive", "11"),
+        (7, "north", "projects", "13"),
+    ] {
+        invoke(actor, tenant, table, key, "actionResult")
+            .await
+            .assert_not_found();
+    }
+    app.scope(async || {
+        let mut project = Project::find_or_fail(11).await?;
+        update!(project { name: "Restricted" }).await?;
+        Ok::<_, laravel::Error>(())
+    })
+    .await?;
+    invoke(7, "north", "projects", "11", "actionResult")
+        .await
+        .assert_forbidden();
+    Ok(())
 }
 
 #[laravel::test]

@@ -453,6 +453,7 @@ fn fixture() -> Panel {
         tables::live_tasks(),
         tables::enum_presentation(),
         tables::page(),
+        tables::record_actions(),
         timeline::page(),
         Page::new("discussions").content((
             Timeline::new().sources([

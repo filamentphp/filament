@@ -172,10 +172,8 @@ trait HasBulkActions
             abort(404);
         }
 
-        // Query builder rules need the table's original JSON shapes, not the action's arguments.
-        $context = $context->forComponent($this)->withArguments(array_filter($table, is_string(...), ARRAY_FILTER_USE_KEY));
-        $context->wireRequest = (object) ['arguments' => $wire];
-        [$records, $pagination, $list, $resource, $query, $activeTab] = $this->selectedRecords($context, $table);
+        $context = $this->tableActionContext($context->forComponent($this), $table);
+        [$records, $pagination, $list, , $resource, $query, $activeTab] = $this->selectedRecords($context, $table);
 
         if (! $resource || ! $query) {
             abort(404);

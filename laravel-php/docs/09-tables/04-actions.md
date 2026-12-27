@@ -2,6 +2,164 @@
 title: Actions
 ---
 
+## Introduction
+
+Use `recordActions()` to add [actions](../actions/overview) to each row. On a resource or query table, you may inject the row's model into the action's callbacks:
+
+```php
+use App\Models\Project;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\Gate;
+
+Table::make()
+    ->query(Project::query())
+    ->columns([TextColumn::make('name')])
+    ->recordActions([
+        Action::make('edit')
+            ->authorize(static fn (Project $record): bool => Gate::allows('update', $record))
+            ->disabled(static fn (Project $record): bool => $record->getAttribute('status') === 'archived')
+            ->fillForm(static fn (Project $record): array => ['name' => $record->name])
+            ->schema([TextInput::make('name')->required()])
+            ->action(static function (Project $record, array $data): void {
+                $record->name = $data['name'];
+                $record->save();
+            })
+            ->successNotificationTitle('Project updated'),
+    ]);
+```
+
+Scope the table's source to records the user may see. Resource tables also require permission to view the individual record before showing its actions.
+
+The row's record takes precedence over any `subject()` set on the action or its group.
+
+When loading a [modal](../actions/modals) from the server or running an action, Filament looks up the record by key on the current page and checks access and the action's rules again.
+
+Registered record actions require the table and resource to use the same database connection. If only the table uses `Project::on('archive')`, use a custom action that saves the injected record.
+
+After a successful write, Filament refreshes the table and any tab counts. It keeps the active tab, sort order, applied filters, unfinished filter edits and, where possible, the current page.
+
+Use `pushRecordActions()` to append actions. Calling `recordActions()` again replaces the previous actions.
+
+## Grouping actions
+
+Use an [action group](../actions/grouping-actions) to put less common actions in a dropdown. You may include actions [registered on the resource](../actions/delete):
+
+```php
+use App\Models\Project;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\DeleteAction;
+use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Support\Facades\Gate;
+
+$projects = Resource::make(Project::class)
+    ->actions([DeleteAction::make()]);
+
+$projects->table(Table::make()
+    ->columns([TextColumn::make('name')])
+    ->recordActions([
+        ActionGroup::make('more')
+            ->actions([
+                Action::make('archive')
+                    ->hidden(static fn (Project $record): bool => $record->getAttribute('status') === 'archived')
+                    ->authorize(static fn (Project $record): bool => Gate::allows('archive', $record))
+                    ->requiresConfirmation()
+                    ->action(static function (Project $record): void {
+                        $record->setAttribute('status', 'archived');
+                        $record->save();
+                    }),
+                $projects->getAction('delete'),
+            ]),
+    ]));
+```
+
+## Positioning actions
+
+Actions appear after the columns by default. Use `recordActionsPosition()` to place them before the columns, `recordActionsColumnLabel()` to set a heading and `recordActionsAlignment()` to align the controls:
+
+```php
+use Filament\Alignment;
+use Filament\Tables\Enums\RecordActionsPosition;
+use Filament\Tables\Table;
+
+Table::make()
+    ->recordActionsPosition(RecordActionsPosition::BeforeColumns)
+    ->recordActionsColumnLabel('Actions')
+    ->recordActionsAlignment(Alignment::Start);
+```
+
+You may also pass `position: RecordActionsPosition::BeforeColumns` to `recordActions()`. Pass `null` to any of the three setters above to restore its default.
+
+<DynamicSetting language="php" methods="recordActionsPosition()" expressions="none" />
+
+<DynamicSetting language="php" methods="recordActionsColumnLabel() recordActionsAlignment()" expressions="server" />
+
+## Customizing ungrouped actions
+
+Ungrouped actions appear as small links by default. Call `modifyUngroupedRecordActionsUsing()` before adding actions to customize them together:
+
+```php
+use Filament\Actions\Action;
+use Filament\Tables\Table;
+
+Table::make()
+    ->modifyUngroupedRecordActionsUsing(static fn (Action $action): Action => $action->button());
+```
+
+## Opening an action when a row is clicked
+
+Pass the name of a record action to `recordAction()` to run it when the user clicks the row or presses Enter on its button. A [record URL](overview#opening-records) takes precedence, so remove an inherited URL first:
+
+```php
+use Filament\Actions\Action;
+use Filament\Tables\Table;
+
+function projectTable(Table $table, Action $edit): Table
+{
+    return $table
+        ->recordUrl(null)
+        ->recordActions([$edit])
+        ->recordAction('edit');
+}
+```
+
+The action may be inside a group. To choose an action for each record, pass a callback and return `null` for rows that shouldn't open an action:
+
+```php
+use App\Models\Project;
+use Filament\Tables\Table;
+
+Table::make()
+    ->recordAction(static fn (Project $record): ?string => $record->getAttribute('status') === 'archived' ? null : 'edit');
+```
+
+Use `recordAction(null)` to remove the setting. Action keyboard shortcuts apply only to the row with focus.
+
+<DynamicSetting language="php" methods="recordAction()" expressions="server" />
+
+## Using custom records
+
+When you [supply your own records](overview#supplying-your-own-records), use stable keys and request a `Record` instead of a model:
+
+```php
+use Filament\Actions\Action;
+use Filament\Resources\Record;
+use Filament\Tables\Table;
+
+Table::make()
+    ->recordActions([
+        Action::make('view')
+            ->url(static fn (Record $record): string => route('projects.show', $record->key)),
+    ]);
+```
+
+Authorize the destination independently.
+
 ## Running bulk actions
 
 Use `toolbarActions()` to place a `BulkAction` on a [resource table](overview#displaying-a-resource-table). Give it the name of a [record action](../actions/overview#running-an-action-on-selected-records) registered on the resource:

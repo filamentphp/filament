@@ -576,7 +576,7 @@ func paginateModels[T any](ctx context.Context, query *model.Builder[T], key db.
 			return Record{}
 		}
 		var item Record
-		item, err = projectModel(ctx, record, key, selection.fields)
+		item, err = selection.projectRow(ctx, record, key, selection.fields, resource)
 		if resource != nil && err == nil {
 			item.ReadIdentifier, err = resource.readIdentifier(ctx, &record)
 		}

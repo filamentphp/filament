@@ -36,6 +36,7 @@ type Context struct {
 	mount             map[string]any
 	parentData        *FormState
 	itemState         func(path string, validate bool) (map[string]any, error)
+	recordAction      *recordActionTarget
 	actionReplacement *actionReplacement
 	actionFeedback    *actionOutcome
 	actionFields      []Component

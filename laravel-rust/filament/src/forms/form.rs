@@ -2007,10 +2007,10 @@ impl Form {
             }
 
             if !method.mode.writes() {
-                let at = index.map_or_else(
-                    || tree.root(context),
-                    |index| tree.at_method(context, index, table),
-                );
+                let at = match index {
+                    Some(index) => tree.method_context(context, &state, index, table).await?,
+                    None => tree.root(context),
+                };
                 let mut response = method
                     .call(at.with_state(state.snapshot()), arguments)
                     .await?;
@@ -2763,9 +2763,15 @@ impl Form {
                 .transaction(async |_| {
                     (persistence.lock)(writing.with_state(after.snapshot())).await?;
                     self.resolve_action_columns(&mut writing).await?;
-                    let result = self
-                        .submit_edit(&writing, key, after, input, resolutions, submit)
-                        .await?;
+                    let result = Box::pin(self.submit_edit(
+                        &writing,
+                        key,
+                        after,
+                        input,
+                        resolutions,
+                        submit,
+                    ))
+                    .await?;
                     written = matches!(result, Submission::Accepted(_));
                     Ok(result)
                 })

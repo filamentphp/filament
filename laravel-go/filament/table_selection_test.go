@@ -33,6 +33,56 @@ type selectionResponse struct {
 	} `json:"result"`
 }
 
+func TestTableSelectionAndRecordActionsShareViewChecksButNotTargets(t *testing.T) {
+	inspect := actions.NewAction("inspect").Action(filament.NewMethod(func(ctx *filament.Context, _ struct{}) (int64, error) {
+		record, err := ctx.Subject[project]()
+		if err != nil {
+			return 0, err
+		}
+
+		return record.ID, nil
+	}))
+	archive := actions.NewAction("archive").RecordHandler(func(_ context.Context, record *project) (int64, error) {
+		return record.ID, nil
+	})
+	table := tables.NewTable().Columns(tables.NewTextColumn("name")).Paginated(3).
+		RecordActions(inspect).RecordAction("inspect").ToolbarActions(actions.NewBulkAction(archive)).
+		SelectCurrentPageOnly(true).CheckIfRecordIsSelectableUsing(func(_ *filament.Context, record filament.Record) (bool, error) {
+		return record.Key != int64(2), nil
+	})
+	checks := 0
+	projects := filament.NewResource[project]().Table(table).Actions(archive).
+		AuthorizeRecordUsing(func(_ context.Context, record *project) error {
+			checks++
+
+			return auth.Allow(record.ID != 3)
+		})
+	page := filament.NewPage("edit").Content(filament.NewSchema(projects.GetTable()))
+	client := newClient(t, filament.NewPanel("admin").Resources(projects).Pages(page)).ActingAs(&projectUser{ID: 1})
+	for id := int64(1); id <= 3; id++ {
+		if err := model.Create(client.Context(), &project{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := client.PostJSON(methodsURL, call("projects", "getRecords", map[string]any{"select": []string{"1"}}, nil)).AssertOK().
+		AssertJSONPath("result.records.0.selected", true).
+		AssertJSONPath("result.records.1.selectable", false).AssertJSONPath("result.records.1.recordAction", "projects.recordActions-32.inspect").
+		AssertJSONPath("result.records.2.selectable", false).AssertJSONMissingPath("result.records.2.recordActions").JSON[selectionResponse]().Result
+	if checks != 3 {
+		t.Fatalf("got %d view checks, want one per record", checks)
+	}
+	row := call("projects.recordActions-32.inspect", "action", nil, nil)
+	row["table"] = map[string]any{"component": "projects", "key": "2"}
+	client.PostJSON(methodsURL, row).AssertOK().AssertJSONPath("result", 2)
+	row["table"] = map[string]any{"component": "projects", "key": "2", "selection": result.RecordSelection.Token}
+	client.PostJSON(methodsURL, row).AssertNotFound()
+	bulk := call("projects.toolbarActions.archive", "action", nil, nil)
+	bulk["table"] = map[string]any{"component": "projects", "selection": result.RecordSelection.Token, "page": 2}
+	client.PostJSON(methodsURL, bulk).AssertConflict()
+	bulk["table"] = map[string]any{"component": "projects", "selection": result.RecordSelection.Token}
+	client.PostJSON(methodsURL, bulk).AssertOK().AssertJSONPath("result.bulkResults", []filament.BulkActionResult{{Key: "1", Status: "completed"}})
+}
+
 func TestTableSelectionSharesTheSelectionAndBulkActionCases(t *testing.T) {
 	var records struct {
 		Open, Closed []int64

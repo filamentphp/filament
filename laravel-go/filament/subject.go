@@ -74,9 +74,11 @@ type subjectSetting struct {
 }
 
 type subjectScope struct {
-	subjectType reflect.Type
-	instance    any
-	parent      *subjectScope
+	subjectType        reflect.Type
+	instance           any
+	parent             *subjectScope
+	resource           ResourceReader
+	explicitConnection bool
 	// Resolver refreshes keep the scope; only explicit subject replacement changes its revision.
 	revision   uint64
 	resolution uint64

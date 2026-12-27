@@ -2703,6 +2703,12 @@ impl ApprovalBinding {
                 {
                     return Ok(true);
                 }
+                if context.record_action.is_some() {
+                    let record = resource.resolve(&user, &key.to_string()).await?;
+                    if record.__connection().name() != subject.__connection().name() {
+                        return Err(laravel::abort(404));
+                    }
+                }
                 // Submitting again replaces the requester's open request, so an earlier approval
                 // stops being current.
                 let previous = match Self::previous(context)? {

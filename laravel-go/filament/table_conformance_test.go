@@ -2,6 +2,7 @@ package filament_test
 
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/infolists"
@@ -34,6 +35,51 @@ func liveTasksConformancePage() *filament.Page {
 
 				return pagination.New(records, 1, pagination.Page{Number: options.Page, Size: options.PerPage}), nil
 			}),
+	))
+}
+
+func recordActionsConformancePage() *filament.Page {
+	locked := func(ctx *filament.Context) (bool, error) {
+		record, err := ctx.Subject[filament.Record]()
+		return err == nil && record.Key == "p2", err
+	}
+	edit := actions.NewAction("edit").Disabled(locked).
+		Schema([]filament.Component{forms.NewTextInput("name").Required(true)}).
+		FillForm(func(ctx *filament.Context) (map[string]any, error) {
+			record, err := ctx.Subject[filament.Record]()
+			if err != nil {
+				return nil, err
+			}
+
+			return record.Attributes, nil
+		}).Action(filament.NewWriteMethod(func(ctx *filament.Context, data map[string]any) (string, error) {
+		record, err := ctx.Subject[filament.Record]()
+		if err != nil {
+			return "", err
+		}
+
+		return record.Key.(string) + ":" + data["name"].(string), nil
+	}))
+	archive := actions.NewAction("archive").Hidden(locked).RequiresConfirmation(true).
+		Action(filament.NewWriteMethod(func(ctx *filament.Context, _ struct{}) (any, error) {
+			record, err := ctx.Subject[filament.Record]()
+			if err != nil {
+				return nil, err
+			}
+
+			return record.Attributes["name"], nil
+		}))
+
+	return filament.NewPage("record-actions").Content(filament.NewSchema(
+		tables.NewTable().Key("projects").Columns(tables.NewTextColumn("name")).
+			Records(func(*filament.Context, filament.ListOptions) ([]filament.Record, error) {
+				return []filament.Record{
+					{Key: "p.7", Attributes: map[string]any{"name": "Oak"}},
+					{Key: "p2", Attributes: map[string]any{"name": "Ash"}},
+				}, nil
+			}).
+			RecordActions(edit, actions.NewActionGroup("more").Actions([]filament.Component{archive})).
+			RecordActionsPosition(filament.RecordActionsPositionBeforeColumns).RecordAction("edit"),
 	))
 }
 

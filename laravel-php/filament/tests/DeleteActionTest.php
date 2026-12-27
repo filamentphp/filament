@@ -9,6 +9,8 @@ use Filament\Actions\StaleRecord;
 use Filament\Panel;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\GenericUser;
 use Illuminate\Database\Eloquent\Builder;
@@ -35,6 +37,79 @@ beforeEach(function (): void {
     DB::statement('create table projects (id integer primary key, status text, deleted_at datetime)');
     DB::table('projects')->insert(['id' => 1, 'status' => 'open']);
     $this->projects = Resource::make(Project::class)->actions([DeleteAction::make()]);
+});
+
+it('checks the registered delete policy again before deleting a table row', function (): void {
+    $this->projects->authorizeDeleteUsing(static fn (Project $record): bool => $record->status === 'open')
+        ->table(Table::make()->columns([TextColumn::make('status')])->recordActions([$this->projects->getAction('delete')]));
+    Panel::make('app')->resources([$this->projects])->pages([\Filament\Page::make('overview')->content([$this->projects->getTable()])])->register();
+    $read = $this->postJson('/app/overview', ['component' => 'projects', 'method' => 'getRecords'])->assertOk();
+    $request = [
+        'component' => $read->json('result.records.0.recordActions.0.key'), 'method' => 'action',
+        'table' => ['component' => 'projects', 'key' => '1'],
+    ];
+    Project::query()->update(['status' => 'closed']);
+    $this->postJson('/app/overview', $request)->assertNotFound();
+    expect(Project::count())->toBe(1);
+    Project::query()->update(['status' => 'open']);
+    $this->postJson('/app/overview', $request)->assertOk();
+    expect(Project::count())->toBe(0);
+});
+
+it('refuses a registered delete for the same key on another table connection', function (bool $retryable): void {
+    config(['database.connections.archive' => ['driver' => 'sqlite', 'database' => ':memory:']]);
+    DB::connection('archive')->statement('create table projects (id integer primary key, status text)');
+    Project::on('archive')->insert(['id' => 1, 'status' => 'archived']);
+
+    if ($retryable) {
+        (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+        $this->projects->actions([DeleteAction::make()->retryable()->authorizeResultUsing(static fn (): bool => true)]);
+    }
+
+    $table = Table::make()->columns([TextColumn::make('status')])
+        ->recordActions([$this->projects->getAction('delete')]);
+    $this->projects->table($table);
+    Panel::make('app')->resources([$this->projects])->pages([\Filament\Page::make('overview')->content([
+        $this->projects->getTable(),
+        (clone $table)->query(Project::on('archive')),
+    ])])->register();
+    $request = [
+        'component' => 'table.recordActions-31.delete', 'method' => 'action',
+        'table' => ['component' => 'table', 'key' => '1'],
+        'arguments' => $retryable ? ['requestId' => fake()->uuid()] : (object) [],
+    ];
+    $this->postJson('/app/overview', $request)->assertNotFound();
+    expect(Project::count())->toBe(1)->and(Project::on('archive')->count())->toBe(1);
+
+    if ($retryable) {
+        $this->assertDatabaseCount('filament_action_receipts', 0);
+        $primary = [
+            ...$request, 'component' => 'projects.recordActions-31.delete',
+            'table' => ['component' => 'projects', 'key' => '1'],
+        ];
+        $this->postJson('/app/overview', $primary)->assertOk();
+        $this->postJson('/app/overview', [...$primary, 'method' => 'actionResult'])->assertOk();
+        $this->postJson('/app/overview', [...$request, 'method' => 'actionResult'])->assertNotFound();
+    }
+})->with([false, true]);
+
+it('recovers only the authorized receipt for a deleted table row', function (): void {
+    (require __DIR__ . '/../database/migrations/2026_12_21_000000_create_filament_action_receipts_table.php')->up();
+    $authorized = true;
+    $this->projects->actions([DeleteAction::make()->retryable()->authorizeResultUsing(static function () use (&$authorized): bool {
+        return $authorized;
+    })])->table(Table::make()->columns([TextColumn::make('status')])->recordActions([$this->projects->getAction('delete')]));
+    Panel::make('app')->resources([$this->projects])->pages([\Filament\Page::make('overview')->content([$this->projects->getTable()])])->register();
+    $request = [
+        'component' => 'projects.recordActions-31.delete', 'method' => 'actionResult', 'arguments' => ['requestId' => fake()->uuid()],
+        'table' => ['component' => 'projects', 'key' => '1'],
+    ];
+    $this->postJson('/app/overview', [...$request, 'method' => 'action'])->assertOk();
+    expect(Project::count())->toBe(0);
+    $this->postJson('/app/overview', $request)->assertOk()->assertJsonPath('result.outcome', 'success')->assertJsonPath('result.data', []);
+    $this->postJson('/app/overview', [...$request, 'component' => 'projects.recordActions-32.delete', 'table' => ['component' => 'projects', 'key' => '2']])->assertNotFound();
+    $authorized = false;
+    $this->postJson('/app/overview', $request)->assertForbidden();
 });
 
 it('recovers an explicitly authorized receipt without returning deleted data or deleting twice', function (): void {

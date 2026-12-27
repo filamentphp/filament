@@ -19,6 +19,7 @@ import {
 import { createPortal } from 'react-dom'
 
 import type {
+    ActionGroupProps,
     ActionProps,
     ActionReplacement,
     FormValue,
@@ -79,6 +80,9 @@ interface ButtonScope {
     toolbar?: boolean
     color?: string
     labelSuffix?: string
+    dropdownPlacement?: ActionGroupProps['dropdownPlacement']
+    shortcutsDisabled?: boolean
+    alternateTrigger?: Ref<(trigger: HTMLElement) => void>
     /** The built-in icon alias for a button without its own icon. */
     defaultIcon?: string
     className?: string
@@ -285,10 +289,14 @@ export function Action({
     const hiddenTrigger = hideTrigger || (scope.formSubmitter && !label)
     const keys = hiddenTrigger ? undefined : keyBindings?.join(' ')
     const hint = useShortcutHint(keys ?? '')
-    useShortcut(unavailable ? null : keys, () => element.current?.click(), {
-        description: accessibleText,
-        layer: activity ? element : undefined,
-    })
+    useShortcut(
+        unavailable || scope.shortcutsDisabled ? null : keys,
+        () => element.current?.click(),
+        {
+            description: accessibleText,
+            layer: activity ? element : undefined,
+        },
+    )
     const bindRefresh = () => {
         if (!refreshForm) return
         const refresh = refreshKey && targets?.refreshers.get(refreshKey)
@@ -804,6 +812,15 @@ export function Action({
                 () => {},
             )
     })
+
+    useImperativeHandle(
+        scope.componentKey === componentKey ? scope.alternateTrigger : null,
+        () => (trigger: HTMLElement) => {
+            if (unavailable || validating) return
+            if (surface) open(trigger)
+            else void execute().catch(() => {})
+        },
+    )
 
     const scoped =
         scope.componentKey === undefined || scope.componentKey === componentKey

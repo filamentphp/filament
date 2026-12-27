@@ -654,6 +654,25 @@ class ConformanceFixture
                     Select::make('status')->options(ShippingStatus::class),
                 ]),
             ]),
+            Page::make('record-actions')->content([
+                Table::make()->key('projects')
+                    ->columns([TextColumn::make('name')])
+                    ->records(static fn (): array => ['p.7' => ['name' => 'Oak'], 'p2' => ['name' => 'Ash']])
+                    ->recordActions([
+                        Action::make('edit')
+                            ->disabled(static fn (Record $record): bool => $record->key === 'p2')
+                            ->schema([TextInput::make('name')->required()])
+                            ->fillForm(static fn (Record $record): array => $record->attributes)
+                            ->action(static fn (Record $record, array $data): string => $record->key . ':' . $data['name']),
+                        ActionGroup::make('more')->actions([
+                            Action::make('archive')
+                                ->hidden(static fn (Record $record): bool => $record->key === 'p2')
+                                ->requiresConfirmation()
+                                ->action(static fn (Record $record): string => $record->attributes['name']),
+                        ]),
+                    ], position: 'before_columns')
+                    ->recordAction('edit'),
+            ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')
                     ->columns([

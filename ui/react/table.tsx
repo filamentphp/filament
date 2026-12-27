@@ -13,6 +13,7 @@ import {
 } from '@ui-sdk/react/popover'
 import {
     Fragment,
+    type ReactNode,
     useContext,
     useId,
     useLayoutEffect,
@@ -33,8 +34,8 @@ import type {
     TextColumnProps,
 } from '../core/contract'
 import { ownValue } from '../core/object'
-import { Badge } from './badge'
 import { ButtonScope } from './action'
+import { Badge } from './badge'
 import { Button } from './button'
 import { callMethod, MethodsUrlContext } from './call-method'
 import { CheckboxMark } from './checkbox'
@@ -44,13 +45,14 @@ import {
     ErrorNotificationsContext,
     notifyRequestFailure,
 } from './error-notifications'
-import { FormContext, type FormTransport } from './form'
+import { FormContext, type FormTransport, useFieldState } from './form'
 import { hasValidationErrors, refused } from './form-updates'
 import { Icon } from './icon'
 import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
 import { LocalFields } from './local-fields'
-import { MethodError } from './method-error'
+import { isMethodResponse, MethodError } from './method-error'
+import { OptionLabel } from './option-label'
 import { Pagination } from './pagination'
 import { denied } from './realtime'
 import {
@@ -59,7 +61,7 @@ import {
     Schema,
     useSchemaVisibility,
 } from './schema'
-import { fieldNames, shownValues } from './schema-values'
+import { componentProps, fieldNames, shownValues } from './schema-values'
 import { flattenOptions, plainLabel, Select, toSingle } from './select'
 import { MethodTransportContext } from './surface-context'
 import { ListTabs } from './tabs'
@@ -463,6 +465,265 @@ function TableSorting({
     )
 }
 
+function TableActionScope({
+    table,
+    refresh,
+    children,
+}: {
+    table: Selection & { component: string; key: string }
+    refresh: (recordsUpdated: boolean) => void
+    children: ReactNode
+}) {
+    const url = useContext(MethodsUrlContext)
+    const transport = useContext(MethodTransportContext)
+    const form = useContext(FormContext)
+
+    function afterRead(
+        response: MethodResponse,
+        method: string,
+        args: Record<string, unknown>,
+    ) {
+        if (method === 'actionResult') {
+            const receipt = response.result as {
+                id: string
+                outcome: string
+            } | null
+            if (
+                receipt &&
+                typeof args.requestId === 'string' &&
+                receipt.id === args.requestId &&
+                (receipt.outcome === 'success' ||
+                    receipt.outcome === 'partialSuccess')
+            )
+                refresh(false)
+        }
+
+        return response
+    }
+
+    function afterWrite(response: MethodResponse, method: string) {
+        const result =
+            method === 'applySurface'
+                ? (response.result as MethodResponse)
+                : response
+
+        if (
+            (method === 'action' || method === 'applySurface') &&
+            isMethodResponse(result) &&
+            !hasValidationErrors(result) &&
+            !result.conflict &&
+            (!result.outcome || result.outcome === 'partialSuccess')
+        ) {
+            // A form render reloads the records but not the deferred tab counts.
+            refresh(!!(form && response.schema))
+        }
+
+        return response
+    }
+
+    if (form) {
+        return (
+            <FormContext.Provider
+                value={{
+                    ...form,
+                    call: async (
+                        key,
+                        method,
+                        methodArguments,
+                        signal,
+                        mode,
+                        state,
+                        send,
+                    ) =>
+                        afterRead(
+                            await form.call(
+                                key,
+                                method,
+                                methodArguments,
+                                signal,
+                                mode,
+                                state,
+                                send,
+                                table,
+                            ),
+                            method,
+                            methodArguments,
+                        ),
+                    write: async (key, method, methodArguments, options) =>
+                        afterWrite(
+                            await form.write(key, method, methodArguments, {
+                                ...options,
+                                table,
+                            }),
+                            method,
+                        ),
+                }}
+            >
+                {children}
+            </FormContext.Provider>
+        )
+    }
+
+    const send: FormTransport = async (request, signal, mode, ...options) => {
+        const body = { ...request, table }
+        const response = transport
+            ? await transport(body, signal, mode, ...options)
+            : await callMethod(url, body, signal)
+
+        return mode === 'write'
+            ? afterWrite(response, request.method)
+            : afterRead(response, request.method, request.arguments)
+    }
+
+    return (
+        <MethodTransportContext.Provider value={send}>
+            {children}
+        </MethodTransportContext.Provider>
+    )
+}
+
+function TableRow({
+    componentKey,
+    table,
+    record,
+    selection,
+    selectionCell,
+    loading,
+    before,
+    showActions,
+    open,
+    refresh,
+}: {
+    componentKey: string
+    table: TableProps
+    record: TableProps['records'][number]
+    selection: Selection
+    selectionCell: ReactNode
+    loading: boolean
+    before: boolean
+    showActions: boolean
+    open: () => void
+    refresh: (recordsUpdated: boolean) => void
+}) {
+    const { key, cells, recordActions, recordAction } = record
+    const id = useId()
+    const trigger = useRef<((element: HTMLElement) => void) | null>(null)
+    const [focused, setFocused] = useState(false)
+    const isVisible = useSchemaVisibility()
+    const values = useFieldState()?.shownValues ?? {}
+    function actionLabel(nodes: SchemaComponent[]): string | undefined {
+        for (const node of nodes) {
+            if (!isVisible(node)) continue
+            const props = componentProps(node, values)
+            if (props.disabled) continue
+            if (node.type === 'action-group') {
+                const label = actionLabel(node.schema ?? [])
+                if (label) return label
+            } else if (node.key === recordAction) {
+                return (
+                    (typeof props.label === 'string' && props.label.trim()) ||
+                    'Continue'
+                )
+            }
+        }
+    }
+    const first = cells[0]
+    const state =
+        first?.type === 'text-column' && isVisible(first)
+            ? componentProps(first, values).state
+            : undefined
+    const title = typeof state === 'string' && state.trim()
+    const reordering = 'reordering' in table && table.reordering === true
+    const label = table.hasRecordUrl
+        ? 'Open record'
+        : recordAction && actionLabel(recordActions ?? [])
+    const clickable = !reordering && !!label
+    const actions = !reordering && recordActions && (
+        <TableActionScope
+            table={{ component: componentKey, key, ...selection }}
+            refresh={refresh}
+        >
+            <ButtonScope
+                value={{
+                    componentKey: recordAction,
+                    alternateTrigger: trigger,
+                    shortcutsDisabled: !focused,
+                    dropdownPlacement: before ? 'bottom-start' : 'bottom-end',
+                    labelSuffix:
+                        title && title !== key
+                            ? `for ${title} (${key})`
+                            : `for record ${key}`,
+                    color: 'primary',
+                    busy: loading,
+                }}
+            >
+                <Schema schema={recordActions} unwrapped />
+            </ButtonScope>
+        </TableActionScope>
+    )
+    const actionCell = showActions && (
+        <td className="fi-ta-cell">
+            <div
+                className={`fi-ta-actions fi-align-${table.recordActionsAlignment ?? 'end'}`}
+            >
+                {actions}
+            </div>
+        </td>
+    )
+
+    return (
+        <tr
+            className={clickable ? 'fi-ta-row fi-clickable' : 'fi-ta-row'}
+            data-selected={record.selected ? '' : undefined}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+        >
+            {table.recordActionsPosition === 'before_cells' && actionCell}
+            {selectionCell}
+            {table.recordActionsPosition === 'before_columns' && actionCell}
+            {table.columns.map(({ name }, index) => {
+                const cell = <Schema schema={[cells[index]]} unwrapped />
+                return (
+                    <td key={name} className="fi-ta-cell">
+                        {clickable && index === 0 && (
+                            <ButtonRoot
+                                className="fi-ta-col"
+                                aria-labelledby={`${id}-open ${id}-cell ${id}-key`}
+                                disabled={loading}
+                                focusableWhenDisabled
+                                onClick={(event) =>
+                                    table.hasRecordUrl
+                                        ? open()
+                                        : trigger.current?.(event.currentTarget)
+                                }
+                            >
+                                <span id={`${id}-open`} className="fi-sr-only">
+                                    {label}:
+                                </span>
+                                <span id={`${id}-key`} className="fi-sr-only">
+                                    ({key})
+                                </span>
+                            </ButtonRoot>
+                        )}
+                        <div
+                            className="fi-ta-col"
+                            id={
+                                clickable && index === 0
+                                    ? `${id}-cell`
+                                    : undefined
+                            }
+                        >
+                            {cell}
+                        </div>
+                        {!showActions && index === 0 && actions}
+                    </td>
+                )
+            })}
+            {!before && actionCell}
+        </tr>
+    )
+}
+
 export function Table({
     componentKey,
     initial,
@@ -484,6 +745,7 @@ export function Table({
     )
     const [filterErrors, setFilterErrors] = useState<MethodError['errors']>()
     const [filterResets, setFilterResets] = useState(0)
+    const [badgeVersion, setBadgeVersion] = useState(0)
     const [status, setStatus] = useState('')
     const [announcement, setAnnouncement] = useState('')
     const [selectionError, setSelectionError] = useState('')
@@ -668,7 +930,7 @@ export function Table({
     useLayoutEffect(() => {
         rangeAnchor.current = null
     }, [page, cursor, perPage, table.activeTab])
-    const selection = {
+    const displayed = {
         filters,
         sort,
         direction,
@@ -676,6 +938,9 @@ export function Table({
         cursor,
         perPage,
         tab: table.activeTab,
+    }
+    const selection = {
+        ...displayed,
         ...(token && { selection: token }),
     }
     useLayoutEffect(() => {
@@ -1219,90 +1484,108 @@ export function Table({
         )
     }
 
-    const rows = records.map(
-        ({ key, cells, selectable: canSelect, selected: isSelected }) => (
-            <tr
-                key={key}
-                className={
-                    table.hasRecordUrl ? 'fi-ta-row fi-clickable' : 'fi-ta-row'
-                }
-                data-selected={isSelected ? '' : undefined}
-            >
-                {selectable && (
-                    <td className="fi-ta-cell fi-ta-selection-cell">
-                        <Checkbox
-                            className="fi-checkbox-input fi-ta-record-checkbox"
-                            aria-label={`Select record ${key}`}
-                            aria-describedby={selectionDescription}
-                            checked={!!isSelected}
-                            readOnly={loading}
-                            disabled={
-                                !isSelected &&
-                                (canSelect === false ||
-                                    (cap !== undefined &&
-                                        cap !== 1 &&
-                                        (selected?.count ?? 0) >= cap))
-                            }
-                            onClick={(event) => {
-                                if (loading) return
-                                if (event.shiftKey && rangeAnchor.current) {
-                                    const from = available.findIndex(
-                                        (record) =>
-                                            record.key === rangeAnchor.current,
+    function selectionCell({
+        key,
+        selectable: canSelect,
+        selected: isSelected,
+    }: TableProps['records'][number]) {
+        return (
+            selectable && (
+                <td className="fi-ta-cell fi-ta-selection-cell">
+                    <Checkbox
+                        className="fi-checkbox-input fi-ta-record-checkbox"
+                        aria-label={`Select record ${key}`}
+                        aria-describedby={selectionDescription}
+                        checked={!!isSelected}
+                        readOnly={loading}
+                        disabled={
+                            !isSelected &&
+                            (canSelect === false ||
+                                (cap !== undefined &&
+                                    cap !== 1 &&
+                                    (selected?.count ?? 0) >= cap))
+                        }
+                        onClick={(event) => {
+                            if (loading) return
+                            if (event.shiftKey && rangeAnchor.current) {
+                                const from = available.findIndex(
+                                    (record) =>
+                                        record.key === rangeAnchor.current,
+                                )
+                                const until = available.findIndex(
+                                    (record) => record.key === key,
+                                )
+                                if (from >= 0 && until >= 0) {
+                                    event.preventDefault()
+                                    choose(
+                                        available
+                                            .slice(
+                                                Math.min(from, until),
+                                                Math.max(from, until) + 1,
+                                            )
+                                            .map((record) => record.key),
+                                        !isSelected,
                                     )
-                                    const until = available.findIndex(
-                                        (record) => record.key === key,
-                                    )
-                                    if (from >= 0 && until >= 0) {
-                                        event.preventDefault()
-                                        choose(
-                                            available
-                                                .slice(
-                                                    Math.min(from, until),
-                                                    Math.max(from, until) + 1,
-                                                )
-                                                .map((record) => record.key),
-                                            !isSelected,
-                                        )
-                                    }
                                 }
-                                rangeAnchor.current = key
-                            }}
-                            onCheckedChange={(checked) =>
-                                choose([key], checked === true)
                             }
-                        >
-                            <CheckboxMark />
-                        </Checkbox>
-                    </td>
-                )}
-                {columns.map(({ name }, index) => {
-                    const cell = <Schema schema={[cells[index]]} unwrapped />
-                    return (
-                        <td key={name} className="fi-ta-cell">
-                            {table.hasRecordUrl && index === 0 ? (
-                                <ButtonRoot
-                                    className="fi-ta-col"
-                                    disabled={loading}
-                                    focusableWhenDisabled
-                                    onClick={() =>
-                                        requestRecords(selection, key)
-                                    }
-                                >
-                                    <span className="fi-sr-only">
-                                        Open record:{' '}
-                                    </span>
-                                    {cell}
-                                </ButtonRoot>
-                            ) : (
-                                <div className="fi-ta-col">{cell}</div>
-                            )}
-                        </td>
-                    )
-                })}
-            </tr>
-        ),
+                            rangeAnchor.current = key
+                        }}
+                        onCheckedChange={(checked) =>
+                            choose([key], checked === true)
+                        }
+                    >
+                        <CheckboxMark />
+                    </Checkbox>
+                </td>
+            )
+        )
+    }
+
+    function hasTrigger(node: SchemaComponent): boolean {
+        if (!isVisible(node)) return false
+        if (node.type === 'action-group') return !!node.schema?.some(hasTrigger)
+        return !('hiddenTrigger' in node.props && node.props.hiddenTrigger)
+    }
+    const showActions =
+        !('reordering' in table && table.reordering === true) &&
+        records.some((record) => record.recordActions?.some(hasTrigger))
+    const before = table.recordActionsPosition?.startsWith('before_') ?? false
+    const actionsHeading = showActions && (
+        <th className="fi-ta-header-cell" scope="col">
+            {table.recordActionsColumnLabel ? (
+                <OptionLabel label={table.recordActionsColumnLabel} />
+            ) : (
+                <span className="fi-sr-only">Actions</span>
+            )}
+        </th>
     )
+    const rows = records.map((record) => (
+        <TableRow
+            key={record.key}
+            componentKey={componentKey}
+            table={table}
+            record={record}
+            loading={loading}
+            selection={displayed}
+            selectionCell={selectionCell(record)}
+            before={before}
+            showActions={showActions}
+            open={() => void requestRecords(selection, record.key)}
+            refresh={(recordsUpdated) => {
+                if (table.tabs) setBadgeVersion((version) => version + 1)
+                if (recordsUpdated) return
+                if (request.current) {
+                    queued.current = true
+                    wanted.current ??= selection
+                } else
+                    void requestRecords(
+                        wanted.current ?? selection,
+                        undefined,
+                        true,
+                    )
+            }}
+        />
+    ))
 
     const retryRead =
         retry ?? (stale && (() => requestRecords(stale, undefined, true)))
@@ -1359,6 +1642,7 @@ export function Table({
                     componentKey={componentKey}
                     tabs={table.tabs}
                     activeTab={table.activeTab}
+                    badgeVersion={badgeVersion}
                     loading={loading}
                     select={(tab) => load({ tab, selection: undefined })}
                 />
@@ -1522,6 +1806,8 @@ export function Table({
                     <table className="fi-ta-table" aria-label={componentKey}>
                         <thead>
                             <tr>
+                                {table.recordActionsPosition ===
+                                    'before_cells' && actionsHeading}
                                 {selectable && (
                                     <th
                                         className="fi-ta-header-cell fi-ta-selection-cell"
@@ -1559,7 +1845,10 @@ export function Table({
                                         </Checkbox>
                                     </th>
                                 )}
+                                {table.recordActionsPosition ===
+                                    'before_columns' && actionsHeading}
                                 {headings}
+                                {!before && actionsHeading}
                             </tr>
                         </thead>
                         <tbody className="fi-ta-records">{rows}</tbody>

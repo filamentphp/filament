@@ -6,6 +6,7 @@ export class MethodError extends Error {
     readonly csrfTokenMismatch: boolean
     /** The operation was refused, but the edited record is still available. */
     readonly operationRefused: boolean
+    readonly recordUnavailable: boolean
     readonly redirected: boolean
     readonly errors?: MethodResponse['errors']
     readonly displayMessage?: string
@@ -16,6 +17,7 @@ export class MethodError extends Error {
         options: {
             csrfTokenMismatch?: boolean
             operationRefused?: boolean
+            recordUnavailable?: boolean
             redirected?: boolean
             errors?: MethodResponse['errors']
             displayMessage?: string
@@ -26,6 +28,7 @@ export class MethodError extends Error {
         this.csrfTokenMismatch =
             status === 419 || (options.csrfTokenMismatch ?? false)
         this.operationRefused = options.operationRefused ?? false
+        this.recordUnavailable = options.recordUnavailable ?? false
         this.redirected = options.redirected ?? false
         this.errors = options.errors
         this.displayMessage = options.displayMessage

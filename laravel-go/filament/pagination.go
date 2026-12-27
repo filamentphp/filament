@@ -323,7 +323,7 @@ func uncountedModels[T any](ctx context.Context, query *model.Builder[T], key db
 	}
 	rows := make([]Record, len(models))
 	for index, record := range models {
-		rows[index], err = projectModel(ctx, record, key, selection.fields)
+		rows[index], err = selection.projectRow(ctx, record, key, selection.fields, resource)
 		if err == nil && resource != nil {
 			rows[index].ReadIdentifier, err = resource.readIdentifier(ctx, &record)
 		}

@@ -76,6 +76,12 @@ class EditAction extends ResourceAction
         }
 
         $resource = $this->resource();
+        $isRecordAction = $context->getResolvedComponent()?->isRecordAction();
+
+        if ($isRecordAction && $bound->getSubjectScope()?->resource === $resource) {
+            return $bound;
+        }
+
         $model = $resource->getModel();
         $record = $bound->getSubject();
 
@@ -92,6 +98,10 @@ class EditAction extends ResourceAction
         try {
             $fresh = $resource->resolveActionRecord($key);
         } catch (ModelNotFoundException) {
+            return $bound->withSubjectScope(null);
+        }
+
+        if ($isRecordAction && ! $record->is($fresh)) {
             return $bound->withSubjectScope(null);
         }
 

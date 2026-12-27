@@ -1174,6 +1174,9 @@ export type TableProps = Pagination & {
         cells: SchemaComponent[]
         selectable?: boolean
         selected?: true
+        recordActions?: SchemaComponent[]
+        /** The absolute key of the action activated by the row. */
+        recordAction?: string
     }[]
     maxSelectableRecords?: number
     selectsCurrentPageOnly?: true
@@ -1184,6 +1187,14 @@ export type TableProps = Pagination & {
         all: boolean
         excluded: number
     }
+    recordActionsPosition?:
+        | 'before_cells'
+        | 'before_columns'
+        | 'after_columns'
+        | 'after_cells'
+        | 'after_content'
+    recordActionsAlignment?: Alignment
+    recordActionsColumnLabel?: TextContent
     filters: SchemaComponent[]
     filterForms?: Record<string, SchemaComponent[]>
     filterDrafts?: Record<string, FormValue>

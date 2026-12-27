@@ -2030,6 +2030,12 @@ func (f *formSettings) lookup(ctx *Context, key string, request *methodRequest, 
 		return method, here, found, nil
 	}
 	index := resolved.indexOf(request.Component)
+	if index < 0 && request.Table != nil {
+		if err := resolved.appendRecordActions(ctx, request, state); err != nil {
+			return Method{}, nil, true, err
+		}
+		index = resolved.indexOf(request.Component)
+	}
 	if index < 0 {
 		return Method{}, nil, false, nil
 	}
@@ -2072,13 +2078,13 @@ func (f *formSettings) runMethod(ctx *Context, key string, request *methodReques
 	if err != nil {
 		return nil, nil, true, err
 	}
-	if (after.validatingAction(request.Component) != nil) != (write.validatingAction != nil) {
-		return nil, nil, false, nil
-	}
 
 	method, here, found, err := f.lookup(ctx, key, request, after, ctx.State)
 	if err != nil || !found || !method.writes {
 		return nil, nil, err != nil, err
+	}
+	if (after.validatingAction(request.Component) != nil) != (write.validatingAction != nil) {
+		return nil, nil, false, nil
 	}
 	index := after.indexOf(request.Component)
 	if index >= 0 && !reflect.DeepEqual(write.identities, after.itemIdentities(index, ctx.State)) {

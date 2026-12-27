@@ -1166,7 +1166,13 @@ class Action extends ActionTrigger
             throw new LogicException("Action [{$this->key}] needs a record key.");
         }
 
-        return $resource->resolveActionRecord($key, $query, $lock);
+        $record = $resource->resolveActionRecord($key, $query, $lock);
+
+        if (isset($subject) && ! $record->is($subject)) {
+            abort(404);
+        }
+
+        return $record;
     }
 
     /** @internal */
@@ -1250,9 +1256,13 @@ class Action extends ActionTrigger
         // Form handlers must only be reachable after validation through `applySurface`.
         return [
             ...parent::getMethods(),
-            ...($this->authorizeResultUsing !== null ? ['actionResult' => Method::make(function (array $arguments): ActionReceipt {
+            ...($this->authorizeResultUsing !== null ? ['actionResult' => Method::make(function (Context $context, array $arguments): ActionReceipt {
                 if (! is_string($arguments['requestId'] ?? null)) {
                     abort(422);
+                }
+
+                if ($context->getResolvedComponent()?->isRecordAction()) {
+                    return $this->resolveResult($arguments['requestId'], null, $context);
                 }
 
                 return $this->result($arguments['requestId']);

@@ -2,6 +2,7 @@
 
 mod aggregate;
 mod column;
+mod record_actions;
 mod table;
 mod text_column;
 
@@ -10,6 +11,8 @@ pub(crate) use column::Cell;
 pub use column::{Column, ColumnState, IntoColumns, IntoSortable};
 #[cfg(feature = "database")]
 pub use laravel::db::Direction;
+pub use record_actions::RecordActionsPosition;
+pub(crate) use record_actions::{RecordActionRequest, RecordActionSchema};
 #[cfg(feature = "database")]
 pub(crate) use table::TableRequest;
 #[cfg(feature = "database")]

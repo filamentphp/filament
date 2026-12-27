@@ -318,7 +318,7 @@ impl Aggregate {
 }
 
 pub(crate) struct DisplaySource<'a, M: Model, A> {
-    pub(super) resource: &'a Resource<M, A>,
+    pub(crate) resource: &'a Resource<M, A>,
     pub(super) only: Option<&'a [AttributeName]>,
     pub(crate) named: Option<&'a RecordList<A>>,
     pub(crate) tab: Option<(&'a str, Option<&'a str>)>,

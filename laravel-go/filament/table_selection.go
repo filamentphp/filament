@@ -167,7 +167,8 @@ func (t *Table) restoreSelection(ctx *Context, list *resolvedList, arguments tab
 	return rules, stored, nil
 }
 
-func (t *Table) selectionControls(ctx *Context, arguments tableArguments, list *resolvedList, rows []Record, keys []string, records []map[string]any, props map[string]any) error {
+func (t *Table) selectionControls(ctx *Context, arguments tableArguments, page *selectedTablePage, records []map[string]any, props map[string]any) error {
+	list, keys := page.selection, page.identities
 	rules, snapshot, err := t.restoreSelection(ctx, list, arguments)
 	if err != nil {
 		return err
@@ -183,7 +184,7 @@ func (t *Table) selectionControls(ctx *Context, arguments tableArguments, list *
 	if all && (rules.pageOnly || arguments.SelectAll.Kind() != 't') {
 		return wire.InvalidArguments("arguments.selection", "Select records on this page.")
 	}
-	available, err := list.tableRecords.collectTargets(ctx, rows, all, rules.maximum)
+	available, err := list.tableRecords.collectTargets(ctx, page, all, rules.maximum)
 	if err != nil {
 		return err
 	}

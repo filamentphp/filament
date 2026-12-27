@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::{Arguments, Caller, Display, Table};
+use super::{Arguments, Caller, Display, SelectedRecords, Table};
 use crate::Context;
 use crate::actions::ActionGroupItem;
 use crate::panel::tenancy::Verified;
@@ -357,7 +357,7 @@ impl<A: Authenticatable> Table<A> {
             .resource_source(resource, context, &access, &arguments, list.as_deref())
             .await?;
         let tab = display.tab;
-        let (_, page, query) = table
+        let SelectedRecords { page, query, .. } = table
             .selected_records(
                 context,
                 source,

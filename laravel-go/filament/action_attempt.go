@@ -111,6 +111,7 @@ func (h *contextHandler[Result]) Attempt(ctx context.Context, resource ResourceR
 type receiptBinding[Input, Result any] struct {
 	template *Action
 	resource ResourceReader
+	row      *recordActionTarget
 	guard    func(context.Context, ActionRequest[Input]) (bool, error)
 	project  func(Result) map[string]any
 	load     func(context.Context, any, ActionRequest[Input], *string, *approvedRun) (func(context.Context) (Result, error), error)
@@ -318,6 +319,9 @@ func (b receiptBinding[Input, Result]) visibleReceipt(ctx context.Context, ident
 	if stored.Scope != identity.Scope || stored.Action != identity.Action || stored.Resource != identity.Resource {
 		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "Not found")
 	}
+	if b.row != nil && (stored.Target == nil || *stored.Target != b.row.key) {
+		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "Not found")
+	}
 	request := ActionRequest[Input]{ID: id}
 	if stored.Target != nil {
 		request.Key = *stored.Target
@@ -326,6 +330,10 @@ func (b receiptBinding[Input, Result]) visibleReceipt(ctx context.Context, ident
 	missing, err := b.guard(ctx, request)
 	if err != nil {
 		return ActionReceipt{}, receiptReadError(err)
+	}
+	if b.row != nil && b.row.missing && !missing {
+		// A surviving record outside the selected page cannot use deletion recovery.
+		return ActionReceipt{}, web.Errorf(http.StatusNotFound, "Not found")
 	}
 	if b.approval != nil {
 		// The result stays tied to the approval that authorized it, under current permissions.
@@ -593,7 +601,10 @@ func (b receiptBinding[Input, Result]) methods(target func(*Context) (any, error
 			RequestID string `json:"requestId"`
 		},
 		) (ActionReceipt, error) {
-			return b.result(ctx.Context, args.RequestID)
+			binding := b
+			binding.row = ctx.recordAction
+
+			return binding.result(ctx.Context, args.RequestID)
 		}),
 	}
 }

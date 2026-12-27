@@ -360,7 +360,8 @@ it('scopes list tabs and their deferred counts to the registered resource', func
     foreach (['projects', 'catalogue'] as $slug) {
         $resources[] = Resource::make(Project::class)->slug($slug)->scopeToTenant($slug === 'projects')
             ->authorizeResourceUsing(static fn (): bool => ! request()->headers->has('Blocked'))
-            ->table(Table::make()->columns([TextColumn::make('sponsor_id')->sortable()])->recordUrl('/project'))
+            ->table(Table::make()->columns([TextColumn::make('sponsor_id')->sortable()])->recordUrl('/project')
+                ->recordActions([Action::make('inspect')->action(static fn (Project $record): int => $record->id)]))
             ->lists(['latest' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('id', '>', 12))])
             ->pages(['filtered' => ListRecords::route('/filtered')->tabs([
                 'all' => ListTab::make('All projects')->badge(),
@@ -399,6 +400,13 @@ it('scopes list tabs and their deferred counts to the registered resource', func
     $open = ['component' => $page['schema'][0]['key'], 'method' => 'openRecord'];
     $this->postJson($page['methodsUrl'], $open + ['arguments' => ['tab' => 'recent', 'key' => '13']])->assertOk()->assertJsonPath('result', '/project');
     $this->postJson($page['methodsUrl'], $open + ['arguments' => ['tab' => 'first-two', 'key' => '13']])->assertNotFound();
+
+    $inspect = fn (string $tab) => $this->postJson($page['methodsUrl'], [
+        'component' => $open['component'] . '.recordActions-' . bin2hex('13') . '.inspect', 'method' => 'action',
+        'table' => ['component' => $open['component'], 'tab' => $tab, 'key' => '13'],
+    ]);
+    $inspect('recent')->assertOk()->assertJsonPath('result', 13);
+    $inspect('first-two')->assertNotFound();
 });
 
 it('only queries inactive tabs for requested badges and keeps the list and resource restrictions', function (): void {
@@ -1570,6 +1578,29 @@ it('routes list signals to the current and previous tenant and the shared catalo
     $project->organization_id = 1;
     $project->delete();
     expect($broadcaster->destinations)->toContain($south, $catalogue)->not->toContain($north);
+});
+
+it('scopes record actions on a fixed table query built before panel registration', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $table = Table::make()->query(Project::query()->whereRaw('id = 12 or id = 11'))->columns([TextColumn::make('id')])
+        ->recordActions([Action::make('inspect')->action(static fn (Project $record): int => $record->id)]);
+    Panel::make('app')->resources([Resource::make(Project::class)])->tenant(Organization::class, 'slug')
+        ->pages([Page::make('projects')->content([$table])])->register();
+
+    foreach ($this->tenancy['visits'] as $visit) {
+        if ($visit['status'] !== 200) {
+            continue;
+        }
+
+        $url = $this->get($visit['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $inspect = fn (int $key) => $this->postJson($url, [
+            'component' => 'table.recordActions-' . bin2hex((string) $key) . '.inspect', 'method' => 'action',
+            'table' => ['component' => 'table', 'key' => (string) $key],
+        ]);
+        $inspect($visit['projects'][0])->assertOk()->assertJsonPath('result', $visit['projects'][0]);
+        $inspect($visit['sponsored'][0])->assertNotFound();
+    }
 });
 
 it('scopes resource tables and data sources to the current tenant unless the resource opts out', function (): void {

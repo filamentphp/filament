@@ -196,7 +196,7 @@ impl From<HtmlString> for Component {
 
 /// A plain or HTML setting for text and legends. `Kind` is inferred.
 #[derive(Debug)]
-pub struct TextContent<Kind>(pub(super) Content, PhantomData<fn() -> Kind>);
+pub struct TextContent<Kind>(pub(crate) Content, PhantomData<fn() -> Kind>);
 
 impl<T: Into<Prop<String>>> From<T> for TextContent<String> {
     fn from(text: T) -> Self {
@@ -211,7 +211,7 @@ impl<T: Into<Prop<HtmlString>>> From<T> for TextContent<HtmlString> {
 }
 
 #[derive(Clone, Debug)]
-pub(super) enum Content {
+pub(crate) enum Content {
     Plain(Prop<String>),
     Html(Prop<HtmlString>),
 }

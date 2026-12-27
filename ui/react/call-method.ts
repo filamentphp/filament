@@ -25,16 +25,15 @@ export async function callMethod<Result>(
     > & {
         component: string
         form?: string
-        table?: Pick<
-            TableProps,
-            'cursor' | 'perPage' | 'sort' | 'direction'
-        > & {
-            component: string
-            selection: string
-            page?: number
-            tab?: string
-            filters: Record<string, FormValue>
-        }
+        table?:
+            | WriteRequest['table']
+            | (Pick<TableProps, 'cursor' | 'perPage' | 'sort' | 'direction'> & {
+                  component: string
+                  selection: string
+                  page?: number
+                  tab?: string
+                  filters: Record<string, FormValue>
+              })
         method: string
         arguments: Record<string, unknown>
         state: Record<string, FormValue>
@@ -95,6 +94,10 @@ export async function callMethod<Result>(
             response.status,
             {
                 errors: validation?.errors,
+                recordUnavailable:
+                    !!body.table &&
+                    'key' in body.table &&
+                    [403, 404].includes(response.status),
                 csrfTokenMismatch:
                     response.status === 403 &&
                     response.headers.get('X-CSRF-Error') === 'token-mismatch',

@@ -87,7 +87,6 @@ const columns: TableProps['columns'] = [
     { name: 'status', label: 'Status', sortable: false },
     { name: 'tasks', label: 'Open tasks', sortable: true },
     { name: 'updated', label: 'Updated', sortable: true },
-    { name: 'actions', label: 'Actions', sortable: false },
 ]
 
 const cells = (project: Project): SchemaComponent[] => [
@@ -99,11 +98,6 @@ const cells = (project: Project): SchemaComponent[] => [
     }),
     component('text-column', { state: project.tasks }),
     component('text-column', { state: project.updated }),
-    actionGroup('Project actions', [
-        button('Edit', { icon: 'heroicon-pencil-square' }),
-        button('Duplicate', { icon: 'heroicon-document-duplicate' }),
-        button('Archive', { icon: 'heroicon-archive-box', color: 'danger' }),
-    ]),
 ]
 
 const filters = [
@@ -158,7 +152,35 @@ function page(selection: Selection, source = projects) {
         columns,
         records: matching
             .slice(start, start + selection.perPage)
-            .map((project) => ({ key: project.key, cells: cells(project) })),
+            .map((project) => ({
+                key: project.key,
+                cells: cells(project),
+                recordAction: `actions.duplicate-${project.key}`,
+                recordActions: [
+                    confirmedButton(
+                        'Duplicate',
+                        `duplicate-${project.key}`,
+                        { heading: `Duplicate ${project.name}?` },
+                        {
+                            trigger: 'link',
+                            size: 'sm',
+                            icon: 'heroicon-document-duplicate',
+                        },
+                    ),
+                    actionGroup('Project actions', [
+                        confirmedButton(
+                            'Archive',
+                            `archive-${project.key}`,
+                            { heading: `Archive ${project.name}?` },
+                            {
+                                icon: 'heroicon-archive-box',
+                                color: 'danger',
+                                disabled: project.status === 'archived',
+                            },
+                        ),
+                    ]),
+                ],
+            })),
         filters,
         sort: selection.sort,
         direction: selection.direction,
@@ -297,6 +319,31 @@ export const OrderStatuses: Story = {
     },
 }
 
+export const ActionsBeforeColumns: Story = {
+    parameters: {
+        server: ((request) => ({
+            result:
+                request.method === 'getRecords'
+                    ? beforeColumns(request.arguments as unknown as Selection)
+                    : null,
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[table(beforeColumns({ ...firstPage, perPage: 5 }))]}
+        />
+    ),
+}
+
+function beforeColumns(selection: Selection): TableProps {
+    return {
+        ...page(selection),
+        recordActionsPosition: 'before_columns',
+        recordActionsColumnLabel: 'Actions',
+    }
+}
+
 function uncounted(
     selection: Selection & { cursor?: string },
     cursorMode: boolean,
@@ -320,8 +367,11 @@ function uncounted(
 }
 
 function paginationStory(cursor: boolean): Story {
-    const server: Server = ({ arguments: selection }) => ({
-        result: uncounted(selection as unknown as Selection, cursor),
+    const server: Server = ({ method, arguments: selection }) => ({
+        result:
+            method === 'getRecords'
+                ? uncounted(selection as unknown as Selection, cursor)
+                : null,
     })
 
     return {
@@ -398,8 +448,11 @@ function namedSortsPage(selection: Selection, source = projects) {
 
 export const NamedSorts: Story = {
     parameters: {
-        server: (({ arguments: selection }) => ({
-            result: namedSortsPage(selection as unknown as Selection),
+        server: (({ method, arguments: selection }) => ({
+            result:
+                method === 'getRecords'
+                    ? namedSortsPage(selection as unknown as Selection)
+                    : null,
         })) satisfies Server,
     },
     render: () => (
@@ -414,11 +467,7 @@ function embeddedPage(selection: Selection) {
     const result = page(selection)
     return {
         ...result,
-        columns: result.columns.slice(0, -1),
-        records: result.records.map(({ key, cells }) => ({
-            key,
-            cells: cells.slice(0, -1),
-        })),
+        records: result.records.map(({ key, cells }) => ({ key, cells })),
     }
 }
 
@@ -491,7 +540,10 @@ function filteredPage(selection: Selection): TableProps {
 export const CustomFilters: Story = {
     parameters: {
         server: ((request) => ({
-            result: filteredPage(request.arguments as unknown as Selection),
+            result:
+                request.method === 'getRecords'
+                    ? filteredPage(request.arguments as unknown as Selection)
+                    : null,
         })) satisfies Server,
     },
     render: () => (
@@ -668,7 +720,10 @@ function queryPage(selection: Selection): TableProps {
 export const RuleBuilder: Story = {
     parameters: {
         server: ((request) => ({
-            result: queryPage(request.arguments as unknown as Selection),
+            result:
+                request.method === 'getRecords'
+                    ? queryPage(request.arguments as unknown as Selection)
+                    : null,
         })) satisfies Server,
     },
     render: () => (
@@ -863,6 +918,7 @@ function bulkPage(input: Record<string, unknown>): TableProps {
 const bulkServer: Server = (request) => {
     if (request.method === 'getRecords')
         return { result: bulkPage(request.arguments) }
+    if (request.table && 'key' in request.table) return server(request)
     const snapshot = request.table && snapshots.get(request.table.selection)
     if (!snapshot)
         return {

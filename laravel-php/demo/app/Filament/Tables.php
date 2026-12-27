@@ -4,6 +4,10 @@ namespace App\Filament;
 
 use App\Models\Project;
 use App\Models\Task;
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Forms\Components\TextInput;
+use Filament\Heroicon;
 use Filament\Page;
 use Filament\QueryBuilder\Constraints\TextConstraint;
 use Filament\Resources\Filters\QueryBuilder;
@@ -42,9 +46,10 @@ class Tables extends Page
     {
         return $schema->components([
             Text::make(static function (Request $request): string {
-                $project = self::PROJECTS[$request->string('project')->toString()] ?? null;
+                $projects = array_replace_recursive(self::PROJECTS, $request->session()->get('project-edits', []));
+                $project = $projects[$request->string('project')->toString()] ?? null;
 
-                return $project === null ? 'Select a project to open it.' : 'Selected project: ' . $project['name'];
+                return $project === null ? 'Select a project to edit it.' : 'Selected project: ' . $project['name'];
             }),
             Table::make()->key('recent')
                 ->columns([TextColumn::make('name')->sortable(), StatusColumn::make('status'), TextColumn::make('team')])
@@ -53,8 +58,8 @@ class Tables extends Page
                 ->defaultSort('name')
                 ->paginated([5, 10, 25])
                 ->defaultPaginationPageOption(5)
-                ->records(static function (array $filters, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator {
-                    $projects = collect(self::PROJECTS);
+                ->records(static function (Request $request, array $filters, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator {
+                    $projects = collect(array_replace_recursive(self::PROJECTS, $request->session()->get('project-edits', [])));
 
                     if (isset($filters['status'])) {
                         $projects = $projects->where('status', $filters['status']);
@@ -68,7 +73,27 @@ class Tables extends Page
 
                     return new LengthAwarePaginator($projects->forPage($page, $recordsPerPage), $projects->count(), $recordsPerPage, $page);
                 })
-                ->recordUrl(static fn (Record $record): string => '/admin/tables?project=' . $record->key),
+                ->recordActions([
+                    Action::make('edit')
+                        ->icon(Heroicon::PencilSquare)
+                        ->schema([TextInput::make('name')->required()->maxLength(80)])
+                        ->fillForm(static fn (Record $record): array => ['name' => $record->attributes['name']])
+                        ->action(static function (Request $request, Record $record, array $data): void {
+                            $request->session()->put("project-edits.{$record->key}.name", $data['name']);
+                        })
+                        ->successNotificationTitle('Project updated'),
+                    ActionGroup::make('more')->actions([
+                        Action::make('view')->url(static fn (Record $record): string => '/admin/tables?project=' . $record->key),
+                        Action::make('closeProject')
+                            ->disabled(static fn (Record $record): bool => $record->attributes['status'] === 'closed')
+                            ->requiresConfirmation()
+                            ->action(static function (Request $request, Record $record): void {
+                                $request->session()->put("project-edits.{$record->key}.status", 'closed');
+                            })
+                            ->successNotificationTitle('Project closed'),
+                    ]),
+                ])
+                ->recordAction('edit'),
             Section::make('Your saved project')->contained(false)->schema([
                 ProjectResource::make()->getTableForList('saved'),
             ]),

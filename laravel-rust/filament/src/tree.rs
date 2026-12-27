@@ -15,6 +15,8 @@ use laravel_http::context::{Context as LaravelContext, Internals};
 use laravel_http::errors::{ErrorHandler, panic};
 use serde_json::{Map, Value, json};
 
+#[cfg(feature = "database")]
+use crate::Subject;
 use crate::context::{BrowserPaths, ItemScope, ItemSelector, ParentRepeater, PersistenceMode};
 #[cfg(feature = "database")]
 use crate::forms::get_path;
@@ -181,6 +183,10 @@ impl Entry {
         inherited: Option<Arc<Scope>>,
     ) -> laravel::Result<()> {
         let (setting, own_key) = match &*component.0 {
+            // A reused action or group must not replace the row selected by the table.
+            Inner::Node(node) if self.defaults.record_actions && node.is_action => {
+                (None, node.key.as_deref().unwrap_or_default())
+            }
             Inner::Node(node) => (
                 node.subject_binding().or_else(|| {
                     if inherited.is_some() {
@@ -218,10 +224,16 @@ impl Entry {
                 .as_ref()
                 .and_then(|action| action.scoped_subject.as_ref())
             && (setting.is_none() || self.subject.is_some())
+            && (!self.defaults.record_actions
+                || self
+                    .subject
+                    .as_deref()
+                    .is_some_and(|row| !subject.already_scoped(row)))
         {
             let context = context
                 .at(&self.container)
                 .with_state(values.snapshot())
+                .with_entry_scope(&self.defaults)
                 .with_subject(self.subject.take());
             self.subject = subject
                 .context(
@@ -423,6 +435,17 @@ pub(crate) struct Inherited {
 }
 
 impl Inherited {
+    pub(crate) fn include(&mut self, flags: OwnFlags) {
+        self.hidden |= flags.hidden;
+        self.renders_hidden |= flags.hidden && flags.hidden_when.is_none();
+        self.disabled |= flags.disabled;
+
+        match flags.disabled_when {
+            Some(expression) => self.disabled_when.push(expression),
+            None => self.locked |= flags.disabled,
+        }
+    }
+
     pub(crate) fn disabled_expression(&self, own: &OwnFlags) -> Option<Value> {
         if self.locked || own.disabled && own.disabled_when.is_none() {
             return None;
@@ -636,9 +659,9 @@ impl Tree {
     /// The context for the form's own settings, which reads the values of fields with items,
     /// and those the browser doesn't get, as expressions do.
     pub(crate) fn root(&self, context: &Context) -> Context {
-        // A display row has no fields of its own. Its entries preview the enclosing
-        // form's settled browser paths, including any fields withheld from the client.
-        if context.entry_scope.display_only {
+        // Display rows and table actions have no fields of their own. Their expressions
+        // follow the enclosing form's browser paths, including any withheld fields.
+        if context.entry_scope.display_only || context.record_action_parent.is_some() {
             return context.clone();
         }
         context.with_paths(Arc::clone(&self.items), Some(Arc::clone(&self.paths)))
@@ -965,18 +988,14 @@ impl Tree {
         let mut inherited = if let Some(inherited) = cached {
             inherited
         } else {
-            let mut inherited = Inherited::default();
+            let mut inherited = context
+                .record_action_parent
+                .as_deref()
+                .cloned()
+                .unwrap_or_default();
 
             for ancestor in self.ancestors(index) {
-                let flags = self.own(ancestor, context, state).await?;
-                inherited.hidden |= flags.hidden;
-                inherited.renders_hidden |= flags.hidden && flags.hidden_when.is_none();
-                inherited.disabled |= flags.disabled;
-
-                match flags.disabled_when {
-                    Some(expression) => inherited.disabled_when.push(expression),
-                    None => inherited.locked |= flags.disabled,
-                }
+                inherited.include(self.own(ancestor, context, state).await?);
             }
 
             if remembered {
@@ -1153,6 +1172,24 @@ impl Tree {
         ))
     }
 
+    pub(crate) async fn method_context(
+        &self,
+        context: &Context,
+        state: &FormState,
+        index: usize,
+        table: Option<Map<String, Value>>,
+    ) -> laravel::Result<Context> {
+        let mut at = self.at_method(context, index, table);
+        // A table refresh renders a separate tree of actions for each row.
+        if matches!(self.entries[index].component.as_ref().map(|component| &*component.0), Some(Inner::Node(node)) if node.record_actions.is_some())
+        {
+            let mut inherited = self.inherited(index, context, state).await?;
+            inherited.include(self.own(index, context, state).await?);
+            at.record_action_parent = Some(Arc::new(inherited));
+        }
+        Ok(at)
+    }
+
     /// Whether the component at `index` can be used for `state`, to call a method that writes
     /// when `writes`: `false`, which the panel answers with a `404`, while it's hidden, and a
     /// `403` for a writing method while it's disabled.
@@ -1181,7 +1218,8 @@ impl Tree {
             return Ok(false);
         }
 
-        if disabled && writes {
+        // Opening a record action's modal reads its form but still invokes the action.
+        if disabled && (writes || context.record_action.is_some()) {
             return Err(disabled_component());
         }
 
@@ -2083,7 +2121,7 @@ impl Tree {
 
         match &*component.0 {
             Inner::Node(node) => Box::pin(async move {
-                let at = self.at(context, index);
+                let mut at = self.at(context, index);
                 let mut own = self.own(index, context, state).await?;
 
                 // The browser hides and shows a component an `Expression` hides, so it needs its
@@ -2091,6 +2129,11 @@ impl Tree {
                 let inherited = self.inherited(index, context, state).await?;
                 if inherited.renders_hidden || own.hidden && own.hidden_when.is_none() {
                     return Ok(entry.hidden_node());
+                }
+                if node.record_actions.is_some() {
+                    let mut parent = inherited.clone();
+                    parent.include(own.clone());
+                    at.record_action_parent = Some(Arc::new(parent));
                 }
 
                 let mut result = Node {
@@ -2131,7 +2174,6 @@ impl Tree {
                         .polling_interval(index, &at.with_state(state.snapshot()))
                         .await?;
                 }
-                let mut at = at;
                 at.lazy_loaded_state = loaded_state;
                 let (mut props, schema, schema_layout, items_from) = self
                     .render_content(
@@ -2333,6 +2375,12 @@ impl<'a> Children<'a> {
             defaults: schema.entry_scope(inherited),
             may_submit_when_hidden,
         }
+    }
+
+    pub(crate) fn record_actions(schema: &'a Schema, inherited: &EntryScope) -> Self {
+        let mut children = Self::new(&[], schema, inherited, false);
+        children.defaults.record_actions = true;
+        children
     }
 
     fn bind_lazy_schema(
@@ -3035,6 +3083,7 @@ async fn walk_node(
         },
     );
 
+    let parent = Some(index);
     let mut inherited = entries[index].defaults.clone();
     let mut slots = node.slots.as_slice();
     if node.display_items.is_some() {
@@ -3049,15 +3098,7 @@ async fn walk_node(
                 &inherited,
                 entries[index].may_submit_when_hidden,
             );
-            walk(
-                entries,
-                &children,
-                &inner_keys,
-                &inner_state,
-                Some(index),
-                mode,
-            )
-            .await?;
+            walk(entries, &children, &inner_keys, &inner_state, parent, mode).await?;
             slots = &[];
         }
         // Rows are display projections, not part of fill, validation, method routing or
@@ -3100,15 +3141,103 @@ async fn walk_node(
         &inherited,
         entries[index].may_submit_when_hidden,
     );
+    walk(entries, &children, &inner_keys, &inner_state, parent, mode).await?;
+
+    walk_record_actions(
+        entries,
+        index,
+        node,
+        inner_keys,
+        &inner_state,
+        &inherited,
+        mode,
+    )
+    .await
+}
+
+async fn walk_record_actions(
+    entries: &mut Vec<Entry>,
+    index: usize,
+    table: &CustomComponent,
+    mut inner_keys: Vec<String>,
+    inner_state: &[String],
+    inherited: &EntryScope,
+    mode: Mode<'_>,
+) -> laravel::Result<()> {
+    let Some(actions) = &table.record_actions else {
+        return Ok(());
+    };
+    #[cfg(feature = "database")]
+    let mut missing = None;
+    let mut schema = actions.schema.clone();
+    match mode {
+        Mode::Static => inner_keys.push("recordActions-*".to_owned()),
+        Mode::Live {
+            context,
+            state: values,
+            ..
+        } => {
+            let Some(request) = &context.record_action else {
+                return Ok(());
+            };
+            if entries[index].key.as_ref() != Some(&request.table)
+                || hidden_while_resolving(entries, index, mode).await?
+            {
+                return Ok(());
+            }
+            let mut here = entries[index].context(context);
+            here.component_key = Some(Arc::from(request.table.as_str()));
+            schema.subject = match actions.subject.resolve_in(&here, values).await? {
+                Some(subject) => Some(subject),
+                // Only a guarded receipt read can outlive its row. Never inherit a page subject.
+                #[cfg(feature = "database")]
+                None if let (Some(key), Some((resource, _))) =
+                    (&request.result_for, table.resource_reads.first()) =>
+                {
+                    missing = Some((key, resource, entries.len()));
+                    Some(Subject::none())
+                }
+                None => return Ok(()),
+            };
+            inner_keys.push(request.branch.clone());
+        }
+    }
+
+    // Keep the table as an ancestor for dispatch and authorization. The table renders
+    // these children with their rows, not in its ordinary schema or empty state.
+    let count = entries[index].children.len();
+    let children = Children::record_actions(&schema, inherited);
     walk(
         entries,
         &children,
         &inner_keys,
-        &inner_state,
+        inner_state,
         Some(index),
         mode,
     )
-    .await
+    .await?;
+    entries[index].children.truncate(count);
+    #[cfg(feature = "database")]
+    if let Some((key, resource, start)) = missing {
+        let target = entries[start..]
+            .iter()
+            .find(|entry| entry.key.as_ref() == Some(key));
+        let Some(Inner::Node(node)) = target
+            .and_then(|entry| entry.component.as_ref())
+            .map(|component| &*component.0)
+        else {
+            return Err(laravel::abort(404));
+        };
+        if node
+            .action
+            .as_ref()
+            .and_then(|action| action.result_resource.as_deref())
+            != Some(resource.as_str())
+        {
+            return Err(laravel::abort(404));
+        }
+    }
+    Ok(())
 }
 
 async fn hidden_while_resolving(

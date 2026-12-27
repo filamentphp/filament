@@ -723,9 +723,12 @@ impl Page {
     pub(crate) async fn call(
         &self,
         context: &Context,
-        request: MethodRequest,
+        mut request: MethodRequest,
         dispatch: Dispatch<'_>,
     ) -> laravel::Result<Option<Value>> {
+        let mut scoped = context.clone();
+        scoped.record_action = request.take_record_action()?;
+        let context = &scoped;
         let tree = self.tree(context).await?;
         if matches!(
             request.method.as_str(),
@@ -900,7 +903,9 @@ impl Page {
         }
 
         dispatch.check(method.mode)?;
-        let mut called = tree.at_method(context, index, request.table);
+        let mut called = tree
+            .method_context(context, empty, index, request.table)
+            .await?;
         if method.mode.writes() {
             called = called.writing();
         }

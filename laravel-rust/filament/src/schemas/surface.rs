@@ -182,9 +182,10 @@ impl Surfaces {
                         .ok_or_else(invalid_arguments)?;
                     let request: NestedRequest =
                         serde_json::from_value(request).map_err(|_| invalid_arguments())?;
-                    let request = MethodRequest::from(request);
+                    let mut request = MethodRequest::from(request);
                     request.require()?;
                     let mut mounted = owner.mounted(name);
+                    mounted.record_action = request.take_record_action()?;
                     let (tree, _) = surface
                         .resolve(&owner, &mut mounted, modal.footer_schema())
                         .await?;

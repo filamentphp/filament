@@ -105,7 +105,7 @@ func (r *Resource[T]) canReadFormAttribute(ctx *Context, column string) (bool, e
 }
 
 func (a *ActionBase[Self]) bindActionSubject(ctx *Context, address string) (*Context, error) {
-	if ctx.subject == nil && a.subject.set || ctx.subject != nil && a.resourceAction.ability != abilityEdit {
+	if ctx.subject == nil && a.subject.set || ctx.subject != nil && (a.resourceAction.ability != abilityEdit || ctx.subject.explicitConnection) {
 		return ctx, nil
 	}
 	bound, err := (subjectSetting{set: true, value: a.pageSubject()}).context(ctx, address)

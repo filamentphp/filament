@@ -9,7 +9,8 @@ use filament::actions::{
 use filament::forms::TextInput;
 use filament::resources::{Api, Attribute, RegisteredResource, Resource};
 use filament::schemas::Method;
-use filament::{Page, Panel, Subject};
+use filament::tables::TextColumn;
+use filament::{Page, Panel, Schema, Subject};
 use laravel::Application;
 use laravel::config::database::{ConnectionConfig, Endpoint};
 use laravel::db::{self, values};
@@ -169,10 +170,7 @@ fn orders() -> Resource<Order, User> {
     ])
 }
 
-fn orders_app<const N: usize>(
-    orders: Arc<Resource<Order, User>>,
-    actions: [Action; N],
-) -> Application {
+fn orders_app(orders: Arc<Resource<Order, User>>, actions: impl Into<Schema>) -> Application {
     let panel = Panel::new("staff")
         .resources([orders])
         .can_access_panel::<User>(|_: &User| true)
@@ -216,6 +214,52 @@ const AUTHORIZED: fn(&User, ResultContext<'_, Order>) -> bool = |user, context| 
     user.editor && !user.email.is_empty() && (context.record.is_some() || context.key == 42)
 };
 
+#[laravel::test]
+async fn record_actions_recover_only_the_authorized_receipt_for_a_deleted_row() {
+    let delete = Action::new("delete")
+        .retryable(true)
+        .record_handler(async |_: &User, order: Order| {
+            order.delete().await?;
+            Ok::<_, laravel::Error>(())
+        })
+        .authorize_result_using(AUTHORIZED);
+    let orders = Arc::new(orders().actions([&delete]));
+    let table = orders
+        .get_table()
+        .columns([TextColumn::new(Order::refunded)])
+        .record_actions([delete.for_subject(&orders).unwrap()]);
+    let app = orders_app(orders, [table]);
+    app.scope(async || {
+        seed().await?;
+        let call = async |user: &User, key: &str, method: &str| {
+            app.post("/staff/orders")
+                .acting_as(user)
+                .json(json!({
+                    "component": common::record_action_component("orders", key, "delete"),
+                    "table": {"component":"orders", "key": key},
+                    "method": method, "arguments": {"requestId":"deleted"}
+                }))
+                .await
+        };
+        let mut user = editor();
+        call(&user, "42", "action").await.assert_ok();
+        assert!(Order::find(42).await?.is_none());
+        call(&user, "42", "actionResult")
+            .await
+            .assert_ok()
+            .assert_json_path("result.outcome", "success")
+            .assert_json_path("result.data", json!({}));
+        call(&user, "42", "action").await.assert_not_found();
+        call(&user, "43", "actionResult").await.assert_not_found();
+        call(&user, "44", "actionResult").await.assert_not_found();
+        user.editor = false;
+        call(&user, "42", "actionResult").await.assert_status(403);
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
+}
+
 fn projection(order: &Order) -> Map<String, Value> {
     Map::from_iter([("refunded".to_owned(), json!(order.refunded))])
 }
@@ -251,7 +295,12 @@ async fn direct_and_page_attempts_bind_the_original_read_without_repeating_the_e
         .for_subject(&orders)
         .unwrap()
         .subject(Subject::of::<Order>().resolve_using(|_| async { Order::find_or_fail(42).await }));
-    let app = orders_app(Arc::clone(&orders), [button]);
+    let table = orders
+        .get_table()
+        .columns([TextColumn::new(Order::refunded)])
+        .paginated([1])
+        .record_actions([button.clone()]);
+    let app = orders_app(Arc::clone(&orders), (button, table));
     app.scope(async || {
         seed().await?;
         let user = editor();
@@ -288,6 +337,18 @@ async fn direct_and_page_attempts_bind_the_original_read_without_repeating_the_e
         for _ in 0..2 {
             send(original).await.assert_ok();
         }
+        let result = async |page| {
+            app.post("/staff/orders")
+                .acting_as(&user)
+                .json(json!({
+                    "component": common::record_action_component("orders", "42", "refund"),
+                    "table": {"component":"orders", "key":"42", "page":page},
+                    "method":"actionResult", "arguments":{"requestId":"page"}
+                }))
+                .await
+        };
+        result(1).await.assert_ok();
+        result(3).await.assert_not_found();
         send(&json!("different")).await.assert_status(409);
         assert_eq!(db::table("provider_calls").count().await?, 2);
         assert_eq!(Order::find_or_fail(42).await?.refunded, 100);

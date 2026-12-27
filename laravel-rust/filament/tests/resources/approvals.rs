@@ -8,7 +8,7 @@ use filament::forms::{TextInput, Toggle};
 use filament::history::Tracking;
 use filament::resources::{Api, Attribute, Resource};
 use filament::schemas::{Method, Modal, Section, Timeline};
-use filament::tables::TextColumn;
+use filament::tables::{Table, TextColumn};
 use filament::{Attributes, Color, Context, History, Page, Panel, Schema, Subject};
 use laravel::auth::Access;
 use laravel::config::database::ConnectionConfig;
@@ -228,6 +228,12 @@ fn panel_app(orders: &Arc<Resource<Order, User>>, content: impl Into<Schema>) ->
         .pages([Page::new("support").content(content)]);
     common::without_test_transaction([])
         .with_env("DATABASE_URL", "sqlite::memory:")
+        .with_config(|config, _| {
+            config
+                .database
+                .connections
+                .insert("other".to_owned(), ConnectionConfig::new("sqlite::memory:"));
+        })
         .with_providers(|providers| {
             providers.add(panel);
         })
@@ -1574,6 +1580,23 @@ async fn the_same_slug_and_action_cannot_reuse_a_round_for_another_model_or_bind
     .unwrap();
 }
 
+async fn seed_other_order() -> laravel::Result<()> {
+    let connection = db::connection("other")?;
+    connection
+        .schema()
+        .create("orders", |table| {
+            table.id();
+            table.big_integer("refunded");
+            table.big_integer("amount");
+        })
+        .await?;
+    connection
+        .table("orders")
+        .insert(values! {id: 42, refunded: 0, amount: 0})
+        .await?;
+    Ok(())
+}
+
 #[laravel::test]
 async fn matching_keys_on_another_connection_do_not_authorize_single_or_bulk_runs() {
     let action = Action::new("refund")
@@ -1592,19 +1615,7 @@ async fn matching_keys_on_another_connection_do_not_authorize_single_or_bulk_run
         .create();
     Box::pin(app.scope(async || {
         let input = seed().await?["input"].clone();
-        let connection = db::connection("other")?;
-        connection
-            .schema()
-            .create("orders", |table| {
-                table.id();
-                table.big_integer("refunded");
-                table.big_integer("amount");
-            })
-            .await?;
-        connection
-            .table("orders")
-            .insert(values! {id: 42, refunded: 0, amount: 0})
-            .await?;
+        seed_other_order().await?;
         let requester = editor();
         let approval = action
             .request_approval(&other, &requester, 42, input.clone())
@@ -1737,22 +1748,27 @@ async fn page_submits_request_revise_and_run_the_approved_round_once() {
     let ordinary_button = ordinary.for_subject(&orders).unwrap().subject(subject());
     let action = Arc::new(action);
     let approve = approve_on(&action, &orders);
-    let app = panel_app(&orders, [refund_button, ordinary_button, approve]);
+    let other = Table::new()
+        .key("other")
+        .query(Order::query().connection("other"))
+        .columns([TextColumn::new(Order::amount)])
+        .record_actions([action.for_subject(&orders).unwrap()]);
+    let app = panel_app(&orders, (refund_button, ordinary_button, approve, other));
     Box::pin(app.scope(async || {
         seed().await?;
+        seed_other_order().await?;
         let requester = editor();
         let submit = async |component: &str, mount: Value, amount: &str| {
             let request = common::call("form", "submit", json!({}), json!({"amount": amount}));
             let arguments =
                 json!({"surface": "modal", "key": "modal", "mount": mount, "request": request});
+            let mut body = common::call(component, "applySurface", arguments, json!({}));
+            if component.starts_with("other.") {
+                body["table"] = json!({"component":"other", "key":"42"});
+            }
             app.post("/staff/support")
                 .acting_as(&requester)
-                .json(common::call(
-                    component,
-                    "applySurface",
-                    arguments,
-                    json!({}),
-                ))
+                .json(body)
                 .await
         };
         let body = submit("refund", json!({}), "50").await.assert_ok().json();
@@ -1788,6 +1804,11 @@ async fn page_submits_request_revise_and_run_the_approved_round_once() {
         submit("refund", json!({"approvalId": second}), "50")
             .await
             .assert_status(409);
+        let other = common::record_action_component("other", "42", "refund");
+        submit(&other, json!({"approvalId": second}), "60")
+            .await
+            .assert_not_found();
+        assert_eq!(round(&second).await?.outcome, None);
         submit("refund", json!({"approvalId": second}), "60")
             .await
             .assert_ok();

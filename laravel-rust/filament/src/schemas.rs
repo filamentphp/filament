@@ -59,6 +59,7 @@ use crate::props::{IntoProps, Prop, Props};
 use crate::realtime::ListSubscription;
 #[cfg(feature = "database")]
 use crate::subject::Instance;
+use crate::tables::RecordActionSchema;
 use crate::tree::lock;
 use crate::{Alignment, Context, HtmlString, Subject, Upload};
 
@@ -97,6 +98,7 @@ pub(crate) use surface::{Dispatch, Surface, Surfaces};
 pub use tab::{Tab, TabBadgeSetting};
 pub use table_column::{TableColumn, TableColumnWidth};
 pub use tabs::Tabs;
+pub(crate) use text::Content as TextSetting;
 pub use text::{Text, TextContent};
 pub use timeline::{Timeline, TimelineEntry, TimelinePage, TimelineSource};
 #[doc(hidden)]
@@ -321,6 +323,7 @@ impl Schema {
             },
             inline_label: self.inline_label.unwrap_or(parent.inline_label),
             display_only: parent.display_only,
+            record_actions: parent.record_actions,
             local_items: parent.local_items.clone(),
         }
     }
@@ -879,6 +882,7 @@ pub struct CustomComponent {
     pub(crate) supports_local_items: bool,
     pub(crate) schema: Prop<Schema>,
     pub(crate) display_items: Option<Arc<DisplayItems>>,
+    pub(crate) record_actions: Option<Arc<RecordActionSchema>>,
     pub(crate) columns: Option<Responsive<usize>>,
     pub(crate) spacing: Spacing,
     pub(crate) slots: Vec<Component>,
@@ -930,6 +934,9 @@ pub(crate) struct ActionNode {
     /// For a bulk placement, its own settings, which replace the registered definition's.
     #[cfg(feature = "database")]
     pub(crate) bulk: Option<Arc<Action>>,
+    /// Only this resource's table can read a receipt after the row disappears.
+    #[cfg(feature = "database")]
+    pub(crate) result_resource: Option<Arc<str>>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -1048,6 +1055,7 @@ impl CustomComponent {
             supports_local_items: false,
             schema: Prop::fixed(Schema::default()),
             display_items: None,
+            record_actions: None,
             columns: None,
             spacing: Spacing::default(),
             slots: Vec::new(),

@@ -1563,6 +1563,8 @@ impl Action {
             if matches!(self.operation, Some(Operation::Call(_, Call::Shared(_))))
                 && let Some(receipts) = &self.lifecycle.receipts
             {
+                let node = self.component.action_node();
+                node.result_resource.clone_from(&receipts.record_resource);
                 self.component
                     .methods
                     .insert("actionResult".to_owned(), receipts.result.clone());

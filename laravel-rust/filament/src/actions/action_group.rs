@@ -11,7 +11,7 @@ use crate::schemas::{
 };
 use crate::{Color, Context};
 
-/// An action or group in an action group or the default modal footer.
+/// An action or group in an action group, a table row or the default modal footer.
 #[derive(Clone, Debug)]
 pub struct ActionGroupItem(Item);
 
@@ -30,8 +30,12 @@ impl ActionGroupItem {
     }
 
     pub(crate) fn into_component(self) -> Component {
+        self.into_component_with(std::convert::identity)
+    }
+
+    pub(crate) fn into_component_with(self, configure: impl FnOnce(Action) -> Action) -> Component {
         match self.0 {
-            Item::Action(action) => (*action).into(),
+            Item::Action(action) => configure(*action).into(),
             Item::Group(group) => group,
         }
     }

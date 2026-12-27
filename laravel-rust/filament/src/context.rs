@@ -18,9 +18,10 @@ use crate::panel::Settings;
 use crate::persistence::edit::EditSnapshot;
 use crate::schemas::Trigger;
 use crate::subject::{Replacement, Scope};
+use crate::tables::RecordActionRequest;
 #[cfg(feature = "database")]
 use crate::tables::TableRequest;
-use crate::tree::{Memo, lock};
+use crate::tree::{Inherited, Memo, lock};
 use crate::upload::UploadTarget;
 
 #[cfg(feature = "database")]
@@ -232,6 +233,8 @@ pub struct Context {
     pub(crate) component_key: Option<Arc<str>>,
     #[cfg(feature = "database")]
     pub(crate) table: Option<Arc<TableRequest>>,
+    pub(crate) record_action: Option<Arc<RecordActionRequest>>,
+    pub(crate) record_action_parent: Option<Arc<Inherited>>,
     pub(crate) form_key: Option<Arc<str>>,
     pub(crate) upload_target: Option<Arc<UploadTarget>>,
     pub(crate) form_uploads: Option<Arc<HashMap<String, Context>>>,
@@ -341,6 +344,8 @@ impl Context {
             component_key: None,
             #[cfg(feature = "database")]
             table: None,
+            record_action: None,
+            record_action_parent: None,
             form_key: None,
             upload_target: None,
             form_uploads: None,

@@ -521,6 +521,12 @@ func (t *tree) dispatch(ctx context.Context, request *methodRequest, surface *su
 	}
 
 	index := t.requestOwner(request.Component, form)
+	if index < 0 && form == "" && request.Table != nil {
+		if err := t.appendRecordActions(ctx, request, NewFormState(nil)); err != nil {
+			return response, true, err
+		}
+		index = t.indexOf(request.Component)
+	}
 	if index < 0 {
 		if _, batch := request.Arguments["components"]; batch && request.Method == "filament:refresh" && form == "" && (surface == nil || !surface.applying) {
 			return t.callPolling(ctx, request, NewFormState(nil))

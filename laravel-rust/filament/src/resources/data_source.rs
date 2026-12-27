@@ -730,7 +730,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 related_cases,
                 |_| false,
             )?;
-            let (page, _) = paginate(Some(keys), None)
+            let (page, _, _) = paginate(Some(keys), None)
                 .per_page(per_page)
                 .read(Some(&plan))
                 .await?;
@@ -761,7 +761,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 related_cases,
                 |_| false,
             )?;
-            let (page, _) = paginate(None, title.map(|title| (title, request.search.clone())))
+            let (page, _, _) = paginate(None, title.map(|title| (title, request.search.clone())))
                 .page(request.page)
                 .read(Some(&plan))
                 .await?;
@@ -825,8 +825,8 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                         .is_none_or(|names| names.iter().any(|name| name == path))
             },
         )?;
-        let (page, list) = query.read(Some(&plan)).await?;
-        let fields = list.fields.unwrap_or_default();
+        let (page, prepared, _) = query.read(Some(&plan)).await?;
+        let fields = prepared.list.fields.unwrap_or_default();
         let selected: Vec<_> = offered
             .iter()
             .copied()

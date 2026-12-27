@@ -48,6 +48,41 @@ impl Prebuilt {
         }
     }
 
+    async fn resolve_subject<M: Model, A: Authenticatable>(
+        owner: &Resource<M, A>,
+        context: &Context,
+        editing: bool,
+    ) -> laravel::Result<Option<M>> {
+        let key = if editing && context.subject_type().is_some() {
+            if context.subject_type() != Some(TypeId::of::<M>()) {
+                return Ok(None);
+            }
+            context
+                .subject::<M>()?
+                .map(|model| M::META.key.get(&model).clone())
+        } else {
+            page_key(owner, context)
+        };
+        let Some(key) = key else {
+            return Ok(None);
+        };
+        let Some(user) = context.request().user::<A>().await? else {
+            return Ok(None);
+        };
+        if !owner.can_view_any(&user).await? {
+            return Ok(None);
+        }
+        let fresh = owner.scoped(&user, Some(&key))?.find(key).await?;
+        if context.entry_scope.record_actions
+            && let Some(previous) = context.subject::<M>()?
+            && let Some(record) = &fresh
+            && previous.__connection().name() != record.__connection().name()
+        {
+            return Ok(None);
+        }
+        Ok(fresh)
+    }
+
     pub(super) fn bind<M: Model, A: Authenticatable>(
         definition: &Arc<Action>,
         resource: &Resource<M, A>,
@@ -79,32 +114,17 @@ impl Prebuilt {
         let mut subject = None;
         if locked {
             let source = resolve.clone();
-            subject = Some(Subject::of::<M>().optional_resolve_using(move |context| {
-                let owner = source(&context);
-                async move {
-                    let owner = owner?;
-                    let key = if editing && context.subject_type().is_some() {
-                        if context.subject_type() != Some(TypeId::of::<M>()) {
-                            return Ok(None);
-                        }
-                        context
-                            .subject::<M>()?
-                            .map(|model| M::META.key.get(&model).clone())
-                    } else {
-                        page_key(&owner, &context)
-                    };
-                    let Some(key) = key else {
-                        return Ok(None);
-                    };
-                    let Some(user) = context.request().user::<A>().await? else {
-                        return Ok(None);
-                    };
-                    if !owner.can_view_any(&user).await? {
-                        return Ok(None);
-                    }
-                    owner.scoped(&user, Some(&key))?.find(key).await
-                }
-            }));
+            subject =
+                Some(
+                    Subject::of::<M>()
+                        .for_resource(&resource.identity)
+                        .optional_resolve_using(move |context| {
+                            let owner = source(&context);
+                            async move {
+                                Self::resolve_subject(owner?.as_ref(), &context, editing).await
+                            }
+                        }),
+                );
         }
         let source = resolve.clone();
         let authorized = Prop::from(move |context: Context| {

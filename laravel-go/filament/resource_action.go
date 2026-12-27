@@ -263,6 +263,9 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 					return nil, err
 				}
 				if ctx.subject != nil {
+					if ctx.subject.resource == r {
+						return ctx.subjectInstance(), nil
+					}
 					key, err := r.actionSubjectKey(ctx)
 					if err != nil {
 						return nil, nil

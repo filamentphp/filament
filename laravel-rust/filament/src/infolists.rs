@@ -146,11 +146,16 @@ macro_rules! presentation_builders {
 use presentation_builders;
 
 #[derive(Clone, Debug, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "the schema's inherited settings are independent"
+)]
 pub(crate) struct EntryScope {
     pub(crate) from_state: bool,
     pub(crate) subject_path: Option<Arc<str>>,
     pub(crate) inline_label: bool,
     pub(crate) display_only: bool,
+    pub(crate) record_actions: bool,
     /// Collection paths and limits only while rendering a form's item template.
     pub(crate) local_items: Option<Arc<BTreeMap<String, usize>>>,
 }

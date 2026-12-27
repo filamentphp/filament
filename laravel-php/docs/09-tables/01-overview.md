@@ -372,6 +372,8 @@ ProjectResource::make()
 
 Use `recordUrl(null)` on a page's table to disable a link inherited from the resource.
 
+You may also [add actions to each row](actions) or [open an action when a row is clicked](actions#opening-an-action-when-a-row-is-clicked).
+
 ## Displaying records from a query
 
 Pass an Eloquent builder to `query()` to display records without registering a resource. Restrict the query to records the caller may see. Filament applies the table's filters, sorting and pagination to that selection:
@@ -394,6 +396,8 @@ Table::make()
 ```
 
 <DynamicSetting language="php" methods="query()" expressions="none" />
+
+If the panel scopes the model to a tenant, Filament applies the current tenant's restriction to the query on every request.
 
 For request-specific restrictions, pass a callback. For example, if your middleware verifies project access and sets `project_id` on each request:
 

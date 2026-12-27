@@ -245,6 +245,13 @@ abstract class Component
     /** @internal */
     public function bindSubjectContext(Context $context, string $address): Context
     {
+        // A reused action or group must not replace the row selected by the table.
+        $entry = $context->getResolvedComponent();
+
+        if ($entry?->component === $this && $entry->isRecordAction()) {
+            return $context;
+        }
+
         if (($relationship = $this->getRelationship($context->getSubjectType())) !== null) {
             if ($this->subjectBinding !== null) {
                 throw new LogicException('A relationship component cannot also configure a subject.');

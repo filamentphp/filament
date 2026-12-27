@@ -779,7 +779,7 @@ type methodRequest struct {
 	Method string `json:"method"`
 	// Arguments are the method's named arguments.
 	Arguments map[string]any `json:"arguments"`
-	// Table identifies the owning table and the displayed selection, not handler input.
+	// Table identifies the owning table, its applied list options and a row key or bulk selection, not handler input.
 	Table map[string]any `json:"table"`
 	// State holds the values of the form around the component, as the
 	// browser has them.

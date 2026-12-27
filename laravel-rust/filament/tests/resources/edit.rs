@@ -6,7 +6,7 @@ use filament::forms::TextInput;
 use filament::notifications::Notification;
 use filament::resources::{Attribute, Resource};
 use filament::schemas::{Method, Modal};
-use filament::tables::TextColumn;
+use filament::tables::{Table, TextColumn};
 use filament::{Attributes, Context, Page, Panel, Subject};
 use laravel::Enum;
 use laravel::auth::Access;
@@ -118,6 +118,42 @@ fn assert_outcome(case: &Value, fixture: &Value, body: &Value) {
     assert!(result.get("submitted").is_none(), "{body}");
     assert!(result.get("actionSuccess").is_none());
     assert!(body.get("notifications").is_none());
+}
+
+#[laravel::test]
+async fn record_actions_check_the_edit_resource_before_filling_a_query_row_modal() {
+    let edit = EditAction::new();
+    let projects = projects().actions([&edit]);
+    let table = Table::new()
+        .query(Project::query())
+        .columns([TextColumn::new(Project::name)])
+        .record_actions([projects.action("edit").unwrap()]);
+    let app = table_app(
+        Panel::new("admin")
+            .resources([projects])
+            .pages([Page::new("settings").content([table])]),
+    );
+    app.scope(async || {
+        let mut record = project("Atlas").await?;
+        let mut request = open();
+        request["component"] = json!(common::record_action_component("table", "1", "edit"));
+        request["table"] = json!({"component":"table", "key":"1"});
+        app.post(common::PAGE)
+            .acting_as(&editor())
+            .json(request.clone())
+            .await
+            .assert_ok()
+            .assert_json_path("result.schema.0.props.state.name", "Atlas");
+        record.update().organization_id(9).await?;
+        app.post(common::PAGE)
+            .acting_as(&editor())
+            .json(request)
+            .await
+            .assert_not_found();
+        Ok::<_, laravel::Error>(())
+    })
+    .await
+    .unwrap();
 }
 
 #[laravel::test]

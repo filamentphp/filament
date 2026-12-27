@@ -46,6 +46,7 @@ export interface WriteRequest {
      * `afterStateUpdated` or `submit`.
      */
     component?: string
+    table?: { component: string; key: string }
     method: string
     /** The writing method's arguments, for a component's. */
     arguments?: Record<string, unknown>
@@ -64,7 +65,10 @@ export interface WriteRequest {
 }
 
 /** A writing method to run: the form's own, or a component's. */
-type Call = Pick<WriteRequest, 'component' | 'method' | 'arguments'> & {
+type Call = Pick<
+    WriteRequest,
+    'component' | 'method' | 'arguments' | 'table'
+> & {
     repeat?: NonNullable<MethodResponse['submitted']> & {
         retain: string[]
         useFreshDefaults?: boolean
@@ -345,6 +349,7 @@ export function advanceBaseline(
 export type MethodGuard = (values: Record<string, FormValue>) => boolean
 
 export interface WriteOptions {
+    table?: WriteRequest['table']
     edit?: ItemEdit
     transport?: FormTransport
     signal?: AbortSignal
@@ -795,6 +800,7 @@ export class FormUpdates {
                 component,
                 method,
                 arguments: methodArguments,
+                table: options?.table,
             },
             options,
         ) as Promise<MethodResponse<unknown>>
@@ -893,7 +899,7 @@ export class FormUpdates {
     }
 
     private async send(
-        { component, method, arguments: methodArguments, repeat }: Call,
+        { component, method, arguments: methodArguments, repeat, table }: Call,
         signal?: AbortSignal,
         isCurrent?: MethodGuard,
         onDetached?: WriteOptions['onDetached'],
@@ -1011,6 +1017,7 @@ export class FormUpdates {
             response = await this.options.send(
                 {
                     ...(component ? { component } : {}),
+                    ...(table && { table }),
                     ...(methodArguments ? { arguments: methodArguments } : {}),
                     ...(this.editBaseline !== undefined
                         ? { editBaseline: this.editBaseline }
@@ -1402,7 +1409,7 @@ function writeTarget(
     for (const node of schema) {
         if (node.hidden) continue
 
-        const own = node.key === call.component
+        const own = node.key === (call.table?.component ?? call.component)
         const target = own ? [] : writeTarget(call, node.schema ?? [], values)
         if (!target) continue
 
@@ -1480,6 +1487,10 @@ export function failureMessage(error: unknown): string {
 
         if (error.status === 401) {
             return "You're no longer signed in. Sign in again to continue."
+        }
+
+        if (error.recordUnavailable) {
+            return 'This record or action is no longer available. Refresh the table and try again.'
         }
 
         if (error.status === 403) {

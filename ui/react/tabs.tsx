@@ -48,12 +48,14 @@ export function ListTabs({
     componentKey,
     tabs,
     activeTab,
+    badgeVersion,
     loading,
     select,
 }: {
     componentKey: string
     tabs: Tabs
     activeTab: string
+    badgeVersion: number
     loading: boolean
     select: (key: string) => void
 }) {
@@ -76,7 +78,7 @@ export function ListTabs({
                 if (!signal.aborted) setBadges({})
             })
         return () => controller.abort()
-    }, [componentKey, requested])
+    }, [componentKey, requested, badgeVersion])
 
     return (
         <div className="fi-tabs">

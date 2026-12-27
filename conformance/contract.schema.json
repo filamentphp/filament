@@ -6077,6 +6077,16 @@
                                     "selected": {
                                         "type": "boolean",
                                         "const": true
+                                    },
+                                    "recordActions": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/definitions/SchemaComponent"
+                                        }
+                                    },
+                                    "recordAction": {
+                                        "type": "string",
+                                        "description": "The absolute key of the action activated by the row."
                                     }
                                 },
                                 "required": [
@@ -6118,6 +6128,22 @@
                             ],
                             "additionalProperties": false,
                             "description": "Only present for a nonempty selection. The token identifies the server's snapshot."
+                        },
+                        "recordActionsPosition": {
+                            "type": "string",
+                            "enum": [
+                                "before_cells",
+                                "before_columns",
+                                "after_columns",
+                                "after_cells",
+                                "after_content"
+                            ]
+                        },
+                        "recordActionsAlignment": {
+                            "$ref": "#/definitions/Alignment"
+                        },
+                        "recordActionsColumnLabel": {
+                            "$ref": "#/definitions/TextContent"
                         },
                         "filters": {
                             "type": "array",
@@ -6353,6 +6379,16 @@
                                     "selected": {
                                         "type": "boolean",
                                         "const": true
+                                    },
+                                    "recordActions": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/definitions/SchemaComponent"
+                                        }
+                                    },
+                                    "recordAction": {
+                                        "type": "string",
+                                        "description": "The absolute key of the action activated by the row."
                                     }
                                 },
                                 "required": [
@@ -6394,6 +6430,22 @@
                             ],
                             "additionalProperties": false,
                             "description": "Only present for a nonempty selection. The token identifies the server's snapshot."
+                        },
+                        "recordActionsPosition": {
+                            "type": "string",
+                            "enum": [
+                                "before_cells",
+                                "before_columns",
+                                "after_columns",
+                                "after_cells",
+                                "after_content"
+                            ]
+                        },
+                        "recordActionsAlignment": {
+                            "$ref": "#/definitions/Alignment"
+                        },
+                        "recordActionsColumnLabel": {
+                            "$ref": "#/definitions/TextContent"
                         },
                         "filters": {
                             "type": "array",
@@ -6629,6 +6681,16 @@
                                     "selected": {
                                         "type": "boolean",
                                         "const": true
+                                    },
+                                    "recordActions": {
+                                        "type": "array",
+                                        "items": {
+                                            "$ref": "#/definitions/SchemaComponent"
+                                        }
+                                    },
+                                    "recordAction": {
+                                        "type": "string",
+                                        "description": "The absolute key of the action activated by the row."
                                     }
                                 },
                                 "required": [
@@ -6670,6 +6732,22 @@
                             ],
                             "additionalProperties": false,
                             "description": "Only present for a nonempty selection. The token identifies the server's snapshot."
+                        },
+                        "recordActionsPosition": {
+                            "type": "string",
+                            "enum": [
+                                "before_cells",
+                                "before_columns",
+                                "after_columns",
+                                "after_cells",
+                                "after_content"
+                            ]
+                        },
+                        "recordActionsAlignment": {
+                            "$ref": "#/definitions/Alignment"
+                        },
+                        "recordActionsColumnLabel": {
+                            "$ref": "#/definitions/TextContent"
                         },
                         "filters": {
                             "type": "array",

@@ -1203,7 +1203,7 @@ class Form extends Component
                 return $initial ??= $this->initialState($filled, $key);
             });
         }
-        $tree = $this->tree($context, $state, $key);
+        $tree = $this->tree($context, $state, $key, $isDisabled);
 
         if ($request instanceof UploadRequest) {
             return $request->resolve($tree->find($request->component), $context, $state, $isDisabled);
@@ -1218,7 +1218,7 @@ class Form extends Component
         }
 
         $isForm = $request['component'] === $key && in_array($request['method'], ['submit', 'afterStateUpdated'], true);
-        $entry = $isForm ? null : $this->methodOwner($tree, $context, $key, $request['component']);
+        $entry = $isForm ? null : $this->methodOwner($tree, $context, $state, $key, $request['component']);
         $method = $entry?->component->getMethods()[$request['method']] ?? null;
 
         abort_unless($isForm || $method !== null, 404);
@@ -1231,7 +1231,7 @@ class Form extends Component
             }
 
             if (! $method->isWriting()) {
-                abort_if(! $method->isReading() && ($isDisabled || $entry->isDisabled($context, $state)), 403, 'This component is disabled.');
+                abort_if((! $method->isReading() || $entry->isRecordAction()) && ($isDisabled || $entry->isDisabled($context, $state)), 403, 'This component is disabled.');
 
                 try {
                     return ActionResult::response($method->call($entry->context($context, $state), $request['arguments'], $entry->component));
@@ -1329,7 +1329,7 @@ class Form extends Component
             }
 
             [, $methodTree] = $this->resolved($context, $state, $key, $memo);
-            $entry = $this->methodOwner($methodTree, $context, $key, $request['component']);
+            $entry = $this->methodOwner($methodTree, $context, $state, $key, $request['component']);
             $method = $entry?->component->getMethods()[$request['method']] ?? null;
 
             if ($entry === null || ! $method?->isWriting() || $entry->isHidden($context, $state)) {
@@ -1740,10 +1740,10 @@ class Form extends Component
         throw new LogicException("The values of form [{$key}] kept changing as they converted to browser representation.");
     }
 
-    protected function methodOwner(Tree $tree, Context $context, string $key, string $component): ?ResolvedComponent
+    protected function methodOwner(Tree $tree, Context $context, FormState $state, string $key, string $component): ?ResolvedComponent
     {
         if ($component !== $key) {
-            return $tree->find($component);
+            return $tree->findMethodOwner($component, $context, $state);
         }
 
         $entry = app(ResolvedComponent::class, ['component' => $this, 'key' => $key, 'parentKey' => '', 'path' => '', 'container' => '', 'ancestors' => [], 'location' => '', 'tree' => $tree]);
