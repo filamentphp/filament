@@ -1,0 +1,35 @@
+.story-canvas {
+    box-sizing: border-box;
+    min-height: 100vh;
+    padding: 2.5rem;
+}
+
+.story-stack {
+    display: grid;
+    gap: 1.5rem;
+    max-width: 42rem;
+}
+
+.story-wide {
+    max-width: 64rem;
+}
+
+.story-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.story-rows {
+    display: grid;
+    gap: 1rem;
+}
+
+.story-label {
+    flex: none;
+    width: 5.5rem;
+    font-size: 0.75rem;
+    line-height: 1rem;
+    color: var(--gray-500);
+}

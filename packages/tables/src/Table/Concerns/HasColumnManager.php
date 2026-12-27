@@ -278,7 +278,7 @@ trait HasColumnManager
             ->table($this)
             ->authorize(true);
 
-        if ($this->modifyColumnManagerTriggerActionUsing) {
+        if ($this->modifyColumnManagerTriggerActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyColumnManagerTriggerActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -299,7 +299,7 @@ trait HasColumnManager
             ->table($this)
             ->authorize(true);
 
-        if ($this->modifyColumnManagerApplyActionUsing) {
+        if ($this->modifyColumnManagerApplyActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyColumnManagerApplyActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -624,7 +624,7 @@ trait HasColumnManager
     {
         $columnExpression = $isGroupedColumn ? 'groupColumn' : 'column';
         $checkboxId = $isGroup ? 'fi-ta-col-manager-group-checkbox' : 'fi-ta-col-manager-column-checkbox';
-        $idExpression = '$id(\'' . $checkboxId . '\', ' . $columnExpression . '.name)';
+        $idExpression = '$id(\'' . $checkboxId . "', " . $columnExpression . '.name)';
         $html = '<label' . ($hasToggleableColumns ? ' x-bind:for="' . e($idExpression) . '"' : '') . ' class="fi-ta-col-manager-label">';
 
         if ($hasToggleableColumns) {
@@ -666,7 +666,7 @@ trait HasColumnManager
             $label = Js::from(__('filament-tables::table.column_manager.actions.move_' . $direction . '.label'))->toHtml() . ".replace(':column', getColumnLabel({$columnExpression}))";
             $canMove = 'canMoveColumn(' . $columnExpression . ', ' . $directionExpression . $groupArgument . ')';
             $click = 'moveColumn(' . $columnExpression . ', ' . $directionExpression . ', ' . ($isGroupedColumn ? 'column.name' : 'null') . ', $event.currentTarget, isLive ? ' . $announcement . ' : ' . $deferredAnnouncement . ',)';
-            $html .= '<button type="button" tabindex="-1" x-text="' . e($label) . '" x-bind:aria-describedby="$id(\'column-manager-position\')" x-bind:disabled="! ' . e($canMove) . '" x-bind:aria-disabled="isLoading || ! ' . e($canMove) . '" x-bind:data-testid="\'column-manager-\' + ' . $columnExpression . '.name + \'-move-' . $direction . '\'" x-on:click.stop="' . e($click) . '"></button>';
+            $html .= '<button type="button" tabindex="-1" x-text="' . e($label) . '" x-bind:aria-describedby="$id(\'column-manager-position\')" x-bind:disabled="! ' . e($canMove) . '" x-bind:aria-disabled="isLoading || ! ' . e($canMove) . '" x-bind:data-testid="\'column-manager-\' + ' . $columnExpression . ".name + '-move-" . $direction . '\'" x-on:click.stop="' . e($click) . '"></button>';
         }
 
         return $html . '</div><button x-sortable-handle aria-hidden="true" tabindex="-1" x-on:click.stop class="fi-ta-col-manager-reorder-handle fi-icon-btn" type="button">'

@@ -11,6 +11,9 @@ class PostImporter extends Importer
 {
     protected static ?string $model = Post::class;
 
+    /**
+     * @return array<ImportColumn>
+     */
     public static function getColumns(): array
     {
         return [

@@ -1,0 +1,573 @@
+<?php
+
+namespace Filament\Resources\Concerns;
+
+use Filament\Resources\Attribute;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Filters\QueryFilter;
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\InvalidSelection;
+use Filament\Resources\ListSelection;
+use Filament\Resources\Record;
+use Filament\Resources\RecordCursorPaginator;
+use Filament\Resources\Resource;
+use Filament\Tables\Enums\PaginationMode;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Database\Query\Grammars\PostgresGrammar;
+use Illuminate\Database\Query\Grammars\SQLiteGrammar;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
+use Illuminate\Pagination\Cursor;
+use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Pagination\Paginator;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
+use LogicException;
+use ReflectionMethod;
+use ReflectionNamedType;
+use stdClass;
+
+trait ReadsModels
+{
+    /**
+     * @param  Builder<covariant Model>  $source
+     * @return Builder<Model>
+     */
+    private function modelQuery(Builder $source, PaginationMode $mode): Builder
+    {
+        $source = $source->applyScopes();
+        // @phpstan-ignore filament.directQuery (Copy the applied scopes, including tenancy, without reapplying model scopes.)
+        $query = $source->getModel()->newModelQuery()->setEagerLoads($source->getEagerLoads());
+        $this->restrictQuery($query, $source, $mode, keepSelections: true);
+
+        return $query;
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @param  Builder<covariant Model>  $scope
+     */
+    private function restrictQuery(Builder $query, Builder $scope, PaginationMode $mode, bool $keepSelections = false): void
+    {
+        $base = $scope->getQuery();
+        $base->applyBeforeQueryCallbacks();
+
+        if (isset($base->limit) || isset($base->offset) || isset($base->groupLimit) || isset($base->unions)) {
+            throw new LogicException('Restrict resource records with query conditions, without limits, offsets or unions.');
+        }
+
+        if ($base->useWritePdo) {
+            $query->useWritePdo();
+        }
+
+        $key = $query->getModel()->getQualifiedKeyName();
+        $differentSource = $base->from !== $query->getQuery()->from;
+        $keepSelections = $keepSelections && $base->columns;
+
+        if (! ($differentSource || $base->joins || $base->groups || $base->havings || $query->getQuery()->joins)) {
+            $query->getQuery()->addNestedWhereQuery($base);
+
+            if ($keepSelections) {
+                $columns = $query->qualifyColumn('*');
+                $projections = array_filter($base->columns, static fn ($column): bool => ($column !== '*') && ($column !== $columns));
+                $query->select([...$projections, $columns]);
+                $query->getQuery()->setBindings($base->getRawBindings()['select'], 'select');
+            }
+
+            return;
+        }
+
+        // Keep joined columns and aggregates in the scope where they were selected.
+        $selected = $base->clone()->reorder();
+
+        // The outer query already reads the model. A plain `p.*` projection doesn't
+        // need a window over the entire aliased table before a cursor can seek.
+        if ($keepSelections && ($mode !== PaginationMode::Default) && is_string($base->from)) {
+            $source = preg_split('/\s+as\s+/i', $base->from, 2);
+
+            if ($source && ($source[0] === $query->getModel()->getTable()) && ($base->columns === [($source[1] ?? $source[0]) . '.*'])) {
+                $keepSelections = false;
+            }
+        }
+
+        if ((! $differentSource) && (! $keepSelections) && ! ($base->havings && $base->columns)) {
+            ListSelection::restrictToKeys($query, $selected->select($key), $mode);
+
+            return;
+        }
+
+        // The model's table name may refer to the outer query when the source has an alias.
+        if ($differentSource) {
+            $selected = $base->newQuery()->fromSub($selected, 'source_records')->select('source_records.*');
+            $sourceKey = 'source_records.' . $query->getModel()->getKeyName();
+        } else {
+            $sourceKey = $key;
+        }
+
+        $selected->addSelect($sourceKey . ' as filament_resource_key');
+        $records = $base->newQuery()->fromSub($selected, 'selected_records');
+
+        if (! $keepSelections) {
+            ListSelection::restrictToKeys($query, $records->select('selected_records.filament_resource_key as ' . $query->getModel()->getKeyName()), $mode);
+
+            return;
+        }
+
+        // Count each model once and let its original columns win for policies and accessors.
+        if ($records->getGrammar() instanceof SqlServerGrammar) {
+            // SQL Server rejects the trailing `order by` from `groupLimit()` inside a derived table.
+            $records->select('selected_records.*')->selectRaw('row_number() over (partition by filament_resource_key order by filament_resource_key) as laravel_row');
+            $query->where('resource_scope.laravel_row', 1);
+        } else {
+            $records->groupLimit(1, 'selected_records.filament_resource_key');
+        }
+
+        $query->joinSub($records, 'resource_scope', 'resource_scope.filament_resource_key', '=', $key)
+            ->select(['resource_scope.*', $query->qualifyColumn('*')]);
+        $query->getQuery()->afterQuery(self::removeScopeColumns(...));
+    }
+
+    /** @param Collection<int, stdClass> $records */
+    private static function removeScopeColumns(Collection $records): void
+    {
+        foreach ($records as $record) {
+            unset($record->filament_resource_key, $record->laravel_row);
+        }
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @param  array<array-key, mixed>  $source
+     * @return LengthAwarePaginator<int, Record> | Paginator<int, Record> | RecordCursorPaginator
+     */
+    private function paginateQuery(Builder $query, ListSelection $selection, int $page, bool $validateInput, ?string $cursor = null, array $source = []): LengthAwarePaginator | Paginator | RecordCursorPaginator
+    {
+        $model = $query->getModel();
+        $position = $selection->resolveCursor([$model::class, ...$source], $page, $cursor);
+        $this->applyListFilters($query, $selection, $validateInput);
+        $direction = $position?->pointsToPreviousItems() ? ($selection->direction === 'asc' ? 'desc' : 'asc') : $selection->direction;
+        $key = $model->getQualifiedKeyName();
+        $sort = $selection->sort === null ? $key : $query->qualifyColumn($selection->sort);
+
+        if ($sort !== $key) {
+            $query->orderBy($sort, $direction);
+        }
+
+        $query->orderBy($key, $direction);
+        $aliases = $this->selectDisplayAttributes($query, $selection);
+
+        if ($selection->paginationMode === PaginationMode::Cursor) {
+            if (($sort !== $key) && ! isset($selection->attributes[$selection->sort])) {
+                $query->addSelect($sort);
+            }
+
+            // PDO returns SQLite blobs and text as strings. Remember the storage class
+            // so a binary boundary compares in the same index range on the next read.
+            $grammar = $query->getQuery()->getGrammar();
+            $blobs = [];
+
+            if ($grammar instanceof SQLiteGrammar && (($sort !== $key) || ($model->getKeyType() !== 'int') || $model->hasAnyGetMutator($model->getKeyName()))) {
+                /** @var literal-string $keyColumn Grammar-quoted model key. */
+                $keyColumn = $grammar->wrap($key);
+                /** @var literal-string $sortColumn Grammar-quoted identifier from the authorized sort. */
+                $sortColumn = $grammar->wrap($sort);
+                $query->selectRaw("typeof({$keyColumn}) = 'blob' as filament_key_blob, typeof({$sortColumn}) = 'blob' as filament_sort_blob");
+                $query->getQuery()->afterQuery(static function (Collection $rows) use (&$blobs): void {
+                    foreach ($rows->ensure(stdClass::class) as $row) {
+                        $blobs[] = [(bool) $row->filament_key_blob, (bool) $row->filament_sort_blob];
+                        unset($row->filament_key_blob, $row->filament_sort_blob);
+                    }
+                });
+            }
+
+            // Keep the database sort value out of the projected record, including for sparse reads and accessors.
+            $positions = [];
+            $items = [];
+
+            foreach ($this->cursorRanges($query, $position, $sort, $key, $direction) as $range) {
+                $range->limit($selection->perPage + 1 - count($items));
+
+                foreach ($range->get() as $record) {
+                    $item = $this->toRecord($record, $selection->attributes, $aliases);
+                    [$keyIsBlob, $sortIsBlob] = $blobs[count($items)] ?? [false, false];
+                    $positions[$item->key] = [
+                        'key' => $record->getRawOriginal($model->getKeyName()),
+                        'value' => $record->getRawOriginal($selection->sort ?? $model->getKeyName()),
+                        'keyIsBlob' => $keyIsBlob,
+                        'sortIsBlob' => $sortIsBlob,
+                    ];
+                    $items[] = $item;
+                }
+
+                if (count($items) > $selection->perPage) {
+                    break;
+                }
+            }
+
+            return app(RecordCursorPaginator::class, [
+                'items' => $items,
+                'selection' => $selection,
+                'cursor' => $selection->protectCursor($position),
+                'positions' => $positions,
+            ]);
+        }
+
+        $project = fn (Model $record): Record => $this->toRecord($record, $selection->attributes, $aliases);
+
+        if ($selection->paginationMode === PaginationMode::Simple) {
+            $results = $query->simplePaginate($selection->perPage, page: $page);
+            $results->setCollection($results->getCollection()->toBase());
+            $results->through($project);
+
+            return $results;
+        }
+
+        $results = $query->paginate($selection->perPage, page: $page);
+        $results->setCollection($results->getCollection()->toBase());
+        $results->through($project);
+
+        return $results;
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @return iterable<Builder<Model>>
+     */
+    private function cursorRanges(Builder $query, ?Cursor $position, string $sort, string $key, string $direction): iterable
+    {
+        if ($position === null) {
+            yield $query;
+
+            return;
+        }
+
+        $operator = $direction === 'asc' ? '>' : '<';
+        [$boundary, $value] = array_map(static function (mixed $value, mixed $blob) use ($query): mixed {
+            if (! is_string($value)) {
+                return $value;
+            }
+
+            $value = base64_decode($value);
+
+            return $blob ? $query->getQuery()->newQuery()->selectRaw('cast(? as blob)', [$value]) : $value;
+        }, $position->parameters(['key', 'value']), $position->parameters(['keyIsBlob', 'sortIsBlob']));
+
+        if ($sort === $key) {
+            yield $query->where($key, $operator, $boundary);
+
+            return;
+        }
+
+        // Combining ties, later values and nulls with `OR` can scan the index from the start.
+        yield (clone $query)->where($sort, $value)->where($key, $operator, $boundary);
+
+        $nullsLast = ($query->getQuery()->getGrammar() instanceof PostgresGrammar) === ($direction === 'asc');
+
+        if ($value !== null) {
+            yield (clone $query)->where($sort, $operator, $value);
+
+            if ($nullsLast) {
+                yield $query->where($sort, null);
+            }
+        } elseif (! $nullsLast) {
+            yield $query->where($sort, '!=', null);
+        }
+    }
+
+    /** @param Builder<Model> $query */
+    private function applyListFilters(Builder $query, ListSelection $selection, bool $validateInput): void
+    {
+        foreach ($selection->filters as $name => $filter) {
+            if (! isset($selection->values[$name]) || ! ($filter instanceof QueryFilter) || ! $filter->hasBaseQueryModificationCallback()) {
+                continue;
+            }
+
+            $value = $selection->values[$name];
+            // Eloquent groups the `orWhere()` clauses of each scope without discarding its joins.
+            $scope ??= clone $query;
+            $scope = $scope->withGlobalScope('filament.filter', static function (Builder $query) use ($filter, $value): void {
+                // @phpstan-ignore filament.directQuery (Only detach this one-shot filter before a callback reads the scoped builder. Tenant restrictions remain on the outer query.)
+                $query->withoutGlobalScope('filament.filter');
+                $filter->applyToBaseQuery($query, is_array($value) ? $value : ['isActive' => $value]);
+            })->applyScopes();
+        }
+
+        foreach ($selection->filters as $name => $filter) {
+            if (! isset($selection->values[$name])) {
+                continue;
+            }
+
+            $value = $selection->values[$name];
+
+            if ($filter instanceof QueryBuilder && is_array($value)) {
+                $filter->apply($scope ?? $query, $value, $selection->paginationMode);
+
+                continue;
+            }
+
+            if ($filter instanceof Filter) {
+                ($scope ?? $query)->where(static fn (Builder $query) => $filter->apply($query, is_array($value) ? $value : ['isActive' => $value]));
+
+                continue;
+            }
+
+            $attribute = $filter->getAttribute();
+
+            // Eloquent casts describe output, not the type used for a database comparison.
+            if (is_array($value)) {
+                throw new InvalidSelection('filters.' . $name);
+            }
+
+            if ($validateInput && ! ($filter instanceof SelectFilter) && ! (($selection->sourceFilters[$name] ?? null) instanceof SelectFilter)) {
+                $model = $query->getModel();
+                $types ??= array_column($model->getConnection()->getSchemaBuilder()->getColumns($model->getTable()), 'type_name', 'name');
+
+                if (! $this->acceptsFilterValue($types[$attribute] ?? null, $value)) {
+                    throw new InvalidSelection('filters.' . $name);
+                }
+            }
+
+            ($scope ?? $query)->where($query->qualifyColumn($attribute), '=', $value);
+        }
+
+        if (isset($scope)) {
+            $filtered = $this->modelQuery($scope, $selection->paginationMode);
+            $this->restrictQuery($filtered, $query, $selection->paginationMode);
+            $query->setQuery($filtered->getQuery())->setEagerLoads($filtered->getEagerLoads());
+        }
+    }
+
+    /**
+     * @param  Builder<Model>  $query
+     * @return array<string, string>
+     */
+    private function selectDisplayAttributes(Builder $query, ListSelection $selection): array
+    {
+        $this->selectAttributes($query, array_diff_key($selection->attributes, $selection->aggregates));
+        $aliases = [];
+        $computed = [];
+
+        foreach ($selection->aggregates as $name => [$operation, $relationship, $column]) {
+            $alias = array_search([$operation, $relationship, $column], $computed, true);
+
+            if ($alias === false) {
+                $this->validateDisplayRelationship($query->getModel(), $relationship);
+                $alias = 'filament_aggregate_' . count($aliases);
+                $computed[$alias] = [$operation, $relationship, $column];
+                // @phpstan-ignore filament.directQuery (The declared Eloquent relationship retains its constraints and the related model's panel tenancy scope.)
+                $query->withAggregate($relationship . ' as ' . $alias, $column, $operation);
+            }
+
+            $aliases[$name] = $alias;
+        }
+
+        return $aliases;
+    }
+
+    private function validateDisplayRelationship(Model $model, string $name): void
+    {
+        $method = method_exists($model, $name) ? new ReflectionMethod($model, $name) : null;
+        $type = $method?->getReturnType();
+
+        if (! $method?->isPublic() || $method->isStatic() || $method->getNumberOfRequiredParameters()
+            || ! $type instanceof ReflectionNamedType || ! in_array($type->getName(), [BelongsTo::class, HasOne::class, HasMany::class], true)) {
+            throw new LogicException("Expected a public relationship [{$name}] returning BelongsTo, HasOne or HasMany.");
+        }
+    }
+
+    /**
+     * @param  Builder<covariant Model>  $query
+     * @param  array<string, Attribute>  $attributes
+     */
+    private function selectAttributes(Builder $query, array $attributes): void
+    {
+        $fields = [];
+        $related = [];
+
+        foreach ($attributes as $path => $attribute) {
+            if (str_contains($path, '.')) {
+                $related[Str::beforeLast($path, '.')][] = Str::afterLast($path, '.');
+            } else {
+                $fields[] = $path;
+            }
+        }
+
+        $loads = [];
+
+        foreach ($related as $name => $columns) {
+            if (isset($query->getEagerLoads()[$name])) {
+                continue;
+            }
+
+            $this->validateDisplayRelationship($query->getModel(), $name);
+            $relation = $query->getRelation($name);
+
+            if ($relation instanceof BelongsTo && ! $relation instanceof MorphTo) {
+                $fields[] = $relation->getForeignKeyName();
+                $columns[] = $relation->getOwnerKeyName();
+            } elseif ($relation instanceof HasOne) {
+                $fields[] = $relation->getLocalKeyName();
+                $columns[] = $relation->getForeignKeyName();
+            } else {
+                throw new LogicException("Display attributes require a belongs-to or has-one relationship [{$name}].");
+            }
+
+            $loads[$name] = function (Relation $relation) use ($columns): void {
+                $relatedQuery = $relation->getQuery();
+
+                if ($relatedQuery->getQuery()->columns === null) {
+                    $relatedQuery->select($this->readColumns($relatedQuery, $columns));
+                }
+            };
+        }
+
+        if ($query->getQuery()->columns === null) {
+            // An attribute's view callback receives the whole record.
+            $query->select(array_any($attributes, static fn (Attribute $attribute): bool => $attribute->getAttributeCase()?->getAttribute()->hasViewAuthorizationCallback() ?? false)
+                ? [$query->qualifyColumn('*')]
+                : $this->readColumns($query, $fields));
+        }
+
+        if ($loads !== []) {
+            $existing = $query->getEagerLoads();
+            // @phpstan-ignore filament.directQuery (Only eager load declared relationships on the scoped page, preserving related model tenancy and existing restrictions.)
+            $query->with($loads);
+            $query->setEagerLoads($existing + $query->getEagerLoads());
+        }
+    }
+
+    /**
+     * @param  Builder<covariant Model>  $query
+     * @param  list<string>  $attributes
+     * @return list<string>
+     */
+    private function readColumns(Builder $query, array $attributes): array
+    {
+        $model = $query->getModel();
+        $columns = array_unique([$model->getKeyName(), ...$attributes]);
+
+        // Application eager loads, accessors and custom casts can read other attributes.
+        if (($this instanceof Resource && $this->hasReadIdentifier()) || $query->getEagerLoads() || $query->getQuery()->columns || array_any(
+            $columns,
+            static fn (string $column): bool => ! preg_match('/^[a-zA-Z_][a-zA-Z0-9_]*$/D', $column)
+            || $model->hasAnyGetMutator($column)
+            || (is_string($cast = $model->getCasts()[$column] ?? null) && class_exists(Str::before($cast, ':'))),
+        )) {
+            return [$query->qualifyColumn('*')];
+        }
+
+        return array_map($query->qualifyColumn(...), array_values($columns));
+    }
+
+    private function acceptsFilterValue(?string $type, bool | float | int | string $value): bool
+    {
+        // MySQL stores booleans as `tinyint(1)` and Laravel binds them as integers.
+        if (is_bool($value) && ($type === 'tinyint')) {
+            return true;
+        }
+
+        if (in_array($type, ['float4', 'float8', 'float', 'double', 'real'], true)) {
+            $number = is_bool($value) ? false : filter_var($value, FILTER_VALIDATE_FLOAT);
+
+            if (($number === false) || ($type !== 'float4')) {
+                return $number !== false;
+            }
+
+            // PostgreSQL rejects a nonzero `real` that rounds to zero or infinity in single precision.
+            $single = unpack('fvalue', pack('f', $number))['value'] ?? null;
+
+            return is_float($single) && is_finite($single) && (($number === 0.0) || ($single !== 0.0));
+        }
+
+        $integer = is_bool($value) ? false : filter_var($value, FILTER_VALIDATE_INT);
+
+        return match ($type) {
+            'int2' => ($integer !== false) && ($integer >= -32768) && ($integer <= 32767),
+            'int4' => ($integer !== false) && ($integer >= -2147483648) && ($integer <= 2147483647),
+            'int8', 'bigint', 'integer', 'int', 'smallint', 'mediumint', 'tinyint' => $integer !== false,
+            'decimal', 'numeric' => is_numeric($value),
+            default => true,
+        };
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @return array<string, Attribute>
+     */
+    protected function visibleAttributes(Model $record, array $attributes): array
+    {
+        $visible = $record->getVisible();
+        $hidden = $record->getHidden();
+
+        return array_filter($attributes, static function (string $path) use ($visible, $hidden): bool {
+            $name = Str::before($path, '.');
+
+            return (! $visible || in_array($name, $visible, true)) && ! in_array($name, $hidden, true) && ! in_array($path, $hidden, true);
+        }, ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
+     * Without a record, decides whether a list or document may use the attribute at all.
+     *
+     * @param  array<string, Attribute>  $attributes
+     * @return array<string, Attribute>
+     */
+    protected function viewableAttributes(array $attributes, ?Model $record = null): array
+    {
+        return array_filter($attributes, static fn (Attribute $attribute): bool => $attribute->canViewAttribute($record));
+    }
+
+    private function relatedValue(Model $record, string $path): mixed
+    {
+        [$relationship, $field] = explode('.', $path, 2);
+
+        $related = $record->getRelations()[$relationship] ?? null;
+
+        return $related instanceof Model && $this->visibleAttributes($related, [$field => Attribute::make($field)]) && $related->hasAttribute($field) ? $related->getAttributeValue($field) : null;
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @param  array<string, string>  $aliases
+     */
+    protected function toRecord(Model $record, array $attributes, array $aliases = []): Record
+    {
+        $key = $record->getKey();
+
+        if ((! is_int($key)) && (! is_string($key))) {
+            throw new LogicException('The resource query must include an integer or string model key.');
+        }
+
+        $values = [];
+
+        foreach ($this->viewableAttributes($this->visibleAttributes($record, $attributes), $record) as $definition) {
+            $attribute = $definition->getName();
+
+            if (isset($aliases[$attribute])) {
+                $values[$attribute] = $record->getAttributeValue($aliases[$attribute]);
+
+                continue;
+            }
+
+            if (str_contains($attribute, '.')) {
+                $values[$attribute] = $this->relatedValue($record, $attribute);
+
+                continue;
+            }
+
+            if (! $record->hasAttribute($attribute)) {
+                throw new LogicException("Missing resource attribute [{$attribute}].");
+            }
+
+            $values[$attribute] = $record->getAttributeValue($attribute);
+        }
+
+        return app(Record::class, ['key' => $key, 'attributes' => $values, 'readIdentifier' => $this instanceof Resource ? $this->getReadIdentifier($record) : null]);
+    }
+}

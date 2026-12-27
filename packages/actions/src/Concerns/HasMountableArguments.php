@@ -17,7 +17,7 @@ trait HasMountableArguments
         // Clone the action so that we don't accidentally mutate
         // the cached action's arguments while rendering it,
         // especially if it's mounted with different arguments.
-        $action = clone $this;
+        $action = $this->getClone();
 
         $action->arguments($arguments);
         $action->invokedArguments = $arguments;

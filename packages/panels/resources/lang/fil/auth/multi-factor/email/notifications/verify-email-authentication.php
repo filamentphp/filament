@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'subject' => 'Narito ang sign-in code mo',
     'lines' => [

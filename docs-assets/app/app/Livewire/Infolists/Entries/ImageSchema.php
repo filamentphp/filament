@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Infolists\Entries;
 
 use Filament\Infolists\Components\ImageEntry;
@@ -7,6 +9,9 @@ use Filament\Schemas\Components\Group;
 
 class ImageSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

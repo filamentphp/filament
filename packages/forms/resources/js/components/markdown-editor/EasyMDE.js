@@ -8,6 +8,7 @@
  * - Made the `CodeMirror` scroller keyboard-focusable when `maxHeight` is set so overflowing content can be scrolled with a keyboard. See https://github.com/filamentphp/filament/pull/20258.
  * - Prevented `CodeMirror` from wrapping the ancestor form's `submit()` method, so detached editors can fully release their form listener during teardown.
  * - Escaped image preview URLs before assigning them to the `--bg-image` CSS custom property. See https://github.com/filamentphp/filament/pull/21156.
+ * - Checked each line for an image preview once per update, in linear time, instead of matching `/^!\[.*?\]\(.*\)/` once per image marker.
  */
 
 // Some variables
@@ -2621,16 +2622,34 @@ EasyMDE.prototype.render = function (el) {
             return
         }
 
+        var handledLines = new Set()
+
         easyMDEContainer
             .querySelectorAll('.cm-image-marker')
             .forEach(function (e) {
                 var parentEl = e.parentElement
-                if (!parentEl.innerText.match(/^!\[.*?\]\(.*\)/g)) {
+                // Markers on the same line share their parent, so each line is only checked once.
+                if (handledLines.has(parentEl)) {
+                    return
+                }
+                handledLines.add(parentEl)
+
+                var lineText = parentEl.innerText
+                // Matches the same lines as `/^!\[.*?\]\(.*\)/` without backtracking: the line starts with
+                // `![`, followed by `](`, then by `)`, all before the first line break, as `.` does not match line terminators.
+                var firstLineText = lineText.split(/[\n\r\u2028\u2029]/, 1)[0]
+                var urlStart = firstLineText.startsWith('![')
+                    ? firstLineText.indexOf('](', 2)
+                    : -1
+                if (
+                    urlStart === -1 ||
+                    firstLineText.indexOf(')', urlStart + 2) === -1
+                ) {
                     // if img pasted on the same line with other text, don't preview, preview only images on separate line
                     return
                 }
                 if (!parentEl.hasAttribute('data-img-src')) {
-                    var srcAttr = parentEl.innerText.match('\\((.*)\\)') // might require better parsing according to markdown spec
+                    var srcAttr = lineText.match('\\((.*)\\)') // might require better parsing according to markdown spec
                     if (!window.EMDEimagesCache) {
                         window.EMDEimagesCache = {}
                     }

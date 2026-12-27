@@ -249,7 +249,7 @@ describe('setup flow', function (): void {
 });
 
 describe('validation', function (): void {
-    test('the user\'s current password is required', function (): void {
+    test("the user's current password is required", function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
 
         $user = auth()->user();
@@ -271,7 +271,7 @@ describe('validation', function (): void {
             ->toBeEmpty();
     });
 
-    test('the user\'s current password must be valid', function (): void {
+    test("the user's current password must be valid", function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
 
         $user = auth()->user();
@@ -296,7 +296,7 @@ describe('validation', function (): void {
             ->toBeEmpty();
     });
 
-    test('the user\'s current password is not validated when authentication attempts are rate limited', function (): void {
+    test("the user's current password is not validated when authentication attempts are rate limited", function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
 
         $user = auth()->user();

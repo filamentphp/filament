@@ -6,6 +6,7 @@ use Filament\Facades\Filament;
 use Filament\PanelRegistry;
 use Filament\Schemas\Schema;
 use Filament\Support\Commands\FileGenerators\FileGenerationFlag;
+use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
 
 use function Filament\Support\get_composer_vendor_directory;
@@ -65,7 +66,7 @@ it('warns and continues when refreshing the application class index fails', func
     $originalClassLoader = ClassLoader::getRegisteredLoaders()[$vendorDirectory];
     $failingClassLoader = new class($vendorDirectory) extends ClassLoader
     {
-        public function getPrefixesPsr4()
+        public function getPrefixesPsr4(): never
         {
             throw new RuntimeException('Unable to read PSR-4 prefixes.');
         }
@@ -91,7 +92,7 @@ it('warns and continues when refreshing the application class index fails', func
             '--record-title-attribute' => 'name',
         ])
             ->expectsOutputToContain('Unable to refresh the application class index. Model suggestions may be incomplete.')
-            ->expectsQuestion('What is the model?', 'Filament\Tests\Fixtures\Models\User')
+            ->expectsQuestion('What is the model?', User::class)
             ->expectsQuestion('Would you like to generate a read-only view page for the resource?', false)
             ->expectsQuestion('Should the configuration be generated from the current database columns?', false)
             ->expectsQuestion('Does the model use soft-deletes?', false)
@@ -113,6 +114,7 @@ it('can generate a resource class', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -130,6 +132,7 @@ it('can generate a resource class with a record title attribute', function (): v
 
     assertFileExists($path = app_path('Filament/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -146,6 +149,7 @@ it('can generate a resource form', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Schemas/PostForm.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -163,6 +167,7 @@ it('can generate a resource infolist', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Schemas/PostInfolist.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -179,6 +184,7 @@ it('can generate a resource table', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Tables/PostsTable.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -195,6 +201,7 @@ it('can generate a resource list page', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Pages/ListPosts.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -211,6 +218,7 @@ it('can generate a resource create page', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Pages/CreatePost.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -227,6 +235,7 @@ it('can generate a resource edit page', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Pages/EditPost.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -244,6 +253,7 @@ it('can generate a resource view page', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Pages/ViewPost.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -261,6 +271,7 @@ it('can generate a resource class with embedded form', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -279,6 +290,7 @@ it('can generate a resource class with embedded infolist', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -296,6 +308,7 @@ it('can generate a resource class with embedded table', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -313,6 +326,7 @@ it('can generate the resource form content', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Schemas/PostForm.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -331,6 +345,7 @@ it('can generate the resource infolist content', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Schemas/PostInfolist.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -348,6 +363,7 @@ it('can generate the resource table content', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Tables/PostsTable.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -368,6 +384,7 @@ it('can generate the form, infolist, and table content embedded in a resource cl
 
     assertFileExists($path = app_path('Filament/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -393,6 +410,49 @@ it('does not add binary columns to generated resource schemas', function (): voi
         ->not->toContain("'location'");
 });
 
+it('does not add `$hidden` columns to generated resource schemas', function (): void {
+    $this->artisan('make:filament-resource', [
+        'model' => 'PostWithHiddenTitle',
+        '--generate' => true,
+        '--view' => true,
+        '--model-namespace' => 'Filament\Tests\Fixtures\Models',
+        '--panel' => 'admin',
+        '--no-interaction' => true,
+    ]);
+
+    expect(file_get_contents(app_path('Filament/Resources/PostWithHiddenTitles/Schemas/PostWithHiddenTitleForm.php')))
+        ->toContain("TextInput::make('title2')")
+        ->not->toContain("'title'");
+    expect(file_get_contents(app_path('Filament/Resources/PostWithHiddenTitles/Schemas/PostWithHiddenTitleInfolist.php')))
+        ->toContain("TextEntry::make('title2')")
+        ->not->toContain("'title'");
+    expect(file_get_contents(app_path('Filament/Resources/PostWithHiddenTitles/Tables/PostWithHiddenTitlesTable.php')))
+        ->toContain("TextColumn::make('title2')")
+        ->not->toContain("'title'");
+});
+
+it('adds a `$hidden` password field to the generated resource form only', function (): void {
+    $this->artisan('make:filament-resource', [
+        'model' => 'User',
+        '--generate' => true,
+        '--view' => true,
+        '--model-namespace' => 'Filament\Tests\Fixtures\Models',
+        '--panel' => 'admin',
+        '--no-interaction' => true,
+    ]);
+
+    // The multi-factor authentication columns are `$hidden` by the traits that add them.
+    expect(file_get_contents(app_path('Filament/Resources/Users/Schemas/UserForm.php')))
+        ->toContain("TextInput::make('password')")
+        ->not->toContain("'app_authentication_secret'")
+        ->not->toContain("'app_authentication_recovery_codes'");
+    expect(file_get_contents(app_path('Filament/Resources/Users/Schemas/UserInfolist.php')))
+        ->toContain("TextEntry::make('email')")
+        ->not->toContain("'password'")
+        ->not->toContain("'app_authentication_secret'")
+        ->not->toContain("'app_authentication_recovery_codes'");
+});
+
 it('can generate a resource class with soft-deletes', function (): void {
     $this->artisan('make:filament-resource', [
         'model' => 'Post',
@@ -404,6 +464,7 @@ it('can generate a resource class with soft-deletes', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -421,6 +482,7 @@ it('can generate a resource table with soft-deletes', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Tables/PostsTable.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -438,6 +500,7 @@ it('can generate a resource edit page with soft-deletes', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Pages/EditPost.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -467,6 +530,7 @@ it('can generate a simple resource class', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -488,6 +552,7 @@ it('can generate a simple resource manage page', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Posts/Pages/ManagePosts.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -507,6 +572,7 @@ it('can generate a simple resource class without embedded schemas and table', fu
 
     assertFileExists($path = app_path('Filament/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -523,6 +589,7 @@ it('can generate a resource class in a nested directory', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Blog/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -539,6 +606,7 @@ it('can generate a resource form in a nested directory', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Blog/Posts/Schemas/PostForm.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -556,6 +624,7 @@ it('can generate a resource infolist in a nested directory', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Blog/Posts/Schemas/PostInfolist.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -572,6 +641,7 @@ it('can generate a resource table in a nested directory', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Blog/Posts/Tables/PostsTable.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -588,6 +658,7 @@ it('can generate a resource list page in a nested directory', function (): void 
 
     assertFileExists($path = app_path('Filament/Resources/Blog/Posts/Pages/ListPosts.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -604,6 +675,7 @@ it('can generate a resource create page in a nested directory', function (): voi
 
     assertFileExists($path = app_path('Filament/Resources/Blog/Posts/Pages/CreatePost.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -620,6 +692,7 @@ it('can generate a resource edit page in a nested directory', function (): void 
 
     assertFileExists($path = app_path('Filament/Resources/Blog/Posts/Pages/EditPost.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -637,6 +710,7 @@ it('can generate a resource view page in a nested directory', function (): void 
 
     assertFileExists($path = app_path('Filament/Resources/Blog/Posts/Pages/ViewPost.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -654,6 +728,7 @@ it('can generate a simple resource manage page in a nested directory', function 
 
     assertFileExists($path = app_path('Filament/Resources/Blog/Posts/Pages/ManagePosts.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -686,6 +761,7 @@ it('can generate a nested resource class', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Users/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -718,6 +794,7 @@ it('can generate a nested resource class with a plural parent resource name', fu
 
     assertFileExists($path = app_path('Filament/Resources/Users/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -750,6 +827,7 @@ it('can generate a nested resource class with a parent resource name with `Resou
 
     assertFileExists($path = app_path('Filament/Resources/Users/Resources/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -782,6 +860,7 @@ it('can generate a nested resource form', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Users/Resources/Posts/Schemas/PostForm.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -815,6 +894,7 @@ it('can generate a nested resource infolist', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Users/Resources/Posts/Schemas/PostInfolist.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -847,6 +927,7 @@ it('can generate a nested resource create page', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Users/Resources/Posts/Pages/CreatePost.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -879,6 +960,7 @@ it('can generate a nested resource edit page', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Users/Resources/Posts/Pages/EditPost.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -912,6 +994,7 @@ it('can generate a nested resource view page', function (): void {
 
     assertFileExists($path = app_path('Filament/Resources/Users/Resources/Posts/Pages/ViewPost.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();
@@ -944,6 +1027,7 @@ it('can generate a nested resource class in a nested directory', function (): vo
 
     assertFileExists($path = app_path('Filament/Resources/Users/Resources/Blog/Posts/PostResource.php'));
     expect(file_get_contents($path))->toBeString()->toStartWith('<?php');
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();

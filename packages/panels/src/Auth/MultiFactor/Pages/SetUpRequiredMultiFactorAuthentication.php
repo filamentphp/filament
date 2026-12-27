@@ -28,6 +28,16 @@ class SetUpRequiredMultiFactorAuthentication extends SimplePage
         }
     }
 
+    protected function getLayoutData(): array
+    {
+        // This page's route cannot use the middleware that requires multi-factor authentication,
+        // so Livewire components rendered by the layout would not be covered by it either.
+        return [
+            ...parent::getLayoutData(),
+            'hasDatabaseNotifications' => false,
+        ];
+    }
+
     #[Unexposed]
     public function getTitle(): string | Htmlable
     {

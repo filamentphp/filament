@@ -54,11 +54,14 @@ class IndividualColumnSearchBrowserTest extends Page implements HasTable
             ]);
     }
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [
             Action::make('toggleTable')
-                ->action(fn () => $this->showTable = ! $this->showTable)
+                ->action(fn (): bool => $this->showTable = ! $this->showTable)
                 ->extraAttributes(['data-testid' => 'toggle-table']),
         ];
     }

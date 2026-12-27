@@ -1,0 +1,874 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use laravel::OrAbort;
+use laravel::auth::Access;
+use laravel::config::filesystems::Filesystems;
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+use crate::actions::ActionGroupItem;
+use crate::context::ActionStop;
+use crate::error_notifications::{ErrorNotification, ErrorNotifications};
+use crate::forms::BoxFuture;
+use crate::panel::MethodRequest;
+use crate::props::Prop;
+#[cfg(feature = "database")]
+use crate::resources::pages::Kind;
+#[cfg(feature = "database")]
+use crate::schemas::presence;
+use crate::schemas::{
+    Component, Dispatch, Flex, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
+};
+use crate::tree::{self, Mode, Tree};
+use crate::{Context, Schema};
+
+pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str) -> BoxFuture<'a, Access>;
+
+#[derive(Clone, Debug)]
+pub(crate) struct ResourcePage {
+    pub(crate) slug: String,
+    pub(crate) name: String,
+    pub(crate) authorize: AuthorizePage,
+}
+
+/// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
+#[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "database",
+    expect(
+        clippy::struct_excessive_bools,
+        reason = "content, layout, login handling and navigation are independent"
+    )
+)]
+pub struct Page {
+    slug: String,
+    pub(crate) resource: Option<ResourcePage>,
+    #[cfg(feature = "database")]
+    pub(crate) route_kind: Option<Kind>,
+    #[cfg(feature = "database")]
+    pub(crate) has_content: bool,
+    header: Option<Box<Schema>>,
+    header_actions: Vec<Component>,
+    header_key: Option<&'static str>,
+    is_simple: bool,
+    pub(crate) is_login: bool,
+    title: Option<String>,
+    heading: Option<String>,
+    subheading: Option<String>,
+    navigation_label: Option<String>,
+    navigation_icon: Option<String>,
+    active_navigation_icon: Option<String>,
+    navigation_sort: Option<i32>,
+    navigation_group: Option<String>,
+    registers_navigation: bool,
+    pub(crate) schema: Schema,
+    pub(crate) error_notifications: ErrorNotifications,
+}
+
+impl Page {
+    /// Creates a page with this slug. Its title is the slug as a headline, such as "Site
+    /// Settings" for `site-settings`, until [`Page::title`] sets one.
+    #[must_use]
+    pub fn new(slug: impl Into<String>) -> Self {
+        Self {
+            slug: slug.into(),
+            resource: None,
+            #[cfg(feature = "database")]
+            route_kind: None,
+            #[cfg(feature = "database")]
+            has_content: false,
+            header: None,
+            header_actions: Vec::new(),
+            header_key: None,
+            is_simple: false,
+            is_login: false,
+            title: None,
+            heading: None,
+            subheading: None,
+            navigation_label: None,
+            navigation_icon: None,
+            active_navigation_icon: None,
+            navigation_sort: None,
+            navigation_group: None,
+            registers_navigation: true,
+            schema: Schema::default(),
+            error_notifications: ErrorNotifications::default(),
+        }
+    }
+
+    /// Creates a page whose schema fills the screen without panel navigation or a page header.
+    /// Use [`Page::register_navigation`] to link to it from the panel.
+    #[must_use]
+    pub fn simple(slug: impl Into<String>) -> Self {
+        Self {
+            is_simple: true,
+            registers_navigation: false,
+            ..Self::new(slug)
+        }
+    }
+
+    /// Sets the page's title, which is also its heading and navigation label unless they're set.
+    #[must_use]
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = filled(title.into());
+        self
+    }
+
+    /// Sets the heading shown at the top of the page instead of its title.
+    #[must_use]
+    pub fn heading(mut self, heading: impl Into<String>) -> Self {
+        self.heading = filled(heading.into());
+        self
+    }
+
+    /// Sets the text shown under the page's heading.
+    #[must_use]
+    pub fn subheading(mut self, subheading: impl Into<String>) -> Self {
+        self.subheading = filled(subheading.into());
+        self
+    }
+
+    /// Turns the panel's error notifications on or off for this page.
+    #[must_use]
+    pub fn error_notifications(mut self, condition: bool) -> Self {
+        self.error_notifications.enabled = Some(Prop::fixed(condition));
+        self
+    }
+
+    /// Sets the notification this page shows when a request fails with a status code that has
+    /// none of its own. An empty body shows only the title.
+    #[must_use]
+    pub fn register_error_notification(
+        mut self,
+        title: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Self {
+        self.error_notifications.register(
+            None,
+            Prop::fixed(title.into()),
+            Prop::fixed(body.into()),
+        );
+        self
+    }
+
+    /// Sets the notification this page shows when a request fails with this HTTP status code.
+    #[must_use]
+    pub fn register_error_notification_for(
+        mut self,
+        status_code: u16,
+        title: impl Into<String>,
+        body: impl Into<String>,
+    ) -> Self {
+        self.error_notifications.register(
+            Some(status_code),
+            Prop::fixed(title.into()),
+            Prop::fixed(body.into()),
+        );
+        self
+    }
+
+    /// Shows nothing on this page when a request fails with this HTTP status code.
+    #[must_use]
+    pub fn hidden_error_notification(mut self, status_code: u16) -> Self {
+        self.error_notifications.hide(status_code);
+        self
+    }
+
+    /// Leaves a request on this page that fails with this HTTP status code to the browser's own
+    /// error handling.
+    #[must_use]
+    pub fn disabled_error_notification(mut self, status_code: u16) -> Self {
+        self.error_notifications.disable(status_code);
+        self
+    }
+
+    /// Replaces the visible heading, subheading and header actions with a schema.
+    #[must_use]
+    pub fn header(mut self, schema: impl Into<Schema>) -> Self {
+        self.header = Some(Box::new(schema.into()));
+        self
+    }
+
+    /// Sets the actions beside the page heading.
+    #[must_use]
+    pub fn header_actions(
+        mut self,
+        actions: impl IntoIterator<Item = impl Into<ActionGroupItem>>,
+    ) -> Self {
+        self.header_actions = actions.into_iter().map(|action| action.into().0).collect();
+        self
+    }
+
+    /// Sets the page's label in the panel's navigation instead of its title.
+    #[must_use]
+    pub fn navigation_label(mut self, label: impl Into<String>) -> Self {
+        self.navigation_label = filled(label.into());
+        self
+    }
+
+    /// Sets the icon beside the page in the panel's navigation, such as [`Heroicon`] or an icon
+    /// name.
+    ///
+    /// [`Heroicon`]: crate::Heroicon
+    #[must_use]
+    pub fn navigation_icon(mut self, icon: impl Into<String>) -> Self {
+        self.navigation_icon = filled(icon.into());
+        self
+    }
+
+    /// Sets the icon beside the page in the panel's navigation while it's open, instead of its
+    /// [`Page::navigation_icon`].
+    #[must_use]
+    pub fn active_navigation_icon(mut self, icon: impl Into<String>) -> Self {
+        self.active_navigation_icon = filled(icon.into());
+        self
+    }
+
+    /// Sets the page's position in the panel's navigation, lowest first. Pages without one sort
+    /// as `-1`, and pages that sort the same keep their order in [`Panel::pages`].
+    ///
+    /// [`Panel::pages`]: crate::Panel::pages
+    #[must_use]
+    pub fn navigation_sort(mut self, sort: i32) -> Self {
+        self.navigation_sort = Some(sort);
+        self
+    }
+
+    /// Restores the resource's navigation position, or the default for a standalone page.
+    #[must_use]
+    pub fn without_navigation_sort(mut self) -> Self {
+        self.navigation_sort = None;
+        self
+    }
+
+    /// Puts the page in a group with this label in the panel's navigation. Pages without a group
+    /// come first, then each group in the order of its first page.
+    #[must_use]
+    pub fn navigation_group(mut self, group: impl Into<String>) -> Self {
+        self.navigation_group = filled(group.into());
+        self
+    }
+
+    /// Whether the page appears in the panel's navigation. Only simple pages are left out by
+    /// default. A page left out is still served at its URL.
+    #[must_use]
+    pub fn register_navigation(mut self, condition: bool) -> Self {
+        self.registers_navigation = condition;
+        self
+    }
+
+    /// Sets the components that make up the page's content. Components of different types go in a
+    /// tuple.
+    #[must_use]
+    pub fn content(mut self, content: impl Into<Schema>) -> Self {
+        self.schema = content.into();
+        #[cfg(feature = "database")]
+        {
+            self.has_content = true;
+        }
+        self
+    }
+
+    pub(crate) fn prepare(mut self) -> Arc<Self> {
+        #[cfg(feature = "database")]
+        assert!(
+            self.route_kind.is_none() || self.resource.is_some(),
+            "register resource pages on their resource"
+        );
+        if !self.is_simple {
+            let header = self
+                .header
+                .take()
+                .filter(|schema| !schema.components.is_empty());
+            let slot = if let Some(header) = header {
+                Some(("header", *header))
+            } else if !self.header_actions.is_empty() {
+                Some((
+                    "headerActions",
+                    Schema::new(std::mem::take(&mut self.header_actions)),
+                ))
+            } else {
+                None
+            };
+            if let Some((key, schema)) = slot {
+                // Append the container so the original content keeps its positions and keys.
+                Arc::make_mut(&mut self.schema.components).push(Flex::new(schema).key(key).into());
+                self.header_key = Some(key);
+            }
+        }
+        Arc::new(self)
+    }
+
+    pub(crate) async fn access(&self, context: &Context) -> laravel::Result<Access> {
+        match &self.resource {
+            Some(resource) => (resource.authorize)(context, &resource.slug).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn on_resource(
+        mut self,
+        resource: ResourcePage,
+        defaults: &Self,
+        title: String,
+    ) -> Self {
+        format!("{}/{}", resource.slug, self.slug.trim_start_matches('/'))
+            .trim_end_matches('/')
+            .clone_into(&mut self.slug);
+        self.title.get_or_insert(title);
+        self.registers_navigation &= resource.name == "index" && defaults.registers_navigation;
+        self.navigation_label
+            .get_or_insert_with(|| defaults.navigation_label_text());
+        if self.navigation_icon.is_none() {
+            self.navigation_icon.clone_from(&defaults.navigation_icon);
+            self.active_navigation_icon = self
+                .active_navigation_icon
+                .or_else(|| defaults.active_navigation_icon.clone());
+        }
+        self.navigation_group = self
+            .navigation_group
+            .or_else(|| defaults.navigation_group.clone());
+        self.navigation_sort = self.navigation_sort.or(defaults.navigation_sort);
+        self.resource = Some(resource);
+        self
+    }
+
+    pub(crate) fn slug(&self) -> &str {
+        &self.slug
+    }
+
+    pub(crate) fn title_text(&self) -> String {
+        self.title.clone().unwrap_or_else(|| headline(&self.slug))
+    }
+
+    pub(crate) fn navigation_label_text(&self) -> String {
+        self.navigation_label
+            .clone()
+            .unwrap_or_else(|| self.title_text())
+    }
+
+    pub(crate) fn navigation_icon_name(&self, active: bool) -> Option<&str> {
+        active
+            .then_some(self.active_navigation_icon.as_deref())
+            .flatten()
+            .or(self.navigation_icon.as_deref())
+    }
+
+    pub(crate) fn navigation_sort_value(&self) -> i32 {
+        self.navigation_sort.unwrap_or(-1)
+    }
+
+    pub(crate) fn navigation_group_label(&self) -> Option<&str> {
+        self.navigation_group.as_deref()
+    }
+
+    pub(crate) fn registers_navigation(&self) -> bool {
+        self.registers_navigation
+    }
+
+    pub(crate) async fn tree(&self, context: &Context) -> laravel::Result<Tree> {
+        let tree = tree::root(&self.schema, context).await?;
+        tree.validate_refresh_targets(Some(context), None)?;
+        Ok(tree)
+    }
+
+    pub(crate) async fn props(&self, url: String, context: &Context) -> laravel::Result<PageProps> {
+        let tree = self.tree(context).await?;
+        let title = self.title_text();
+        let mut schema = tree
+            .render_all(&tree.roots, context, context.state())
+            .await?;
+        let mut header = Vec::new();
+        let mut header_actions = Vec::new();
+        let mut header_layout = SchemaLayout::default();
+        if let Some(key) = self.header_key
+            && let Some(node) = schema.pop()
+        {
+            if key == "header" {
+                header = node.schema;
+                header_layout = node.schema_layout;
+            } else {
+                header_actions = node.schema;
+            }
+        }
+        Ok(PageProps {
+            simple: self.is_simple,
+            heading: self.heading.clone().unwrap_or_else(|| title.clone()),
+            title,
+            subheading: self.subheading.clone(),
+            methods_url: url,
+            schema,
+            header,
+            header_actions,
+            header_layout,
+            schema_layout: self.schema.layout.clone(),
+            error_notifications: None,
+        })
+    }
+
+    /// What's wrong with the setup of the page's components, each after the page's location,
+    /// such as `, form "settings", field "owner": ...`, or `: ...` for the page's keys: a
+    /// component with methods without a key, and two components with the same absolute key,
+    /// which a request or a partial render couldn't tell apart. Components that only a
+    /// `schema()` callback returns aren't checked.
+    pub(crate) async fn problems(&self, filesystems: &Filesystems) -> laravel::Result<Vec<String>> {
+        let tree = tree::resolve(&self.schema, &[], &[], Mode::Static).await?;
+        tree.validate_refresh_targets(None, None)?;
+        Self::tree_problems(&tree, Some(filesystems)).await
+    }
+
+    pub(crate) async fn tree_problems(
+        tree: &Tree,
+        filesystems: Option<&Filesystems>,
+    ) -> laravel::Result<Vec<String>> {
+        let mut problems = Vec::new();
+
+        for entry in &tree.entries {
+            if let Some(form) = entry.form() {
+                let key = entry.key.as_deref().unwrap_or_default();
+
+                // Its methods, which send the user's changes and submit it, need a key.
+                if key.is_empty() {
+                    problems.push(": a form needs a key".to_owned());
+                }
+
+                for problem in form.problems(key).await? {
+                    problems.push(format!(", form \"{key}\", {problem}"));
+                }
+            }
+        }
+
+        for entry in &tree.entries {
+            if let Some(upload) = entry.upload_policy() {
+                let Some(filesystems) = filesystems else {
+                    problems.push(": uploads are only supported in the page schema".to_owned());
+                    continue;
+                };
+                if entry.key.is_none() {
+                    problems.push(format!(
+                        ": a \"{}\" component with an upload needs key()",
+                        entry.kind()
+                    ));
+                }
+                for problem in upload.problems(filesystems) {
+                    problems.push(format!(
+                        ", component \"{}\", upload \"{}\": {problem}",
+                        entry.key.as_deref().unwrap_or_default(),
+                        upload.name
+                    ));
+                }
+            }
+            if let Some(Inner::Node(node)) = entry.component.as_ref().map(|component| &*component.0)
+            {
+                if node.realtime.is_some()
+                    && (filesystems.is_none()
+                        || !entry
+                            .key
+                            .as_deref()
+                            .and_then(|key| tree.index_of(key))
+                            .is_some_and(|index| tree.realtime_target(index)))
+                {
+                    problems.push(
+                        ": real-time updates require a keyed, read-only page component".to_owned(),
+                    );
+                }
+                if node.polling_interval.is_some()
+                    && !entry
+                        .key
+                        .as_deref()
+                        .and_then(|key| tree.index_of(key))
+                        .is_some_and(|index| tree.polling_target(index))
+                {
+                    problems.push(
+                        ": polling requires a keyed, read-only component in an ordinary page or form"
+                            .to_owned(),
+                    );
+                }
+                for problem in node.validate().err().unwrap_or_default() {
+                    problems.push(match &entry.key {
+                        Some(key) => format!(", component \"{key}\": {problem}"),
+                        None => format!(": a \"{}\" component: {problem}", node.kind),
+                    });
+                }
+            }
+            if entry.key.is_none() && !entry.methods().is_empty() {
+                problems.push(format!(
+                    ": a \"{}\" component has methods, so it needs key(), which addresses them",
+                    entry.kind()
+                ));
+            }
+        }
+
+        for key in tree.duplicate_keys() {
+            problems.push(format!(
+                ": more than one component has the key \"{key}\", so give one of them another key()"
+            ));
+        }
+
+        Ok(problems)
+    }
+
+    // Laravel applies one multipart limit before reading the component key. Reserve its
+    // default 16 MiB for callback schemas whose policies aren't known at registration.
+    pub(crate) fn upload_limit(&self) -> usize {
+        fn maximum(components: &[Component]) -> usize {
+            components
+                .iter()
+                .map(|component| {
+                    let nested = match &*component.0 {
+                        Inner::Form(form) => return maximum(&form.schema.components),
+                        Inner::Node(node) => Some(&node.schema),
+                        Inner::Field(field) => field.item_schema(),
+                    };
+                    let children = nested.map_or(0, |schema| {
+                        schema
+                            .value()
+                            .map_or(16 * 1024 * 1024, |schema| maximum(&schema.components))
+                    });
+                    let slots = match &*component.0 {
+                        Inner::Node(node) => maximum(&node.slots),
+                        _ => 0,
+                    };
+                    component
+                        .upload_policy()
+                        .map_or(0, |upload| {
+                            usize::try_from(upload.max_bytes()).unwrap_or(usize::MAX)
+                        })
+                        .max(children)
+                        .max(slots)
+                })
+                .max()
+                .unwrap_or_default()
+        }
+        maximum(&self.schema.components)
+    }
+
+    /// A direct submission addresses a single form by its absolute key.
+    pub(crate) async fn submit_once(
+        &self,
+        context: &Context,
+        key: &str,
+        input: &Map<String, Value>,
+    ) -> laravel::Result<()> {
+        let tree = self.tree(context).await?;
+        let index = tree.index_of(key).or_abort(404)?;
+        let form = tree.entries[index]
+            .form()
+            .filter(|form| form.submits_directly)
+            .or_abort(404)?;
+        if !tree.usable(index, context, context.state(), true).await? {
+            return Err(laravel::abort(404));
+        }
+        if self.is_login && !form.throttles_submission {
+            crate::panel::auth::throttle_custom_login(context.request(), input).await?;
+        }
+        form.submit_once(context, key, input).await.map(drop)
+    }
+
+    // An explicit form takes precedence over overlapping dotted keys. Otherwise prefer
+    // an exact page component, then the longest matching form prefix.
+    pub(crate) fn target(tree: &Tree, component: &str, form: Option<&str>) -> Option<usize> {
+        let matches = |key: &str| {
+            component
+                .strip_prefix(key)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
+        };
+        let index = if let Some(key) = form.filter(|key| !key.is_empty()) {
+            tree.index_of(key)
+                .filter(|index| matches(key) && tree.entries[*index].form().is_some())
+        } else {
+            tree.index_of(component).or_else(|| {
+                tree.entries
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, entry)| entry.form().is_some())
+                    .filter_map(|(index, entry)| Some((index, entry.key.as_deref()?)))
+                    .filter(|(_, key)| matches(key))
+                    .max_by_key(|(_, key)| key.len())
+                    .map(|(index, _)| index)
+            })
+        }?;
+        Some(index)
+    }
+
+    pub(crate) async fn upload_context(
+        &self,
+        context: Context,
+        component: &str,
+        form: Option<&str>,
+        input: &Map<String, Value>,
+        writes: bool,
+    ) -> laravel::Result<Context> {
+        let tree = self.tree(&context).await?;
+        let index = Self::target(&tree, component, form).ok_or_else(|| laravel::abort(404))?;
+        let entry = &tree.entries[index];
+        if let Some(form) = entry.form() {
+            if form.submits_directly {
+                return Err(laravel::abort(404));
+            }
+            let (hidden, disabled) = tree
+                .hidden_disabled(index, &context, context.state())
+                .await?;
+            if hidden {
+                return Err(laravel::abort(404));
+            }
+            let key = entry.key.as_deref().expect("form key");
+            let (bound, state, tree) = form
+                .resolve_request(&context.disabled_around(disabled), key, input)
+                .await?;
+            return tree.upload_context(component, &bound, &state, writes).await;
+        }
+        tree.upload_context(component, &context, context.state(), writes)
+            .await
+    }
+
+    /// Runs a component's method, with protected browser state inside a form.
+    pub(crate) async fn call(
+        &self,
+        context: &Context,
+        request: MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        let tree = self.tree(context).await?;
+        if matches!(
+            request.method.as_str(),
+            "filament:authorizeRealtime" | "filament:refreshSubject"
+        ) {
+            let Some(index) = tree.index_of(&request.component) else {
+                return Ok(None);
+            };
+            if request.form.is_some()
+                || !tree.usable(index, context, context.state(), false).await?
+            {
+                return Ok(None);
+            }
+            let Some(updates) = tree.subscription(index, &tree.at(context, index)).await? else {
+                return Ok(None);
+            };
+            let arguments = request.arguments.unwrap_or_default();
+            if arguments.get("scope").and_then(Value::as_str) != Some(&updates.scope) {
+                return Ok(None);
+            }
+
+            let result = if request.method == "filament:refreshSubject" {
+                serde_json::to_value(
+                    tree.render_node(index, context, context.state(), Some(updates), true, None)
+                        .await?,
+                )?
+            } else {
+                updates.authorize(arguments.get("socketId"))?
+            };
+            return Ok(Some(json!({ "result": result })));
+        }
+
+        if matches!(dispatch, Dispatch::Embedded) {
+            if matches!(
+                request.method.as_str(),
+                "action" | "prepareSurface" | "readSurface" | "surface" | "applySurface"
+            ) {
+                return Err(laravel::abort(403));
+            }
+            return Self::dispatch(&tree, context, request, dispatch).await;
+        }
+        let error = match Self::dispatch(&tree, context, request, dispatch).await {
+            Ok(response) => return Ok(response),
+            Err(error) => error,
+        };
+
+        // Discard draft deltas and stop retries at the surface that ran the operation.
+        let mut response = json!({"result":null});
+        let depth = if let Some(saved) = context.saved.get() {
+            if error.status().is_client_error() {
+                tracing::warn!(form = saved.key, status = %error.status(), "The saved form could not reload.");
+            }
+            response["savedWithoutReload"] = Value::Bool(true);
+            saved.depth
+        } else if let Some((depth, stop)) = context.terminal_action.get() {
+            if let Some(stop) = stop {
+                stop.write_to(&mut response);
+            } else {
+                ActionStop::Unknown("Check the result before continuing.".to_owned())
+                    .write_to(&mut response);
+            }
+            *depth
+        } else {
+            return Err(error);
+        };
+        laravel::report(error);
+        for _ in 0..depth {
+            response = json!({ "result": response });
+        }
+        Ok(Some(response))
+    }
+
+    pub(crate) async fn dispatch(
+        tree: &Tree,
+        context: &Context,
+        request: MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        match Self::execute(tree, context, request, dispatch).await {
+            Err(ref error) if let Some(invalid) = error.downcast_ref::<InvalidArguments>() => {
+                Err(invalid.input().into())
+            }
+            Err(ref error) if let Some(stop) = context.action_stop(error) => {
+                let mut response = json!({"result":null});
+                stop.write_to(&mut response);
+                Ok(Some(response))
+            }
+            result => result,
+        }
+    }
+
+    async fn execute(
+        tree: &Tree,
+        context: &Context,
+        request: MethodRequest,
+        dispatch: Dispatch<'_>,
+    ) -> laravel::Result<Option<Value>> {
+        let empty = context.state();
+        let component = request.component.as_str();
+        #[cfg(feature = "database")]
+        if request.method == "filament:presence" {
+            dispatch.target(None)?;
+            dispatch.check(MethodMode::Read)?;
+            let result = presence::handle(tree, context, request).await?;
+            return Ok(Some(json!({ "result": result })));
+        }
+        // A removed page target must not move its batch into a same-prefix form.
+        let automatic_read = matches!(
+            request.method.as_str(),
+            "filament:refresh" | "filament:load"
+        );
+        let index = if automatic_read && request.form.as_deref() == Some("") {
+            None
+        } else {
+            Self::target(tree, component, request.form.as_deref())
+        };
+        if index.is_none()
+            && (!automatic_read || request.form.as_deref().is_some_and(|key| !key.is_empty()))
+        {
+            return Ok(None);
+        }
+
+        if let Some(index) = index
+            && let Some(form) = tree.entries[index].form()
+            && let Some(key) = tree.entries[index].key.as_deref()
+        {
+            if form.submits_directly {
+                return Ok(None);
+            }
+            // A form inside a hidden component can't be used, and one inside a disabled
+            // component is disabled.
+            let (hidden, disabled) = tree.hidden_disabled(index, context, empty).await?;
+
+            if hidden {
+                return Ok(None);
+            }
+
+            dispatch.target((component == key && request.method == "submit").then_some(key))?;
+
+            return form
+                .call(&context.disabled_around(disabled), key, request, dispatch)
+                .await;
+        }
+
+        dispatch.target(None)?;
+        if request.method == "filament:load" {
+            dispatch.check(MethodMode::Read)?;
+            let arguments = request.arguments.unwrap_or_default();
+            return Ok(Some(
+                json!({ "result": tree.load(component, context, empty, &arguments).await? }),
+            ));
+        }
+        if request.method == "filament:refresh" {
+            dispatch.check(MethodMode::Read)?;
+            let arguments = request.arguments.unwrap_or_default();
+            return Ok(Some(
+                json!({ "result": tree.poll(component, context, empty, &arguments).await? }),
+            ));
+        }
+        let Some(index) = index else {
+            return Ok(None);
+        };
+        let Some(method) = tree.entries[index].method(&request.method) else {
+            return Ok(None);
+        };
+
+        if !tree
+            .usable(index, context, empty, method.mode != MethodMode::Read)
+            .await?
+        {
+            return Ok(None);
+        }
+
+        dispatch.check(method.mode)?;
+        let mut called = tree.at(context, index);
+        if method.mode.writes() {
+            called = called.writing();
+        }
+        let mut response = method
+            .call(called.clone(), request.arguments.unwrap_or_default())
+            .await?;
+        tree.render_method_schema(
+            Some(index),
+            &request.method,
+            &mut response.result,
+            context,
+            empty,
+        )
+        .await?;
+        if method.mode != MethodMode::Apply || response.result.get("submitted").is_some() {
+            let _ = called.publish_subject();
+        }
+
+        Ok(Some(response.into()))
+    }
+}
+
+/// The `page` prop of a panel page.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PageProps {
+    title: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    simple: bool,
+    heading: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subheading: Option<String>,
+    methods_url: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    header: Vec<Node>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    header_actions: Vec<Node>,
+    #[serde(skip_serializing_if = "SchemaLayout::is_default")]
+    header_layout: SchemaLayout,
+    schema: Vec<Node>,
+    #[serde(skip_serializing_if = "SchemaLayout::is_default")]
+    schema_layout: SchemaLayout,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) error_notifications: Option<BTreeMap<String, ErrorNotification>>,
+}
+
+/// `value`, or `None` when it's empty, which leaves a setting unset.
+pub(crate) fn filled(value: String) -> Option<String> {
+    (!value.is_empty()).then_some(value)
+}
+
+/// `slug` with each `-`-separated word's first ASCII letter uppercased, joined by spaces, such as
+/// "Site Settings" for `site-settings`.
+fn headline(slug: &str) -> String {
+    slug.split('-')
+        .map(|word| {
+            let mut characters = word.chars();
+            characters.next().map_or_else(String::new, |first| {
+                let mut word = String::from(first.to_ascii_uppercase());
+                word.extend(characters);
+                word
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}

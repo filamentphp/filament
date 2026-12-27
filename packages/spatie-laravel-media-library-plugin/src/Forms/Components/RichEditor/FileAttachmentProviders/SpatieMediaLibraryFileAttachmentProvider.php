@@ -101,7 +101,7 @@ class SpatieMediaLibraryFileAttachmentProvider implements FileAttachmentProvider
 
     public function getMedia(): ?MediaCollection
     {
-        if ($this->media) {
+        if ($this->media instanceof MediaCollection) {
             return $this->media;
         }
 
@@ -115,7 +115,7 @@ class SpatieMediaLibraryFileAttachmentProvider implements FileAttachmentProvider
     {
         $media = $this->getMedia();
 
-        if ((! $media) || (! is_string($file))) {
+        if ((! $media instanceof MediaCollection) || (! is_string($file))) {
             return null;
         }
 
@@ -138,7 +138,7 @@ class SpatieMediaLibraryFileAttachmentProvider implements FileAttachmentProvider
                     now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                     $conversion,
                 );
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 // This driver does not support creating temporary URLs.
             }
         }
@@ -167,11 +167,11 @@ class SpatieMediaLibraryFileAttachmentProvider implements FileAttachmentProvider
     {
         $model = $this->getExistingModel();
         $collectionName = $this->getCollection();
-        $exceptIds = array_map(strtolower(...), $exceptIds);
+        $exceptIdLookup = array_fill_keys(array_map(strtolower(...), $exceptIds), true);
 
         $model->clearMediaCollectionExcept(
             $collectionName,
-            $model->getMedia($collectionName)->filter(static fn (Media $media): bool => in_array(strtolower($media->uuid), $exceptIds, strict: true)),
+            $model->getMedia($collectionName)->filter(static fn (Media $media): bool => isset($exceptIdLookup[strtolower($media->uuid)])),
         );
     }
 

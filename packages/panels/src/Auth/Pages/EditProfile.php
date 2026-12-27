@@ -209,13 +209,16 @@ class EditProfile extends Page
 
             $this->callHook('beforeValidate');
 
-            $data = $this->form->getState();
+            $data = [];
 
-            $this->callHook('afterValidate');
+            // Relationships are saved after this callback returns, so they are not saved when it halts.
+            $this->form->getState(afterValidate: function (#[SensitiveParameter] array $state) use (&$data): void {
+                $this->callHook('afterValidate');
 
-            $data = $this->mutateFormDataBeforeSave($data);
+                $data = $this->mutateFormDataBeforeSave($state);
 
-            $this->callHook('beforeSave');
+                $this->callHook('beforeSave');
+            });
 
             $this->handleRecordUpdate($user, $data);
 
@@ -502,7 +505,7 @@ class EditProfile extends Page
             ->rule(Password::default())
             ->showAllValidationMessages()
             ->autocomplete('new-password')
-            ->dehydrated(fn (#[SensitiveParameter] $state): bool => filled($state))
+            ->dehydrated(fn (TextInput $component, #[SensitiveParameter] $state): bool => filled($state) && $component->isSaved())
             ->dehydrateStateUsing(fn (#[SensitiveParameter] $state): string => Hash::make($state))
             ->live(debounce: 500)
             ->same('passwordConfirmation');

@@ -1,0 +1,2 @@
+# The build directory that `laravel-rust/.cargo/config.toml` shares between the crate and the demo.
+/target

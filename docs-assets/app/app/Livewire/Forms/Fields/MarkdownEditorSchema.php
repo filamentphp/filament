@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Forms\Fields;
 
 use Filament\Forms\Components\MarkdownEditor;
@@ -7,6 +9,9 @@ use Filament\Schemas\Components\Group;
 
 class MarkdownEditorSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

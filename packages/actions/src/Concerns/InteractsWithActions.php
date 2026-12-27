@@ -23,10 +23,12 @@ use Filament\Support\View\Concerns\InteractsWithLivewireRendering;
 use Filament\Tables\Columns\Column;
 use Filament\Tables\Contracts\HasTable;
 use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Js;
 use Illuminate\Validation\ValidationException;
@@ -61,47 +63,47 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
      */
     #[Url(as: 'action')]
     #[Locked]
-    public $defaultAction = null;
+    public $defaultAction;
 
     /**
      * @var mixed
      */
     #[Url(as: 'actionArguments')]
     #[Locked]
-    public $defaultActionArguments = null;
+    public $defaultActionArguments;
 
     /**
      * @var mixed
      */
     #[Url(as: 'actionContext')]
     #[Locked]
-    public $defaultActionContext = null;
+    public $defaultActionContext;
 
     /**
      * @var mixed
      */
     #[Url(as: 'tableAction')]
     #[Locked]
-    public $defaultTableAction = null;
+    public $defaultTableAction;
 
     /**
      * @var mixed
      */
     #[Url(as: 'tableActionRecord')]
     #[Locked]
-    public $defaultTableActionRecord = null;
+    public $defaultTableActionRecord;
 
     /**
      * @var mixed
      */
     #[Url(as: 'tableActionArguments')]
     #[Locked]
-    public $defaultTableActionArguments = null;
+    public $defaultTableActionArguments;
 
     /** @var mixed */
     #[Url(as: 'actionComponent')]
     #[Locked]
-    public $defaultActionComponent = null;
+    public $defaultActionComponent;
 
     #[Locked]
     public bool $hasDefaultActionMounted = false;
@@ -397,6 +399,10 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
                 if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
                     foreach ($actionComponent->getChildSchemas() as $actionComponentChildSchema) {
+                        if ($actionComponentChildSchema->isDirectlyHidden()) {
+                            continue;
+                        }
+
                         $actionComponentChildSchema->validate();
                     }
                 }
@@ -417,11 +423,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
                 if ($hasSchema) {
                     $action->callAfterFormFilled();
                 }
-            } catch (Halt $exception) {
-                $this->unmountAction(cancelParentActions: false);
-
-                return null;
-            } catch (Cancel $exception) {
+            } catch (Halt | Cancel) {
                 $this->unmountAction(cancelParentActions: false);
 
                 return null;
@@ -473,7 +475,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         while (filled($this->mountedActions ?? [])) {
             try {
                 $action = $this->getMountedAction();
-            } catch (ActionNotResolvableException $exception) {
+            } catch (ActionNotResolvableException) {
                 $action = null;
             }
 
@@ -495,7 +497,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     {
         $action = $this->getMountedAction();
 
-        if (! $action) {
+        if (! $action instanceof Action) {
             return null;
         }
 
@@ -513,10 +515,6 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             ) {
                 $this->flushCachedTableRecords();
             }
-
-            // Restoration can evaluate availability before Livewire applies request updates.
-            $mountedAction->clearVisibilityCache();
-            $mountedAction->getRootGroup()?->clearVisibilityCache();
         }
 
         $originalActionArguments = $action->hasArguments() ? $action->getArguments() : null;
@@ -557,18 +555,15 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             try {
                 $action->beginDatabaseTransaction();
 
-                $schemaState = [];
+                $callBefore = function (array $schemaState) use ($action, $schema): void {
+                    if (! $this->mountedActionHasSchema(mountedAction: $action)) {
+                        $action->data($schemaState);
 
-                if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
-                    foreach ($actionComponent->getChildSchemas() as $actionComponentChildSchema) {
-                        $schemaState = [
-                            ...$schemaState,
-                            ...$actionComponentChildSchema->getState(),
-                        ];
+                        $action->callBefore();
+
+                        return;
                     }
-                }
 
-                if ($this->mountedActionHasSchema(mountedAction: $action)) {
                     $action->callBeforeFormValidated();
 
                     $schema->getState(afterValidate: function (array $state) use ($action, $schemaState): void {
@@ -581,11 +576,27 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
                         $action->callBefore();
                     });
-                } else {
-                    $action->data($schemaState);
+                };
 
-                    $action->callBefore();
+                if (($actionComponent = $action->getSchemaComponent()) instanceof ExposesStateToActionData) {
+                    // Each schema saves its relationships after its `afterValidate` callback returns, so the schemas of
+                    // the action's component wrap the action's own schema and `before()`, and none of their relationships
+                    // are saved when the action's schema is invalid, or when the action is halted or cancelled.
+                    foreach (array_reverse($actionComponent->getChildSchemas()) as $actionComponentChildSchema) {
+                        if ($actionComponentChildSchema->isDirectlyHidden()) {
+                            continue;
+                        }
+
+                        $callBefore = fn (array $schemaState) => $actionComponentChildSchema->getState(
+                            afterValidate: fn (array $state) => $callBefore([
+                                ...$schemaState,
+                                ...$state,
+                            ]),
+                        );
+                    }
                 }
+
+                $callBefore([]);
 
                 $result = $action->call([
                     'form' => $schema,
@@ -765,7 +776,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         $actionSchema = $action->getSchemaContainer() ?? $action->getSchemaComponent()?->getContainer();
         $schemaToPartiallyRender = null;
 
-        while ($actionSchema !== null) {
+        while ($actionSchema instanceof Schema) {
             if ($actionSchema->shouldPartiallyRender()) {
                 $schemaToPartiallyRender = $actionSchema;
             }
@@ -773,12 +784,12 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             $actionSchema = $actionSchema->getParentComponent()?->getContainer();
         }
 
-        if (! $schemaToPartiallyRender) {
+        if (! $schemaToPartiallyRender instanceof Schema) {
             return;
         }
 
         app(PartialsComponentHook::class)->renderPartial($this, function () use ($schemaToPartiallyRender): array {
-            for ($schema = $schemaToPartiallyRender; $schema !== null; $schema = $schema->getParentComponent()?->getContainer()) {
+            for ($schema = $schemaToPartiallyRender; $schema instanceof Schema; $schema = $schema->getParentComponent()?->getContainer()) {
                 if ($schema->isHidden()) {
                     return [];
                 }
@@ -796,7 +807,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
      * The record instance is reused for the rest of the Livewire request, so reload it after a save that did not
      * complete, as it may hold attributes or related records that are not in the database. After a successful save,
      * it only needs reloading if it or a related model loaded on it is still dirty, such as when a model event cancelled
-     * the update.
+     * the update. The same applies when nothing has been written to the database in this request.
      *
      * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
      */
@@ -806,7 +817,10 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return;
         }
 
-        if ($hasSucceeded && (! $this->hasUnsavedRecordChanges($record))) {
+        $shouldReloadAfterFailure = (! $hasSucceeded) && collect(DB::getConnections())
+            ->contains(static fn (Connection $connection): bool => $connection->hasModifiedRecords());
+
+        if ((! $shouldReloadAfterFailure) && (! $this->hasUnsavedRecordChanges($record))) {
             return;
         }
 
@@ -1024,8 +1038,8 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             if (! array_is_list($this->mountedActions ?? [])) {
                 throw new ActionNotResolvableException('The mounted actions are not a list.');
             }
-
-            $actions = $this->resolvingMountedActions = $this->resolveActions($mountedActions);
+            $actions = $this->resolveActions($mountedActions);
+            $this->resolvingMountedActions = $actions;
 
             // Every entry must be available, even one that would only send an authorization notification. The only
             // exception is the entry `mountAction()` is resolving, which sends its own notification if it is denied.
@@ -1088,6 +1102,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             }
 
             $column = null;
+            $isTableRecordAction = false;
 
             if (filled($action['context']['schemaComponent'] ?? null)) {
                 $resolvedAction = $this->resolveSchemaComponentAction($action, $resolvedActions);
@@ -1096,6 +1111,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
                 if (blank($resolvedActions)) {
                     $column = Arr::last($this->getTable()->getColumns(), static fn (Column $column): bool => $column->getAction() === $resolvedAction);
+                    $isTableRecordAction = $column || in_array($resolvedAction, $this->getTable()->getFlatRecordActions(), strict: true);
                 }
             } else {
                 $resolvedAction = $this->resolveAction($action, $resolvedActions);
@@ -1117,6 +1133,31 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
 
             if (filled($action['arguments'] ?? [])) {
                 $resolvedAction->mergeArguments($action['arguments']);
+            }
+
+            // A schema component key can hold the position of an item in a list of records, such as a repeatable entry,
+            // and that position can belong to another record by now. An action that takes its record from its schema
+            // must resolve to the record it was rendered for. An action with its own `record()` is not tied to a position.
+            if (
+                filled($action['context']['schemaComponent'] ?? null) &&
+                filled($recordKey = $action['context']['recordKey'] ?? null) &&
+                (
+                    (! ($actionRecord = $resolvedAction->getRecord(withDefault: false))) ||
+                    ($actionRecord === ($resolvedAction->getSchemaContainer()?->getRecord() ?? $resolvedAction->getSchemaComponent()?->getRecord()))
+                ) &&
+                ((! is_scalar($recordKey)) || (strval($resolvedAction->getContext()['recordKey'] ?? null) !== strval($recordKey)))
+            ) {
+                throw new ActionNotResolvableException("Action [{$action['name']}] no longer belongs to the record it was mounted for.");
+            }
+
+            // A table record or column action runs on a record from the table, so it is not mounted without one,
+            // rather than falling back to the component's default record.
+            if (
+                $isTableRecordAction &&
+                ($this->resolvingMountedActions !== null) &&
+                (! $resolvedAction->getRecord(withDefault: false))
+            ) {
+                throw new ActionNotResolvableException("Table record action [{$action['name']}] cannot be mounted without a record.");
             }
 
             if ($column && ($record = $resolvedAction->getRecord())) {
@@ -1159,40 +1200,67 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         } elseif (array_key_exists($action['name'], $this->cachedActions)) {
             $resolvedAction = $this->cachedActions[$action['name']];
         } else {
-            if (
-                (! str($action['name'])->endsWith('Action')) &&
-                method_exists($this, "{$action['name']}Action")
-            ) {
-                $methodName = "{$action['name']}Action";
-            } elseif (method_exists($this, $action['name'])) {
-                $methodName = $action['name'];
-            } else {
+            $resolvedAction = $this->resolveActionFromMethod($action['name']);
+
+            if (! $resolvedAction) {
                 return null;
             }
 
-            $returnTypeReflection = (new ReflectionMethod($this, $methodName))->getReturnType();
-
-            if (! $returnTypeReflection) {
+            // An action is only found by its own name. A method that returns an action with another name, such as
+            // a helper used to build a registered action, must not provide or replace it.
+            if ($resolvedAction->getName() !== $action['name']) {
                 return null;
-            }
-
-            $returnTypes = $returnTypeReflection instanceof ReflectionUnionType ? $returnTypeReflection->getTypes() : [$returnTypeReflection];
-
-            $hasActionReturnType = collect($returnTypes)
-                ->filter(fn ($returnType) => $returnType instanceof ReflectionNamedType)
-                ->contains(fn (ReflectionNamedType $returnType) => is_a($returnType->getName(), Action::class, allow_string: true));
-
-            if (! $hasActionReturnType) {
-                return null;
-            }
-
-            $resolvedAction = $this->{$methodName}();
-
-            if (! $resolvedAction instanceof Action) {
-                throw new ActionNotResolvableException('Actions must be an instance of ' . Action::class . ". The [{$methodName}] method on the Livewire component returned an instance of [" . get_class($resolvedAction) . '].');
             }
 
             $this->cacheAction($resolvedAction);
+        }
+
+        return $resolvedAction;
+    }
+
+    /**
+     * Calls the method for this name, `{$name}Action()` or `{$name}()`, and returns its action without checking that
+     * action's name.
+     */
+    protected function resolveActionFromMethod(string $name): ?Action
+    {
+        if (
+            (! str($name)->endsWith('Action')) &&
+            method_exists($this, "{$name}Action")
+        ) {
+            $methodName = "{$name}Action";
+        } elseif (method_exists($this, $name)) {
+            $methodName = $name;
+        } else {
+            return null;
+        }
+
+        $methodReflection = new ReflectionMethod($this, $methodName);
+
+        if ($methodReflection->getNumberOfRequiredParameters()) {
+            return null;
+        }
+
+        $returnTypeReflection = $methodReflection->getReturnType();
+
+        if (! $returnTypeReflection instanceof \ReflectionType) {
+            return null;
+        }
+
+        $returnTypes = $returnTypeReflection instanceof ReflectionUnionType ? $returnTypeReflection->getTypes() : [$returnTypeReflection];
+
+        $hasActionReturnType = collect($returnTypes)
+            ->filter(fn ($returnType): bool => $returnType instanceof ReflectionNamedType)
+            ->contains(fn (ReflectionNamedType $returnType): bool => is_a($returnType->getName(), Action::class, allow_string: true));
+
+        if (! $hasActionReturnType) {
+            return null;
+        }
+
+        $resolvedAction = $this->{$methodName}();
+
+        if (! $resolvedAction instanceof Action) {
+            throw new ActionNotResolvableException('Actions must be an instance of ' . Action::class . ". The [{$methodName}] method on the Livewire component returned [" . get_debug_type($resolvedAction) . '].');
         }
 
         return $resolvedAction;
@@ -1354,7 +1422,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
     {
         try {
             $action = $this->getMountedAction();
-        } catch (ActionNotResolvableException $exception) {
+        } catch (ActionNotResolvableException) {
             $action = null;
         }
 
@@ -1440,9 +1508,6 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
         }
 
         foreach ($actions as $action) {
-            $action->clearVisibilityCache();
-            $action->getRootGroup()?->clearVisibilityCache();
-
             if ($this->isMountedActionAvailable($action)) {
                 continue;
             }
@@ -1466,7 +1531,7 @@ trait InteractsWithActions /** @phpstan-ignore trait.unused */
             return false;
         }
 
-        for ($component = $action->getSchemaComponent(); $component !== null; $component = $component->getContainer()->getParentComponent()) {
+        for ($component = $action->getSchemaComponent(); $component instanceof Component; $component = $component->getContainer()->getParentComponent()) {
             if ($component->isHidden() || $component->getContainer()->isDirectlyHidden()) {
                 return false;
             }

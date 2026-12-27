@@ -36,6 +36,9 @@ beforeEach(function (): void {
     PostResource::registerTenancyModelGlobalScope($panel);
 });
 
+/**
+ * @return array{Team, Team, User, Post}
+ */
 function tenantScopeHydrationFixture(): array
 {
     $tenantA = Team::factory()->create();
@@ -448,7 +451,7 @@ class ScopedHydrationPostResource extends PostResource
             return null;
         }
 
-        if ($modifyQuery) {
+        if ($modifyQuery instanceof Closure) {
             $originalModifyQuery = $modifyQuery;
             $modifyQuery = function (Builder $query) use ($originalModifyQuery): Builder {
                 $query = $originalModifyQuery($query) ?? $query;

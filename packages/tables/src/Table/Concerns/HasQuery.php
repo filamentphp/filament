@@ -3,6 +3,7 @@
 namespace Filament\Tables\Table\Concerns;
 
 use Closure;
+use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -74,7 +75,7 @@ trait HasQuery
             return $this->applyQueryScopes($query->clone(), $isResolvingRecord);
         }
 
-        if ($query = $this->getRelationshipQuery()) {
+        if (($query = $this->getRelationshipQuery()) instanceof Builder) {
             return $this->applyQueryScopes($query->clone(), $isResolvingRecord);
         }
 
@@ -136,7 +137,7 @@ trait HasQuery
         $baseQuery = $query instanceof Relation ? $query->getQuery()->getQuery() : $query->getQuery();
         $baseQuery->columns = array_values(array_filter(
             $baseQuery->columns ?? [],
-            fn ($column): bool => ! in_array($column, $columns, true),
+            fn (string | Expression $column): bool => ! in_array($column, $columns, true),
         ));
 
         $query->addSelect($columns);

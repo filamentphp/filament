@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Sorgu oluşturucu',
@@ -16,6 +18,7 @@ return [
 
             'block' => [
                 'label' => 'Veya (OR)',
+                'picker_group' => 'Mantık',
                 'or' => 'VEYA',
             ],
 

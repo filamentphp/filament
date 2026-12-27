@@ -3,6 +3,7 @@
 namespace Filament\Forms\Components\RichEditor\StateCasts;
 
 use Filament\Forms\Components\RichEditor;
+use Filament\Forms\Components\RichEditor\FileAttachmentProviders\Contracts\FileAttachmentProvider;
 use Filament\Forms\Components\RichEditor\RichEditorDocumentNormalizer;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Illuminate\Contracts\Support\Htmlable;
@@ -20,11 +21,10 @@ class RichEditorStateCast implements StateCast
      */
     public function get(mixed $state): string | array
     {
-        $editor = $this->richEditor->getTipTapEditor()
-            ->setContent(app(RichEditorDocumentNormalizer::class)($state ?? [
-                'type' => 'doc',
-                'content' => [],
-            ]));
+        $editor = app(RichEditorDocumentNormalizer::class)->setEditorContent($this->richEditor->getTipTapEditor(), $state ?? [
+            'type' => 'doc',
+            'content' => [],
+        ]);
 
         if ($this->richEditor->getFileAttachmentsVisibility() === 'private') {
             $editor->descendants(function (object &$node): void {
@@ -73,16 +73,15 @@ class RichEditorStateCast implements StateCast
         $shouldPreventTampering = $this->richEditor->shouldPreventFileAttachmentPathTampering();
         $originalFileAttachmentPaths = $shouldPreventTampering ? $this->richEditor->getOriginalFileAttachmentPaths() : [];
 
-        $editor = $this->richEditor->getTipTapEditor()
-            ->setContent(app(RichEditorDocumentNormalizer::class)($state ?? [
-                'type' => 'doc',
-                'content' => [
-                    [
-                        'type' => 'paragraph',
-                        'content' => [],
-                    ],
+        $editor = app(RichEditorDocumentNormalizer::class)->setEditorContent($this->richEditor->getTipTapEditor(), $state ?? [
+            'type' => 'doc',
+            'content' => [
+                [
+                    'type' => 'paragraph',
+                    'content' => [],
                 ],
-            ]))
+            ],
+        ])
             ->descendants(function (object &$node) use ($shouldPreventTampering, $originalFileAttachmentPaths): void {
                 if ($node->type !== 'image') {
                     return;
@@ -100,7 +99,7 @@ class RichEditorStateCast implements StateCast
 
                 $node->attrs->src = $this->richEditor->getFileAttachmentUrl($node->attrs->id)
                     ?? $this->richEditor->getFileAttachmentUrlFromAnotherRecord($node->attrs->id)
-                    ?? ($this->richEditor->getFileAttachmentProvider() ? null : ($node->attrs->src ?? null));
+                    ?? ($this->richEditor->getFileAttachmentProvider() instanceof FileAttachmentProvider ? null : ($node->attrs->src ?? null));
             });
 
         $editor->descendants(function (object &$node): void {

@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Rector\Rules;
 
 use Rector\Testing\PHPUnit\AbstractRectorTestCase;
 
-class AddUnexposedToLivewireMethodsRectorTest extends AbstractRectorTestCase
+final class AddUnexposedToLivewireMethodsRectorTest extends AbstractRectorTestCase
 {
     public function test(): void
     {

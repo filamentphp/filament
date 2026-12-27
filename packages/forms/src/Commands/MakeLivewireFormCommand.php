@@ -106,7 +106,6 @@ class MakeLivewireFormCommand extends Command
             ),
             new InputOption(
                 name: 'model-namespace',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The namespace of the model class, [' . app()->getNamespace() . 'Models] by default',
             ),

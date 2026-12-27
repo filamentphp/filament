@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Regenerate recovery codes',
@@ -62,7 +64,7 @@ return [
 
             'heading' => 'New recovery codes',
 
-            'description' => 'Please save the following recovery codes in a safe place. They will only be shown once, but you\'ll need them if you lose access to your authenticator app:',
+            'description' => "Please save the following recovery codes in a safe place. They will only be shown once, but you'll need them if you lose access to your authenticator app:",
 
             'actions' => [
 

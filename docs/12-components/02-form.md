@@ -216,14 +216,25 @@ On its own, this isn't as powerful as passing a model instance. For example, rel
 ```php
 use App\Models\Post;
 
+protected bool $hasCreatedPost = false;
+
 public function create(): void
 {
+    // After a post is created, the form is bound to it, so another call in the same request must not run.
+    if ($this->hasCreatedPost) {
+        return;
+    }
+
     $post = Post::create($this->form->getState());
+
+    $this->hasCreatedPost = true;
     
     // Save the relationships from the form to the post after it is created.
     $this->form->model($post)->saveRelationships();
 }
 ```
+
+Livewire can run several method calls on the same component instance in one request. Without the `$hasCreatedPost` check, a second `create()` call in that request would see the form bound to the first post, so `unique()` validation would ignore that post and the relationship data would be saved to it. The property is not public, so it resets on the next request and the form can still create another post later.
 
 ## Saving form data to individual properties
 

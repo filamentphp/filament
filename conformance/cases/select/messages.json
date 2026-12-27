@@ -1,0 +1,222 @@
+{
+    "description": "A select allows clearing and sends `null` for each of its messages until they're set, which keeps the browser's English text. Each message and `selectablePlaceholder()` takes a fixed value, a callback that the server works out again as the state changes, or an expression the browser follows. An empty text sends `null`.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/selects",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "messages",
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "messages.plain",
+                                            "props": {
+                                                "name": "plain",
+                                                "label": "Plain",
+                                                "helperText": null,
+                                                "required": false,
+                                                "disabled": false,
+                                                "live": null,
+                                                "placeholder": "Select an option",
+                                                "prefix": null,
+                                                "suffix": null,
+                                                "prefixIcon": null,
+                                                "suffixIcon": null,
+                                                "prefixIconColor": "gray",
+                                                "suffixIconColor": "gray",
+                                                "inlinePrefix": false,
+                                                "inlineSuffix": false,
+                                                "native": true,
+                                                "loadingPlaceholder": null,
+                                                "multiple": false,
+                                                "searchable": false,
+                                                "searchesServer": false,
+                                                "searchDebounce": 1000,
+                                                "optionsLimit": 50,
+                                                "searchLabels": true,
+                                                "searchValues": false,
+                                                "wrapOptionLabels": true,
+                                                "minItems": null,
+                                                "maxItems": null,
+                                                "maxItemsMessage": "Only :count can be selected.",
+                                                "options": [
+                                                    {
+                                                        "value": "a",
+                                                        "label": "A"
+                                                    }
+                                                ],
+                                                "optionLabels": {},
+                                                "selectablePlaceholder": true,
+                                                "noOptionsMessage": "No options available.",
+                                                "noSearchResultsMessage": "No options match your search.",
+                                                "searchPrompt": "Start typing to search",
+                                                "searchingMessage": "Searching..."
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "messages.worded",
+                                            "props": {
+                                                "$etc": true,
+                                                "native": false,
+                                                "loadingPlaceholder": "Loading statuses…",
+                                                "selectablePlaceholder": false,
+                                                "noOptionsMessage": "No statuses yet.",
+                                                "noSearchResultsMessage": "No matching statuses.",
+                                                "searchPrompt": "Type a status.",
+                                                "searchingMessage": "Looking for statuses…"
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "messages.computed",
+                                            "props": {
+                                                "$etc": true,
+                                                "selectablePlaceholder": true,
+                                                "noOptionsMessage": "No options."
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "messages.following",
+                                            "expressions": {
+                                                "selectablePlaceholder": {
+                                                    "eq": [
+                                                        {
+                                                            "state": "mode"
+                                                        },
+                                                        {
+                                                            "value": "pt"
+                                                        }
+                                                    ]
+                                                },
+                                                "noSearchResultsMessage": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "if": [
+                                                                    {
+                                                                        "eq": [
+                                                                            {
+                                                                                "state": "mode"
+                                                                            },
+                                                                            {
+                                                                                "value": "pt"
+                                                                            }
+                                                                        ]
+                                                                    },
+                                                                    {
+                                                                        "value": "Nenhuma opção."
+                                                                    },
+                                                                    {
+                                                                        "value": ""
+                                                                    }
+                                                                ]
+                                                            }
+                                                        },
+                                                        {
+                                                            "if": [
+                                                                {
+                                                                    "eq": [
+                                                                        {
+                                                                            "state": "mode"
+                                                                        },
+                                                                        {
+                                                                            "value": "pt"
+                                                                        }
+                                                                    ]
+                                                                },
+                                                                {
+                                                                    "value": "Nenhuma opção."
+                                                                },
+                                                                {
+                                                                    "value": ""
+                                                                }
+                                                            ]
+                                                        },
+                                                        {
+                                                            "value": "No options match your search."
+                                                        }
+                                                    ]
+                                                }
+                                            },
+                                            "props": {
+                                                "$etc": true,
+                                                "selectablePlaceholder": false,
+                                                "noSearchResultsMessage": "No options match your search."
+                                            }
+                                        }
+                                    ]
+                                },
+                                "$any"
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/selects",
+                "json": {
+                    "component": "messages",
+                    "method": "afterStateUpdated",
+                    "updated": ["mode"],
+                    "state": {
+                        "mode": "pt",
+                        "plain": null,
+                        "worded": null,
+                        "computed": null,
+                        "following": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [
+                        "$any",
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "key": "messages.computed",
+                            "props": {
+                                "$etc": true,
+                                "selectablePlaceholder": false,
+                                "noOptionsMessage": "Sem opções."
+                            }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "messages.following",
+                            "props": {
+                                "$etc": true,
+                                "selectablePlaceholder": true,
+                                "noSearchResultsMessage": "Nenhuma opção."
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

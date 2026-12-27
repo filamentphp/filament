@@ -13,11 +13,32 @@ use Illuminate\Database\Query\Builder;
 use InvalidArgumentException;
 use Znck\Eloquent\Relations\BelongsToThrough;
 
+use function Filament\Support\is_database_driver_supported;
+
 /**
  * @internal Do not use this class outside the internals of Filament. It is subject to breaking changes in minor and patch releases.
  */
 class RelationshipOrderer
 {
+    public function orderQuery(EloquentBuilder $query, string $relationshipName, string $column, string $direction): EloquentBuilder
+    {
+        $orderByRelationMethod = 'orderByRelation';
+
+        if (
+            (! is_database_driver_supported($query->getConnection())) &&
+            method_exists($query, $orderByRelationMethod)
+        ) {
+            $query->{$orderByRelationMethod}($relationshipName, $column, $direction);
+
+            return $query;
+        }
+
+        return $query->orderBy(
+            $this->buildSubquery($query, $relationshipName, $column),
+            $direction,
+        );
+    }
+
     public function buildSubquery(EloquentBuilder $query, string $relationshipName, string $column): Builder
     {
         $relationshipChain = $this->buildRelationshipChain($query->getModel(), $relationshipName);
@@ -56,7 +77,9 @@ class RelationshipOrderer
             $relatedQuery->getQuery()->orders = $relationshipQuery->getQuery()->orders;
             $relatedQuery->getQuery()->setBindings($relationshipQuery->getQuery()->getRawBindings()['order'], 'order');
 
-            $subquery = $relatedQuery->limit(1)->toBase();
+            // Global scopes are applied by `toBase()` and may add columns, such as with `withCount()`, so only the ordering value is selected afterwards.
+            // The column is qualified again, since a relationship to the same table aliases it in the existence query.
+            $subquery = $relatedQuery->limit(1)->toBase()->select($subquery ? $columns : [$relatedQuery->qualifyColumn($column)]);
         }
 
         return $subquery;
@@ -91,7 +114,7 @@ class RelationshipOrderer
         }
 
         throw new InvalidArgumentException(
-            'Nested sorting only supports [BelongsTo], [HasOne], [MorphOne], [BelongsToThrough], and [HasOneThrough] relationships, [' . $relationship::class . '] found.'
+            'Nested sorting only supports [BelongsTo], [HasOne], [MorphOne], [BelongsToThrough], and [HasOneThrough] relationships, [' . $relationship::class . '] found.',
         );
     }
 }

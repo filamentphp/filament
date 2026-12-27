@@ -30,9 +30,13 @@ Business software isn't just for businesses. Filament helps developers build the
 
 ---
 
+## Specification
+
+The [draft Filament specification](specification/README.md) describes the intended shared capabilities of the experimental Inertia-based implementations for [Laravel PHP](laravel-php/README.md), [Laravel Rust](laravel-rust/filament/README.md) and [Laravel Go](laravel-go/filament/README.md), which share the [React frontend](ui/docs/01-overview.md). It does not claim implementation completeness or production readiness. It is separate from the documentation for the current Livewire-based PHP release.
+
 ## Contributing
 
-Please see our [contributing guide](https://filamentphp.com/docs/5.x/introduction/contributing).
+See our [contributing guide](https://filamentphp.com/docs/5.x/introduction/contributing) and [how to run checks locally](CONTRIBUTING.md).
 
 ## Need Help?
 

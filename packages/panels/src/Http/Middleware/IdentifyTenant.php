@@ -38,7 +38,7 @@ class IdentifyTenant
 
         try {
             $tenant = $panel->getTenant($request->route()->parameter('tenant'));
-        } catch (ModelNotFoundException $exception) {
+        } catch (ModelNotFoundException) {
             abort(404);
         }
 

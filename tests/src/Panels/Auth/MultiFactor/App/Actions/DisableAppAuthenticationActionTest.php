@@ -229,7 +229,7 @@ describe('disabling authentication', function (): void {
 });
 
 describe('validation', function (): void {
-    test('the user\'s current password is required', function (): void {
+    test("the user's current password is required", function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
 
         $user = auth()->user();
@@ -248,7 +248,7 @@ describe('validation', function (): void {
             ->toBeTrue();
     });
 
-    test('the user\'s current password must be valid', function (): void {
+    test("the user's current password must be valid", function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
 
         $user = auth()->user();
@@ -270,7 +270,7 @@ describe('validation', function (): void {
             ->toBeTrue();
     });
 
-    test('a recovery code is not consumed when the user\'s current password is invalid', function (): void {
+    test("a recovery code is not consumed when the user's current password is invalid", function (): void {
         $user = auth()->user();
 
         $recoveryCode = Arr::first($this->recoveryCodes);

@@ -449,6 +449,9 @@ ExportAction::make()
     ->modifyQueryUsing(fn (Builder $query) => $query->where('is_active', true))
 ```
 
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
+
 You may inject the `$options` argument into the function, which is an array of [options](#using-export-options) for that export:
 
 ```php

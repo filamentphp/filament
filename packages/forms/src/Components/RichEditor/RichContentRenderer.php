@@ -25,7 +25,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Support\Traits\Macroable;
-use League\Flysystem\UnableToCheckFileExistence;
+use League\Flysystem\FilesystemException;
 use Throwable;
 use Tiptap\Core\Extension;
 use Tiptap\Editor;
@@ -165,11 +165,18 @@ class RichContentRenderer implements Htmlable
         // documentation.
         $fileAttachmentProvider = $this->getFileAttachmentProvider();
 
-        if ($fileAttachmentProvider) {
+        if ($fileAttachmentProvider instanceof FileAttachmentProvider) {
             return $fileAttachmentProvider->getFileAttachmentUrl($file);
         }
 
         $disk = $this->fileAttachmentsDiskName ?? config('filament.default_filesystem_disk');
+
+        // The rich editor uploads attachments to the `public` disk instead of the `local` disk
+        // when no disk is configured and the visibility is `public`, which is the default.
+        if (blank($this->fileAttachmentsDiskName) && ($disk === 'local') && (($this->fileAttachmentsVisibility ?? 'public') === 'public')) {
+            $disk = 'public';
+        }
+
         $visibility = $this->fileAttachmentsVisibility ?? ($disk === 'public' ? 'public' : 'private');
 
         $storage = Storage::disk($disk);
@@ -178,7 +185,7 @@ class RichContentRenderer implements Htmlable
             if (! $storage->exists($file)) {
                 return null;
             }
-        } catch (UnableToCheckFileExistence $exception) {
+        } catch (FilesystemException) {
             return null;
         }
 
@@ -188,7 +195,7 @@ class RichContentRenderer implements Htmlable
                     $file,
                     now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                 );
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 // This driver does not support creating temporary URLs.
             }
         }
@@ -403,7 +410,7 @@ class RichContentRenderer implements Htmlable
         foreach ($mentionsByTriggerCharacter as $triggerCharacter => $ids) {
             $provider = $this->getMentionProvider($triggerCharacter);
 
-            if ($provider) {
+            if ($provider instanceof MentionProvider) {
                 $labelsByTriggerCharacter[$triggerCharacter] = $provider->getLabels(array_unique($ids));
             }
         }
@@ -422,7 +429,7 @@ class RichContentRenderer implements Htmlable
 
             $provider = $this->getMentionProvider($triggerCharacter);
 
-            if (! $provider) {
+            if (! $provider instanceof MentionProvider) {
                 return;
             }
 
@@ -549,7 +556,7 @@ class RichContentRenderer implements Htmlable
 
     public function getFileAttachmentProvider(): ?FileAttachmentProvider
     {
-        if ($this->fileAttachmentProvider) {
+        if ($this->fileAttachmentProvider instanceof FileAttachmentProvider) {
             return $this->fileAttachmentProvider;
         }
 
@@ -557,7 +564,7 @@ class RichContentRenderer implements Htmlable
             if ($plugin instanceof HasFileAttachmentProvider) {
                 $provider = $plugin->getFileAttachmentProvider();
 
-                if ($provider) {
+                if ($provider instanceof FileAttachmentProvider) {
                     return $this->fileAttachmentProvider = $provider;
                 }
             }
@@ -571,7 +578,15 @@ class RichContentRenderer implements Htmlable
         $editor = app(Editor::class, ['configuration' => $this->getTipTapPhpConfiguration()]);
 
         if (filled($this->content)) {
-            $editor->setContent(app(RichEditorDocumentNormalizer::class)->normalizeCustomBlockConfiguration($this->content));
+            $normalizer = app(RichEditorDocumentNormalizer::class);
+            $content = $normalizer->normalizeAttributeValues($this->content);
+
+            $editor->setContent($content);
+
+            if (is_string($content)) {
+                // Parsing HTML copies marks onto every child of the node they wrap.
+                $editor->setContent($normalizer->normalizeDocument($editor->getDocument(), parsedHtml: $content));
+            }
         }
 
         return $editor;
@@ -713,7 +728,9 @@ class RichContentRenderer implements Htmlable
         foreach ($this->customBlocks as $key => $block) {
             if (is_string($key) && ($key::getId() === $id)) {
                 return $key::toHtml($config, data: value($block) ?? []);
-            } elseif (is_string($block) && ($block::getId() === $id)) {
+            }
+
+            if (is_string($block) && ($block::getId() === $id)) {
                 return $block::toHtml($config, data: []);
             }
         }

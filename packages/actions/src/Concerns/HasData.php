@@ -38,7 +38,7 @@ trait HasData
      */
     public function data(array $data, bool $shouldMutate = true): static
     {
-        if ($shouldMutate && $this->mutateDataUsing) {
+        if ($shouldMutate && $this->mutateDataUsing instanceof Closure) {
             $data = $this->evaluate($this->mutateDataUsing, [
                 'data' => $data,
             ]);
@@ -137,6 +137,10 @@ trait HasData
 
         if (($actionComponent = $this->getSchemaComponent()) instanceof ExposesStateToActionData) {
             foreach ($actionComponent->getChildSchemas() as $actionComponentChildSchema) {
+                if ($actionComponentChildSchema->isDirectlyHidden()) {
+                    continue;
+                }
+
                 $data = [
                     ...$data,
                     ...$actionComponentChildSchema->getState(shouldCallHooksBefore: false),

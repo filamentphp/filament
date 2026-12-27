@@ -247,7 +247,7 @@ it('can sort posts by author', function (): void {
             User::query()
                 ->select('name')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -257,7 +257,7 @@ it('can sort posts by author', function (): void {
             User::query()
                 ->select('name')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -352,7 +352,7 @@ test('table actions will not interfere with database transactions on an error', 
     try {
         livewire(ListPosts::class)
             ->callTableAction('randomize_title', $post);
-    } catch (Exception $exception) {
+    } catch (Exception) {
         // Inspect the transaction level after the action exception is handled.
     }
 

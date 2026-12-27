@@ -1,0 +1,311 @@
+{
+    "description": "Adding, deleting and reordering rows keep each row's key, including inside a repeater. Deleting the last row leaves a new blank one. The server checks each setting again, so a call it doesn't allow changes nothing. Reordering is off by default, and rows can't be cloned.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "defaults.meta",
+                    "method": "add",
+                    "state": {
+                        "meta": []
+                    },
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": "$any",
+                    "nodes": {
+                        "defaults.meta": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "repeater-item",
+                                    "schema": ["$any", "$any"]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "products.products.p.meta",
+                    "method": "delete",
+                    "state": {
+                        "products": ["p"],
+                        "products.p.meta": ["x", "y"],
+                        "products.p.meta.x.key": "a",
+                        "products.p.meta.x.value": "A",
+                        "products.p.meta.y.key": "b",
+                        "products.p.meta.y.value": "B"
+                    },
+                    "arguments": {
+                        "item": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "products.p.meta": ["y"]
+                    },
+                    "nodes": {
+                        "products.products.p.meta": {
+                            "$etc": true,
+                            "type": "key-value",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "products.products.p.meta.y"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "products.products.p.meta",
+                    "method": "reorder",
+                    "state": {
+                        "products": ["p"],
+                        "products.p.meta": ["x", "y"],
+                        "products.p.meta.x.key": "a",
+                        "products.p.meta.x.value": "A",
+                        "products.p.meta.y.key": "b",
+                        "products.p.meta.y.value": "B"
+                    },
+                    "arguments": {
+                        "items": ["y", "x"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "products.p.meta": ["y", "x"]
+                    },
+                    "nodes": {
+                        "products.products.p.meta": {
+                            "$etc": true,
+                            "type": "key-value",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "products.products.p.meta.y"
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "products.products.p.meta.x"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "products.products.p.meta",
+                    "method": "delete",
+                    "state": {
+                        "products": ["p"],
+                        "products.p.meta": ["x"],
+                        "products.p.meta.x.key": "a",
+                        "products.p.meta.x.value": "A"
+                    },
+                    "arguments": {
+                        "item": "x"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": "$any",
+                    "nodes": {
+                        "products.products.p.meta": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "repeater-item",
+                                    "schema": ["$any", "$any"]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "fixed.meta",
+                    "method": "add",
+                    "state": {
+                        "meta": ["0", "1"],
+                        "meta.0.key": "a",
+                        "meta.0.value": "A",
+                        "meta.1.key": "b",
+                        "meta.1.value": "B"
+                    },
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "fixed.meta": {
+                            "$etc": true,
+                            "type": "key-value",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "fixed.meta.0"
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "fixed.meta.1"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "fixed.meta",
+                    "method": "delete",
+                    "state": {
+                        "meta": ["0", "1"],
+                        "meta.0.key": "a",
+                        "meta.0.value": "A",
+                        "meta.1.key": "b",
+                        "meta.1.value": "B"
+                    },
+                    "arguments": {
+                        "item": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "fixed.meta": {
+                            "$etc": true,
+                            "type": "key-value",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "fixed.meta.0"
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "fixed.meta.1"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "fixed.meta",
+                    "method": "reorder",
+                    "state": {
+                        "meta": ["0", "1"],
+                        "meta.0.key": "a",
+                        "meta.0.value": "A",
+                        "meta.1.key": "b",
+                        "meta.1.value": "B"
+                    },
+                    "arguments": {
+                        "items": ["1", "0"]
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "nodes": {
+                        "fixed.meta": {
+                            "$etc": true,
+                            "type": "key-value",
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "fixed.meta.0"
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "fixed.meta.1"
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/key-value",
+                "json": {
+                    "component": "defaults.meta",
+                    "method": "clone",
+                    "state": {
+                        "meta": ["0", "1"],
+                        "meta.0.key": "a",
+                        "meta.0.value": "A",
+                        "meta.1.key": "b",
+                        "meta.1.value": "B"
+                    },
+                    "arguments": {
+                        "item": "0"
+                    }
+                }
+            },
+            "response": {
+                "status": 404
+            }
+        }
+    ]
+}

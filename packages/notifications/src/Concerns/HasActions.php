@@ -33,9 +33,24 @@ trait HasActions
         return array_map(
             fn (Action | ActionGroup $action) => match (true) {
                 $action instanceof Action => $action->defaultView(Action::LINK_VIEW)->defaultSize(Size::Small),
-                $action instanceof ActionGroup => $action->defaultTriggerView(ActionGroup::LINK_VIEW)->defaultSize(Size::Small)
+                $action instanceof ActionGroup => $action->defaultTriggerView(ActionGroup::LINK_VIEW)->defaultSize(Size::Small),
             },
             Arr::wrap($this->evaluate($this->actions)),
         );
+    }
+
+    /**
+     * @return array<Action | ActionGroup>
+     */
+    public function getVisibleActions(): array
+    {
+        $actions = $this->getActions();
+
+        $visibleActions = array_filter(
+            $actions,
+            fn (Action | ActionGroup $action): bool => $action->isVisible(),
+        );
+
+        return array_is_list($actions) ? array_values($visibleActions) : $visibleActions;
     }
 }

@@ -1,0 +1,31 @@
+{
+    "description": "A handler's nested list indexes identify submitted items in order, not browser keys. An invalid index that happens to match a key must not target that row.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/regressions",
+                "json": {
+                    "component": "reject_rows",
+                    "method": "submit",
+                    "state": {
+                        "teams": ["4", "0"],
+                        "teams.4.members": ["0", "new"],
+                        "teams.4.members.0.email": "first@example.com",
+                        "teams.4.members.new.email": "second@example.com",
+                        "teams.0.members": ["1"],
+                        "teams.0.members.1.email": "third@example.com"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "errors": { "teams.4.members.new.email": "Already taken." },
+                    "formErrors": ["Unknown team."]
+                }
+            }
+        }
+    ]
+}

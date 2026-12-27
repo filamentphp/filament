@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire;
 
 use Filament\Schemas\Components\Flex;
@@ -18,6 +20,7 @@ use Filament\Support\Enums\IconSize;
 use Filament\Support\Enums\TextSize;
 use Filament\Support\Enums\VerticalAlignment;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\HtmlString;
 use Livewire\Component;
 
@@ -46,7 +49,7 @@ class PrimesDemo extends Component implements HasSchemas
                             ->alignCenter(),
                         Section::make()
                             ->schema([
-                                Text::make('Please save the following recovery codes in a safe place. They will only be shown once, but you\'ll need them if you lose access to your authenticator app:')
+                                Text::make("Please save the following recovery codes in a safe place. They will only be shown once, but you'll need them if you lose access to your authenticator app:")
                                     ->weight(FontWeight::Bold)
                                     ->color('neutral'),
                                 UnorderedList::make(fn (): array => array_map(
@@ -288,7 +291,7 @@ class PrimesDemo extends Component implements HasSchemas
             ]);
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.primes');
     }

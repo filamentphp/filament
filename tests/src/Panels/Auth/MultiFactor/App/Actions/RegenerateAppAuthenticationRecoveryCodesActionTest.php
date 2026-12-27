@@ -75,7 +75,7 @@ describe('regenerating codes', function (): void {
             ->toHaveCount(8);
     });
 
-    it('can generate new recovery codes when the current user\'s password is used', function (): void {
+    it("can generate new recovery codes when the current user's password is used", function (): void {
         $user = auth()->user();
 
         $recoveryCodes = $user->getAppAuthenticationRecoveryCodes();
@@ -149,7 +149,7 @@ describe('regenerating codes', function (): void {
 });
 
 describe('validation', function (): void {
-    test('the user\'s current password is required', function (): void {
+    test("the user's current password is required", function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
 
         $user = auth()->user();
@@ -204,7 +204,7 @@ describe('validation', function (): void {
             ->toBe($recoveryCodes);
     });
 
-    test('the user\'s current password must be valid', function (): void {
+    test("the user's current password must be valid", function (): void {
         $user = auth()->user();
 
         $recoveryCodes = $user->getAppAuthenticationRecoveryCodes();
@@ -228,7 +228,7 @@ describe('validation', function (): void {
             ->toBe($recoveryCodes);
     });
 
-    test('a one-time code is not consumed when the user\'s current password is invalid', function (): void {
+    test("a one-time code is not consumed when the user's current password is invalid", function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
 
         $user = auth()->user();

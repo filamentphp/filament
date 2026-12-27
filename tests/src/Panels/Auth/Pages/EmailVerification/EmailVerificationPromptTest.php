@@ -4,6 +4,8 @@ use Filament\Auth\Notifications\VerifyEmail;
 use Filament\Auth\Pages\EmailVerification\EmailVerificationPrompt;
 use Filament\Facades\Filament;
 use Filament\Http\Middleware\Authenticate;
+use Filament\Livewire\DatabaseNotifications;
+use Filament\Livewire\SimpleUserMenu;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Pages\Settings;
 use Filament\Tests\TestCase;
@@ -46,6 +48,19 @@ it('can render page with a custom slug', function (): void {
 
     $this->get(Filament::getEmailVerificationPromptUrl())
         ->assertSuccessful();
+});
+
+it('does not render database notifications', function (): void {
+    Filament::getCurrentOrDefaultPanel()->databaseNotifications();
+
+    $this->actingAs(User::factory()->create([
+        'email_verified_at' => null,
+    ]));
+
+    $this->get(Filament::getEmailVerificationPromptUrl())
+        ->assertSuccessful()
+        ->assertSeeLivewire(SimpleUserMenu::class)
+        ->assertDontSeeLivewire(DatabaseNotifications::class);
 });
 
 it('can resend notification', function (): void {
@@ -166,7 +181,7 @@ it('redirects guests to the panel when unauthenticated', function (): void {
         ->assertRedirect($panel?->getUrl());
 });
 
-it('redirects Livewire requests to the prompt page once the user\'s email address is no longer verified', function (): void {
+it("redirects Livewire requests to the prompt page once the user's email address is no longer verified", function (): void {
     $user = User::factory()->create();
 
     $this->actingAs($user);

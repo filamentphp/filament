@@ -125,7 +125,7 @@ class MakeColumnCommand extends Command
         $this->hasEmbeddedView = $this->option('embedded-view') || confirm(
             label: 'Do you want to embed the HTML of the view in the column class?',
             default: false,
-            hint: 'Defining the HTML of the column in the class instead of in a Blade view file improves the performance of the column, but doesn\'t allow you to use Blade syntax.',
+            hint: "Defining the HTML of the column in the class instead of in a Blade view file improves the performance of the column, but doesn't allow you to use Blade syntax.",
         );
     }
 

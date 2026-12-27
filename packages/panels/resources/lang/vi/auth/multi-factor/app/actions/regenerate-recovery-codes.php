@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Tạo lại mã khôi phục',
@@ -21,6 +23,8 @@ return [
                 'messages' => [
 
                     'invalid' => 'Mã bạn vừa nhập không hợp lệ.',
+
+                    'rate_limited' => 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.',
 
                 ],
 

@@ -33,7 +33,7 @@ class ImportFake extends ImportDispatcher
     public function assertDispatched(string $importer, ?Closure $callback = null): static
     {
         foreach ($this->imports[$importer] ?? [] as $import) {
-            if ($callback && (! $callback($import['import'], $import['columnMap'], $import['options']))) {
+            if ($callback instanceof Closure && (! $callback($import['import'], $import['columnMap'], $import['options']))) {
                 continue;
             }
 
@@ -42,7 +42,7 @@ class ImportFake extends ImportDispatcher
             return $this;
         }
 
-        Assert::fail("The expected [{$importer}] import was not dispatched" . ($callback ? ' with matching data.' : '.'));
+        Assert::fail("The expected [{$importer}] import was not dispatched" . ($callback instanceof Closure ? ' with matching data.' : '.'));
     }
 
     /**
@@ -62,11 +62,11 @@ class ImportFake extends ImportDispatcher
     public function assertNotDispatched(string $importer, ?Closure $callback = null): static
     {
         foreach ($this->imports[$importer] ?? [] as $import) {
-            if ($callback && (! $callback($import['import'], $import['columnMap'], $import['options']))) {
+            if ($callback instanceof Closure && (! $callback($import['import'], $import['columnMap'], $import['options']))) {
                 continue;
             }
 
-            Assert::fail("The unexpected [{$importer}] import was dispatched" . ($callback ? ' with matching data.' : '.'));
+            Assert::fail("The unexpected [{$importer}] import was dispatched" . ($callback instanceof Closure ? ' with matching data.' : '.'));
         }
 
         Assert::assertTrue(true);

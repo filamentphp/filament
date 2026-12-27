@@ -2,6 +2,7 @@
 
 namespace Filament\QueryBuilder\Constraints\RelationshipConstraint\Operators;
 
+use Closure;
 use Filament\QueryBuilder\Constraints\Operators\Operator;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -37,7 +38,7 @@ class IsEmptyOperator extends Operator
         $modifyRelationshipQueryUsing = $this->getConstraint()->getModifyRelationshipQueryUsing();
 
         $scopeCallback = function (Builder $query) use ($modifyRelationshipQueryUsing): Builder {
-            if ($modifyRelationshipQueryUsing) {
+            if ($modifyRelationshipQueryUsing instanceof Closure) {
                 $query = $this->evaluate($modifyRelationshipQueryUsing, [
                     'query' => $query,
                 ]) ?? $query;

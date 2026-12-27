@@ -154,6 +154,10 @@ Route::name('filament.')
                                         Route::name('tenant.')->group(function () use ($panel): void {
                                             if ($panel->hasTenantBilling()) {
                                                 Route::get($panel->getTenantBillingRouteSlug(), $panel->getTenantBillingProvider()->getRouteAction())
+                                                    ->middleware([
+                                                        ...($panel->isEmailVerificationRequired() ? [$panel->getEmailVerifiedMiddleware()] : []),
+                                                        ...($panel->isMultiFactorAuthenticationRequired() ? [$panel->getMultiFactorAuthenticationRequiredMiddleware()] : []),
+                                                    ])
                                                     ->name('billing');
                                             }
 

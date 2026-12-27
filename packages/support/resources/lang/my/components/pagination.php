@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'label' => 'စာမျက်နှာခွဲ လမ်းညွှန်',
     'overview' => '{1} ရလဒ် ၁ ခုကို ပြသထားသည်|[2,*] ရလဒ် :total ခုအနက် :first မှ :last အထိ ပြသထားသည်',

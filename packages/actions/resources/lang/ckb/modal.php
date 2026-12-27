@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'confirmation' => 'ئایە دڵنیای لە ئەنجامدانی ئەم کردارە؟',

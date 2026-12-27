@@ -123,7 +123,7 @@ class Component extends ViewComponent
 
     public function hasTable(): bool
     {
-        return isset($this->table) || ($this->getLayout()?->hasTable() ?? false);
+        return $this->table instanceof Table || ($this->getLayout()?->hasTable() ?? false);
     }
 
     public function isCollapsible(): bool

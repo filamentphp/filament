@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Профіль',
@@ -11,7 +13,7 @@ return [
         ],
 
         'name' => [
-            'label' => 'Ім\'я',
+            'label' => "Ім'я",
         ],
 
         'password' => [
@@ -55,12 +57,17 @@ return [
             'title' => 'Збережено',
         ],
 
+        'throttled' => [
+            'title' => 'Забагато запитів. Спробуйте ще раз через :seconds сек.',
+            'body' => 'Спробуйте ще раз через :seconds сек.',
+        ],
+
     ],
 
     'actions' => [
 
         'cancel' => [
-            'label' => 'Відмінити',
+            'label' => 'Скасувати',
         ],
 
     ],

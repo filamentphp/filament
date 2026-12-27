@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - 5.x
+    paths-ignore:
+      - '**/*.md'
+      - '.github/ISSUE_TEMPLATE/**'
+      - '.github/DISCUSSION_TEMPLATE/**'
 
 permissions:
   contents: read
@@ -16,16 +20,13 @@ jobs:
   format-and-build:
     if: "${{ !startsWith(github.event.head_commit.message, 'chore: format and build') }}"
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
     steps:
       - name: Checkout code
-        # Uses a maintainer PAT so the auto-commit push can bypass branch protection;
-        # the default GITHUB_TOKEN pushes as `github-actions[bot]` and gets rejected.
-        # zizmor: ignore[artipacked]
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
+          persist-credentials: false
       - name: Cache Composer package downloads
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -75,10 +76,11 @@ jobs:
         with:
           php-version: 8.5
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # The Blade formatter's error cleanup uses recursive rmdir, removed in Node 25.
-          node-version: 24
+          # Keep `.node-version` below 25: the Blade formatter's error cleanup uses recursive
+          # rmdir, which Node 25 removed.
+          node-version-file: .node-version
           cache: npm
       - name: Install Composer dependencies
         if: steps.vendor-cache.outputs.cache-hit != 'true'
@@ -86,13 +88,111 @@ jobs:
       - name: Install npm dependencies
         if: steps.node-modules-cache.outputs.cache-hit != 'true'
         run: npm ci --ignore-scripts
+      - name: Fix Neo UI lint and CSS issues
+        working-directory: ui
+        # Type-aware lint resolves the stories' `@filament-hq/ui` imports through the Storybook's install.
+        run: |
+          npm ci --ignore-scripts
+          (cd storybook && npm ci --ignore-scripts && npm run postinstall)
+          npm run lint:fix
       - name: Run code style fixes
+        # Prettier formats `ui/` and `conformance/` here too; Neo demos format separately below.
         run: composer cs
       - name: Build assets
         run: npm run build
-      - name: Pull changes
-        run: git pull --rebase --autostash
-      - name: Commit changes
-        uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c # v7.2.1
+      - name: Set up Rust
+        # Installs the toolchain and components that `laravel-rust/rust-toolchain.toml` pins.
+        working-directory: laravel-rust
+        run: rustup toolchain install --no-self-update
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          commit_message: 'chore: format and build'
+          go-version-file: laravel-go/filament/go.mod
+          cache-dependency-path: laravel-go/tools/go.sum
+      - name: Format Neo Laravel PHP
+        run: |
+          for package in laravel-php/filament laravel-php/demo; do
+            composer --working-dir="$package" install --no-interaction --prefer-dist
+            composer --working-dir="$package" cs
+          done
+      - name: Format Neo Laravel Rust
+        working-directory: laravel-rust
+        run: |
+          cargo fmt --manifest-path filament/Cargo.toml
+          cargo fmt --all --manifest-path demo/Cargo.toml
+      - name: Format Neo Laravel Go
+        working-directory: laravel-go
+        run: |
+          tools="$PWD/tools/go.mod"
+          for module in filament demo demo/packages/billing; do
+            (cd "$module" && go tool -modfile="$tools" golangci-lint fmt && go tool -modfile="$tools" golangci-lint run --fix)
+          done
+      - name: Format the Neo demo frontends
+        run: |
+          for demo in laravel-php/demo laravel-rust/demo laravel-go/demo; do
+            (cd "$demo" && npm ci --ignore-scripts && npm run postinstall && npx vp lint --fix && npx vp fmt)
+          done
+      - name: Save changes
+        id: diff
+        run: |
+          git add -A
+          if git diff --staged --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --staged --binary --no-renames > "$RUNNER_TEMP/format.patch"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload changes
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: format-patch
+          path: ${{ runner.temp }}/format.patch
+          retention-days: 1
+          overwrite: true
+
+  # Pushes in a job of its own, which runs no code from the repository or the tools'
+  # dependencies, so nothing they do can reach the token.
+  commit:
+    needs: format-and-build
+    if: needs.format-and-build.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download changes
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: format-patch
+          path: ${{ runner.temp }}/format
+      - name: Checkout code
+        # Saves a maintainer PAT for the push, which bypasses branch protection; the default
+        # GITHUB_TOKEN pushes as `github-actions[bot]` and gets rejected. After this step,
+        # the job runs only git, never code from the repository or its dependencies.
+        # zizmor: ignore[artipacked]
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          token: ${{ secrets.GH_ACCESS_TOKEN || github.token }}
+      - name: Commit changes
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          # The patch may change the contents of existing files outside `.github/`, and
+          # create or delete regular files in packages' `dist/`, where builds rename assets.
+          # `--exclude` checks only a rename's new path, so anything else that creates,
+          # deletes, renames or changes the mode of a file fails the job.
+          patch="$RUNNER_TEMP/format/format.patch"
+          if git apply --summary "$patch" | grep -Ev '^ (create|delete) mode 100644 packages/[^/]+/dist/[^"]+$'; then
+            echo "::error::The format patch does more than formatting and building do."
+            exit 1
+          fi
+          git apply --index --exclude='.github/*' "$patch"
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore: format and build' --author="$GITHUB_ACTOR <$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com>"
+          git pull --rebase origin "$BRANCH"
+          git push origin "HEAD:$BRANCH"

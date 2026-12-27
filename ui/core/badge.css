@@ -1,0 +1,52 @@
+/* Shared badge appearance for schema text and chosen options of a multiple select. */
+.fi-badge {
+    @apply rounded-fi-small text-fi-caption inline-flex min-w-6 items-center gap-1 px-2 py-1;
+
+    background-color: var(--fi-selected-fill);
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    outline-offset: calc(var(--fi-border-width) * -1);
+    color: var(--fi-text-color);
+    font-weight: var(--font-weight-medium, 500);
+    font-variant-numeric: tabular-nums;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+}
+
+/* An icon's box is wider than its glyph, so an icon at the edge reaches into the padding to look as far in as the text. */
+.fi-badge > .fi-icon-before:first-child {
+    margin-inline-start: -0.25em;
+}
+
+.fi-badge > .fi-icon-after:last-child {
+    margin-inline-end: -0.25em;
+}
+
+/* At least 20px square to tap, while the negative margins keep the badge 24px tall. */
+.fi-badge-delete-btn {
+    @apply rounded-fi-small -mx-0.5 -my-0.5 -me-1.5 inline-flex min-h-5 min-w-5 items-center justify-center p-0;
+
+    border: 0;
+    background: transparent;
+    color: color-mix(in oklab, currentColor 60%, transparent);
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+        color: inherit;
+    }
+
+    &:focus-visible {
+        outline: none;
+        box-shadow: inset 0 0 0 var(--fi-focus-width) var(--fi-focus-ring-color);
+    }
+
+    /* A disabled select can't lose its choices. */
+    &[data-disabled] {
+        display: none;
+    }
+}

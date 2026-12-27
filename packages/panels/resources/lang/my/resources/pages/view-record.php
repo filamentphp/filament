@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'title' => ':label ကိုကြည့်ရန်',
     'breadcrumb' => 'ကြည့်ရန်',

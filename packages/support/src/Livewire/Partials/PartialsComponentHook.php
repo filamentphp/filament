@@ -31,11 +31,7 @@ class PartialsComponentHook extends ComponentHook
             return true;
         }
 
-        if ($this->shouldRenderMountedActionsOnly()) {
-            return true;
-        }
-
-        return false;
+        return $this->shouldRenderMountedActionsOnly();
     }
 
     public function update(): Closure
@@ -212,7 +208,7 @@ class PartialsComponentHook extends ComponentHook
 
         if (! empty($discoveredChildren)) {
             $previousChildren = store($this->component)->get('previousChildren', []);
-            store($this->component)->set('previousChildren', array_merge($previousChildren, $discoveredChildren));
+            store($this->component)->set('previousChildren', array_replace($previousChildren, $discoveredChildren));
         }
 
         $context->addEffect('partials', $partials);

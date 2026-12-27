@@ -1,8 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'direction' => 'ltr',
+
+    'skip_to_content' => [
+        'label' => 'Chuyển đến nội dung',
+    ],
 
     'actions' => [
 
@@ -16,6 +22,7 @@ return [
 
         'open_database_notifications' => [
             'label' => 'Mở thông báo',
+            'label_with_unread_count' => 'Mở thông báo, :count thông báo chưa đọc',
         ],
 
         'open_user_menu' => [
@@ -36,6 +43,8 @@ return [
 
         'theme_switcher' => [
 
+            'label' => 'Giao diện',
+
             'dark' => [
                 'label' => 'Bật giao diện tối',
             ],
@@ -52,12 +61,29 @@ return [
 
     ],
 
+    'navigation' => [
+        'label' => 'Điều hướng thanh bên',
+    ],
+
+    'topbar' => [
+        'label' => 'Thanh trên cùng',
+    ],
+
     'avatar' => [
         'alt' => 'Ảnh đại diện của :name',
     ],
 
     'logo' => [
         'alt' => 'Logo :name',
+    ],
+
+    'tenant_menu' => [
+
+        'search_field' => [
+            'label' => 'Tìm kiếm tổ chức',
+            'placeholder' => 'Tìm kiếm',
+        ],
+
     ],
 
 ];

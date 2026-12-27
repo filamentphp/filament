@@ -159,15 +159,15 @@ class TestsActions
             Assert::assertInstanceOf(
                 Action::class,
                 $action,
-                $generateMessageUsing ?
+                $generateMessageUsing instanceof Closure ?
                     $generateMessageUsing($prettyName, $livewireClass) :
                     "Failed asserting that an action with name [{$prettyName}] exists on the [{$livewireClass}] component.",
             );
 
-            if ($checkActionUsing) {
+            if ($checkActionUsing instanceof Closure) {
                 Assert::assertTrue(
                     $checkActionUsing($action),
-                    $generateMessageUsing ?
+                    $generateMessageUsing instanceof Closure ?
                         $generateMessageUsing($prettyName, $livewireClass) :
                         "Failed asserting that an action with the name [{$prettyName}] and provided configuration exists on the [{$livewireClass}] component.",
                 );
@@ -186,7 +186,7 @@ class TestsActions
 
             try {
                 $action = $this->instance()->getAction($actions); /** @phpstan-ignore argument.type */
-            } catch (ActionNotResolvableException $exception) {
+            } catch (ActionNotResolvableException) {
                 Assert::assertNull(null);
 
                 return $this;
@@ -199,10 +199,10 @@ class TestsActions
                 Assert::assertNull($action);
             }
 
-            if ($checkActionUsing) {
+            if ($checkActionUsing instanceof Closure) {
                 Assert::assertFalse(
                     $checkActionUsing($action),
-                    $generateMessageUsing ?
+                    $generateMessageUsing instanceof Closure ?
                         $generateMessageUsing($prettyName, $livewireClass) :
                         "Failed asserting that an action with the name [{$prettyName}] and provided configuration does not exist on the [{$livewireClass}] component.",
                 );
@@ -210,7 +210,7 @@ class TestsActions
                 Assert::assertNotInstanceOf(
                     Action::class,
                     $action,
-                    $generateMessageUsing ?
+                    $generateMessageUsing instanceof Closure ?
                         $generateMessageUsing($prettyName, $livewireClass) :
                         "Failed asserting that an action with the name [{$prettyName}] does not exist on the [{$livewireClass}] component.",
                 );
@@ -517,7 +517,7 @@ class TestsActions
 
     public function assertMountedActionModalSee(): Closure
     {
-        return function (string | array $values, $escape = true) {
+        return function (string | array $values, $escape = true): static {
             /**
              * @var string $html
              *
@@ -528,7 +528,7 @@ class TestsActions
             foreach (Arr::wrap($values) as $value) {
                 Assert::assertStringContainsString(
                     $escape ? e($value) : $value,
-                    $html
+                    $html,
                 );
             }
 
@@ -538,7 +538,7 @@ class TestsActions
 
     public function assertMountedActionModalDontSee(): Closure
     {
-        return function (string | array $values, bool $escape = true) {
+        return function (string | array $values, bool $escape = true): static {
             /**
              * @var string $html
              *
@@ -549,7 +549,7 @@ class TestsActions
             foreach (Arr::wrap($values) as $value) {
                 Assert::assertStringNotContainsString(
                     $escape ? e($value) : $value,
-                    $html
+                    $html,
                 );
             }
 
@@ -559,7 +559,7 @@ class TestsActions
 
     public function assertMountedActionModalSeeHtml(): Closure
     {
-        return function (string | array $values) {
+        return function (string | array $values): static {
             /**
              * @var string $html
              *
@@ -570,7 +570,7 @@ class TestsActions
             foreach (Arr::wrap($values) as $value) {
                 Assert::assertStringContainsString(
                     $value,
-                    $html
+                    $html,
                 );
             }
 
@@ -580,7 +580,7 @@ class TestsActions
 
     public function assertMountedActionModalDontSeeHtml(): Closure
     {
-        return function (string | array $values) {
+        return function (string | array $values): static {
             /**
              * @var string $html
              *
@@ -591,7 +591,7 @@ class TestsActions
             foreach (Arr::wrap($values) as $value) {
                 Assert::assertStringNotContainsString(
                     $value,
-                    $html
+                    $html,
                 );
             }
 

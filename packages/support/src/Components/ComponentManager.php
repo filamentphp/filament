@@ -47,11 +47,11 @@ class ComponentManager implements ScopedComponentManager
         }
 
         app()->singletonIf(
-            ComponentManager::class,
-            fn () => new ComponentManager,
+            self::class,
+            fn (): ComponentManager => new ComponentManager,
         );
 
-        return app(ComponentManager::class);
+        return app(self::class);
     }
 
     public static function resolveScoped(): ScopedComponentManager
@@ -74,7 +74,7 @@ class ComponentManager implements ScopedComponentManager
             $this->configurations[$component][] = $modifyUsing;
         }
 
-        if (! $during) {
+        if (! $during instanceof Closure) {
             $configurationKey = $isImportant ?
                 array_key_last($this->importantConfigurations[$component]) :
                 array_key_last($this->configurations[$component]);
@@ -169,7 +169,7 @@ class ComponentManager implements ScopedComponentManager
         $values = [];
 
         foreach ($this->methodCache[$component::class] as $method) {
-            $values[$method] = $component->$method(...);
+            $values[$method] = $component->{$method}(...);
         }
 
         return $values;

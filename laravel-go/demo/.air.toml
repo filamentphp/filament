@@ -1,0 +1,16 @@
+tmp_dir = "storage/framework/air"
+
+[build]
+include_ext = ["go"]
+include_file = ["go.mod", "go.sum", ".env"]
+exclude_dir = ["bootstrap/ssr", "node_modules", "public", "resources", "storage"]
+delay = 300
+send_interrupt = true
+kill_delay = "20s"
+
+[log]
+main_only = true
+
+[misc]
+clean_on_exit = true
+startup_banner = ""

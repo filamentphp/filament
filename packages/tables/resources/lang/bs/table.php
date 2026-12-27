@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'columns' => [
@@ -104,7 +106,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 izabran zapis|:count izabrani zapisi',
+        'selected_count' => ':count izabran zapis|:count izabrana zapisa|:count izabranih zapisa',
 
         'actions' => [
 

@@ -5,6 +5,7 @@ namespace Filament\Schemas\Components\Concerns;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Contracts\HasAffixActions;
 use Filament\Schemas\Components\Contracts\HasExtraItemActions;
 use Illuminate\Database\Eloquent\Model;
@@ -47,7 +48,7 @@ trait HasActions
     {
         $this->action = $action;
 
-        if ($action) {
+        if ($action instanceof Action) {
             $this->registerActions([$action]);
         }
 
@@ -63,7 +64,7 @@ trait HasActions
 
         if (blank($name)) {
             // The prepared action may be a clone if the action was already bound to another component.
-            return $this->action ? ($actions[$this->action->getName()] ?? $this->action) : null;
+            return $this->action instanceof Action ? ($actions[$this->action->getName()] ?? $this->action) : null;
         }
 
         if (is_string($name) && str($name)->contains('.')) {
@@ -157,7 +158,7 @@ trait HasActions
     {
         // An action object that already belongs to another component, such as one returned by a function for
         // each item of a repeatable entry, is cloned, so that each component's action is bound to its own record.
-        if (($action->getBoundSchemaComponent() !== null) && ($action->getBoundSchemaComponent() !== $this)) {
+        if (($action->getBoundSchemaComponent() instanceof Component) && ($action->getBoundSchemaComponent() !== $this)) {
             $action = $action->getClone();
         }
 
@@ -167,7 +168,7 @@ trait HasActions
     public function prepareActionGroup(ActionGroup $group): ActionGroup
     {
         // An action group that already belongs to another component is cloned, as in `prepareAction()`.
-        if (($group->getBoundSchemaComponent() !== null) && ($group->getBoundSchemaComponent() !== $this)) {
+        if (($group->getBoundSchemaComponent() instanceof Component) && ($group->getBoundSchemaComponent() !== $this)) {
             $group = $group->getClone();
         }
 

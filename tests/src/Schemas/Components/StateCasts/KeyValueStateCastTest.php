@@ -157,3 +157,15 @@ it('removes empty keys from maps in `set()` while preserving order and values', 
         ['key' => 'false', 'value' => false],
     ]);
 });
+
+it('converts a map whose first value is an array to rows', function (): void {
+    $cast = app(KeyValueStateCast::class);
+
+    expect($cast->set(['colour' => ['red'], 'size' => 'large']))
+        ->toBe([
+            ['key' => 'colour', 'value' => ['red']],
+            ['key' => 'size', 'value' => 'large'],
+        ])
+        ->and($cast->get(['colour' => ['red'], 'size' => 'large']))
+        ->toBe(['colour' => ['red'], 'size' => 'large']);
+});

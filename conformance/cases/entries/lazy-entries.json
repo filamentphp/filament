@@ -1,0 +1,171 @@
+{
+    "description": "Deferred entries keep their labels, load grouped values by key and read the current draft only when still eligible.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/lazy-entries",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "text-entry",
+                                    "key": "health",
+                                    "props": {},
+                                    "lazyLoaded": {
+                                        "target": "component",
+                                        "entry": {
+                                            "label": "Health",
+                                            "hiddenLabel": false,
+                                            "inlineLabel": false
+                                        },
+                                        "group": "177a7ea3611fe6b138557deaf44941614b66c0ece1766308044c8b65c8ba2123"
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "flag",
+                                    "props": {},
+                                    "lazyLoaded": {
+                                        "$etc": true,
+                                        "group": "177a7ea3611fe6b138557deaf44941614b66c0ece1766308044c8b65c8ba2123"
+                                    }
+                                },
+                                { "$etc": true, "key": "rank", "props": {} },
+                                {
+                                    "$etc": true,
+                                    "props": { "$etc": true, "state": "Ready" }
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "editor.report",
+                                            "props": {},
+                                            "lazyLoaded": {
+                                                "target": "component",
+                                                "entry": {
+                                                    "label": "Report",
+                                                    "hiddenLabel": false,
+                                                    "inlineLabel": false
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lazy-entries",
+                "json": {
+                    "component": "flag",
+                    "method": "filament:load",
+                    "arguments": {
+                        "components": ["flag", "health", "rank"],
+                        "group": "177a7ea3611fe6b138557deaf44941614b66c0ece1766308044c8b65c8ba2123"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": [
+                        {
+                            "$etc": true,
+                            "key": "flag",
+                            "props": { "$etc": true, "state": false }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "health",
+                            "props": { "$etc": true, "state": 0, "badge": true }
+                        },
+                        {
+                            "$etc": true,
+                            "key": "rank",
+                            "props": {
+                                "$etc": true,
+                                "state": null,
+                                "placeholder": "Unranked"
+                            }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lazy-entries",
+                "json": { "component": "health", "method": "filament:load" }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lazy-entries",
+                "json": {
+                    "component": "health",
+                    "method": "filament:load",
+                    "arguments": {
+                        "components": ["health", "health"],
+                        "group": "177a7ea3611fe6b138557deaf44941614b66c0ece1766308044c8b65c8ba2123"
+                    }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lazy-entries",
+                "json": {
+                    "component": "editor.report",
+                    "method": "filament:load",
+                    "form": "editor",
+                    "state": { "period": "year" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "key": "editor.report",
+                        "props": { "$etc": true, "state": "year" }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/lazy-entries",
+                "json": {
+                    "component": "editor.report",
+                    "method": "filament:load",
+                    "form": "editor",
+                    "state": { "period": "none" }
+                }
+            },
+            "response": { "status": 404 }
+        }
+    ]
+}

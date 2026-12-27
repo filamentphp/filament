@@ -1,0 +1,623 @@
+{
+    "description": "Opt-in record selectors survive filling, nested items, reordering, deletion, validation and ordered submission without becoming browser item keys. Cloning an allowed item creates a new item without a selector.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "headers": {
+                    "X-Record-Items-Replace": "true",
+                    "X-Record-Items-Protected": "true",
+                    "X-Record-Parts-Protected": "true"
+                },
+                "json": {
+                    "component": "form",
+                    "method": "afterStateUpdated",
+                    "updated": ["notes"],
+                    "old": { "notes": ["0", "1"] },
+                    "state": {
+                        "notes": ["1", "0"],
+                        "notes.0._record": 7,
+                        "notes.0.body": "First",
+                        "notes.0.parts": ["0"],
+                        "notes.0.parts.0._record": 21,
+                        "notes.0.parts.0.body": "Nested",
+                        "notes.1._record": 13,
+                        "notes.1.body": "Second",
+                        "notes.1.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "state": {
+                        "notes": ["0"],
+                        "notes.0._record": 13,
+                        "notes.0.body": "Second",
+                        "notes.0.parts": []
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "headers": { "X-Record-Items-Replace": "true" },
+                "json": {
+                    "component": "form",
+                    "method": "afterStateUpdated",
+                    "updated": ["notes"],
+                    "old": { "notes": ["0", "1"] },
+                    "state": {
+                        "notes": ["1", "0"],
+                        "notes.0._record": 7,
+                        "notes.0.body": "First",
+                        "notes.0.parts": ["0"],
+                        "notes.0.parts.0._record": 21,
+                        "notes.0.parts.0.body": "Nested",
+                        "notes.1._record": 13,
+                        "notes.1.body": "Second",
+                        "notes.1.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "state": {
+                        "notes": ["0"],
+                        "notes.0._record": 13,
+                        "notes.0.body": "First",
+                        "notes.0.parts": ["0"],
+                        "notes.0.parts.0._record": 22,
+                        "notes.0.parts.0.body": "Nested",
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "headers": { "X-Record-Items-Locked": "true" },
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "notes": ["0", "1"],
+                        "notes.0._record": 13,
+                        "notes.0.body": "Forged second",
+                        "notes.0.parts": [],
+                        "notes.1._record": 7,
+                        "notes.1.body": "Forged first",
+                        "notes.1.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "schema": [
+                            { "$etc": true },
+                            {
+                                "props": {
+                                    "content": "notes.0._record: 7, notes.0.body: \"First\", notes.0.parts.0._record: 21, notes.0.parts.0.body: \"Nested\", notes.1._record: 13, notes.1.body: \"Second\", notes.1.parts: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                },
+                                "$etc": true
+                            }
+                        ],
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "headers": { "X-Record-Items-Protected": "true" },
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "notes": ["forged"],
+                        "notes.forged._record": 999,
+                        "notes.forged.body": "Forged",
+                        "notes.forged.parts": []
+                    }
+                }
+            },
+            "response": { "status": 422 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "headers": { "X-Record-Items-Protected": "true" },
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "notes": ["new"],
+                        "notes.new.body": "Forged",
+                        "notes.new.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "schema": [
+                            { "$etc": true },
+                            {
+                                "props": {
+                                    "content": "notes.0._record: null, notes.0.body: null, notes.0.parts: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                },
+                                "$etc": true
+                            }
+                        ],
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "headers": { "X-Record-Items-Protected": "true" },
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "notes": ["renamed", "other"],
+                        "notes.renamed._record": "13",
+                        "notes.renamed.body": "Forged second",
+                        "notes.renamed.parts": [],
+                        "notes.other._record": 7,
+                        "notes.other.body": "Forged first",
+                        "notes.other.parts": ["nested"],
+                        "notes.other.parts.nested._record": 21,
+                        "notes.other.parts.nested.body": "Forged nested"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "schema": [
+                            { "$etc": true },
+                            {
+                                "props": {
+                                    "content": "notes.0._record: \"13\", notes.0.body: \"Second\", notes.0.parts: [], notes.1._record: 7, notes.1.body: \"First\", notes.1.parts.0._record: 21, notes.1.parts.0.body: \"Nested\"",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                },
+                                "$etc": true
+                            }
+                        ],
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "headers": { "X-Record-Items-Locked": "true" },
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "notes": ["forged"],
+                        "notes.forged._record": 999,
+                        "notes.forged.body": "Forged",
+                        "notes.forged.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "schema": [
+                            { "$etc": true },
+                            {
+                                "props": {
+                                    "content": "notes.0._record: 7, notes.0.body: \"First\", notes.0.parts.0._record: 21, notes.0.parts.0.body: \"Nested\", notes.1._record: 13, notes.1.body: \"Second\", notes.1.parts: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                },
+                                "$etc": true
+                            }
+                        ],
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/record-items",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "props": {
+                        "page": {
+                            "schema": [
+                                {
+                                    "props": {
+                                        "state": {
+                                            "notes": ["0", "1"],
+                                            "notes.0._record": 7,
+                                            "notes.1._record": 13,
+                                            "notes.0.parts.0._record": 21,
+                                            "$etc": true
+                                        },
+                                        "$etc": true
+                                    },
+                                    "schema": [
+                                        {
+                                            "key": "form.notes",
+                                            "schema": [
+                                                {
+                                                    "type": "repeater-item",
+                                                    "key": "form.notes.0",
+                                                    "props": {
+                                                        "item": "0",
+                                                        "cloneable": true
+                                                    },
+                                                    "expressions": {
+                                                        "cloneable": {
+                                                            "not": {
+                                                                "eq": [
+                                                                    {
+                                                                        "state": "notes.0.body"
+                                                                    },
+                                                                    {
+                                                                        "value": "locked"
+                                                                    }
+                                                                ]
+                                                            }
+                                                        }
+                                                    },
+                                                    "schema": [
+                                                        "$any",
+                                                        "$any",
+                                                        {
+                                                            "type": "text-entry",
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "state": "Existing"
+                                                            },
+                                                            "expressions": {
+                                                                "state": {
+                                                                    "entryState": [
+                                                                        {
+                                                                            "if": [
+                                                                                {
+                                                                                    "filled": {
+                                                                                        "state": "notes.0._record"
+                                                                                    }
+                                                                                },
+                                                                                {
+                                                                                    "value": "Existing"
+                                                                                },
+                                                                                {
+                                                                                    "value": "New"
+                                                                                }
+                                                                            ]
+                                                                        },
+                                                                        {
+                                                                            "value": null
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                "$any"
+                                            ],
+                                            "$etc": true
+                                        },
+                                        "$any"
+                                    ],
+                                    "$etc": true
+                                }
+                            ],
+                            "$etc": true
+                        },
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "json": {
+                    "component": "form",
+                    "method": "afterStateUpdated",
+                    "updated": ["notes"],
+                    "state": {
+                        "notes": ["new", "saved"],
+                        "notes.new.body": "Draft",
+                        "notes.new.parts": [],
+                        "notes.saved._record": 7,
+                        "notes.saved.body": "First",
+                        "notes.saved.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "New"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "Existing"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "json": {
+                    "component": "form.notes",
+                    "method": "reorder",
+                    "arguments": { "items": ["b", "a"] },
+                    "state": {
+                        "notes": ["a", "b"],
+                        "notes.a._record": 7,
+                        "notes.a.body": "First",
+                        "notes.a.parts": [],
+                        "notes.b._record": 13,
+                        "notes.b.body": "Second",
+                        "notes.b.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "state": { "notes": ["b", "a"] }, "$etc": true }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "json": {
+                    "component": "form.notes",
+                    "method": "clone",
+                    "arguments": { "item": "a" },
+                    "state": {
+                        "notes": ["a"],
+                        "notes.a._record": 7,
+                        "notes.a.body": "First",
+                        "notes.a.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": { "notes": ["a", "$any"], "$etc": true },
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "Existing"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "state": "New"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        "$any"
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "json": {
+                    "component": "form.notes",
+                    "method": "clone",
+                    "arguments": { "item": "a" },
+                    "state": {
+                        "notes": ["a"],
+                        "notes.a._record": 7,
+                        "notes.a.body": "locked",
+                        "notes.a.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "schema": [{ "$etc": true, "schema": ["$any"] }, "$any"]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "json": {
+                    "component": "form.notes",
+                    "method": "delete",
+                    "arguments": { "item": "a" },
+                    "state": {
+                        "notes": ["a", "b"],
+                        "notes.a._record": 7,
+                        "notes.a.body": "First",
+                        "notes.a.parts": [],
+                        "notes.b._record": 13,
+                        "notes.b.body": "Second",
+                        "notes.b.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "state": { "notes": ["b"] }, "$etc": true }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "notes": ["b"],
+                        "notes.b._record": 13,
+                        "notes.b.body": "",
+                        "notes.b.parts": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "errors": { "notes.b.body": "$any" }, "$etc": true }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/record-items",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": {
+                        "notes": ["b", "new"],
+                        "notes.b._record": 13,
+                        "notes.b.body": "Edited",
+                        "notes.b.parts": ["child"],
+                        "notes.b.parts.child._record": 21,
+                        "notes.b.parts.child.body": "Nested edit",
+                        "notes.new.body": "Created",
+                        "notes.new.parts": [],
+                        "notes.new.owner": "forged",
+                        "notes.omitted._record": 7
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "submitted": {
+                        "schema": [
+                            { "$etc": true },
+                            {
+                                "props": {
+                                    "content": "notes.0._record: 13, notes.0.body: \"Edited\", notes.0.parts.0._record: 21, notes.0.parts.0.body: \"Nested edit\", notes.1._record: null, notes.1.body: \"Created\", notes.1.parts: []",
+                                    "color": "gray",
+                                    "size": null,
+                                    "weight": null,
+                                    "badge": false
+                                },
+                                "$etc": true
+                            }
+                        ],
+                        "$etc": true
+                    },
+                    "$etc": true
+                }
+            }
+        }
+    ]
+}

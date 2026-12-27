@@ -12,6 +12,7 @@ use Illuminate\Bus\Batchable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Database\DeadlockException;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -97,13 +98,26 @@ class ImportCsv implements ShouldQueue
                     $row = $this->utf8Encode($row);
 
                     try {
-                        ($this->importer)($row);
+                        // Each row has its own savepoint, so that a failed row is not partly saved
+                        // and does not abort the transaction of the other rows on PostgreSQL.
+                        DB::transaction(function () use ($row): void {
+                            ($this->importer)($row);
+                        });
+
                         $successfulRows++;
+                    } catch (DeadlockException $exception) {
+                        // MySQL has already rolled back the other rows as well, so the job must be retried.
+                        throw $exception;
                     } catch (RowImportFailedException $exception) {
                         $this->logFailedRow($row, $exception->getMessage());
                     } catch (ValidationException $exception) {
                         $this->logFailedRow($row, collect($exception->errors())->flatten()->implode(' '));
                     } catch (Throwable $exception) {
+                        // A lost connection can prevent the savepoint rollback and end the entire transaction.
+                        if (DB::transactionLevel() === 0) {
+                            throw $exception;
+                        }
+
                         report($exception);
 
                         $this->logFailedRow($row);

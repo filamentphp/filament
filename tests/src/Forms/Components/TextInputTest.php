@@ -2,6 +2,7 @@
 
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TextInput\Actions\CopyAction;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
 use Filament\Schemas\Components\Utilities\Get;
@@ -56,6 +57,9 @@ describe('state type validation', function (): void {
         'numeric accepts numeric strings' => ['numeric', '123.45', true],
         'numeric rejects text' => ['numeric', 'hello', false],
         'numeric rejects arrays' => ['numeric', [123], false],
+        'numeric rejects exponents too large for a float' => ['numeric', '1e999', false],
+        'numeric rejects digits too large for a float' => ['numeric', '-' . str_repeat('9', 400), false],
+        'numeric accepts large finite numbers' => ['numeric', '1e300', true],
         'integer accepts integers' => ['integer', 123, true],
         'integer accepts integer strings' => ['integer', '123', true],
         'integer rejects decimals' => ['integer', '123.45', false],
@@ -75,6 +79,17 @@ describe('state type validation', function (): void {
         'string' => ['25000'],
         'leading zeroes' => ['0025000'],
     ])->with([true, false]);
+
+    it('saves numeric negative zero as `0`', function (): void {
+        $state = Schema::make(Livewire::make()->data(['value' => '-0']))
+            ->statePath('data')
+            ->components([
+                TextInput::make('value')->numeric(),
+            ])
+            ->getState();
+
+        expect(json_encode($state['value']))->toBe(json_encode(0.0));
+    });
 
     it('validates integer state from `default()` without changing the saved type', function (): void {
         livewire(TestComponentWithTextInputDefaultInteger::class)
@@ -251,6 +266,26 @@ describe('state type validation', function (): void {
         'integer string' => ['integer', '123', true, 123],
         'integer fraction' => ['integer', '123.45', false, null],
     ]);
+
+    it('preserves large integers when filling an `integer()` field', function (string $value): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([TextInput::make('value')->integer()])
+            ->fill(['value' => $value]);
+
+        expect($schema->getRawState()['value'])->toBe('9007199254740993')
+            ->and($schema->getState()['value'])->toBe(9007199254740993);
+    })->with(['9007199254740993', '9007199254740993.0', '09007199254740993'])
+        ->skip(PHP_INT_SIZE < 8, 'Requires 64-bit integers.');
+
+    it('does not silently change invalid numbers when filling an `integer()` field', function (string $value): void {
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->components([TextInput::make('value')->integer()])
+            ->fill(['value' => $value]);
+
+        expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
+    })->with(['1.9', '1e2', '9.007199254740993e15', '9223372036854775808', '-9223372036854775809']);
 
     it('validates the result of custom validation mutations without changing saved state', function (bool $returnsText): void {
         $schema = Schema::make(Livewire::make())
@@ -610,6 +645,12 @@ describe('`copyable()`', function (): void {
         $input->copyable();
 
         expect($input->isCopyable())->toBeTrue();
+    });
+
+    it('uses the cloned copy action’s message and duration', function (): void {
+        $action = CopyAction::make()->getClone()->copyMessage('Copied code')->copyMessageDuration(3500);
+
+        expect($action->getAlpineClickHandler())->toContain('Copied code', '3500');
     });
 });
 

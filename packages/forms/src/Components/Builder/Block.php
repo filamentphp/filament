@@ -35,7 +35,7 @@ class Block extends Component
         $name ??= static::getDefaultName();
 
         if (blank($name)) {
-            throw new InvalidArgumentException("Block of class [$blockClass] must have a unique name, passed to the [make()] method.");
+            throw new InvalidArgumentException("Block of class [{$blockClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($blockClass, ['name' => $name]);

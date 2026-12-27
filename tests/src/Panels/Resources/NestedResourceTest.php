@@ -7,6 +7,7 @@ use Filament\Forms;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\PageRegistration;
 use Filament\Resources\ParentResourceRegistration;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
@@ -1109,6 +1110,48 @@ describe('multi-level nested resource authorization', function (): void {
     });
 });
 
+describe('nested resource route middleware', function (): void {
+    it('applies the route middleware of a nested resource and its nested parent resources', function (?string $deniedAbility): void {
+        Gate::define('access-route-middleware-teams', static fn (): bool => $deniedAbility !== 'access-route-middleware-teams');
+        Gate::define('access-route-middleware-team-users', static fn (): bool => $deniedAbility !== 'access-route-middleware-team-users');
+
+        $panel = Filament::getCurrentOrDefaultPanel();
+
+        Route::middleware([...$panel->getMiddleware(), ...$panel->getAuthMiddleware()])
+            ->name("filament.{$panel->getId()}.")
+            ->prefix($panel->getPath())
+            ->group(fn () => RouteMiddlewareTeamUserResource::registerRoutes($panel));
+
+        Route::getRoutes()->refreshNameLookups();
+
+        $route = Route::getRoutes()->getByName(RouteMiddlewareTeamUserResource::getRouteBaseName() . '.edit');
+
+        expect($route->excludedMiddleware())
+            ->toContain('can:excluded-by-route-middleware-teams', 'can:excluded-by-route-middleware-team-users');
+
+        $company = Company::factory()->create();
+        $team = Team::factory()->create([
+            'company_id' => $company->getKey(),
+        ]);
+        $record = User::factory()->create();
+        $team->users()->attach($record);
+
+        $response = $this->get(RouteMiddlewareTeamUserResource::getUrl('edit', [
+            'company' => $company,
+            'team' => $team,
+            'record' => $record,
+        ]));
+
+        filled($deniedAbility)
+            ? $response->assertForbidden()
+            : $response->assertSuccessful();
+    })->with([
+        'allowed' => [null],
+        'denied by the nested resource' => ['access-route-middleware-team-users'],
+        'denied by the nested parent resource' => ['access-route-middleware-teams'],
+    ]);
+});
+
 describe('parent relationship membership', function (): void {
     beforeEach(function (): void {
         User::resolveRelationUsing('nestedPosts', static fn (User $user): HasMany => $user->posts()
@@ -1225,6 +1268,47 @@ describe('parent relationship membership', function (): void {
             ->assertCanNotSeeTableRecords([$excluded]);
         livewire(EditConstrainedUserPost::class, ['parentRecord' => $author, 'record' => $alternative->id])->assertSuccessful();
         $this->get(ConstrainedUserPostResource::getUrl('edit', ['author' => $author, 'record' => $excluded]))->assertNotFound();
+    });
+
+    it('only caches the parent record in a `BelongsTo` inverse that points at it', function (): void {
+        Gate::policy(Post::class, NestedAuthorPostPolicy::class);
+        User::resolveRelationUsing('nestedPosts', static fn (User $user): HasMany => $user->posts()
+            ->orWhere('title', 'Explicitly included'));
+        $author = User::factory()->create();
+        $otherAuthor = User::factory()->create();
+        $ownPost = Post::factory()->create(['author_id' => $author->id]);
+        $otherAuthorPost = Post::factory()->create(['author_id' => $otherAuthor->id, 'title' => 'Explicitly included']);
+        app()->instance('nested-allowed-author-id', $author->id);
+
+        $page = livewire(EditConstrainedUserPost::class, ['parentRecord' => $author, 'record' => $ownPost->id])
+            ->assertSuccessful()
+            ->instance();
+
+        expect($page->getRecord()->author)->toBe($page->getParentRecord());
+
+        livewire(EditConstrainedUserPost::class, ['parentRecord' => $author, 'record' => $otherAuthorPost->id])
+            ->assertForbidden();
+
+        $this->get(ConstrainedUserPostResource::getUrl('edit', ['author' => $author, 'record' => $otherAuthorPost]))
+            ->assertForbidden();
+    });
+
+    it('only caches a route-selected ancestor in a `BelongsTo` inverse that points at it', function (): void {
+        Company::resolveRelationUsing('nestedTeams', static fn (Company $company): HasMany => $company->teams()
+            ->orWhere('name', 'Explicitly included'));
+        $company = Company::factory()->create();
+        $otherCompany = Company::factory()->create();
+        $team = Team::factory()->create(['company_id' => $otherCompany->id, 'name' => 'Explicitly included']);
+        $user = User::factory()->create();
+        $user->teams()->attach($team);
+        app()->instance('nested-user-route-parameters', ['company' => $company->id, 'team' => $team->id]);
+
+        $page = livewire(EditSharedTeamUser::class, ['record' => $user->id])
+            ->assertSuccessful()
+            ->instance();
+
+        expect($page->getParentRecord()->is($team))->toBeTrue()
+            ->and($page->getParentRecord()->company->is($otherCompany))->toBeTrue();
     });
 
     it('preserves the real inverse collection during record policy authorization', function (): void {
@@ -1355,6 +1439,55 @@ class NestedCollectionUserPolicy
     }
 }
 
+class NestedAuthorPostPolicy
+{
+    public function viewAny(User $user): bool
+    {
+        return true;
+    }
+
+    public function update(User $user, Post $record): bool
+    {
+        return $record->author->getKey() === app('nested-allowed-author-id');
+    }
+}
+
+class SharedCompanyTeamResource extends CompanyTeamResource
+{
+    public static function getParentResourceRegistration(): ?ParentResourceRegistration
+    {
+        return CompanyResource::asParent(static::class)->relationship('nestedTeams')->inverseRelationship('company');
+    }
+}
+
+class SharedTeamUserResource extends UserResource
+{
+    public static function getParentResourceRegistration(): ?ParentResourceRegistration
+    {
+        return SharedCompanyTeamResource::asParent(static::class)->relationship('users')->inverseRelationship('teams');
+    }
+
+    /**
+     * @return array<string, PageRegistration>
+     */
+    public static function getPages(): array
+    {
+        return [
+            'edit' => EditSharedTeamUser::route('/{record}/edit'),
+        ];
+    }
+}
+
+class EditSharedTeamUser extends EditRecord
+{
+    protected static string $resource = SharedTeamUserResource::class;
+
+    protected function getParentRecordRouteParameters(): array
+    {
+        return app('nested-user-route-parameters');
+    }
+}
+
 class ConstrainedUserPostResource extends UserPostResource
 {
     public static function getParentResourceRegistration(): ?ParentResourceRegistration
@@ -1367,6 +1500,9 @@ class ConstrainedUserPostResource extends UserPostResource
         return parent::getEloquentQuery()->withTrashed()->where('title', '!=', 'resource-excluded');
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [
@@ -1393,6 +1529,9 @@ class ConstrainedTeamUserResource extends UserResource
         return CompanyTeamResource::asParent(static::class)->relationship('nestedUsers')->inverseRelationship('teams');
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [
@@ -1419,6 +1558,9 @@ class DeepNestedPostResource extends UserPostResource
         return ConstrainedTeamUserResource::asParent(static::class)->relationship('posts')->inverseRelationship('author');
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return ['edit' => EditDeepNestedPost::route('/{record}/edit')];
@@ -1442,6 +1584,9 @@ class FlexibleInverseTeamUserResource extends UserResource
         return CompanyTeamResource::asParent(static::class)->relationship('flexibleInverseUsers')->inverseRelationship(app('nested-inverse-relationship-names')['team']);
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [
@@ -1468,6 +1613,9 @@ class FlexibleInverseUserPostResource extends UserPostResource
         return FlexibleInverseTeamUserResource::asParent(static::class)->relationship('posts')->inverseRelationship(app('nested-inverse-relationship-names')['author']);
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return ['edit' => EditFlexibleInverseUserPost::route('/{record}/edit')];
@@ -1547,6 +1695,9 @@ class NestedTeamUserResource extends Resource
         ]);
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [
@@ -1567,6 +1718,46 @@ class EditNestedTeamUser extends EditRecord
     }
 }
 
+class RouteMiddlewareTeamResource extends CompanyTeamResource
+{
+    protected static ?string $slug = 'route-middleware-teams';
+
+    protected static string | array $routeMiddleware = ['can:access-route-middleware-teams'];
+
+    protected static string | array $withoutRouteMiddleware = ['can:excluded-by-route-middleware-teams'];
+}
+
+class RouteMiddlewareTeamUserResource extends NestedTeamUserResource
+{
+    protected static ?string $slug = 'route-middleware-users';
+
+    protected static string | array $routeMiddleware = ['can:access-route-middleware-team-users'];
+
+    protected static string | array $withoutRouteMiddleware = ['can:excluded-by-route-middleware-team-users'];
+
+    public static function getParentResourceRegistration(): ?ParentResourceRegistration
+    {
+        return RouteMiddlewareTeamResource::asParent(static::class)
+            ->relationship('users')
+            ->inverseRelationship('teams');
+    }
+
+    /**
+     * @return array<string, PageRegistration>
+     */
+    public static function getPages(): array
+    {
+        return [
+            'edit' => EditRouteMiddlewareTeamUser::route('/{record}/edit'),
+        ];
+    }
+}
+
+class EditRouteMiddlewareTeamUser extends EditRecord
+{
+    protected static string $resource = RouteMiddlewareTeamUserResource::class;
+}
+
 class NamedCompanyTeamResource extends CompanyTeamResource
 {
     public static function resolveRecordRouteBinding(int | string $key, ?Closure $modifyQuery = null): ?Model
@@ -1576,7 +1767,7 @@ class NamedCompanyTeamResource extends CompanyTeamResource
         }
 
         return parent::resolveRecordRouteBinding($key, function (Builder $query) use ($modifyQuery): Builder {
-            $query = $modifyQuery ? $modifyQuery($query) : $query;
+            $query = $modifyQuery instanceof Closure ? $modifyQuery($query) : $query;
             app()->instance('nested-parent-used-write-connection', $query->getQuery()->useWritePdo);
 
             return app()->bound('nested-parent-binding-denied') ? $query->whereRaw('1 = 0') : $query;
@@ -1603,7 +1794,7 @@ class EditUserPostWithCustomParentResolver extends EditUserPost
 
     protected function resolveParentRecord(array $parameters): User
     {
-        if (static::$replacementParentRecord) {
+        if (static::$replacementParentRecord instanceof User) {
             return static::$replacementParentRecord;
         }
 
@@ -1680,7 +1871,7 @@ class DeepNestedPageTableWidget extends Widget
 
     protected function getTablePageMountParameters(): array
     {
-        return $this->parentRecordOverride ? ['parentRecord' => $this->parentRecordOverride] : [];
+        return $this->parentRecordOverride instanceof Model ? ['parentRecord' => $this->parentRecordOverride] : [];
     }
 
     public function getResolvedTablePage(): ListDeepNestedUsers

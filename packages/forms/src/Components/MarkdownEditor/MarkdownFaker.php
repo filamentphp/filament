@@ -139,7 +139,7 @@ class MarkdownFaker extends ContentFaker
         $code ??= $this->faker->text(120);
         $fenceCharacter = str_contains($language ?? '', '`') ? '~' : '`';
         preg_match_all('/' . preg_quote($fenceCharacter, '/') . '+/', $code, $fenceMatches);
-        $fenceLength = max(3, 1 + max([0, ...array_map('strlen', $fenceMatches[0])]));
+        $fenceLength = max(3, 1 + max([0, ...array_map(strlen(...), $fenceMatches[0])]));
         $fence = str_repeat($fenceCharacter, $fenceLength);
         $info = filled($language) ? " {$language}" : '';
 

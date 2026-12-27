@@ -118,7 +118,7 @@ class RegenerateAppAuthenticationRecoveryCodesAction
                 Action::make('showNewRecoveryCodes')
                     ->modalHeading(__('filament-panels::auth/multi-factor/app/actions/regenerate-recovery-codes.show_new_recovery_codes.modal.heading'))
                     ->modalDescription(__('filament-panels::auth/multi-factor/app/actions/regenerate-recovery-codes.show_new_recovery_codes.modal.description'))
-                    ->schema(fn (array $arguments) => [
+                    ->schema(fn (array $arguments): array => [
                         Group::make([
                             UnorderedList::make(fn (): array => array_map(
                                 fn (string $recoveryCode): Component => Text::make($recoveryCode)
@@ -151,7 +151,7 @@ class RegenerateAppAuthenticationRecoveryCodesAction
                                     ->extraAttributes(['download' => 'recovery-codes.txt'])
                                     ->toHtml() .
                                 ' ' .
-                                __('filament-panels::auth/multi-factor/recovery-codes-modal-content.actions.2')
+                                __('filament-panels::auth/multi-factor/recovery-codes-modal-content.actions.2'),
                             )),
                         ])
                             ->dense(),

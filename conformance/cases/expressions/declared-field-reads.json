@@ -1,0 +1,102 @@
+{
+    "description": "Expressions read only declared field paths, never container objects containing server-hidden values. Unknown paths cannot hide required fields or disclose hidden descendants; declared nested fields still work.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/expression-reads",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "state": {
+                                            "email": "",
+                                            "address.city": "Paris"
+                                        },
+                                        "submitActionLabel": "Save",
+                                        "successNotification": {
+                                            "title": "Saved"
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "type": "section",
+                                            "hidden": true,
+                                            "props": {}
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "required": true
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "form.audit",
+                                            "props": {
+                                                "content": "withheld",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
+                                        },
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "key": "form.container",
+                                            "props": {
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false,
+                                                "content": "not a field"
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "form.city-report",
+                                            "props": {
+                                                "content": "Paris",
+                                                "color": "gray",
+                                                "size": null,
+                                                "weight": null,
+                                                "badge": false
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/expression-reads",
+                "json": {
+                    "component": "form",
+                    "method": "submit",
+                    "state": { "email": "", "address.city": "Paris" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": null, "errors": { "email": "$any" } }
+            }
+        }
+    ]
+}

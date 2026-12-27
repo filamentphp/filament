@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Forms\RichEditor;
 
 use Filament\Forms\Components\RichEditor\FileAttachmentProviders\Contracts\FileAttachmentProvider;
@@ -9,7 +11,7 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 class FileAttachmentProviderStub implements FileAttachmentProvider
 {
     public function __construct(
-        protected ?RichContentAttribute $attribute = null
+        protected ?RichContentAttribute $attribute = null,
     ) {}
 
     public function attribute(RichContentAttribute $attribute): static

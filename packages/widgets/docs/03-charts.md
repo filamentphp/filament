@@ -458,6 +458,8 @@ protected function getOptions(): array
 }
 ```
 
+When the values returned by `getOptions()`, `getColor()`, `getType()`, or `getMaxHeight()` change between renders, Filament recreates the chart with the new configuration. This resets client-side chart state, such as datasets hidden using the legend. Changes to `getData()` alone update the existing chart without recreating it.
+
 These PHP arrays will get transformed into JSON objects when the chart is rendered. If you want to return raw JavaScript from this method instead, you can return a `RawJs` object. This is useful if you want to use a JavaScript callback function, for example:
 
 ```php

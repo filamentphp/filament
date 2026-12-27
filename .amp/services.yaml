@@ -1,5 +1,7 @@
+# Start demos with `.agents/demo start php|laravel-php|laravel-rust|laravel-go`, not `amp orb services ensure`,
+# which starts all of them.
 services:
-  demo:
+  php-demo:
     command: >-
       php artisan optimize:clear &&
       APP_ENV=production APP_URL="$PUBLIC_URL" ASSET_URL="$PUBLIC_URL" DEBUGBAR_ENABLED=false
@@ -8,6 +10,55 @@ services:
     health: /login
     portal:
       url: /login
-      title: Filament demo
+      title: Filament demo (PHP)
       description: Sign in with admin@filamentphp.com and password "demo.Filament@2021!".
     agent: control
+  laravel-php-demo:
+    command: >-
+      npm run build &&
+      php artisan optimize:clear --except=cache &&
+      php artisan migrate --no-interaction &&
+      php artisan db:seed --class=AdminSeeder --no-interaction &&
+      PHP_INI_SCAN_DIR="${PHP_INI_SCAN_DIR:-}:$PWD/../../.agents/laravel-php"
+      APP_DEBUG=false APP_URL="$PUBLIC_URL" ASSET_URL="$PUBLIC_URL"
+      php artisan serve --host=0.0.0.0 --port="$PORT"
+    cwd: laravel-php/demo
+    health: /up
+    portal:
+      url: /admin
+      title: Neo demo (Laravel PHP)
+      description: Sign in with admin@example.com and password "password".
+  laravel-rust-demo:
+    command: >-
+      npm run build &&
+      cargo run --quiet -- migrate --no-interaction &&
+      cargo run --quiet -- db:seed admin --no-interaction &&
+      QUEUE_CONNECTION=sync APP_URL="$PUBLIC_URL" cargo run --quiet -- serve --host 0.0.0.0 --port "$PORT"
+    cwd: laravel-rust/demo
+    health: /up
+    portal:
+      url: /admin
+      title: Neo demo (Laravel Rust)
+      description: Sign in with admin@example.com and password "password".
+  laravel-go-demo:
+    command: >-
+      npm run build &&
+      go build -o app . &&
+      ./app migrate --no-interaction &&
+      ./app db:seed admin --no-interaction &&
+      QUEUE_CONNECTION=sync APP_URL="$PUBLIC_URL" ./app serve --host 0.0.0.0 --port "$PORT"
+    cwd: laravel-go/demo
+    health: /up
+    portal:
+      url: /admin
+      title: Neo demo (Laravel Go)
+      description: Sign in with admin@example.com and password "password".
+  storybook:
+    command: >-
+      npx storybook dev --port "$PORT" --no-open --ci
+    cwd: ui/storybook
+    health: /
+    portal:
+      url: /
+      title: Storybook (Neo UI)
+      description: Stories for the shared React components in ui/. Use the toolbar to switch theme, direction, density and radius.

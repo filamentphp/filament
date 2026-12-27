@@ -30,7 +30,7 @@ class DetachBulkAction extends BulkAction
 
         $this->label(__('filament-actions::detach.multiple.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::detach.multiple.modal.heading', ['label' => $this->getTitleCasePluralModelLabel()]));
+        $this->modalHeading(static fn (DetachBulkAction $action): string => __('filament-actions::detach.multiple.modal.heading', ['label' => $action->getTitleCasePluralModelLabel()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::detach.multiple.modal.actions.detach.label'));
 
@@ -44,8 +44,8 @@ class DetachBulkAction extends BulkAction
 
         $this->modalIcon(FilamentIcon::resolve(ActionsIconAlias::DETACH_ACTION_MODAL) ?? Heroicon::OutlinedXMark);
 
-        $this->action(function (): void {
-            $this->process(function (DetachBulkAction $action, EloquentCollection | Collection | LazyCollection $records, Table $table): void {
+        $this->action(static function (DetachBulkAction $action): void {
+            $action->process(static function (DetachBulkAction $action, EloquentCollection | Collection | LazyCollection $records, Table $table): void {
                 /** @var BelongsToMany $relationship */
                 $relationship = $table->getRelationship();
 
@@ -80,8 +80,18 @@ class DetachBulkAction extends BulkAction
                             if ($detachedRecordsCount && ($relationship->getPivotClass() !== Pivot::class)) {
                                 $relationship->touchIfTouching();
                             }
-                        } else {
+                        } elseif ($relationship->getRelatedKeyName() === $relationship->getRelated()->getKeyName()) {
                             $detachedRecordsCount = $relationship->detach($records);
+                        } else {
+                            // The selected records are identified by their primary keys, but
+                            // `detach()` expects the values of the relationship's related key.
+                            $relatedKeys = $action->getSelectedRecordsQuery()->toBase()
+                                ->addSelect($relationship->getQualifiedRelatedKeyName() . ' as filament_related_key')
+                                ->pluck('filament_related_key');
+
+                            foreach ($relatedKeys->chunk(1000) as $relatedKeysChunk) {
+                                $detachedRecordsCount += $relationship->detach($relatedKeysChunk);
+                            }
                         }
                     } catch (Throwable $exception) {
                         report($exception);
@@ -97,9 +107,17 @@ class DetachBulkAction extends BulkAction
                 $isFirstException = true;
 
                 $records->each(
-                    function (Model $record) use ($action, &$isFirstException, $relationshipPivotAccessor): void {
+                    static function (Model $record) use ($action, &$isFirstException, $relationship, $relationshipPivotAccessor, $table): void {
                         try {
-                            $record->getRelationValue($relationshipPivotAccessor)->delete() || $action->reportBulkProcessingFailure();
+                            $pivot = $record->getRelationValue($relationshipPivotAccessor);
+
+                            // Without its key, a pivot row can only be deleted through the relationship,
+                            // which keeps the relationship's pivot constraints.
+                            $isDetached = ((! $table->allowsDuplicates()) && ($relationship->getPivotClass() === Pivot::class) && (! in_array($pivot->getKeyName(), $relationship->getPivotColumns(), true)))
+                                ? $relationship->detach($record)
+                                : $pivot->delete();
+
+                            $isDetached || $action->reportBulkProcessingFailure();
                         } catch (Throwable $exception) {
                             $action->reportBulkProcessingFailure();
 

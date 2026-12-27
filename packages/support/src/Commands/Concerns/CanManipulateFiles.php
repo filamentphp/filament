@@ -94,7 +94,7 @@ trait CanManipulateFiles
         if (
             ($isPathOnWindowsDrive || $isFromOnWindowsDrive) &&
             (
-                ! ($isPathOnWindowsDrive && $isFromOnWindowsDrive) ||
+                ! $isPathOnWindowsDrive || ! $isFromOnWindowsDrive ||
                 (strcasecmp($pathSegments[0], $fromSegments[0]) !== 0)
             )
         ) {
@@ -104,7 +104,7 @@ trait CanManipulateFiles
         if (
             ($isPathOnNetworkShare || $isFromOnNetworkShare) &&
             (
-                ! ($isPathOnNetworkShare && $isFromOnNetworkShare) ||
+                ! $isPathOnNetworkShare || ! $isFromOnNetworkShare ||
                 (strcasecmp($pathSegments[0], $fromSegments[0]) !== 0) ||
                 (strcasecmp($pathSegments[1], $fromSegments[1]) !== 0)
             )
@@ -183,7 +183,7 @@ trait CanManipulateFiles
     {
         $newlySkippedColumns = array_diff_key($skippedColumns, $this->reportedSkippedColumns);
 
-        if (empty($newlySkippedColumns)) {
+        if ($newlySkippedColumns === []) {
             return;
         }
 

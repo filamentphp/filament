@@ -452,7 +452,7 @@ describe('merge tags', function (): void {
         ]);
 
         $renderer->mergeTags([
-            'dynamic_value' => fn () => 'computed value',
+            'dynamic_value' => fn (): string => 'computed value',
         ]);
 
         $html = $renderer->toUnsafeHtml();
@@ -961,7 +961,7 @@ describe('merge tag output', function (): void {
                     ['type' => 'mergeTag', 'attrs' => ['id' => 'lazy']],
                 ]],
             ],
-        ])->mergeTags(['lazy' => fn () => 'resolved']);
+        ])->mergeTags(['lazy' => fn (): string => 'resolved']);
 
         expect($renderer->toUnsafeHtml())
             ->toBe('<p><span data-type="mergeTag" data-id="lazy">resolved</span></p>');
@@ -975,7 +975,7 @@ describe('merge tag output', function (): void {
                     ['type' => 'mergeTag', 'attrs' => ['id' => 'lazy_html']],
                 ]],
             ],
-        ])->mergeTags(['lazy_html' => fn () => new HtmlString('<b>bold</b>')]);
+        ])->mergeTags(['lazy_html' => fn (): HtmlString => new HtmlString('<b>bold</b>')]);
 
         expect($renderer->toUnsafeHtml())
             ->toBe('<p><b>bold</b></p>');
@@ -989,7 +989,7 @@ describe('merge tag output', function (): void {
                     ['type' => 'mergeTag', 'attrs' => ['id' => 'lazy_html']],
                 ]],
             ],
-        ])->mergeTags(['lazy_html' => fn () => new HtmlString('<b>bold</b>')]);
+        ])->mergeTags(['lazy_html' => fn (): HtmlString => new HtmlString('<b>bold</b>')]);
 
         expect($renderer->toText())->toBe('bold');
     });
@@ -1808,7 +1808,7 @@ describe('`getMergeTagValue()` logic', function (): void {
     it('resolves a `Closure` merge tag value and caches it', function (): void {
         $callCount = 0;
         $renderer = RichContentRenderer::make('')
-            ->mergeTags(['name' => static function () use (&$callCount) {
+            ->mergeTags(['name' => static function () use (&$callCount): string {
                 $callCount++;
 
                 return 'Computed';
@@ -1894,6 +1894,27 @@ describe('`getCustomBlockHtml()` logic', function (): void {
 });
 
 describe('custom block rendering', function (): void {
+    it('renders content whose custom block, merge tag and mention identifiers are not strings', function (string $method): void {
+        $renderer = RichContentRenderer::make([
+            'type' => 'doc',
+            'content' => [
+                ['type' => 'customBlock', 'attrs' => ['id' => ['alert']]],
+                ['type' => 'paragraph', 'content' => [
+                    ['type' => 'mergeTag', 'attrs' => ['id' => ['name']]],
+                    ['type' => 'mention', 'attrs' => ['id' => ['1']]],
+                    ['type' => 'mention', 'attrs' => ['id' => '2', 'label' => ['Bob']]],
+                    ['type' => 'text', 'text' => 'Kept text'],
+                ]],
+            ],
+        ])
+            ->customBlocks([RendererTestAlertBlock::class])
+            ->mergeTags(['name' => 'Alice'])
+            ->mentions([MentionProvider::make('@')->items(['1' => 'Alice'])->url(static fn (string $id, string $label): string => "/users/{$id}")]);
+
+        expect($renderer->{$method}())->toContain('Kept text')
+            ->not->toContain('Alice');
+    })->with(['toHtml', 'toUnsafeHtml', 'toText']);
+
     it('renders custom block HTML in output', function (): void {
         $renderer = RichContentRenderer::make([
             'type' => 'doc',
@@ -2420,6 +2441,26 @@ describe('file attachment URLs', function (): void {
         expect($url)->toContain('photos/logo.jpg');
     });
 
+    it('uses the same default disk and visibility as the editor when none are configured', function (): void {
+        config(['filament.default_filesystem_disk' => 'local']);
+        Storage::fake('local');
+        Storage::fake('public');
+        Storage::disk('local')->put('exports/report.csv', 'Private');
+        Storage::disk('public')->put('attachments/image.png', 'Public');
+
+        $renderer = RichContentRenderer::make('');
+
+        expect($renderer->getFileAttachmentUrl('attachments/image.png'))->toBe(Storage::disk('public')->url('attachments/image.png'))
+            ->and($renderer->getFileAttachmentUrl('exports/report.csv'))->toBeNull();
+
+        $renderer->fileAttachmentsVisibility('private');
+
+        expect($renderer->getFileAttachmentUrl('exports/report.csv'))->toBe(Storage::disk('local')->temporaryUrl(
+            'exports/report.csv',
+            now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
+        ));
+    });
+
     it('returns `null` when the file does not exist on the configured disk', function (): void {
         Storage::fake('attachments');
 
@@ -2427,7 +2468,9 @@ describe('file attachment URLs', function (): void {
             ->fileAttachmentsDisk('attachments')
             ->fileAttachmentsVisibility('public');
 
-        expect($renderer->getFileAttachmentUrl('does-not-exist.jpg'))->toBeNull();
+        expect($renderer->getFileAttachmentUrl('does-not-exist.jpg'))->toBeNull()
+            ->and($renderer->getFileAttachmentUrl('../../outside-the-disk.jpg'))->toBeNull()
+            ->and($renderer->getFileAttachmentUrl("photos/a\x01b.jpg"))->toBeNull();
     });
 
     it('delegates URL generation to a configured `FileAttachmentProvider`', function (): void {

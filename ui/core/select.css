@@ -1,0 +1,400 @@
+.fi-fo-select .fi-sr-only,
+.fi-select-input-option .fi-sr-only {
+    @apply sr-only;
+}
+
+select.fi-input.fi-select-input {
+    @apply w-full appearance-none truncate;
+
+    /* Leave room for the chevron even beside an inline suffix. */
+    padding-inline-end: calc(
+        var(--fi-control-padding-inline) + var(--spacing, 0.25rem) * 5
+    );
+
+    &:has(option[value='']:checked) {
+        color: var(--fi-placeholder-color);
+    }
+
+    & option,
+    & optgroup {
+        color: var(--fi-text-color);
+        background: var(--fi-surface-bg);
+    }
+
+    & option:disabled {
+        color: var(--fi-muted-color);
+    }
+}
+
+.fi-select-input-ctn:has(> select.fi-select-input)::after,
+.fi-select-input-btn:not(select)::after,
+.fi-select-input-value-badges-ctn::after {
+    @apply size-2 shrink-0;
+
+    content: '';
+    margin-inline-end: calc(var(--spacing, 0.25rem) * 0.5);
+    border-right: 1.5px solid var(--fi-muted-color);
+    border-bottom: 1.5px solid var(--fi-muted-color);
+    transform: translateY(-25%) rotate(45deg);
+}
+
+.fi-select-input-ctn:has(> select.fi-select-input)::after {
+    @apply pointer-events-none absolute self-center;
+
+    inset-inline-end: var(--fi-control-padding-inline);
+}
+
+.fi-select-input-btn {
+    @apply gap-fi-control-gap flex w-full items-center justify-between text-start;
+
+    cursor: pointer;
+
+    .fi-fo-field[data-disabled] & {
+        color: var(--fi-muted-color);
+        cursor: default;
+    }
+}
+
+/* While the enhanced control loads, the closed field shows its value, with a spinner for a chevron that fades in only if loading takes a while. */
+:is(
+    .fi-select-input-btn,
+    .fi-select-input-value-badges-ctn
+).fi-select-input-loading {
+    cursor: progress;
+
+    &::after {
+        @apply size-3.5 rounded-full;
+
+        margin-inline-end: 0;
+        border: 1.5px solid var(--fi-muted-color);
+        border-inline-end-color: transparent;
+        transform: none;
+        animation:
+            fi-select-loading-in var(--fi-motion-duration) 300ms both,
+            fi-select-loading-spin 0.8s linear infinite;
+
+        @media (prefers-reduced-motion: reduce) {
+            animation: fi-select-loading-in var(--fi-motion-duration) 300ms both;
+        }
+    }
+
+    /* Stands in for the search input, which is a line tall even when empty. */
+    & > .fi-input {
+        min-height: 1lh;
+    }
+}
+
+@keyframes fi-select-loading-in {
+    from {
+        opacity: 0;
+    }
+}
+
+@keyframes fi-select-loading-spin {
+    to {
+        rotate: 1turn;
+    }
+}
+
+/* Focus leaves the button for the open panel, so the wrapper keeps its ring. */
+.fi-input-wrp:has(.fi-select-input-btn[data-open]) {
+    outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+    box-shadow:
+        var(--fi-control-shadow),
+        0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+
+    .fi-fo-field[data-invalid] & {
+        outline-color: var(--fi-danger-ring-color);
+        box-shadow:
+            var(--fi-control-shadow),
+            0 0 0 var(--fi-focus-halo-width) var(--fi-danger-halo-color);
+    }
+}
+
+/* A single select's button, with its clear button over the button's end, before the chevron. */
+.fi-select-input-ctn {
+    @apply relative flex min-w-0 flex-1;
+
+    &.fi-select-input-ctn-clearable .fi-select-input-value-ctn {
+        /* Reserve the embedded target even at the lowest control density. */
+        margin-inline-end: calc(var(--spacing, 0.25rem) * 8);
+    }
+}
+
+.fi-select-input-value-remove-btn {
+    @apply rounded-fi-small absolute top-1/2 inline-flex min-h-5 min-w-5 -translate-y-1/2 items-center justify-center p-0;
+
+    inset-inline-end: calc(
+        var(--fi-control-padding-inline) + var(--spacing, 0.25rem) * 5
+    );
+    border: 0;
+    background: transparent;
+    color: var(--fi-muted-color);
+    cursor: pointer;
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        color var(--fi-motion-duration) var(--fi-motion-easing);
+
+    /* Fills on hover like an input's copy, reveal and step buttons. */
+    &:hover {
+        background-color: var(--fi-hover-fill);
+    }
+
+    &:hover,
+    &:focus-visible {
+        color: var(--fi-text-color);
+    }
+
+    &:focus-visible {
+        outline: none;
+        box-shadow: inset 0 0 0 var(--fi-focus-width) var(--fi-focus-ring-color);
+    }
+
+    &[data-disabled] {
+        display: none;
+    }
+}
+
+.fi-select-input-value-ctn {
+    @apply truncate;
+}
+
+.fi-select-input-placeholder {
+    color: var(--fi-placeholder-color);
+}
+
+/* A group's label is a small caption above its options, lined up with their text. */
+.fi-select-input-option-group {
+    @apply grid;
+
+    & .fi-dropdown-header {
+        @apply px-fi-item text-fi-caption text-fi-muted pt-1.5 pb-1;
+
+        font-weight: var(--font-weight-medium, 500);
+    }
+}
+
+/* `wrapOptionLabels(false)` truncates long labels to one line. */
+.fi-select-input-ctn-option-labels-not-wrapped {
+    & .fi-select-input-option > span,
+    & .fi-badge {
+        @apply truncate;
+
+        word-break: normal;
+    }
+}
+
+/* A multiple select that can't be searched has its own button, with the chevron. */
+.fi-select-input-value-badges-ctn:has(> .fi-select-input-btn)::after {
+    content: none;
+}
+
+/* A multiple select: chosen options as removable badges, then an input to find more,
+   or a button to choose them when it can't be searched. */
+.fi-select-input-value-badges-ctn {
+    @apply px-fi-control-inline py-fi-control-block flex min-w-0 flex-1 flex-wrap items-center gap-1.5;
+
+    min-height: var(--fi-control-min-height);
+    cursor: text;
+
+    &::after {
+        margin-inline-start: auto;
+    }
+
+    & > .fi-input {
+        @apply min-h-0 min-w-24 p-0;
+    }
+
+    & .fi-badge-delete-btn > .fi-icon {
+        @apply size-3;
+    }
+
+    .fi-fo-field[data-disabled] & {
+        cursor: default;
+    }
+
+    /* Beside an inline affix, the badges lose their padding, as an input does. */
+    .fi-input-wrp-prefix.fi-inline + .fi-input-wrp-content-ctn > & {
+        @apply ps-0;
+    }
+
+    .fi-input-wrp-content-ctn:has(+ .fi-input-wrp-suffix.fi-inline) > & {
+        @apply pe-0;
+    }
+}
+
+.fi-dropdown-panel {
+    @apply rounded-fi-overlay bg-fi-surface text-fi-text m-0 grid overflow-y-auto p-0;
+
+    width: var(--anchor-width);
+    max-height: min(var(--fi-select-max-height), var(--available-height));
+    /* Scrolling past the end of the list neither bounces the options nor scrolls the page behind them. */
+    overscroll-behavior: none;
+    border: 0;
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-overlay-shadow);
+    transform-origin: var(--transform-origin);
+    transition:
+        opacity var(--fi-motion-duration) var(--fi-motion-easing),
+        scale var(--fi-motion-duration) var(--fi-motion-easing);
+
+    &[data-starting-style],
+    &[data-ending-style] {
+        opacity: 0;
+        scale: 0.97;
+    }
+
+    &[data-ending-style] {
+        transition-duration: var(--fi-motion-exit-duration);
+    }
+
+    /* Options scrolled into view by the keyboard stop below the search box. */
+    &:has(> .fi-select-input-search-ctn) {
+        scroll-padding-top: calc(
+            var(--fi-control-min-height) + var(--fi-option-list-padding)
+        );
+    }
+}
+
+/* The search box stays at the top while the options scroll beneath it. */
+.fi-select-input-search-ctn {
+    @apply bg-fi-surface px-fi-control-inline py-fi-control-block sticky top-0 z-10;
+
+    min-height: var(--fi-control-min-height);
+    border: 0;
+    border-bottom: var(--fi-border-width) solid var(--fi-divider-subtle-color);
+    color: var(--fi-text-color);
+    font: inherit;
+    font-size: var(--fi-font-size-body);
+    font-weight: var(--font-weight-normal, 400);
+    line-height: var(--fi-line-height-body);
+    outline: none;
+
+    &::placeholder {
+        color: var(--fi-placeholder-color);
+    }
+}
+
+.fi-select-input-options-ctn {
+    @apply p-fi-option-list grid;
+
+    &:empty {
+        @apply p-0;
+    }
+}
+
+.fi-select-input-option {
+    @apply gap-fi-control-gap rounded-fi-option p-fi-item text-fi-tight text-fi-text flex items-center justify-between;
+
+    min-height: var(--fi-control-min-height);
+    cursor: pointer;
+    word-break: break-word;
+    transition: background-color var(--fi-motion-duration)
+        var(--fi-motion-easing);
+
+    &[data-highlighted] {
+        background-color: var(--fi-hover-fill);
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(-1 * var(--fi-focus-width));
+    }
+
+    &[data-selected] {
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    &[data-disabled] {
+        color: var(--fi-muted-color);
+        cursor: default;
+        opacity: var(--fi-opacity-disabled);
+    }
+}
+
+.fi-select-input-option-indicator {
+    visibility: hidden;
+    color: var(--fi-selected-indicator-color);
+
+    &[data-selected] {
+        visibility: visible;
+    }
+}
+
+.fi-select-input-announcement {
+    @apply sr-only;
+}
+
+.fi-select-input-page {
+    @apply bg-fi-surface sticky bottom-0 flex flex-wrap items-center justify-between;
+
+    &:has(> .fi-select-input-message:not(:empty)) {
+        border-top: var(--fi-border-width) solid var(--fi-divider-subtle-color);
+    }
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+}
+
+.fi-dropdown-panel:has(> .fi-select-input-page) {
+    @apply flex flex-col;
+
+    & > :not(.fi-select-input-options-ctn) {
+        @apply shrink-0;
+    }
+
+    & > .fi-select-input-options-ctn {
+        @apply min-h-0 overflow-y-auto overscroll-none;
+
+        overflow-anchor: none;
+    }
+}
+
+.fi-select-input-window {
+    @apply relative;
+
+    /* Keep the group's accessible name when its first row scrolls out of view. */
+    & .fi-select-input-option-group > .fi-dropdown-header {
+        @apply sr-only;
+    }
+}
+
+.fi-select-input-row {
+    @apply absolute inset-x-0;
+}
+
+.fi-select-input-page-action {
+    @apply px-fi-control-inline py-fi-item gap-fi-control-gap text-fi-text inline-flex cursor-pointer items-center;
+
+    min-height: var(--fi-control-min-height);
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: var(--font-weight-medium, 500);
+
+    & kbd {
+        @apply text-fi-muted font-sans text-xs font-normal;
+    }
+
+    &:hover {
+        background-color: var(--fi-hover-fill);
+    }
+}
+
+.fi-select-input-message {
+    @apply px-fi-control-inline py-fi-item text-fi-tight text-fi-muted;
+
+    &:empty {
+        display: none;
+    }
+}
+
+/* Stays rendered while empty so screen readers announce the limit when it's reached. */
+.fi-select-input-max-items-message {
+    @apply px-fi-control-inline py-fi-item text-fi-tight text-fi-muted m-0;
+
+    &:empty {
+        @apply p-0;
+    }
+}

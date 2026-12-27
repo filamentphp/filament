@@ -1,0 +1,27 @@
+.fi-sc-item:has(> .fi-sc-center) {
+    @apply content-stretch;
+}
+
+.fi-sc-center {
+    @apply flex min-w-0 items-center justify-center;
+}
+
+.fi-sc-center-content {
+    @apply w-full max-w-full min-w-0;
+
+    &.fi-width-container {
+        @apply container;
+    }
+
+    &.fi-width-min {
+        @apply w-min;
+    }
+
+    &.fi-width-max {
+        @apply w-max;
+    }
+
+    &.fi-width-fit {
+        @apply w-fit;
+    }
+}

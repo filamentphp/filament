@@ -293,7 +293,7 @@ describe('validation', function (): void {
             ->and((string) $image->imageable_id)->toBe((string) $otherAllowedPost->getKey());
     })->with(['disabled', 'hidden', 'not saved']);
 
-    it('applies the stored type\'s `modifyKeySelectUsing()` when the type select is not saved', function (bool $isBuiltBeforeUpdate): void {
+    it("applies the stored type's `modifyKeySelectUsing()` when the type select is not saved", function (bool $isBuiltBeforeUpdate): void {
         $post = Post::factory()->create(['is_published' => true]);
         $unpublishedPost = Post::factory()->create(['is_published' => false]);
         // Each post has an author, so every post ID is also a user ID.
@@ -469,7 +469,7 @@ describe('validation', function (): void {
             ->imageable_id->toBeNull();
     });
 
-    it('applies the selected type\'s `modifyKeySelectUsing()`', function (bool $hasStatePath): void {
+    it("applies the selected type's `modifyKeySelectUsing()`", function (bool $hasStatePath): void {
         $user = User::factory()->create();
         $publishedPost = Post::factory()->create(['is_published' => true]);
         $unpublishedPost = Post::factory()->create(['is_published' => false]);
@@ -660,7 +660,7 @@ class TestComponentWithMorphToSelectForRecord extends Component implements HasAc
 
     public function save(): void
     {
-        if ($this->image) {
+        if ($this->image instanceof Image) {
             $this->image->update($this->form->getState());
 
             return;
@@ -684,7 +684,7 @@ class TestComponentWithMorphToSelectWithoutStatePath extends Component implement
 
     public ?string $imageable_type = null;
 
-    public $imageable_id = null;
+    public $imageable_id;
 
     public function mount(): void
     {

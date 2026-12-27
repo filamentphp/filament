@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Schemas\Layout;
 
 use Filament\Forms\Components\Select;
@@ -15,6 +17,9 @@ use Filament\Schemas\Components\Section;
 
 class GridSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

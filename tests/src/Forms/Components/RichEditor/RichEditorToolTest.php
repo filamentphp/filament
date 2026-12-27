@@ -2,6 +2,7 @@
 
 use Filament\Forms\Components\RichEditor\RichEditorTool;
 use Filament\Tests\TestCase;
+use Illuminate\Support\HtmlString;
 
 uses(TestCase::class);
 
@@ -206,6 +207,17 @@ describe('`toEmbeddedHtml()` output', function (): void {
 
         expect($html)->toContain('aria-label');
         expect($html)->toContain('Bold');
+    });
+
+    it('renders an `Htmlable` label as text in the `aria-label` attribute', function (): void {
+        $html = RichEditorTool::make('bold')
+            ->icon('heroicon-o-bold')
+            ->label(new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>'))
+            ->toEmbeddedHtml();
+
+        expect($html)
+            ->toContain('aria-label="Q3 &amp; plan"')
+            ->not->toContain('aria-label="<a');
     });
 
     it('uses custom `activeJsExpression()` when set', function (): void {

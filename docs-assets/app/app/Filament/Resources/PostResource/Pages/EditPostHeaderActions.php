@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Filament\Resources\PostResource\Pages;
 
 use App\Filament\Resources\PostResource;
@@ -10,6 +12,9 @@ class EditPostHeaderActions extends EditRecord
 {
     protected static string $resource = PostResource::class;
 
+    /**
+     * @return array<Actions\Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

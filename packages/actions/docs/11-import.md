@@ -191,13 +191,11 @@ Before [validation](#validating-csv-data), data from the CSV can be cast. This i
 use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('price')
-    ->castStateUsing(function (string $state): ?float {
+    ->numeric()
+    ->castStateUsing(function (?float $state): ?float {
         if (blank($state)) {
             return null;
         }
-        
-        $state = preg_replace('/[^0-9.]/', '', $state);
-        $state = floatval($state);
     
         return round($state, precision: 2);
     })
@@ -205,10 +203,10 @@ ImportColumn::make('price')
 
 <UtilityInjection set="importColumns" extras="State;;mixed;;$state;;The state to cast, after it has been processed by other casting methods.||Original state;;mixed;;$originalState;;The state to cast, before it was processed by other casting methods.">As well as `$state`, the `castStateUsing()` method allows you to inject various utilities into the function as parameters.</UtilityInjection>
 
-In this example, we pass in a function that is used to cast the `$state`. This function removes any non-numeric characters from the string, casts it to a float, and rounds it to two decimal places.
+In this example, `numeric()` converts the `$state` to a float before passing it to the function, which rounds it to two decimal places. It rejects values that overflow to infinity. For scientific notation, use a number such as `1.5e2` without currency symbols or thousands separators.
 
 > [!NOTE]
-> If a column is not [required by validation](#validating-csv-data), and it is empty, it will not be cast.
+> An empty cell is passed to the function as `null`, so the function must accept `null`. Built-in casting methods such as `numeric()` and `boolean()` also leave an empty cell as `null`. If the column [handles multiple values](#handling-multiple-values-in-a-single-column), empty items are removed, so an empty cell is passed as an empty array.
 
 Filament also ships with some built-in casting methods:
 
@@ -228,6 +226,11 @@ ImportColumn::make('is_visible')
     ->boolean() // Casts the state to a boolean.
 ```
 
+`numeric(decimalPlaces: 0)` rounds to a whole number and returns a float. Use `integer()` to return a PHP integer instead. It rounds decimal values halfway between two integers away from zero. If the value uses scientific notation or the rounded result is outside PHP's integer range, the row fails before `resolveRecord()` runs.
+
+> [!WARNING]
+> `numeric()` can lose precision for large values. Leave identifiers as strings if you need to preserve leading zeros or values outside PHP's integer range. Neither cast can recover digits already rounded by spreadsheet software.
+
 #### Mutating the state after it has been cast
 
 If you're using a [built-in casting method](#casting-state) or [array cast](#handling-multiple-values-in-a-single-column), you can mutate the state after it has been cast by passing a function to the `castStateUsing()` method:
@@ -237,7 +240,7 @@ use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('price')
     ->numeric()
-    ->castStateUsing(function (float $state): ?float {
+    ->castStateUsing(function (?float $state): ?float {
         if (blank($state)) {
             return null;
         }
@@ -253,7 +256,7 @@ use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('price')
     ->numeric()
-    ->castStateUsing(function (float $state, mixed $originalState): ?float {
+    ->castStateUsing(function (?float $state, mixed $originalState): ?float {
         // ...
     })
 ```
@@ -330,6 +333,8 @@ ImportColumn::make('authors')
 
 You may repeat a value in the same cell. When looking up records by primary key or the column names passed to `resolveUsing`, missing related values cause the row to fail validation.
 
+When [updating an existing record](#updating-existing-records-when-importing), the related records in the cell are added to the ones that are already attached. A record that is already attached is not attached again, and records that are not in the cell are not detached.
+
 #### Customizing the relationship import resolution
 
 If you want to find a related record using a different column, you can pass the column name as `resolveUsing`:
@@ -357,13 +362,19 @@ use App\Models\Author;
 use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('author')
-    ->relationship(resolveUsing: function (string $state): ?Author {
+    ->relationship(resolveUsing: function (?string $state): ?Author {
+        if (blank($state)) {
+            return null;
+        }
+
         return Author::query()
             ->where('email', $state)
             ->orWhere('username', $state)
             ->first();
     })
 ```
+
+A blank cell is passed to the function as `null`. Return `null` for it, so that the query does not match records where the column is `NULL`.
 
 <UtilityInjection set="importColumns" extras="State;;mixed;;$state;;The state to resolve into a record.">The function passed to `resolveUsing` allows you to inject various utilities into the function as parameters.</UtilityInjection>
 
@@ -391,7 +402,7 @@ You could even use this function to dynamically determine which columns to use t
 use Filament\Actions\Imports\ImportColumn;
 
 ImportColumn::make('author')
-    ->relationship(resolveUsing: function (string $state): string {
+    ->relationship(resolveUsing: function (?string $state): string {
         if (filter_var($state, FILTER_VALIDATE_EMAIL)) {
             return 'email';
         }
@@ -474,6 +485,25 @@ public function resolveRecord(): ?Product
     ]);
 }
 ```
+
+`resolveRecord()` runs before the row is validated. If the column you match on is not required and can be `NULL` in the database, a blank cell would match the first record where that column is `NULL`, and update it. To create a new record for a blank cell instead, check the value first:
+
+```php
+use App\Models\Product;
+
+public function resolveRecord(): ?Product
+{
+    if (blank($this->data['sku'])) {
+        return new Product();
+    }
+
+    return Product::firstOrNew([
+        'sku' => $this->data['sku'],
+    ]);
+}
+```
+
+The same applies when you [only update existing records](#updating-existing-records-when-importing-only), where you can return `null` for a blank cell.
 
 ### Updating existing records when importing only
 
@@ -781,7 +811,12 @@ The `Import` model exposes the column mapping and options the user selected via 
 
 ## Customizing how failed rows are downloaded
 
-By default, failed rows are compiled into a CSV and returned as a streamed response. You may customize how they are downloaded for an importer by overriding the `getFailedRowsDownloader()` method:
+By default, failed rows are compiled into a CSV and returned as a streamed response. The CSV includes an error column using the `filament-actions::import.failure_csv.error_header` translation for the download's locale, such as `error` in English or `Fehler` in German. When a failed rows CSV is corrected and imported again, the next download replaces the column with that header with the latest error messages. Error columns from other locales are left unchanged.
+
+> [!WARNING]
+> An uploaded column with the same header as the download's error column is replaced, even if it contains source data. Use a different CSV header for source data that must be preserved in failed rows downloads.
+
+You may customize how failed rows are downloaded for an importer by overriding the `getFailedRowsDownloader()` method:
 
 ```php
 use App\Filament\Imports\Downloaders\CustomFailedRowsDownloader;
@@ -1111,7 +1146,20 @@ If your application needs additional authorization revocation checks, add [custo
 
 The import system does not perform per-record authorization checks when creating or updating records. Each row from the CSV is processed by the importer's `resolveRecord()`, `fillRecord()`, and `saveRecord()` methods without consulting your application's [Laravel policies](https://laravel.com/docs/authorization#creating-policies). This means that if a user is allowed to trigger an import, they can create or update any record that the importer supports, regardless of whether they would normally be authorized to do so through your application's UI.
 
-If you need per-record authorization during import, you should add checks in your importer's [lifecycle hooks](#lifecycle-hooks), such as `beforeCreate()` or `beforeUpdate()`, to authorize the current user against the record.
+If you need per-record authorization during import, you should add checks in your importer's [lifecycle hooks](#lifecycle-hooks). To authorize an update against the record as it is stored in the database, use `beforeFill()`. The `beforeSave()`, `beforeCreate()`, and `beforeUpdate()` hooks run after the CSV data has been filled into the record, so a policy called from them sees the values from the CSV instead of the stored values:
+
+```php
+use Filament\Actions\Imports\Exceptions\RowImportFailedException;
+
+protected function beforeFill(): void
+{
+    if ($this->record->exists && auth()->user()->cannot('update', $this->record)) {
+        throw new RowImportFailedException('You are not allowed to update this record.');
+    }
+}
+```
+
+A check in `beforeFill()` does not restrict which values the CSV may set, such as an owner column. To check the new values, use [validation rules](#validating-csv-data) or an additional check in `beforeCreate()` or `beforeUpdate()`.
 
 > [!CAUTION]
 > If your application allows untrusted users to trigger imports, you should implement per-record authorization checks to prevent unauthorized record creation or modification.
@@ -1128,7 +1176,7 @@ The restored context covers row processing and importer lifecycle hooks, not cus
 
 When rows fail validation during import, Filament compiles them into a downloadable CSV for the user to review. This failure CSV uses the original row values, rather than any transformations made by your importer. By default, if the uploaded CSV contains values beginning with characters like `=`, `+`, `-`, or `@`, they will appear unchanged in the failure CSV. When opened in spreadsheet software such as Microsoft Excel or Google Sheets, these values may be interpreted as formulas, which could pose a security risk if the original CSV was provided by an untrusted source. You should ensure that your users are aware of this risk when reviewing failure CSVs. Changing `$this->data` in importer lifecycle hooks does not sanitize the failure CSV.
 
-Alternatively, you may opt in to Filament's built-in protection for the failure CSV. When enabled, any cell that begins with a formula-triggering character (`=`, `+`, `-`, `@`, a tab, or a carriage return) is prefixed with a single quote (`'`) so that spreadsheet software treats it as plain text. Purely numeric strings beginning with `+` or `-`, such as `+42` or `-5`, remain unchanged. Cells beginning with a byte order mark (BOM) are prefixed as well, since a BOM at the start of a CSV file is dropped when the file is written, which would otherwise leave the character after it at the start of the cell. Because the failure CSV includes every column from the uploaded file — even columns that are not mapped to an `ImportColumn` — this protection is applied to the whole file rather than to individual columns.
+Alternatively, you may opt in to Filament's built-in protection for the failure CSV. When enabled, any cell that begins with a formula-triggering character (`=`, `+`, `-`, `@`, a tab, or a carriage return) is prefixed with a single quote (`'`) so that spreadsheet software treats it as plain text. Purely numeric strings beginning with `+` or `-`, such as `+42` or `-5`, remain unchanged. Cells beginning with a byte order mark (BOM) are prefixed as well, since a BOM at the start of a CSV file is dropped when the file is written, which would otherwise leave the character after it at the start of the cell. This protection applies to the whole generated file, including headers, error messages, and source columns that are not mapped to an `ImportColumn`.
 
 To enable it for a single importer, set the `$shouldPreventFormulaInjection` property on your importer class:
 

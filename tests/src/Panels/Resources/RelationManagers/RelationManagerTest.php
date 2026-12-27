@@ -8,6 +8,9 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\DetachAction;
+use Filament\Actions\DetachBulkAction;
+use Filament\Actions\DissociateAction;
+use Filament\Actions\DissociateBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ForceDeleteAction;
 use Filament\Actions\ForceDeleteBulkAction;
@@ -29,9 +32,11 @@ use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\Post;
+use Filament\Tests\Fixtures\Models\SubclassDepartment;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Policies\DepartmentPolicy;
+use Filament\Tests\Fixtures\Policies\RelationshipActionsPolicy;
 use Filament\Tests\Fixtures\Policies\TicketPolicy;
 use Filament\Tests\Fixtures\Resources\Departments\CustomUpdateAuthorizationDepartmentResource;
 use Filament\Tests\Fixtures\Resources\Departments\DepartmentResource;
@@ -64,8 +69,10 @@ use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
 
@@ -243,6 +250,66 @@ describe('rendering and authorization', function (): void {
             ->assertActionVisible(TestAction::make(DeleteAction::class)->table($department));
     });
 
+    it('delegates authorization to the related resource for records that are subclasses of its model', function (): void {
+        app()->bind(DepartmentPolicy::class . '::update', static fn (): bool => true);
+        $ticket = Ticket::factory()->create();
+        $editable = Department::factory()->create(['name' => 'Editable']);
+        $readOnly = Department::factory()->create(['name' => 'Read only']);
+        $ticket->departments()->attach([$editable->getKey(), $readOnly->getKey()]);
+
+        $component = livewire(SubclassEditResourceAuthorizationDepartmentsRelationManager::class, ['ownerRecord' => $ticket, 'pageClass' => EditTicket::class])
+            ->assertActionVisible(TestAction::make(EditAction::class)->table($editable))
+            ->assertActionHidden(TestAction::make(EditAction::class)->table($readOnly))
+            ->mountAction(TestAction::make(EditAction::class)->table($readOnly))
+            ->assertActionNotMounted();
+
+        expect($component->instance()->getTableRecord($readOnly->getKey()))->toBeInstanceOf(SubclassDepartment::class);
+    });
+
+    it('honors relationship table `get*AuthorizationResponse()` overrides for attach and detach actions', function (string $relationManager, bool $isAllowed): void {
+        Gate::policy(Department::class, RelationshipActionsPolicy::class);
+
+        $ticket = Ticket::factory()->hasAttached(Department::factory())->create();
+        $department = $ticket->departments->first();
+
+        foreach ([
+            TestAction::make(AttachAction::class)->table(),
+            TestAction::make(DetachAction::class)->table($department),
+            TestAction::make(DetachBulkAction::class)->table()->bulk(),
+        ] as $action) {
+            livewire($relationManager, ['ownerRecord' => $ticket, 'pageClass' => EditTicket::class])
+                ->selectTableRecords([$department])
+                ->{$isAllowed ? 'assertActionVisible' : 'assertActionHidden'}($action)
+                ->mountAction($action)
+                ->{$isAllowed ? 'assertActionMounted' : 'assertActionNotMounted'}();
+        }
+    })->with([
+        'without overrides, ignoring denying policy methods' => [RelationshipActionsDepartmentsRelationManager::class, true],
+        'denying overrides' => [DeniedRelationshipActionsDepartmentsRelationManager::class, false],
+    ]);
+
+    it('honors relationship table `get*AuthorizationResponse()` overrides for associate and dissociate actions', function (string $relationManager, bool $isAllowed): void {
+        Gate::policy(Post::class, RelationshipActionsPolicy::class);
+
+        $user = User::factory()->create();
+        $post = Post::factory()->for($user, 'author')->create();
+
+        foreach ([
+            TestAction::make(AssociateAction::class)->table(),
+            TestAction::make(DissociateAction::class)->table($post),
+            TestAction::make(DissociateBulkAction::class)->table()->bulk(),
+        ] as $action) {
+            livewire($relationManager, ['ownerRecord' => $user, 'pageClass' => EditUser::class])
+                ->selectTableRecords([$post])
+                ->{$isAllowed ? 'assertActionVisible' : 'assertActionHidden'}($action)
+                ->mountAction($action)
+                ->{$isAllowed ? 'assertActionMounted' : 'assertActionNotMounted'}();
+        }
+    })->with([
+        'without overrides, ignoring denying policy methods' => [RelationshipActionsPostsRelationManager::class, true],
+        'denying overrides' => [DeniedRelationshipActionsPostsRelationManager::class, false],
+    ]);
+
     it('resolves record URLs and actions without leaking record context between records', function (bool $isTableLazyLoaded, string $actionHierarchy): void {
         $ticket = Ticket::factory()->create();
         $departments = collect([
@@ -288,7 +355,7 @@ describe('rendering and authorization', function (): void {
 
             $actionGroup = $action->getGroup();
 
-            while ($actionGroup) {
+            while ($actionGroup instanceof ActionGroup) {
                 expect($actionGroup->getRecord(withDefault: false))->toBeNull();
 
                 $actionGroup = $actionGroup->getGroup();
@@ -874,7 +941,7 @@ describe('record titles and select labels', function (): void {
         $record->save();
 
         AssociateAction::configureUsing(
-            static fn (AssociateAction $action) => $action->recordSelectOptionsQuery(
+            static fn (AssociateAction $action): AssociateAction => $action->recordSelectOptionsQuery(
                 static fn (Builder $query): Builder => $query->withCasts(['string_backed_enum' => $enumClass]),
             ),
             during: function () use ($ownerRecord, $record, $value, $title): void {
@@ -1442,7 +1509,7 @@ it('resolves pivot columns and `modifyQueryUsing()` virtual columns across multi
         ->assertTableColumnStateSet('virtual_label', 'preserved', $departments[1]->getKey());
 });
 
-it('resolves a `BelongsToMany` record with the related model\'s primary key when `modifyQueryUsing()` adds a subquery via `addSelect()`', function (): void {
+it("resolves a `BelongsToMany` record with the related model's primary key when `modifyQueryUsing()` adds a subquery via `addSelect()`", function (): void {
     Department::factory()->count(2)->create();
     $department = Department::factory()->create();
     $ticket = Ticket::factory()->create();
@@ -2240,7 +2307,7 @@ class CustomTitlePostResource extends PostResource
 {
     public static function getRecordTitle(?Model $record): ?string
     {
-        return $record ? "Resource: {$record->getAttribute('title')}" : null;
+        return $record instanceof Model ? "Resource: {$record->getAttribute('title')}" : null;
     }
 }
 
@@ -2263,7 +2330,7 @@ class CustomTitleDepartmentResource extends AttributeTitleDepartmentResource
 {
     public static function getRecordTitle(?Model $record): ?string
     {
-        return $record ? "Resource: {$record->getAttribute('name')}" : null;
+        return $record instanceof Model ? "Resource: {$record->getAttribute('name')}" : null;
     }
 }
 
@@ -2371,5 +2438,80 @@ class AllowedReorderRelatedPostsRelationManager extends ReorderableRelatedPostsR
     protected function canReorder(): bool
     {
         return true;
+    }
+}
+
+class SubclassEditResourceAuthorizationDepartmentsRelationManager extends EditResourceAuthorizationDepartmentsRelationManager
+{
+    public function getRelationship(): Relation | Builder
+    {
+        return $this->getOwnerRecord()->belongsToMany(SubclassDepartment::class, 'department_ticket', 'ticket_id', 'department_id');
+    }
+}
+
+class RelationshipActionsDepartmentsRelationManager extends RelationManager
+{
+    protected static string $relationship = 'departments';
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->recordTitleAttribute('name')
+            ->columns([TextColumn::make('name')])
+            ->headerActions([AttachAction::make()])
+            ->recordActions([DetachAction::make()])
+            ->toolbarActions([DetachBulkAction::make()]);
+    }
+}
+
+class DeniedRelationshipActionsDepartmentsRelationManager extends RelationshipActionsDepartmentsRelationManager
+{
+    protected function getAttachAuthorizationResponse(): Response
+    {
+        return Response::deny();
+    }
+
+    protected function getDetachAuthorizationResponse(Model $record): Response
+    {
+        return Response::deny();
+    }
+
+    protected function getDetachAnyAuthorizationResponse(): Response
+    {
+        return Response::deny();
+    }
+}
+
+class RelationshipActionsPostsRelationManager extends RelationManager
+{
+    protected static string $relationship = 'posts';
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->recordTitleAttribute('title')
+            ->inverseRelationship('author')
+            ->columns([TextColumn::make('title')])
+            ->headerActions([AssociateAction::make()])
+            ->recordActions([DissociateAction::make()])
+            ->toolbarActions([DissociateBulkAction::make()]);
+    }
+}
+
+class DeniedRelationshipActionsPostsRelationManager extends RelationshipActionsPostsRelationManager
+{
+    protected function getAssociateAuthorizationResponse(): Response
+    {
+        return Response::deny();
+    }
+
+    protected function getDissociateAuthorizationResponse(Model $record): Response
+    {
+        return Response::deny();
+    }
+
+    protected function getDissociateAnyAuthorizationResponse(): Response
+    {
+        return Response::deny();
     }
 }

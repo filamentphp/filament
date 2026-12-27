@@ -1,3 +1,7 @@
 .fi-sortable-ghost {
     @apply opacity-30;
 }
+
+[x-sortable-handle]:not(:disabled) {
+    @apply cursor-move;
+}

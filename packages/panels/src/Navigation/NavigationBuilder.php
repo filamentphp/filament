@@ -79,7 +79,7 @@ class NavigationBuilder
                     fn (NavigationItem $item): bool => $item->isVisible(),
                 );
 
-                if (empty($visibleGroupItems)) {
+                if ($visibleGroupItems === []) {
                     return false;
                 }
 

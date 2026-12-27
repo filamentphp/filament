@@ -1,10 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'modal' => [
 
         'heading' => 'Thông báo',
+
+        'unread_label' => 'Thông báo chưa đọc',
 
         'actions' => [
 

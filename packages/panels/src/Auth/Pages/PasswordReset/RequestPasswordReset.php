@@ -29,6 +29,8 @@ use Illuminate\Auth\Events\PasswordResetLinkSent;
 use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Timebox;
 use LogicException;
@@ -80,29 +82,46 @@ class RequestPasswordReset extends SimplePage
                 return Password::RESET_LINK_SENT;
             }
 
-            return $broker->sendResetLink($credentials, function (CanResetPassword $user, #[SensitiveParameter] string $token): void {
-                if (
-                    ($user instanceof FilamentUser) &&
-                    (! $user->canAccessPanel(Filament::getCurrentOrDefaultPanel()))
-                ) {
-                    return;
+            $isTokenCreated = false;
+
+            try {
+                return $broker->sendResetLink($credentials, function (CanResetPassword $user, #[SensitiveParameter] string $token) use (&$isTokenCreated): void {
+                    $isTokenCreated = true;
+
+                    if (
+                        ($user instanceof FilamentUser) &&
+                        (! $user->canAccessPanel(Filament::getCurrentOrDefaultPanel()))
+                    ) {
+                        return;
+                    }
+
+                    if (! method_exists($user, 'notify')) {
+                        $userClass = $user::class;
+
+                        throw new LogicException("Model [{$userClass}] does not have a [notify()] method.");
+                    }
+
+                    $notification = app(ResetPasswordNotification::class, ['token' => $token]);
+                    $notification->url = Filament::getResetPasswordUrl($token, $user);
+
+                    $user->notify($notification);
+
+                    if (class_exists(PasswordResetLinkSent::class)) {
+                        event(new PasswordResetLinkSent($user));
+                    }
+                });
+            } catch (QueryException $exception) {
+                // Laravel 11 and 12 do not report SQL Server primary key violations as a `UniqueConstraintViolationException`.
+                $isUniqueConstraintViolation = ($exception instanceof UniqueConstraintViolationException)
+                    || str_contains($exception->getMessage(), 'Cannot insert duplicate key in object');
+
+                if ($isTokenCreated || (! $isUniqueConstraintViolation)) {
+                    throw $exception;
                 }
 
-                if (! method_exists($user, 'notify')) {
-                    $userClass = $user::class;
-
-                    throw new LogicException("Model [{$userClass}] does not have a [notify()] method.");
-                }
-
-                $notification = app(ResetPasswordNotification::class, ['token' => $token]);
-                $notification->url = Filament::getResetPasswordUrl($token, $user);
-
-                $user->notify($notification);
-
-                if (class_exists(PasswordResetLinkSent::class)) {
-                    event(new PasswordResetLinkSent($user));
-                }
-            });
+                // A concurrent request for the same user created a token after this request checked for one.
+                return Password::RESET_THROTTLED;
+            }
         }, (int) config('auth.timebox_duration', 200_000));
 
         if ($status === Password::RESET_THROTTLED) {

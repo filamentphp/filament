@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -236,7 +238,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'SVG fayllarını redaktə etmək tövsiyə edilmir, çünki miqyaslandırılarkən keyfiyyət itkisinə səbəb ola bilər.\n Davam etmək istədiyinizə əminsiniz.',
+                    'confirmation' => "SVG fayllarını redaktə etmək tövsiyə edilmir, çünki miqyaslandırılarkən keyfiyyət itkisinə səbəb ola bilər.\n Davam etmək istədiyinizə əminsiniz.",
                     'disabled' => 'SVG fayllarını redaktə etmək deaktiv edilib, çünki miqyaslandırılarkən keyfiyyət itkisinə səbəb ola bilər.',
                 ],
 
@@ -312,7 +314,7 @@ return [
         'actions' => [
 
             'add' => [
-                'label' => ':label\'e əlavə et',
+                'label' => ":label'e əlavə et",
             ],
 
             'add_between' => [

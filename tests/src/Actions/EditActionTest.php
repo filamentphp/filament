@@ -3,6 +3,9 @@
 use Filament\Actions\EditAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Actions;
+use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Livewire\ScopedTicketDepartmentsTable;
 use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\HiddenDepartmentTicket;
@@ -12,6 +15,7 @@ use Filament\Tests\Fixtures\Resources\Posts\Pages\EditPost;
 use Filament\Tests\Fixtures\Resources\Tickets\Pages\EditTicket;
 use Filament\Tests\Fixtures\Resources\Tickets\RelationManagers\DepartmentsRelationManager;
 use Filament\Tests\Panels\Resources\TestCase;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -111,6 +115,20 @@ it('can update a record using `EditAction`', function (): void {
     expect($department->refresh()->name)->toBe($newName);
 });
 
+it('uses the mounted `EditAction` to fill and submit a form inside `Actions`', function (): void {
+    $post = Post::factory()->create(['title' => 'Original title']);
+
+    livewire(SchemaEditPostAction::class, ['record' => $post])
+        ->mountAction(TestAction::make('edit')->schemaComponent('actions', schema: 'form')->arguments(['prefix' => 'Draft: ']))
+        ->assertSchemaStateSet(['title' => 'Draft: Original title'])
+        ->fillForm(['title' => 'Updated title'])
+        ->callMountedAction()
+        ->assertHasNoActionErrors()
+        ->assertSet('receivedData', ['title' => 'Updated title']);
+
+    expect($post->refresh()->title)->toBe('Updated title');
+});
+
 it('can show success notification after updating a record', function (): void {
     $ticket = Ticket::factory()->create();
     $department = Department::factory()->hasAttached($ticket)->create();
@@ -192,7 +210,7 @@ it('does not keep attributes on the record that were not saved by `EditAction`',
         ->isDirty()->toBeFalse()
         ->and($post->refresh()->title)->toBe('Original title');
 })->with([
-    'model event throws a validation exception' => static fn () => throw ValidationException::withMessages(['mountedActions.0.data.title' => 'Rejected.']),
+    'model event throws a validation exception' => static fn (): never => throw ValidationException::withMessages(['mountedActions.0.data.title' => 'Rejected.']),
     'model event cancels the update' => static fn (): bool => false,
 ]);
 
@@ -219,6 +237,9 @@ it('returns fluent `$this` from `using()`', function (): void {
 
 class EditPostWithEditAction extends EditPost
 {
+    /**
+     * @return array<EditAction>
+     */
     protected function getHeaderActions(): array
     {
         return [
@@ -227,5 +248,30 @@ class EditPostWithEditAction extends EditPost
                     TextInput::make('title'),
                 ]),
         ];
+    }
+}
+
+class SchemaEditPostAction extends Livewire
+{
+    public Post $record;
+
+    public array $receivedData = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form->components([
+            Actions::make([
+                EditAction::make()
+                    ->record(fn (): Post => $this->record)
+                    ->schema([TextInput::make('title')->required()])
+                    ->mutateRecordDataUsing(static fn (array $data, array $arguments): array => [
+                        'title' => ($arguments['prefix'] ?? '') . $data['title'],
+                    ])
+                    ->using(function (Model $record, array $data): void {
+                        $this->receivedData = $data;
+                        $record->update($data);
+                    }),
+            ])->key('actions'),
+        ]);
     }
 }

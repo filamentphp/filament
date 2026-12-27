@@ -37,9 +37,11 @@ final class TranslationFileLineParser
                     // Look ahead for =>
                     for ($lookAhead = $index + 1; $lookAhead < $tokenCount; $lookAhead++) {
                         $next = $tokens[$lookAhead];
+
                         if (is_array($next) && ($next[0] === T_WHITESPACE || $next[0] === T_COMMENT)) {
                             continue;
                         }
+
                         if (is_array($next) && $next[0] === T_DOUBLE_ARROW) {
                             $pendingKey = $key;
                             $pendingKeyLine = $line;
@@ -68,6 +70,7 @@ final class TranslationFileLineParser
                         $pendingKey = null;
                         $pendingKeyLine = null;
                     }
+
                     // Then pop from path
                     if (count($path) > 0) {
                         array_pop($path);

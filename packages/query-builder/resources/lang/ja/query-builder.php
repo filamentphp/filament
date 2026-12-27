@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'クエリビルダー',
@@ -20,6 +22,7 @@ return [
 
             'block' => [
                 'label' => '論理和 (または)',
+                'picker_group' => '論理',
                 'or' => 'または',
             ],
 

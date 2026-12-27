@@ -98,7 +98,7 @@
                 'wire:target' => ($hasLoadingIndicator && $loadingIndicatorTarget) ? $loadingIndicatorTarget : null,
             ], escape: false)
             ->merge([
-                'title' => $hasTooltip ? null : $label,
+                'title' => $hasTooltip ? null : \Filament\Support\htmlable_to_text($label),
             ], escape: true)
             ->when(
                 $disabled && $hasTooltip,

@@ -89,7 +89,7 @@ it('honors legacy and canonical chart container bindings', function (bool $hasLe
     expect(app(StatsOverviewWidgetStatChartComponent::class))->toBeInstanceOf(ChartComponent::class);
 
     if ($hasLegacyBinding) {
-        app()->bind(StatsOverviewWidgetStatChartComponent::class, static fn () => new class extends StatsOverviewWidgetStatChartComponent
+        app()->bind(StatsOverviewWidgetStatChartComponent::class, static fn (): object => new class extends StatsOverviewWidgetStatChartComponent
         {
             public function getColorMap(array $color): array
             {
@@ -99,7 +99,7 @@ it('honors legacy and canonical chart container bindings', function (bool $hasLe
     }
 
     if ($hasCanonicalBinding) {
-        app()->bind(ChartComponent::class, static fn () => new class extends ChartComponent
+        app()->bind(ChartComponent::class, static fn (): object => new class extends ChartComponent
         {
             public function getColorMap(array $color): array
             {
@@ -109,7 +109,7 @@ it('honors legacy and canonical chart container bindings', function (bool $hasLe
     }
 
     Stat::configureUsing(
-        static fn (Stat $stat) => $stat->chartColor('success'),
+        static fn (Stat $stat): Stat => $stat->chartColor('success'),
         during: fn () => Livewire::test(TestStatsOverviewWidgetWithChart::class)
             ->when(
                 $expectedColorClass !== null,
@@ -145,6 +145,25 @@ it('dispatches `updateStatsOverviewChartData` when chart data changes via `rende
     $widget
         ->call('$refresh')
         ->assertDispatched('updateStatsOverviewChartData', key: 'stats-overview-stat-0', data: [4, 5, 6]);
+});
+
+it('only sends chart data for visible stats', function (): void {
+    TestStatsOverviewWidgetWithHiddenChart::$chartData = [1, 2, 3];
+
+    $widget = Livewire::test(TestStatsOverviewWidgetWithHiddenChart::class)
+        ->assertSee('Visible')
+        ->assertDontSee('Hidden');
+
+    expect($widget->get('chartDataChecksums'))
+        ->toHaveKey('stats-overview-stat-0')
+        ->not->toHaveKey('stats-overview-stat-1');
+
+    TestStatsOverviewWidgetWithHiddenChart::$chartData = [4, 5, 6];
+
+    $widget
+        ->call('$refresh')
+        ->assertDispatched('updateStatsOverviewChartData', key: 'stats-overview-stat-0', data: [4, 5, 6])
+        ->assertNotDispatched('updateStatsOverviewChartData', key: 'stats-overview-stat-1');
 });
 
 it('renders values considered filled by `filled()` instead of the placeholder', function (mixed $value): void {
@@ -189,6 +208,59 @@ it('renders accessible charts in light and dark modes', function (): void {
         ->assertNoAccessibilityIssues();
 });
 
+it('repaints the chart in the new `chartColor()` after a re-render', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/stats-overview-widget-trend-browser-test');
+
+    $page
+        ->assertVisible('[data-testid="trend-stat"] canvas')
+        ->assertVisible('[data-testid="palette-trend-stat"] canvas');
+
+    // Inspect the painted canvas, since updating the wrapper alone does not repaint the chart.
+    $getChartColors = <<<'JS'
+        () => Array.from(document.querySelectorAll('[data-testid="trend-stat"] canvas, [data-testid="palette-trend-stat"] canvas'), (canvas) => {
+            const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+            let hasGreen = false;
+            let hasRed = false;
+
+            for (let index = 0; index < pixels.length; index += 4) {
+                const [red, green, blue, alpha] = pixels.slice(index, index + 4);
+
+                if (alpha < 100) {
+                    continue;
+                }
+
+                hasGreen ||= (green > red * 1.4) && (green > blue * 1.2);
+                hasRed ||= (red > green * 1.4) && (red > blue * 1.2);
+            }
+
+            return { green: hasGreen, red: hasRed };
+        })
+        JS;
+
+    $page->assertScript($getChartColors, [
+        ['green' => true, 'red' => false],
+        ['green' => true, 'red' => false],
+    ]);
+
+    $page->click('[data-testid="is-falling"]');
+
+    $page->assertScript($getChartColors, [
+        ['green' => false, 'red' => true],
+        ['green' => false, 'red' => true],
+    ]);
+
+    $page->click('[data-testid="is-falling"]');
+
+    $page
+        ->assertScript($getChartColors, [
+            ['green' => true, 'red' => false],
+            ['green' => true, 'red' => false],
+        ])
+        ->assertNoSmoke();
+});
+
 class TestStatsOverviewWidgetDefault extends StatsOverviewWidget
 {
     protected function getStats(): array
@@ -224,6 +296,9 @@ class TestStatsOverviewWidgetWithChart extends StatsOverviewWidget
      */
     public static array $chartData = [1, 2, 3];
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -233,10 +308,35 @@ class TestStatsOverviewWidgetWithChart extends StatsOverviewWidget
     }
 }
 
+class TestStatsOverviewWidgetWithHiddenChart extends StatsOverviewWidget
+{
+    /**
+     * @var array<int>
+     */
+    public static array $chartData = [1, 2, 3];
+
+    /**
+     * @return array<Stat>
+     */
+    protected function getStats(): array
+    {
+        return [
+            Stat::make('Visible', 100)
+                ->chart(static::$chartData),
+            Stat::make('Hidden', 200)
+                ->chart(static::$chartData)
+                ->hidden(fn (StatsOverviewWidget $livewire): bool => $livewire instanceof self),
+        ];
+    }
+}
+
 class TestStatsOverviewWidgetWithPlaceholder extends StatsOverviewWidget
 {
     public static mixed $value = null;
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -248,6 +348,9 @@ class TestStatsOverviewWidgetWithPlaceholder extends StatsOverviewWidget
 
 class TestStatsOverviewWidgetOneStat extends StatsOverviewWidget
 {
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -258,6 +361,9 @@ class TestStatsOverviewWidgetOneStat extends StatsOverviewWidget
 
 class TestStatsOverviewWidgetTwoStats extends StatsOverviewWidget
 {
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -269,6 +375,9 @@ class TestStatsOverviewWidgetTwoStats extends StatsOverviewWidget
 
 class TestStatsOverviewWidgetThreeStats extends StatsOverviewWidget
 {
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [
@@ -281,6 +390,9 @@ class TestStatsOverviewWidgetThreeStats extends StatsOverviewWidget
 
 class TestStatsOverviewWidgetFourStats extends StatsOverviewWidget
 {
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [

@@ -1,0 +1,141 @@
+.fi-sc-text {
+    @apply text-fi-body m-0;
+
+    font-weight: var(--font-weight-normal, 400);
+    color: var(--fi-sc-text-color);
+
+    & a {
+        @apply rounded-fi-small underline underline-offset-2;
+
+        color: inherit;
+        overflow-wrap: anywhere;
+
+        &:hover {
+            @apply decoration-2;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+
+    &.fi-size-xs {
+        @apply text-fi-caption;
+    }
+
+    &.fi-size-sm {
+        @apply text-fi-body;
+    }
+
+    &.fi-size-md {
+        @apply text-fi-title;
+    }
+
+    &.fi-size-lg {
+        font-size: var(--fi-font-size-lg);
+        line-height: var(--fi-line-height-lg);
+    }
+
+    &.fi-size-xl {
+        font-size: var(--fi-font-size-xl);
+        line-height: var(--fi-line-height-xl);
+    }
+
+    &.fi-font-sans {
+        font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+    }
+
+    &.fi-font-serif {
+        font-family: var(
+            --font-serif,
+            ui-serif,
+            Georgia,
+            Cambria,
+            'Times New Roman',
+            Times,
+            serif
+        );
+    }
+
+    &.fi-font-mono {
+        font-family: var(
+            --font-mono,
+            ui-monospace,
+            SFMono-Regular,
+            Menlo,
+            Monaco,
+            Consolas,
+            'Liberation Mono',
+            'Courier New',
+            monospace
+        );
+    }
+
+    &.fi-font-thin {
+        font-weight: var(--font-weight-thin, 100);
+    }
+
+    &.fi-font-extralight {
+        font-weight: var(--font-weight-extralight, 200);
+    }
+
+    &.fi-font-light {
+        font-weight: var(--font-weight-light, 300);
+    }
+
+    &.fi-font-normal {
+        font-weight: var(--font-weight-normal, 400);
+    }
+
+    &.fi-font-medium {
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    &.fi-font-semibold {
+        font-weight: var(--font-weight-semibold, 600);
+    }
+
+    &.fi-font-bold {
+        font-weight: var(--font-weight-bold, 700);
+    }
+
+    &.fi-font-extrabold {
+        font-weight: var(--font-weight-extrabold, 800);
+    }
+
+    &.fi-font-black {
+        font-weight: var(--font-weight-black, 900);
+    }
+
+    &:is(.fi-size-xs, .fi-size-sm, .fi-size-md, .fi-size-lg, .fi-size-xl)
+        .fi-badge {
+        font-size: inherit;
+        line-height: inherit;
+    }
+
+    &:is(
+            .fi-font-thin,
+            .fi-font-extralight,
+            .fi-font-light,
+            .fi-font-normal,
+            .fi-font-medium,
+            .fi-font-semibold,
+            .fi-font-bold,
+            .fi-font-extrabold,
+            .fi-font-black
+        )
+        .fi-badge {
+        font-weight: inherit;
+    }
+}
+
+/* Anchors the copy feedback above the copied text. */
+.fi-sc-text-copyable {
+    @apply relative inline-block max-w-full align-top;
+
+    /* The value's tooltip shows the copy feedback, which stays a live region for screen readers. */
+    & > .fi-clipboard-feedback {
+        @apply sr-only;
+    }
+}

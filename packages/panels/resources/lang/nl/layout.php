@@ -1,8 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'direction' => 'ltr',
+
+    'skip_to_content' => [
+        'label' => 'Naar inhoud gaan',
+    ],
 
     'actions' => [
 
@@ -16,6 +22,7 @@ return [
 
         'open_database_notifications' => [
             'label' => 'Meldingen openen',
+            'label_with_unread_count' => '{1} Meldingen, :count ongelezen melding|[2,*] Meldingen, :count ongelezen meldingen',
         ],
 
         'open_user_menu' => [
@@ -36,6 +43,8 @@ return [
 
         'theme_switcher' => [
 
+            'label' => 'Thema',
+
             'dark' => [
                 'label' => 'Donker thema inschakelen',
             ],
@@ -51,10 +60,18 @@ return [
         ],
 
     ],
+    'navigation' => [
+        'label' => 'Zijbalknavigatie',
+    ],
+
+    'topbar' => [
+        'label' => 'Bovenbalk',
+    ],
 
     'avatar' => [
         'alt' => 'Avatar van :name',
     ],
+
     'logo' => [
         'alt' => ':name logo',
     ],

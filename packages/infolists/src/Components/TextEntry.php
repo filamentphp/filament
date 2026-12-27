@@ -327,7 +327,14 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
             $isCopyable = $this->isCopyable($stateItem, $relatedRecord);
 
             if ($isCopyable) {
-                $copyableStateJs = Js::from($this->getCopyableState($stateItem, $relatedRecord) ?? $formattedState);
+                $copyableState = $this->getCopyableState($stateItem, $relatedRecord) ?? $formattedState;
+
+                // JSON cannot encode `INF` or `NAN`, so they are copied as text.
+                if (is_float($copyableState) && (! is_finite($copyableState))) {
+                    $copyableState = (string) $copyableState;
+                }
+
+                $copyableStateJs = Js::from($copyableState);
                 $copyMessageJs = Js::from($this->getCopyMessage($stateItem, $relatedRecord));
                 $copyMessageDurationJs = Js::from($this->getCopyMessageDuration($stateItem, $relatedRecord));
                 $copyLabelJs = Js::from(__('filament::components/copyable.label', [
@@ -357,7 +364,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                             ->when($lineClamp, fn (ComponentAttributeBag $attributes) => $attributes->style([
                                 "--line-clamp: {$lineClamp}",
                             ]))
-                            ->color(ItemComponent::class, $color)
+                            ->color(ItemComponent::class, $color),
                     ),
                 'contentAttributes' => ($isBadge || $isCopyable || filled($tooltip))
                     ? (new FilamentComponentAttributeBag)
@@ -396,7 +403,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                                     'fi-badge',
                                     ($size instanceof TextSize) ? "fi-size-{$size->value}" : $size,
                                 ])
-                                ->color(BadgeComponent::class, $color ?? 'primary')
+                                ->color(BadgeComponent::class, $color ?? 'primary'),
                         )
                     : null,
                 'iconAfterHtml' => ($iconPosition === IconPosition::After) ? $iconHtml : '',
@@ -420,8 +427,8 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
         if (
             ($stateCount === 1) &&
             (! $isBulleted) &&
-            empty($prefixActions) &&
-            empty($suffixActions)
+            $prefixActions === [] &&
+            $suffixActions === []
         ) {
             $stateItem = Arr::first($state);
             $relatedRecord = Arr::first($relatedRecords);
@@ -438,7 +445,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
             <div <?= $attributes
                 ->merge($stateItemAttributes->getAttributes(), escape: false)
                 ->toHtml() ?>>
-                <?php if ($stateItemContentAttributes) { ?>
+                <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                 <span <?= $stateItemContentAttributes->toHtml() ?>>
                 <?php } ?>
 
@@ -446,7 +453,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                 <?= $stateItemHtml ?>
                 <?= $stateItemIconAfterHtml ?>
 
-                <?php if ($stateItemContentAttributes) { ?>
+                <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                     </span>
             <?php } ?>
             </div>
@@ -475,7 +482,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
             ob_start(); ?>
 
             <div <?= $attributes->toHtml() ?>>
-                <?php if ($prefixActions) { ?>
+                <?php if ($prefixActions !== []) { ?>
                     <div class="fi-in-text-affix">
                         <?php foreach ($prefixActions as $prefixAction) { ?>
                             <?= $prefixAction->toHtml() ?>
@@ -507,7 +514,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                             <?php } ?>
                             <?= $stateItemAttributes->toHtml() ?>
                         >
-                            <?php if ($stateItemContentAttributes) { ?>
+                            <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                             <span <?= $stateItemContentAttributes->toHtml() ?>>
                             <?php } ?>
 
@@ -515,7 +522,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                             <?= $stateItemHtml ?>
                             <?= $stateItemIconAfterHtml ?>
 
-                            <?php if ($stateItemContentAttributes) { ?>
+                            <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                                 </span>
                         <?php } ?>
                         </li>
@@ -565,7 +572,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                     </div>
                 <?php } ?>
 
-                <?php if ($suffixActions) { ?>
+                <?php if ($suffixActions !== []) { ?>
                     <div class="fi-in-text-affix">
                         <?php foreach ($suffixActions as $suffixAction) { ?>
                             <?= $suffixAction->toHtml() ?>
@@ -590,7 +597,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                 ] = $getStateItemData($stateItem, $relatedRecords[$stateItemIndex] ?? null); ?>
 
                 <li <?= $stateItemAttributes->toHtml() ?>>
-                    <?php if ($stateItemContentAttributes) { ?>
+                    <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                     <span <?= $stateItemContentAttributes->toHtml() ?>>
                     <?php } ?>
 
@@ -598,7 +605,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                     <?= $stateItemHtml ?>
                     <?= $stateItemIconAfterHtml ?>
 
-                    <?php if ($stateItemContentAttributes) { ?>
+                    <?php if ($stateItemContentAttributes instanceof FilamentComponentAttributeBag) { ?>
                         </span>
                 <?php } ?>
                 </li>
@@ -618,7 +625,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
      */
     public function avg(string | array | Closure | null $relationship, string | Expression | Closure | null $column): static
     {
-        $this->state(function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
+        $this->state(static function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
             if (blank($record)) {
                 return null;
             }
@@ -639,7 +646,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
      */
     public function counts(string | array | Closure | null $relationships): static
     {
-        $this->state(function (TextEntry $entry, ?Model $record) use ($relationships): int | float | null {
+        $this->state(static function (TextEntry $entry, ?Model $record) use ($relationships): int | float | null {
             if (blank($record)) {
                 return null;
             }
@@ -659,7 +666,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
      */
     public function max(string | array | Closure | null $relationship, string | Expression | Closure | null $column): static
     {
-        $this->state(function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
+        $this->state(static function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
             if (blank($record)) {
                 return null;
             }
@@ -680,7 +687,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
      */
     public function min(string | array | Closure | null $relationship, string | Expression | Closure | null $column): static
     {
-        $this->state(function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
+        $this->state(static function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
             if (blank($record)) {
                 return null;
             }
@@ -701,7 +708,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
      */
     public function sum(string | array | Closure | null $relationship, string | Expression | Closure | null $column): static
     {
-        $this->state(function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
+        $this->state(static function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
             if (blank($record)) {
                 return null;
             }

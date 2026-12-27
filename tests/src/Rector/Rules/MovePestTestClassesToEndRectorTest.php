@@ -1,12 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Rector\Rules;
 
 use Iterator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Rector\Testing\PHPUnit\AbstractRectorTestCase;
 
-class MovePestTestClassesToEndRectorTest extends AbstractRectorTestCase
+final class MovePestTestClassesToEndRectorTest extends AbstractRectorTestCase
 {
     #[DataProvider('provideData')]
     public function test(string $filePath): void

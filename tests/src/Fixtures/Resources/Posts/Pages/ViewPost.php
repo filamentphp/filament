@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Resources\Posts\Pages;
 
 use Filament\Actions;
@@ -51,7 +53,7 @@ class ViewPost extends ViewRecord
                 ])
                 ->action(function (?Model $record, Actions\Action $action): void {
                     $this->dispatch('action-with-custom-model-called', [
-                        'recordIsNull' => $record === null,
+                        'recordIsNull' => ! $record instanceof Model,
                         'modelIsUser' => $action->getModel() === User::class,
                     ]);
                 }),
@@ -81,7 +83,7 @@ class ViewPost extends ViewRecord
         ];
     }
 
-    public function refreshTitle()
+    public function refreshTitle(): void
     {
         $this->refreshFormData([
             'title',

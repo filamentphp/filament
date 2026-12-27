@@ -225,6 +225,9 @@ TextInput::make('email')
     })
 ```
 
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
+
 ### Filled
 
 The field must not be empty when it is present. [See the Laravel documentation.](https://laravel.com/docs/validation#rule-filled)
@@ -569,6 +572,9 @@ TextInput::make('email')
     })
 ```
 
+> [!NOTE]
+> Group any `orWhere()` conditions inside a `where()` callback so the query's other conditions still apply.
+
 ### ULID
 
 The field under validation must be a valid [Universally Unique Lexicographically Sortable Identifier](https://github.com/ulid/spec) (ULID). [See the Laravel documentation.](https://laravel.com/docs/validation#rule-ulid)
@@ -692,3 +698,18 @@ TextInput::make('name')
 ```
 
 <UtilityInjection set="formFields">As well as allowing a static value, the `validatedWhenNotDehydrated()` method also accepts a function to dynamically calculate it. You can inject various utilities into the function as parameters.</UtilityInjection>
+
+`validatedWhenNotDehydrated()` applies to the component that is not saved. If a layout component, such as a section, is disabled or not saved, call `validatedWhenNotDehydrated(false)` on the layout component to skip validation for every field inside it:
+
+```php
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Section;
+
+Section::make()
+    ->disabled()
+    ->validatedWhenNotDehydrated(false)
+    ->schema([
+        TextInput::make('name')
+            ->required(),
+    ])
+```

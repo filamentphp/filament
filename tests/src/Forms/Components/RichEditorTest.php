@@ -149,7 +149,7 @@ describe('configuration and state', function (): void {
                 ->statePath('data')
                 ->components([
                     RichEditor::make('content')
-                        ->toolbarButtons(fn () => [
+                        ->toolbarButtons(fn (): array => [
                             ['bold', 'italic'],
                         ]),
                 ])
@@ -322,7 +322,7 @@ describe('configuration and state', function (): void {
 
         it('cannot use `disableToolbarButtons()` when using closure', function (): void {
             $richEditor = RichEditor::make('content')
-                ->toolbarButtons(fn () => [['bold', 'italic']]);
+                ->toolbarButtons(fn (): array => [['bold', 'italic']]);
 
             expect(fn () => $richEditor->disableToolbarButtons(['bold']))
                 ->toThrow(LogicException::class, 'You cannot use the `disableToolbarButtons()` method when the toolbar buttons are dynamically returned from a function.');
@@ -330,7 +330,7 @@ describe('configuration and state', function (): void {
 
         it('cannot use `enableToolbarButtons()` when using closure', function (): void {
             $richEditor = RichEditor::make('content')
-                ->toolbarButtons(fn () => [['bold', 'italic']]);
+                ->toolbarButtons(fn (): array => [['bold', 'italic']]);
 
             expect(fn () => $richEditor->enableToolbarButtons(['underline']))
                 ->toThrow(LogicException::class, 'You cannot use the `enableToolbarButtons()` method when the toolbar buttons are dynamically returned from a function.');
@@ -375,7 +375,8 @@ describe('configuration and state', function (): void {
                 : $storage->url($path);
 
             expect($editor->getFileAttachmentUrl($path))->toBe($url)
-                ->and($editor->getFileAttachmentUrl('missing.txt'))->toBeNull();
+                ->and($editor->getFileAttachmentUrl('missing.txt'))->toBeNull()
+                ->and($editor->getFileAttachmentUrl('../../outside-the-disk.txt'))->toBeNull();
 
             $editor->getFileAttachmentUrlUsing(static fn (): ?string => null);
 
@@ -1609,7 +1610,7 @@ describe('custom blocks', function (): void {
 
         expect($richEditor->getCustomBlocks())->toBe($expectedBlocks)
             ->and($richEditor->getGroupedCustomBlocks()->toArray())
-            ->toBe($expectedBlocks ? ['' => $expectedBlocks] : []);
+            ->toBe($expectedBlocks !== [] ? ['' => $expectedBlocks] : []);
     })->with([
         'overriding inherited blocks' => [[RichEditorTestBlockB::class], [RichEditorTestBlockB::class]],
         'disabling inherited blocks' => [[], []],
@@ -2010,6 +2011,42 @@ it('keeps every node of a JSON document filled with `fillForm()` inside a repeat
         ->fillForm(['items' => ['first' => ['title' => 'Item', 'content' => $document]]])
         ->assertSet('data.items.first.title', 'Item')
         ->assertSet('data.items.first.content', $document);
+});
+
+describe('editor actions', function (): void {
+    it('does not provide editor actions while the editor is disabled', function (bool $isSchemaDisabled, bool $isParentDisabled, bool $isFieldDisabled): void {
+        $editor = RichEditor::make('content')
+            ->customBlocks([RichEditorTestBlockA::class])
+            ->disabled($isFieldDisabled);
+
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->disabled($isSchemaDisabled)
+            ->components([Group::make([$editor])->disabled($isParentDisabled)])
+            ->getFlatFields();
+
+        $isDisabled = $isSchemaDisabled || $isParentDisabled || $isFieldDisabled;
+
+        foreach (['attachFiles', 'customBlock', 'grid', 'link', 'textColor'] as $actionName) {
+            expect($editor->getAction($actionName))->{$isDisabled ? 'toBeNull' : 'not'}->toBeNull();
+        }
+    })->with([
+        'enabled' => [false, false, false],
+        'disabled schema' => [true, false, false],
+        'disabled parent' => [false, true, false],
+        'disabled editor' => [false, false, true],
+    ]);
+
+    it('does not offer an upload in the `attachFiles` action when file attachments are disabled', function (): void {
+        livewire(RenderRichEditorWithNoFileAttachments::class)
+            ->mountAction(TestAction::make('attachFiles')->schemaComponent('content'))
+            ->assertFormFieldHidden('file')
+            ->assertFormFieldVisible('alt');
+
+        livewire(RenderRichEditor::class)
+            ->mountAction(TestAction::make('attachFiles')->schemaComponent('content'))
+            ->assertFormFieldVisible('file');
+    });
 });
 
 describe('browser interactions', function (): void {
@@ -3375,7 +3412,7 @@ describe('`resolveFileAttachmentIds()` behaviour', function (): void {
         $editor = (new RichEditor('content'))
             ->container(Schema::make(Livewire::make())->statePath('data'));
 
-        $editor->getFileAttachmentUrlUsing(static fn (string $file): ?string => "https://cdn.test/{$file}");
+        $editor->getFileAttachmentUrlUsing(static fn (string $file): string => "https://cdn.test/{$file}");
 
         $editor->rawState('<p><img src="placeholder" data-id="uploads/kept.jpg" /></p>');
 

@@ -5,6 +5,7 @@ namespace Filament\Tables\Columns\Concerns;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Support\Arr;
 
 use function Livewire\invade;
@@ -132,7 +133,7 @@ trait CanUpdateState
 
         $this->callBeforeStateUpdated($state, $relatedRecord);
 
-        if ($this->updateStateUsing !== null) {
+        if ($this->updateStateUsing instanceof Closure) {
             try {
                 return $this->evaluate($this->updateStateUsing, [
                     'state' => $state,
@@ -144,6 +145,7 @@ trait CanUpdateState
         }
 
         $recordToUpdate = $record;
+        $pivotRelationship = null;
 
         if ($hasRelationship) {
             $columnName = $this->getFullAttributeName($record);
@@ -173,6 +175,7 @@ trait CanUpdateState
             in_array($this->getAttributeName($record), $tableRelationship->getPivotColumns())
         )) {
             $recordToUpdate = $record->getRelationValue($tableRelationship->getPivotAccessor());
+            $pivotRelationship = $tableRelationship;
         }
 
         if (! ($recordToUpdate instanceof Model)) {
@@ -180,7 +183,21 @@ trait CanUpdateState
         }
 
         $recordToUpdate->setAttribute((string) str($columnName)->replace('.', '->'), $state);
-        $recordToUpdate->save();
+
+        if (
+            $pivotRelationship instanceof BelongsToMany &&
+            ($pivotRelationship->getPivotClass() === Pivot::class) &&
+            (! in_array($recordToUpdate->getKeyName(), $pivotRelationship->getPivotColumns(), true))
+        ) {
+            // Without its key, a pivot row can only be updated through the relationship,
+            // which keeps the relationship's pivot constraints.
+            if ($recordToUpdate->isDirty()) {
+                $pivotRelationship->updateExistingPivot($record, $recordToUpdate->getDirty());
+                $recordToUpdate->syncOriginal();
+            }
+        } else {
+            $recordToUpdate->save();
+        }
 
         $this->callAfterStateUpdated($state, $relatedRecord);
 

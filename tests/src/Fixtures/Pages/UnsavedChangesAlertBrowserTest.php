@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Pages;
 
 use BackedEnum;
@@ -16,6 +18,9 @@ class UnsavedChangesAlertBrowserTest extends Page
 
     protected static bool $shouldRegisterNavigation = false;
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [

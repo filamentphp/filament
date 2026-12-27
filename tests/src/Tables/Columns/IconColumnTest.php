@@ -30,7 +30,7 @@ describe('boolean configuration', function (): void {
             ->create(['is_published' => false]);
 
         livewire(TestTableWithImplicitBooleanIconColumn::class)
-            ->assertTableColumnExists('is_published', function (IconColumn $column) {
+            ->assertTableColumnExists('is_published', function (IconColumn $column): bool {
                 return $column->isBoolean();
             }, $post);
     });
@@ -169,7 +169,9 @@ describe('icon maps', function (): void {
             'collection' => collect($icons),
             'arrayable' => new class($icons) implements Arrayable
             {
-                public function __construct(private array $icons) {}
+                public function __construct(
+                    private readonly array $icons,
+                ) {}
 
                 public function toArray(): array
                 {
@@ -179,7 +181,7 @@ describe('icon maps', function (): void {
             default => $icons,
         };
         $evaluatedStates = [];
-        $configuration = $isLazy ? static function (mixed $state) use ($icons, &$evaluatedStates) {
+        $configuration = $isLazy ? static function (mixed $state) use ($icons, &$evaluatedStates): object | array {
             $evaluatedStates[] = $state;
 
             return $icons;

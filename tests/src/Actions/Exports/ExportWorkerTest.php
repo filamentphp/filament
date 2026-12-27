@@ -84,7 +84,7 @@ it('exports through separate serialized database worker processes', function ():
             ['Fourth', 'semicolon; and comma,'],
             ['Last', 'Ω'],
         ] as [$title, $content]) {
-            Post::factory()->create(compact('title', 'content') + ['rating' => 4]);
+            Post::factory()->create(['title' => $title, 'content' => $content] + ['rating' => 4]);
         }
 
         foreach ([[ExportFormat::Csv, ExportFormat::Xlsx], [ExportFormat::Xlsx]] as $formats) {
@@ -107,6 +107,7 @@ it('exports through separate serialized database worker processes', function ():
             ->and(Export::query()->sum('processed_rows'))->toBe(0)
             ->and(DB::table('jobs')->count())->toBe(3)
             ->and(DB::table('notifications')->count())->toBe(0);
+
         foreach (DB::table('jobs')->pluck('payload') as $payload) {
             expect(json_decode($payload, true)['data']['command'])->toContain(PrepareCsvExport::class);
         }
@@ -118,6 +119,7 @@ it('exports through separate serialized database worker processes', function ():
         Queue::after(static function (JobProcessed $event) use ($directory): void {
             $job = $event->job->payload();
             $name = $event->job->resolveName();
+
             if (! in_array($name, [PrepareCsvExport::class, ExportCsv::class, CreateXlsxFile::class, CompleteExport::class])) {
                 return;
             }
@@ -184,6 +186,7 @@ it('exports through separate serialized database worker processes', function ():
             $reader = new XlsxReader;
             $reader->open($path);
             $xlsxRows = [];
+
             foreach ($reader->getSheetIterator() as $sheet) {
                 foreach ($sheet->getRowIterator() as $row) {
                     $xlsxRows[] = $row->toArray();
@@ -197,6 +200,7 @@ it('exports through separate serialized database worker processes', function ():
             $url = route('filament.exports.download', ['export' => $export, 'format' => $format]);
             $this->actingAs($owner);
             $response = $this->get($url)->assertOk();
+
             if ($format === 'csv') {
                 expect(array_values(iterator_to_array(CsvReader::fromString($response->streamedContent())->getRecords())))->toBe($rows);
             } else {
@@ -211,6 +215,7 @@ it('exports through separate serialized database worker processes', function ():
     $notifications = $owner->notifications()->get();
     expect($notifications)->toHaveCount(3);
     expect($notifications->pluck('data.body')->sort()->values()->all())->toBe(['Exported 1 posts', 'Exported 4 posts', 'Exported 4 posts']);
+
     foreach ($notifications as $notification) {
         expect($notification->data['iconColor'])->toBe('warning');
     }

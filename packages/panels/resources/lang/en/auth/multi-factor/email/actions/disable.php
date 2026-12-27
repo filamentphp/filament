@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Turn off',
@@ -27,7 +29,7 @@ return [
                         'notifications' => [
 
                             'resent' => [
-                                'title' => 'We\'ve sent you a new code by email',
+                                'title' => "We've sent you a new code by email",
                             ],
 
                             'throttled' => [

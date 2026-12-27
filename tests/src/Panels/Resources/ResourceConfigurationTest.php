@@ -56,7 +56,7 @@ describe('configuration access', function (): void {
     });
 
     it('can use `withConfiguration()` to execute callback in configuration context', function (): void {
-        $result = ConfigurablePostResource::withConfiguration('featured', function () {
+        $result = ConfigurablePostResource::withConfiguration('featured', function (): ?string {
             $configuration = ConfigurablePostResource::getConfiguration();
 
             return $configuration?->getKey();
@@ -157,13 +157,13 @@ describe('configuration factories and properties', function (): void {
         $panel = Filament::getCurrentOrDefaultPanel();
         $configurations = $panel->getResourceConfigurations();
 
-        $featuredConfiguration = collect($configurations)->first(fn ($configuration) => $configuration->getKey() === 'featured');
+        $featuredConfiguration = collect($configurations)->first(fn ($configuration): bool => $configuration->getKey() === 'featured');
 
         /** @var PostResourceConfiguration $featuredConfiguration */
         expect($featuredConfiguration->isFeatured())->toBeTrue();
         expect($featuredConfiguration->isArchived())->toBeFalse();
 
-        $archivedConfiguration = collect($configurations)->first(fn ($configuration) => $configuration->getKey() === 'archived');
+        $archivedConfiguration = collect($configurations)->first(fn ($configuration): bool => $configuration->getKey() === 'archived');
 
         /** @var PostResourceConfiguration $archivedConfiguration */
         expect($archivedConfiguration->isFeatured())->toBeFalse();

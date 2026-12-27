@@ -36,7 +36,7 @@ trait HasFilterIndicators
                         ->map(function (Indicator $indicator) use ($filter): Indicator {
                             $removeField = $indicator->getRemoveField();
 
-                            return $indicator->removeLivewireClickHandler("removeTableFilter('{$filter->getName()}'" . (filled($removeField) ? ', \'' . $removeField . '\'' : null) . ')');
+                            return $indicator->removeLivewireClickHandler("removeTableFilter('{$filter->getName()}'" . (filled($removeField) ? ", '" . $removeField . "'" : null) . ')');
                         })
                         ->all(),
                 ],

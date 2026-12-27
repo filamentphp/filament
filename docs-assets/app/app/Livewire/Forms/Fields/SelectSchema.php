@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Forms\Fields;
 
 use Filament\Forms\Components\Select;
@@ -9,6 +11,9 @@ use Filament\Support\Icons\Heroicon;
 
 class SelectSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [
@@ -113,7 +118,7 @@ class SelectSchema
                         ->options([
                             'dan' => 'Dan Harrin',
                         ])
-                        ->fillEditOptionActionFormUsing(fn () => ['name' => 'Dan Harrin'])
+                        ->fillEditOptionActionFormUsing(fn (): array => ['name' => 'Dan Harrin'])
                         ->editOptionForm([
                             TextInput::make('name'),
                         ]),

@@ -3,11 +3,15 @@
 namespace Filament\Tests\Forms\Components;
 
 use Closure;
+use Filament\Actions\Action;
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
 use Filament\Forms\Components\ModalTableSelect;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
@@ -215,6 +219,44 @@ describe('action modifier', function (): void {
     });
 });
 
+describe('select action', function (): void {
+    it('does not provide the `select` action while the field is disabled', function (bool $isSchemaDisabled, bool $isParentDisabled, bool $isFieldDisabled): void {
+        $select = ModalTableSelect::make('team_id')
+            ->tableConfiguration(TeamsTable::class)
+            ->disabled($isFieldDisabled);
+
+        Schema::make(Livewire::make())
+            ->statePath('data')
+            ->disabled($isSchemaDisabled)
+            ->components([Group::make([$select])->disabled($isParentDisabled)])
+            ->getFlatFields();
+
+        expect($select->getAction('select'))->{($isSchemaDisabled || $isParentDisabled || $isFieldDisabled) ? 'toBeNull' : 'not'}->toBeNull();
+    })->with([
+        'enabled' => [false, false, false],
+        'disabled schema' => [true, false, false],
+        'disabled parent' => [false, true, false],
+        'disabled field' => [false, false, true],
+    ]);
+
+    it('does not change the state of a disabled field through the `select` action', function (): void {
+        $user = User::factory()->create();
+
+        livewire(DisabledModalTableSelect::class)
+            ->call('mountAction', 'select', [], ['schemaComponent' => 'form.author_id'])
+            ->set('mountedActions.0.data.selection', $user->getKey())
+            ->call('callMountedAction')
+            ->assertSet('data.author_id', null);
+    });
+
+    it('renders after an action enables the field while its actions were provided disabled', function (): void {
+        livewire(ModalTableSelectEnabledByAction::class)
+            ->call('mountAction', 'unlock', [], ['schemaComponent' => 'form.author_id'])
+            ->assertSet('data.is_locked', false)
+            ->assertSuccessful();
+    });
+});
+
 describe('eager loading', function (): void {
     it('can load state from a `BelongsToMany` relationship using eager loaded data without additional queries', function (): void {
         $user = User::factory()->create();
@@ -228,9 +270,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(ModalTableSelectWithBelongsToManyRelationship::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -244,9 +286,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(ModalTableSelectWithBelongsToManyRelationship::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -270,9 +312,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(ModalTableSelectWithBelongsToManyRelationshipAndModifyQuery::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -286,9 +328,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(ModalTableSelectWithBelongsToManyRelationshipAndModifyQuery::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -345,9 +387,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(ModalTableSelectWithHasManyRelationship::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) use ($posts) {
+            ->assertSchemaStateSet(function (array $state) use ($posts): array {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -361,9 +403,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(ModalTableSelectWithHasManyRelationship::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) use ($posts) {
+            ->assertSchemaStateSet(function (array $state) use ($posts): array {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -390,11 +432,12 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithModalTableSelectBelongsToManyRelationship::class, ['record' => $company->fresh()])
-            ->assertSchemaStateSet(function (array $state) use ($users) {
+            ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
+
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
-                        ->toBe($users->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                        ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
                 }
 
                 return [];
@@ -405,11 +448,12 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithModalTableSelectBelongsToManyRelationshipEagerLoaded::class, ['record' => $company->fresh()])
-            ->assertSchemaStateSet(function (array $state) use ($users) {
+            ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
+
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
-                        ->toBe($users->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                        ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
                 }
 
                 return [];
@@ -605,6 +649,28 @@ describe('scope enforcement', function (): void {
         expect($inScopePost->fresh()->author_id)->toBeNull();
     });
 
+    it('only loads records included by `modifyQueryUsing()` into the state of a `HasMany` relationship', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+
+        livewire(ModalTableSelectWithFilteredHasManyRelationship::class, ['record' => $user])
+            ->assertSchemaStateSet(['posts' => [(string) $publishedPost->id]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+    });
+
+    it('shows an error on the field when a selected record is invalid', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['is_published' => true]);
+        $draftPost = Post::factory()->create(['is_published' => false]);
+
+        livewire(ModalTableSelectWithFilteredHasManyRelationship::class, ['record' => $user])
+            ->fillForm(['posts' => [(string) $publishedPost->id, (string) $draftPost->id]])
+            ->call('save')
+            ->assertSee('The selected posts is invalid.');
+    });
+
     it('rejects nonempty client state discarded before saving a single relationship', function (mixed $state): void {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
@@ -789,7 +855,7 @@ describe('saving `BelongsToMany` relationships', function (): void {
         $teams = Team::factory()->count(3)->create();
 
         livewire(ModalTableSelectWithBelongsToManyRelationship::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->teams)->toHaveCount(3);
@@ -801,7 +867,7 @@ describe('saving `BelongsToMany` relationships', function (): void {
         $user->teams()->attach($teams);
 
         livewire(ModalTableSelectWithBelongsToManyRelationship::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->take(1)->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->take(1)->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->teams)->toHaveCount(1);
@@ -812,7 +878,7 @@ describe('saving `BelongsToMany` relationships', function (): void {
         $teams = Team::factory()->count(2)->create();
 
         livewire(ModalTableSelectWithBelongsToManyPivotData::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         $pivotRows = DB::table('team_user')->where('user_id', $user->id)->get();
@@ -861,7 +927,7 @@ describe('saving `HasMany` relationships', function (): void {
         $posts = Post::factory()->count(3)->create();
 
         livewire(ModalTableSelectWithHasManyRelationship::class, ['record' => $user])
-            ->fillForm(['posts' => $posts->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['posts' => $posts->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->posts)->toHaveCount(3);
@@ -872,7 +938,7 @@ describe('saving `HasMany` relationships', function (): void {
         $posts = Post::factory()->count(3)->create(['author_id' => $user->id]);
 
         livewire(ModalTableSelectWithHasManyRelationship::class, ['record' => $user])
-            ->fillForm(['posts' => $posts->take(1)->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['posts' => $posts->take(1)->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->posts)->toHaveCount(1);
@@ -930,7 +996,7 @@ describe('loading relationships', function (): void {
         livewire(ModalTableSelectWithHasManyThroughRelationship::class, ['record' => $team])
             ->assertSchemaStateSet(function (array $state) use ($posts): array {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -999,6 +1065,42 @@ describe('saving relationships', function (): void {
             });
 
         expect($modifyCallCount)->toBeGreaterThan(0);
+    });
+
+    it('keeps records excluded by a query returned from `modifyQueryUsing()` related when saving', function (): void {
+        $user = User::factory()->create();
+        $publishedPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => true]);
+        $draftPost = Post::factory()->create(['author_id' => $user->id, 'is_published' => false]);
+        $includedTeam = Team::factory()->create(['name' => 'Alpha Team']);
+        $excludedTeam = Team::factory()->create(['name' => 'Beta Team']);
+        $user->teams()->attach([$includedTeam->id, $excludedTeam->id]);
+
+        Schema::make(Livewire::make())
+            ->model($user)
+            ->statePath('data')
+            ->components([
+                $postsSelect = ModalTableSelect::make('posts')
+                    ->multiple()
+                    ->relationship('posts', 'title', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('is_published', true))
+                    ->tableConfiguration(PostsTable::class),
+                $teamsSelect = ModalTableSelect::make('teams')
+                    ->multiple()
+                    ->relationship('teams', 'name', modifyQueryUsing: fn (Builder $query): Builder => $query->clone()->where('teams.name', 'like', 'Alpha%'))
+                    ->tableConfiguration(TeamsTable::class),
+            ])
+            ->fill([]);
+
+        expect($teamsSelect->getState())->toBe([$includedTeam->id]);
+
+        $postsSelect->state([]);
+        $postsSelect->saveStateToRelationship();
+
+        $teamsSelect->state([]);
+        $teamsSelect->saveStateToRelationship();
+
+        expect($publishedPost->fresh()->author_id)->toBeNull()
+            ->and($draftPost->fresh()->author_id)->toBe($user->id)
+            ->and($user->teams()->pluck('teams.id')->all())->toBe([$excludedTeam->id]);
     });
 
     it('does not overwrite a `BelongsTo` foreign key on a recently created record', function (): void {
@@ -1836,5 +1938,47 @@ class ModalTableSelectWithHasManyRelationshipAndModifyQuery extends Component im
     public function render(): View
     {
         return view('livewire.form');
+    }
+}
+
+class DisabledModalTableSelect extends Livewire
+{
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                ModalTableSelect::make('author_id')
+                    ->relationship('author', 'name')
+                    ->tableConfiguration(UsersTable::class)
+                    ->disabled()
+                    ->dehydrated(),
+            ])
+            ->model(Post::class)
+            ->statePath('data');
+    }
+}
+
+class ModalTableSelectEnabledByAction extends Livewire
+{
+    public function mount(): void
+    {
+        $this->form->fill(['is_locked' => true]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                ModalTableSelect::make('author_id')
+                    ->relationship('author', 'name')
+                    ->tableConfiguration(UsersTable::class)
+                    ->disabled(static fn (Get $get): bool => (bool) $get('is_locked'))
+                    ->registerActions([
+                        Action::make('unlock')
+                            ->action(static fn (Set $set) => $set('is_locked', false)),
+                    ]),
+            ])
+            ->model(Post::class)
+            ->statePath('data');
     }
 }

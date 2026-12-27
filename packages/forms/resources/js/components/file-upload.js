@@ -25,7 +25,75 @@ FilePond.registerPlugin(FilePondPluginImageResize)
 FilePond.registerPlugin(FilePondPluginImageTransform)
 FilePond.registerPlugin(FilePondPluginMediaPreview)
 
+// FilePond adds a dropped link, or the first `src` in dropped or pasted HTML, as
+// a URL to download and upload. Only accept files from drops, pastes and the
+// file browser. Files added through the FilePond API do not use this filter.
+FilePond.registerPlugin(({ addFilter }) => {
+    addFilter('ADD_ITEMS', (items) =>
+        Promise.resolve(items.filter((item) => typeof item !== 'string')),
+    )
+
+    return { options: {} }
+})
+
 window.FilePond = FilePond
+
+// FilePond gives a pasted file to every instance on the page that allows
+// pasting. Fields take pastes from one shared listener instead, and give them
+// to the upload that is focused or under the pointer, or to the only one shown.
+const pasteTargets = new Set()
+
+const isEditableElement = (element) =>
+    element instanceof HTMLElement &&
+    (element.isContentEditable ||
+        ['INPUT', 'SELECT', 'TEXTAREA'].includes(element.tagName))
+
+const isHiddenElement = (element) =>
+    element.offsetParent === null ||
+    getComputedStyle(element).visibility === 'hidden'
+
+const handlePaste = (event) => {
+    const files = Array.from(event.clipboardData?.files ?? [])
+
+    if (!files.length) {
+        return
+    }
+
+    const visibleTargets = [...pasteTargets].filter(
+        ({ element }) => !isHiddenElement(element),
+    )
+    const focusedTarget = visibleTargets.find(({ element }) =>
+        element.contains(document.activeElement),
+    )
+
+    if (!focusedTarget && isEditableElement(document.activeElement)) {
+        return
+    }
+
+    const pasteTarget =
+        focusedTarget ??
+        (visibleTargets.length === 1
+            ? visibleTargets[0]
+            : visibleTargets.find(({ element }) => element.matches(':hover')))
+
+    pasteTarget?.addFiles(files)
+}
+
+const addPasteTarget = (pasteTarget) => {
+    if (!pasteTargets.size) {
+        document.addEventListener('paste', handlePaste)
+    }
+
+    pasteTargets.add(pasteTarget)
+}
+
+const removePasteTarget = (pasteTarget) => {
+    pasteTargets.delete(pasteTarget)
+
+    if (!pasteTargets.size) {
+        document.removeEventListener('paste', handlePaste)
+    }
+}
 
 export default function fileUploadFormComponent({
     acceptedFileTypes,
@@ -81,6 +149,7 @@ export default function fileUploadFormComponent({
     uploadProgressIndicatorPosition,
 }) {
     let isDestroyed = false
+    let pasteTarget = null
 
     return {
         fileKeyIndex: {},
@@ -104,6 +173,8 @@ export default function fileUploadFormComponent({
         isEditorOpen: false,
 
         isEditorOpenedForAspectRatio: false,
+
+        isEditorTrapActive: false,
 
         isProcessingFiles: false,
 
@@ -135,11 +206,7 @@ export default function fileUploadFormComponent({
             // https://github.com/filamentphp/filament/issues/19522
             if (!this.visibilityObserver) {
                 const onVisible = () => {
-                    const isHidden =
-                        this.$el.offsetParent === null ||
-                        getComputedStyle(this.$el).visibility === 'hidden'
-
-                    if (isHidden) {
+                    if (isHiddenElement(this.$el)) {
                         return
                     }
 
@@ -168,11 +235,7 @@ export default function fileUploadFormComponent({
                 this.intersectionObserver.observe(this.$el)
             }
 
-            const isHidden =
-                this.$el.offsetParent === null ||
-                getComputedStyle(this.$el).visibility === 'hidden'
-
-            if (isHidden) {
+            if (isHiddenElement(this.$el)) {
                 this.isInitializing = false
 
                 return
@@ -193,7 +256,7 @@ export default function fileUploadFormComponent({
                 ...(locales[locale] ?? locales['en']),
                 acceptedFileTypes,
                 allowImageExifOrientation: shouldOrientImageFromExif,
-                allowPaste: isPasteable && !isDisabled,
+                allowPaste: false,
                 allowRemove: isDeletable && !isDisabled,
                 allowReorder: isReorderable && !isDisabled,
                 allowImagePreview: isPreviewable,
@@ -414,14 +477,47 @@ export default function fileUploadFormComponent({
                 },
             })
 
+            if (isPasteable && !isDisabled) {
+                pasteTarget = {
+                    element: this.$el,
+                    addFiles: (files) => {
+                        // The image editor keeps focus inside the field while
+                        // it is open, so a paste there must not replace the
+                        // file being edited.
+                        if (this.isEditorOpen) {
+                            return
+                        }
+
+                        // Like a drop, a paste that does not fit is refused
+                        // as a whole.
+                        const fileCount =
+                            this.pond.getFiles().length + files.length
+
+                        if (
+                            isMultiple
+                                ? maxFiles && fileCount > maxFiles
+                                : files.length > 1
+                        ) {
+                            this.error = maxFilesValidationMessage
+
+                            return
+                        }
+
+                        this.pond
+                            .addFiles(files)
+                            // FilePond already shows the files it refuses, such
+                            // as those of an invalid type, in the field.
+                            .catch(() => {})
+                    },
+                }
+
+                addPasteTarget(pasteTarget)
+            }
+
             this.lastState = JSON.stringify(this.state)
 
             this.$watch('state', async () => {
                 if (!this.pond) {
-                    return
-                }
-
-                if (!this.shouldUpdateState) {
                     return
                 }
 
@@ -436,6 +532,44 @@ export default function fileUploadFormComponent({
                         file.startsWith('livewire-file:'),
                     ).length
                 ) {
+                    this.lastState = null
+
+                    return
+                }
+
+                // A file that FilePond refused or could not upload never gets a server ID.
+                const hasFailed = (file) =>
+                    file.origin === FilePond.FileOrigin.INPUT &&
+                    [
+                        FilePond.FileStatus.LOAD_ERROR,
+                        FilePond.FileStatus.PROCESSING_ERROR,
+                    ].includes(file.status)
+
+                // Replacing a stored file updates the state before its replacement
+                // starts uploading. Keep files that do not have a server ID yet.
+                const shouldUpdateFiles = () =>
+                    this.shouldUpdateState &&
+                    !this.pond
+                        .getFiles()
+                        .some(
+                            (file) =>
+                                file.origin === FilePond.FileOrigin.INPUT &&
+                                !file.serverId &&
+                                !hasFailed(file),
+                        )
+
+                // Keep failed files in the field, so their error messages stay visible.
+                const updateFiles = (files) => {
+                    this.pond.files = [
+                        ...files,
+                        ...this.pond
+                            .getFiles()
+                            .filter(hasFailed)
+                            .map(({ source }) => ({ source })),
+                    ]
+                }
+
+                if (!shouldUpdateFiles()) {
                     this.lastState = null
 
                     return
@@ -475,18 +609,28 @@ export default function fileUploadFormComponent({
                         ]),
                     )
 
-                    this.pond.files = this.buildPondFiles()
+                    updateFiles(this.buildPondFiles())
 
                     return
                 }
 
                 const files = await this.getFiles()
 
-                if (isDestroyed || !this.pond) {
+                if (
+                    isDestroyed ||
+                    !this.pond ||
+                    newState !== JSON.stringify(this.state)
+                ) {
                     return
                 }
 
-                this.pond.files = files
+                if (!shouldUpdateFiles()) {
+                    this.lastState = null
+
+                    return
+                }
+
+                updateFiles(files)
             })
 
             this.pond.on('reorderfiles', async (files) => {
@@ -838,6 +982,7 @@ export default function fileUploadFormComponent({
             this.editingFileId = null
 
             this.isEditorOpen = false
+            this.isEditorTrapActive = false
 
             this.destroyEditor()
         },
@@ -943,21 +1088,38 @@ export default function fileUploadFormComponent({
 
                 this.initEditor()
 
+                const editor = this.editor
                 const reader = new FileReader()
 
                 reader.onload = (event) => {
-                    if (isDestroyed) {
+                    if (isDestroyed || this.editor !== editor) {
                         return
                     }
 
                     this.isEditorOpen = true
 
+                    // Wait for Alpine's `x-show` to reveal the editor before trapping focus.
+                    requestAnimationFrame(() =>
+                        requestAnimationFrame(() => {
+                            if (
+                                isDestroyed ||
+                                this.editor !== editor ||
+                                !this.isEditorOpen ||
+                                !this.$el.isConnected
+                            ) {
+                                return
+                            }
+
+                            this.isEditorTrapActive = true
+                        }),
+                    )
+
                     setTimeout(() => {
-                        if (isDestroyed) {
+                        if (isDestroyed || this.editor !== editor) {
                             return
                         }
 
-                        this.editor.replace(event.target.result)
+                        editor.replace(event.target.result)
                     }, 200)
                 }
 
@@ -1142,6 +1304,11 @@ export default function fileUploadFormComponent({
             this.visibilityObserver?.disconnect()
             this.intersectionObserver?.disconnect()
             this.accessibilityObserver?.disconnect()
+
+            if (pasteTarget) {
+                removePasteTarget(pasteTarget)
+                pasteTarget = null
+            }
 
             this.destroyEditor()
 

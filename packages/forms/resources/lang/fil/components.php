@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'builder' => [
         'actions' => [
@@ -189,7 +191,7 @@ return [
             ],
             'svg' => [
                 'messages' => [
-                    'confirmation' => 'Hindi inirerekomenda ang pag-edit ng mga SVG file dahil puwedeng bumaba ang kalidad kapag binabago ang laki.\\n Sigurado ka bang gusto mong magpatuloy?',
+                    'confirmation' => "Hindi inirerekomenda ang pag-edit ng mga SVG file dahil puwedeng bumaba ang kalidad kapag binabago ang laki.\n Sigurado ka bang gusto mong magpatuloy?",
                     'disabled' => 'Naka-disable ang pag-edit ng mga SVG file dahil puwedeng bumaba ang kalidad kapag binabago ang laki.',
                 ],
             ],

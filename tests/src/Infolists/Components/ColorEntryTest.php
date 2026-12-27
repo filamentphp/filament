@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Infolists\Components;
 
 use Filament\Infolists\Components\ColorEntry;

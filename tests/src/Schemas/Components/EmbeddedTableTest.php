@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Schemas\Components\EmbeddedTable;
 use Filament\Schemas\Components\Livewire as LivewireComponent;
 use Filament\Tests\TestCase;

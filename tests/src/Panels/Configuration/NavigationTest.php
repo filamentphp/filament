@@ -6,6 +6,7 @@ use Filament\Tests\Fixtures\Pages\ConfigurableSettings;
 use Filament\Tests\Fixtures\Resources\Posts\ConfigurablePostResource;
 use Filament\Tests\Fixtures\Resources\Posts\Pages\ListConfigurablePosts;
 use Filament\Tests\Panels\Configuration\TestCase;
+use Illuminate\Contracts\Support\Htmlable;
 
 uses(TestCase::class);
 
@@ -34,12 +35,12 @@ describe('resource configuration navigation', function (): void {
 
         $items = collect($navigation)
             ->flatMap(fn ($group) => $group->getItems())
-            ->filter(fn (NavigationItem $item) => str_contains($item->getUrl(), 'posts'))
+            ->filter(fn (NavigationItem $item): bool => str_contains($item->getUrl(), 'posts'))
             ->values();
 
         expect($items)->toHaveCount(3);
 
-        $urls = $items->map(fn (NavigationItem $item) => $item->getUrl())->all();
+        $urls = $items->map(fn (NavigationItem $item): ?string => $item->getUrl())->all();
 
         expect($urls)->toContain(ConfigurablePostResource::getUrl());
         expect($urls)->toContain(ConfigurablePostResource::getUrl(configuration: 'featured'));
@@ -52,12 +53,12 @@ describe('resource configuration navigation', function (): void {
         ConfigurablePostResource::withConfiguration('featured', static function () use ($defaultUrl): void {
             $items = collect(Filament::getNavigation())
                 ->flatMap(static fn ($group) => $group->getItems())
-                ->filter(static fn (NavigationItem $item) => str_contains($item->getUrl(), 'posts'))
+                ->filter(static fn (NavigationItem $item): bool => str_contains($item->getUrl(), 'posts'))
                 ->values();
 
             expect($items)->toHaveCount(3);
 
-            $urls = $items->map(static fn (NavigationItem $item) => $item->getUrl())->all();
+            $urls = $items->map(static fn (NavigationItem $item): ?string => $item->getUrl())->all();
 
             expect($urls)->toContain($defaultUrl);
             expect($urls)->toContain(ConfigurablePostResource::getUrl(configuration: 'featured'));
@@ -80,10 +81,10 @@ describe('resource configuration navigation', function (): void {
 
         $items = collect($navigation)
             ->flatMap(fn ($group) => $group->getItems())
-            ->filter(fn (NavigationItem $item) => str_contains($item->getUrl(), 'posts'))
+            ->filter(fn (NavigationItem $item): bool => str_contains($item->getUrl(), 'posts'))
             ->values();
 
-        $labels = $items->map(fn (NavigationItem $item) => $item->getLabel())->all();
+        $labels = $items->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel())->all();
 
         expect($labels)->toContain('Posts');
         expect($labels)->toContain('Featured Posts');
@@ -96,7 +97,7 @@ describe('resource configuration navigation', function (): void {
         $groupsWithPosts = collect($navigation)
             ->filter(function ($group) {
                 return collect($group->getItems())
-                    ->filter(fn (NavigationItem $item) => str_contains($item->getUrl(), 'posts'))
+                    ->filter(fn (NavigationItem $item): bool => str_contains($item->getUrl(), 'posts'))
                     ->isNotEmpty();
             })
             ->map(fn ($group) => $group->getLabel())
@@ -115,16 +116,16 @@ describe('page configuration navigation', function (): void {
 
         $items = collect($navigation)
             ->flatMap(fn ($group) => $group->getItems())
-            ->filter(fn (NavigationItem $item) => str_contains($item->getUrl(), 'settings'))
+            ->filter(fn (NavigationItem $item): bool => str_contains($item->getUrl(), 'settings'))
             ->values();
 
         expect($items)->toHaveCount(3);
 
-        $urls = $items->map(fn (NavigationItem $item) => $item->getUrl())->all();
+        $urls = $items->map(fn (NavigationItem $item): ?string => $item->getUrl())->all();
 
         expect($urls)->toContain(ConfigurableSettings::getUrl());
-        expect($urls)->toContain(ConfigurableSettings::withConfiguration('general', fn () => ConfigurableSettings::getUrl()));
-        expect($urls)->toContain(ConfigurableSettings::withConfiguration('advanced', fn () => ConfigurableSettings::getUrl()));
+        expect($urls)->toContain(ConfigurableSettings::withConfiguration('general', fn (): string => ConfigurableSettings::getUrl()));
+        expect($urls)->toContain(ConfigurableSettings::withConfiguration('advanced', fn (): string => ConfigurableSettings::getUrl()));
     });
 
     it('registers separate navigation items for each page configuration when one is active', function (): void {
@@ -133,12 +134,12 @@ describe('page configuration navigation', function (): void {
         ConfigurableSettings::withConfiguration('general', static function () use ($defaultUrl): void {
             $items = collect(Filament::getNavigation())
                 ->flatMap(static fn ($group) => $group->getItems())
-                ->filter(static fn (NavigationItem $item) => str_contains($item->getUrl(), 'settings'))
+                ->filter(static fn (NavigationItem $item): bool => str_contains($item->getUrl(), 'settings'))
                 ->values();
 
             expect($items)->toHaveCount(3);
 
-            $urls = $items->map(static fn (NavigationItem $item) => $item->getUrl())->all();
+            $urls = $items->map(static fn (NavigationItem $item): ?string => $item->getUrl())->all();
 
             expect($urls)->toContain($defaultUrl);
             expect($urls)->toContain(ConfigurableSettings::getUrl(configuration: 'general'));
@@ -161,10 +162,10 @@ describe('page configuration navigation', function (): void {
 
         $items = collect($navigation)
             ->flatMap(fn ($group) => $group->getItems())
-            ->filter(fn (NavigationItem $item) => str_contains($item->getUrl(), 'settings'))
+            ->filter(fn (NavigationItem $item): bool => str_contains($item->getUrl(), 'settings'))
             ->values();
 
-        $labels = $items->map(fn (NavigationItem $item) => $item->getLabel())->all();
+        $labels = $items->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel())->all();
 
         expect($labels)->toContain('Configurable Settings');
         expect($labels)->toContain('General Settings');
@@ -175,17 +176,17 @@ describe('page configuration navigation', function (): void {
         $navigation = Filament::getNavigation();
 
         $settingsGroup = collect($navigation)
-            ->first(fn ($group) => $group->getLabel() === 'Settings');
+            ->first(fn ($group): bool => $group->getLabel() === 'Settings');
 
         expect($settingsGroup)->not->toBeNull();
 
         $items = collect($settingsGroup->getItems())
-            ->filter(fn (NavigationItem $item) => str_contains($item->getUrl(), 'settings'))
+            ->filter(fn (NavigationItem $item): bool => str_contains($item->getUrl(), 'settings'))
             ->values();
 
         expect($items)->toHaveCount(2);
 
-        $labels = $items->map(fn (NavigationItem $item) => $item->getLabel())->all();
+        $labels = $items->map(fn (NavigationItem $item): string | Htmlable => $item->getLabel())->all();
 
         expect($labels)->toContain('General Settings');
         expect($labels)->toContain('Advanced Settings');

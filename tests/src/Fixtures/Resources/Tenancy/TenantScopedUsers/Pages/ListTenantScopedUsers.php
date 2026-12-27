@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Resources\Tenancy\TenantScopedUsers\Pages;
 
 use Filament\Actions\CreateAction;
@@ -10,6 +12,9 @@ class ListTenantScopedUsers extends ListRecords
 {
     protected static string $resource = TenantScopedUserResource::class;
 
+    /**
+     * @return array<CreateAction>
+     */
     protected function getHeaderActions(): array
     {
         return [

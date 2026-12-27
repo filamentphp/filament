@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Widgets\View;
 
 class WidgetsIconAlias
 {
-    const CHART_WIDGET_FILTER = 'widgets::chart-widget.filter';
+    public const CHART_WIDGET_FILTER = 'widgets::chart-widget.filter';
 
-    const CHART_WIDGET_EMPTY_STATE = 'widgets::chart-widget.empty-state';
+    public const CHART_WIDGET_EMPTY_STATE = 'widgets::chart-widget.empty-state';
 }

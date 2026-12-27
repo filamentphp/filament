@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'اپنا ای میل ایڈریس تصدیق کریں',

@@ -69,6 +69,82 @@ it('writes failed import rows', function (): void {
     ]);
 });
 
+it('replaces the error column of a failed rows CSV that is imported again', function (string $locale, array $originalErrorData): void {
+    app()->setLocale($locale);
+    $errorHeader = __('filament-actions::import.failure_csv.error_header');
+
+    $import = Import::create([
+        'file_name' => 'products.csv',
+        'file_path' => 'products.csv',
+        'importer' => TestCsvImportFailureContentGeneratorImporter::class,
+        'total_rows' => 2,
+        'user_id' => User::factory()->create()->getKey(),
+    ]);
+
+    $import->failedRows()->createMany([
+        [
+            'data' => ['name' => 'Alpha', $errorHeader => 'Previous error', 'description' => 'First description', ...$originalErrorData],
+            'validation_error' => 'Invalid name',
+        ],
+        [
+            'data' => ['name' => 'Beta', $errorHeader => 'Another previous error', 'description' => 'Second description', ...$originalErrorData],
+            'validation_error' => null,
+        ],
+    ]);
+
+    $csv = Writer::createFromFileObject(new SplTempFileObject);
+
+    app(CsvImportFailureContentGenerator::class)($import, $csv);
+
+    $reader = Reader::createFromString($csv->toString());
+    $reader->setHeaderOffset(0);
+
+    expect(array_values(iterator_to_array($reader->getRecords())))->toEqual([
+        ['name' => 'Alpha', 'description' => 'First description', ...$originalErrorData, $errorHeader => 'Invalid name'],
+        ['name' => 'Beta', 'description' => 'Second description', ...$originalErrorData, $errorHeader => __('filament-actions::import.failure_csv.system_error')],
+    ]);
+})->with([
+    'English' => ['en', []],
+    'German with an unrelated English error column' => ['de', ['error' => 'Original value']],
+]);
+
+it('preserves source column keys for custom CSV formatters', function (): void {
+    $import = Import::create([
+        'file_name' => 'products.csv',
+        'file_path' => 'products.csv',
+        'importer' => TestCsvImportFailureContentGeneratorImporter::class,
+        'total_rows' => 1,
+        'user_id' => User::factory()->create()->getKey(),
+    ]);
+
+    $import->failedRows()->create([
+        'data' => ['name' => 'Alpha', 'description' => 'Original description', 'error' => 'Previous error'],
+        'validation_error' => 'Invalid name',
+    ]);
+
+    $csv = Writer::createFromFileObject(new SplTempFileObject);
+    $csv->addFormatter(static function (array $record): array {
+        if (isset($record['name'])) {
+            $record['name'] = strtoupper($record['name']);
+        }
+
+        if (isset($record['error'])) {
+            $record['error'] = strtoupper($record['error']);
+        }
+
+        return $record;
+    });
+
+    app(CsvImportFailureContentGenerator::class)($import, $csv);
+
+    $reader = Reader::createFromString($csv->toString());
+    $reader->setHeaderOffset(0);
+
+    expect(array_values(iterator_to_array($reader->getRecords())))->toEqual([
+        ['name' => 'ALPHA', 'description' => 'Original description', 'error' => 'INVALID NAME'],
+    ]);
+});
+
 it('preserves failed CSV cells with default and custom downloaders', function (bool $customWriter, bool $preventFormulaInjection): void {
     $import = Import::create([
         'file_name' => 'products.csv',

@@ -85,6 +85,10 @@ trait HasComponents
 
     public function getAction(string $actionName, ?string $nestedContainerKey = null): ?Action
     {
+        if ($this->isDirectlyHidden()) {
+            return null;
+        }
+
         foreach ($this->getComponents() as $component) {
             if (blank($nestedContainerKey)) {
                 if (
@@ -175,15 +179,19 @@ trait HasComponents
      */
     public function getComponent(string | Closure $findComponentUsing, bool $withActions = true, bool $withHidden = false, bool $isAbsoluteKey = false, array $skipComponentsChildContainersWhileSearching = []): Component | Action | ActionGroup | null
     {
+        if ((! $withHidden) && $this->isDirectlyHidden()) {
+            return null;
+        }
+
         if (is_string($findComponentUsing)) {
             if ((! $isAbsoluteKey) && filled($key = $this->getKey())) {
-                $findComponentUsing = "{$key}.$findComponentUsing";
+                $findComponentUsing = "{$key}.{$findComponentUsing}";
             }
 
             $isAbsoluteKey = true;
         }
 
-        if (is_string($findComponentUsing) || $skipComponentsChildContainersWhileSearching) {
+        if (is_string($findComponentUsing) || ($skipComponentsChildContainersWhileSearching !== [])) {
             foreach ($this->getComponents($withActions, $withHidden) as $component) {
                 if ($findComponentUsing instanceof Closure) {
                     if ($findComponentUsing($component)) {
@@ -246,6 +254,10 @@ trait HasComponents
         }
 
         $search = function (self $container, bool $shouldOnlySearchCachedChildSchemas = false, array &$cachedChildSchemaDependencies = []) use (&$search, $statePath, $withHidden, $skipComponentsChildContainersWhileSearching): ?Component {
+            if ((! $withHidden) && $container->isDirectlyHidden()) {
+                return null;
+            }
+
             foreach ($container->getComponents(withActions: false, withHidden: $withHidden) as $component) {
                 $componentStatePath = $component->getStatePath();
 
@@ -267,7 +279,7 @@ trait HasComponents
 
                         $found = $search($childSchema, $shouldOnlySearchDescendantsCachedChildSchemas, $descendantCachedChildSchemaDependencies);
 
-                        if ($found) {
+                        if ($found instanceof Component) {
                             $cachedChildSchemaDependencies = [
                                 [$component, $childSchema],
                                 ...$descendantCachedChildSchemaDependencies,
@@ -282,9 +294,9 @@ trait HasComponents
             return null;
         };
 
-        $skipIds = array_map('spl_object_id', $skipComponentsChildContainersWhileSearching);
+        $skipIds = array_map(spl_object_id(...), $skipComponentsChildContainersWhileSearching);
         sort($skipIds);
-        $cacheKey = $skipIds ? implode('-', $skipIds) : '';
+        $cacheKey = $skipIds !== [] ? implode('-', $skipIds) : '';
 
         $cachedComponent = $this->cachedComponentsByStatePath[(int) $withHidden][$cacheKey][$statePath] ?? null;
 
@@ -307,7 +319,7 @@ trait HasComponents
         $cachedChildSchemaDependencies = [];
         $found = $search($this, cachedChildSchemaDependencies: $cachedChildSchemaDependencies);
 
-        if ($found) {
+        if ($found instanceof Component) {
             $this->cachedComponentsByStatePath[(int) $withHidden][$cacheKey][$statePath] = $found;
             $this->cachedComponentDependenciesByStatePath[(int) $withHidden][$cacheKey][$statePath] = $cachedChildSchemaDependencies;
         }
@@ -330,6 +342,10 @@ trait HasComponents
      */
     public function getFlatComponents(bool $withActions = true, bool $withHidden = false, bool $withAbsoluteKeys = false, ?string $containerKey = null): array
     {
+        if ((! $withHidden) && $this->isDirectlyHidden()) {
+            return [];
+        }
+
         $containerKey ??= $this->getKey();
 
         return $this->cachedFlatComponents[$withActions][$withHidden][$withAbsoluteKeys][$containerKey] ??= array_reduce(
@@ -387,7 +403,7 @@ trait HasComponents
                 if (($component instanceof Action) || ($component instanceof ActionGroup)) {
                     // An action object that already belongs to another schema, such as one returned by a function for
                     // each item of a repeatable entry, is cloned, so that each schema's action is bound to its own record.
-                    if (($component->getBoundSchemaContainer() !== null) && ($component->getBoundSchemaContainer() !== $this)) {
+                    if (($component->getBoundSchemaContainer() instanceof Schema) && ($component->getBoundSchemaContainer() !== $this)) {
                         $component = $component->getClone();
                     }
 
@@ -457,7 +473,7 @@ trait HasComponents
                 }
 
                 return $withHidden || ! $component->isHidden();
-            }
+            },
         );
 
         if (! $withOriginalKeys) {

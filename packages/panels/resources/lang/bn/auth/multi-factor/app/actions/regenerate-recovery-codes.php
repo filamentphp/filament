@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'পুনরুদ্ধার কোড পুনরুত্পাদন করুন',

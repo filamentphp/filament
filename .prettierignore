@@ -3,8 +3,12 @@
 **/vendor
 composer.lock
 docs-assets
+laravel-go
+laravel-php
 packages/panels/resources/boost
 packages/support/stubs/scaffolding/resources/css/app.css
+laravel-rust
 tests/src/Panels/Commands/Fixture
 tests/src/Rector/Rules/Fixtures
 tests/src/Upgrade/Fixture
+conformance/contract.schema.json

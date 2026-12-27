@@ -166,7 +166,7 @@ it('aborts with `403` when a `view` policy denies the user', function () use ($c
         ->assertDontSee('confidential-', escape: false);
 });
 
-it('uses the importer\'s `getFailedRowsDownloader()` override', function () use ($createImportForOwner, $signedImportFailureDownloadUrl): void {
+it("uses the importer's `getFailedRowsDownloader()` override", function () use ($createImportForOwner, $signedImportFailureDownloadUrl): void {
     $owner = User::factory()->create();
 
     $import = $createImportForOwner($owner, importer: TestCustomDownloadFailureImporter::class);

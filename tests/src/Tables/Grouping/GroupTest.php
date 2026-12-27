@@ -1,6 +1,9 @@
 <?php
 
 use Filament\Tables\Grouping\Group;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
+use Filament\Tests\Fixtures\Enums\NavigationGroupEnum;
+use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\TestCase;
 use Illuminate\Support\HtmlString;
@@ -199,6 +202,32 @@ describe('title from record', function (): void {
         $title = $group->getTitle(['status' => 'active']);
 
         expect($title)->toBe('Status: active');
+    });
+
+    it('gets title from a string `BackedEnum` value', function (): void {
+        $group = Group::make('status');
+
+        expect($group->getTitle(['status' => StringBackedEnum::One]))->toBe('one');
+    });
+
+    it('gets title from an integer `BackedEnum` value', function (): void {
+        $group = Group::make('priority');
+
+        expect($group->getTitle(['priority' => IntegerBackedEnum::Zero]))->toBe('0')
+            ->and($group->getTitle(['priority' => IntegerBackedEnum::One]))->toBe('1');
+    });
+
+    it('prefers `HasLabel` over `BackedEnum` value when resolving title', function (): void {
+        $group = Group::make('group');
+
+        expect($group->getTitle(['group' => NavigationGroupEnum::Users]))->toBe('User Management');
+    });
+
+    it('gets title from a `BackedEnum` returned by `getTitleFromRecordUsing()`', function (): void {
+        $group = Group::make('status')
+            ->getTitleFromRecordUsing(static fn (array $record): StringBackedEnum => $record['status']);
+
+        expect($group->getTitle(['status' => StringBackedEnum::Two]))->toBe('two');
     });
 });
 

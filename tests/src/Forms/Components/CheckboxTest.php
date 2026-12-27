@@ -158,6 +158,21 @@ describe('`declined()` validation', function (): void {
     });
 });
 
+it('saves blank state as `false`, as validation treats it as empty', function (string $state): void {
+    $state = Schema::make(Livewire::make()->data(['marketing' => $state]))
+        ->statePath('data')
+        ->components([
+            Checkbox::make('marketing'),
+        ])
+        ->getState();
+
+    expect($state)->toBe(['marketing' => false]);
+})->with([
+    'space' => ' ',
+    'tab' => "\t",
+    'new line' => "\n",
+]);
+
 it('can render with `inline(false)`', function (): void {
     livewire(TestComponentWithNonInlineCheckbox::class)
         ->assertSuccessful();

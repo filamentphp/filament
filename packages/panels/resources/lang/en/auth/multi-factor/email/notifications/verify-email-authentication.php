@@ -1,8 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
-    'subject' => 'Here\'s your sign-in code',
+    'subject' => "Here's your sign-in code",
 
     'lines' => [
         'Your sign-in code is: :code',

@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
-    'title' => 'Логін',
+    'title' => 'Вхід',
 
-    'heading' => 'Увійдіть у свій акаунт',
+    'heading' => 'Увійдіть',
 
     'actions' => [
 
@@ -69,7 +71,7 @@ return [
 
     'messages' => [
 
-        'failed' => 'Ці дані не відповідають нашим записам.',
+        'failed' => 'Неправильні дані для входу.',
 
     ],
 

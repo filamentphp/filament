@@ -285,7 +285,7 @@ it('can set and get state', function (): void {
 it('accepts the entire boundary dates and rejects adjacent dates when `hasTime()` is `false`', function (string $pickerClass, string $source, bool $isNative): void {
     config(['app.timezone' => 'Europe/London']);
 
-    $livewire = livewire(TestComponentWithDatePickerMinMax::class, compact('pickerClass', 'source', 'isNative'));
+    $livewire = livewire(TestComponentWithDatePickerMinMax::class, ['pickerClass' => $pickerClass, 'source' => $source, 'isNative' => $isNative]);
 
     foreach ([
         ['2025-03-29 23:59:59', null],
@@ -328,7 +328,7 @@ it('ignores the time of a date-only limit in a timezone that skips midnight', fu
         ->assertHasNoFormErrors()
         ->assertSet('saved.date', '07/09/2025')
         ->call('reloadForm')
-        ->assertSet('data.date', static fn (string $reloadedState): bool => substr($reloadedState, 0, 10) === '2025-09-07')
+        ->assertSet('data.date', static fn (string $reloadedState): bool => str_starts_with($reloadedState, '2025-09-07'))
         ->set('data.date', $isNative ? '2025-09-06' : '2025-09-06 23:59:59')
         ->call('save')
         ->assertHasFormErrors(['date']);

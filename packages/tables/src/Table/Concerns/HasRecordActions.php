@@ -40,9 +40,11 @@ trait HasRecordActions
      */
     public function recordActions(array | ActionGroup $actions, RecordActionsPosition | string | Closure | null $position = null): static
     {
-        $this->removeCachedActions($this->getFlatRecordActions());
-
+        $existingActions = $this->getFlatRecordActions();
         $this->recordActions = [];
+
+        $this->removeCachedActions($existingActions);
+
         $this->pushRecordActions($actions);
 
         if ($position) {
@@ -69,7 +71,7 @@ trait HasRecordActions
                 $action->defaultSize(Size::Small);
                 $action->defaultView($action::LINK_VIEW);
 
-                if ($this->modifyUngroupedRecordActionsUsing) {
+                if ($this->modifyUngroupedRecordActionsUsing instanceof Closure) {
                     $this->evaluate($this->modifyUngroupedRecordActionsUsing, ['action' => $action]);
                 }
 
@@ -132,7 +134,7 @@ trait HasRecordActions
             return $position;
         }
 
-        if (! ($this->getContentGrid() || $this->hasColumnsLayout())) {
+        if (! $this->getContentGrid() && ! $this->hasColumnsLayout()) {
             return RecordActionsPosition::AfterColumns;
         }
 

@@ -32,6 +32,7 @@ use Livewire\Attributes\Renderless;
 
 use function Filament\Support\generate_icon_html;
 use function Filament\Support\generate_loading_indicator_html;
+use function Filament\Support\htmlable_to_text;
 
 class Tabs extends Component implements HasEmbeddedView
 {
@@ -81,7 +82,7 @@ class Tabs extends Component implements HasEmbeddedView
     {
         parent::setUp();
 
-        $this->key(function (Tabs $component): ?string {
+        $this->key(static function (Tabs $component): ?string {
             $label = $component->getLabel();
 
             if (blank($label)) {
@@ -297,7 +298,7 @@ class Tabs extends Component implements HasEmbeddedView
         $renderHookScopes = $this->getRenderHookScopes();
         $tabs = array_filter(
             $this->getChildSchema()->getComponents(withOriginalKeys: true),
-            static fn ($component): bool => $component instanceof Tab,
+            static fn (\Filament\Schemas\Components\Component | \Filament\Actions\Action | ActionGroup $component): bool => $component instanceof Tab,
         );
 
         $outerAttributes = (new FilamentComponentAttributeBag)
@@ -323,7 +324,7 @@ class Tabs extends Component implements HasEmbeddedView
 
         if (! $isScrollable) {
             $navAttributes = $navAttributes->merge([
-                'x-bind:class' => '{ \'fi-invisible\': ! overflowReady }',
+                'x-bind:class' => "{ 'fi-invisible': ! overflowReady }",
             ], escape: false);
         }
 
@@ -385,7 +386,7 @@ class Tabs extends Component implements HasEmbeddedView
                     x-ref="tablist"
                     role="<?= $this->hasTabPanels() ? 'tablist' : 'group' ?>"
                     <?php if ($this->hasTabPanels()) { ?>x-bind:role="hasVisibleTabHeaders ? 'tablist' : 'group'"<?php } ?>
-                    aria-label="<?= e($label ?? __('filament::components/tabs.label')) ?>"
+                    aria-label="<?= e(htmlable_to_text($label) ?? __('filament::components/tabs.label')) ?>"
                     <?php if ($this->hasTabPanels() && $isVertical) { ?>x-bind:aria-orientation="hasVisibleTabHeaders ? 'vertical' : null"<?php } ?>
                     x-on:keydown="handleKeydown($event)"
                     <?php if ($this->hasTabPanels() && ! $isScrollable) { ?>
@@ -668,7 +669,7 @@ class Tabs extends Component implements HasEmbeddedView
         /** @var array<array-key, Tab> $tabs */
         $tabs = array_filter(
             $this->getChildSchema()->getComponents(withOriginalKeys: true),
-            static fn ($component): bool => $component instanceof Tab,
+            static fn (\Filament\Schemas\Components\Component | \Filament\Actions\Action | ActionGroup $component): bool => $component instanceof Tab,
         );
 
         $activeTab = strval($this->getLivewire()->{$livewireProperty});
@@ -739,7 +740,7 @@ class Tabs extends Component implements HasEmbeddedView
                     x-ref="tablist"
                     role="<?= $this->hasTabPanels() ? 'tablist' : 'group' ?>"
                     <?php if ($this->hasTabPanels()) { ?>x-bind:role="hasVisibleTabHeaders ? 'tablist' : 'group'"<?php } ?>
-                    aria-label="<?= e($label ?? __('filament::components/tabs.label')) ?>"
+                    aria-label="<?= e(htmlable_to_text($label) ?? __('filament::components/tabs.label')) ?>"
                     <?php if ($this->hasTabPanels() && $isVertical) { ?>x-bind:aria-orientation="hasVisibleTabHeaders ? 'vertical' : null"<?php } ?>
                     x-on:keydown="handleKeydown($event)"
                     data-prevent-disabled-clicks

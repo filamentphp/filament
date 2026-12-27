@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => '主控台',
@@ -8,11 +10,11 @@ return [
 
         'filter' => [
 
-            'label' => 'Filter',
+            'label' => '篩選',
 
             'modal' => [
 
-                'heading' => 'Filter',
+                'heading' => '篩選',
 
                 'actions' => [
 

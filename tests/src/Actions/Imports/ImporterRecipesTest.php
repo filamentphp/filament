@@ -150,6 +150,9 @@ it('dispatches the application indexing job for the saved post but not for inval
 
 class PostRecipeImporter extends Importer
 {
+    /**
+     * @return array<ImportColumn>
+     */
     public static function getColumns(): array
     {
         return [
@@ -185,5 +188,7 @@ class PostRecipeImporter extends Importer
 
 class IndexImportedPost implements ShouldQueue
 {
-    public function __construct(public int $postId) {}
+    public function __construct(
+        public int $postId,
+    ) {}
 }

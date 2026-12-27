@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Зареєструйтеся',
@@ -10,7 +12,7 @@ return [
 
         'login' => [
             'before' => 'або',
-            'label' => 'ввійдіть у свій акаунт',
+            'label' => 'увійдіть',
         ],
 
     ],
@@ -22,7 +24,7 @@ return [
         ],
 
         'name' => [
-            'label' => 'Ім\'я',
+            'label' => "Ім'я",
         ],
 
         'password' => [

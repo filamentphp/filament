@@ -84,7 +84,7 @@ trait BelongsToModel
     {
         $callback = $this->saveRelationshipsUsing;
 
-        if (! $callback) {
+        if (! $callback instanceof Closure) {
             return;
         }
 
@@ -103,7 +103,7 @@ trait BelongsToModel
     {
         $callback = $this->saveRelationshipsBeforeChildrenUsing;
 
-        if (! $callback) {
+        if (! $callback instanceof Closure) {
             return;
         }
 
@@ -128,16 +128,11 @@ trait BelongsToModel
         $this->cachedRelationshipSaveEligibility = null;
         $this->cachedChildSchemasForRelationshipSaving = null;
 
-        if ($this->saveRelationshipsUsing || $this->saveRelationshipsBeforeChildrenUsing) {
+        if ($this->saveRelationshipsUsing instanceof Closure || $this->saveRelationshipsBeforeChildrenUsing instanceof Closure) {
             $this->cachedRelationshipSaveEligibility = $this->shouldSaveRelationships();
         }
 
-        $shouldSaveRelationshipsWhenDisabled = $this->shouldSaveRelationshipsWhenDisabled();
-
-        return $this->cachedChildSchemasForRelationshipSaving = array_filter(
-            $this->getChildSchemas(withHidden: $this->shouldSaveRelationshipsWhenHidden()),
-            static fn (Schema $schema): bool => $shouldSaveRelationshipsWhenDisabled || (! $schema->isDisabled()),
-        );
+        return $this->cachedChildSchemasForRelationshipSaving = $this->getChildSchemasForRelationshipSaving();
     }
 
     /**
@@ -222,7 +217,17 @@ trait BelongsToModel
         $childSchemas = $this->getChildSchemas(withHidden: $this->shouldSaveRelationshipsWhenHidden());
 
         if ($this->cachedChildSchemasForRelationshipSaving === null) {
-            return $childSchemas;
+            // Relationships inside this component are only saved when its own would be.
+            if (! $this->shouldSaveRelationships()) {
+                return [];
+            }
+
+            $shouldSaveRelationshipsWhenDisabled = $this->shouldSaveRelationshipsWhenDisabled();
+
+            return array_filter(
+                $childSchemas,
+                static fn (Schema $schema): bool => ! $schema->isExcludedFromRelationshipSaving($shouldSaveRelationshipsWhenDisabled),
+            );
         }
 
         $cachedChildSchemas = [];
@@ -270,14 +275,16 @@ trait BelongsToModel
             return false;
         }
 
-        return $isDisabled || $isHidden || $isSaved;
+        // `saveRelationshipsWhenDisabled()` overrides the `saved(false)` that `disabled()` sets, but
+        // `saveRelationshipsWhenHidden()` does not override `saved(false)`.
+        return $isDisabled || $isSaved;
     }
 
     public function loadStateFromRelationships(bool $shouldHydrate = false): void
     {
         $callback = $this->loadStateFromRelationshipsUsing;
 
-        if (! $callback) {
+        if (! $callback instanceof Closure) {
             return;
         }
 

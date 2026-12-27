@@ -103,7 +103,7 @@ class SetUpAppAuthenticationAction
             ->modalIconColor('primary')
             ->modalHeading(__('filament-panels::auth/multi-factor/app/actions/set-up.modal.heading'))
             ->modalDescription(new HtmlString(Blade::render(__('filament-panels::auth/multi-factor/app/actions/set-up.modal.description'))))
-            ->modifyWizardUsing(fn (Wizard $wizard) => $wizard->hiddenHeader())
+            ->modifyWizardUsing(fn (Wizard $wizard): Wizard => $wizard->hiddenHeader())
             ->steps(fn (Action $action): array => [
                 Step::make('app')
                     ->beforeValidation(fn (Step $component) => $rateLimitAuthenticationAttempt($getPasswordInput($component->getChildSchema())->getStatePath()))
@@ -185,7 +185,7 @@ class SetUpAppAuthenticationAction
                                     ->extraAttributes(['download' => 'recovery-codes.txt'])
                                     ->toHtml() .
                                 ' ' .
-                                __('filament-panels::auth/multi-factor/recovery-codes-modal-content.actions.2')
+                                __('filament-panels::auth/multi-factor/recovery-codes-modal-content.actions.2'),
                             );
                         }),
                     ])
@@ -200,7 +200,7 @@ class SetUpAppAuthenticationAction
 
                 $mountedActionSchema = $livewire->getSchema($mountedActionSchemaName);
 
-                if ($mountedActionSchema === null) {
+                if (! $mountedActionSchema instanceof Schema) {
                     throw new LogicException('The mounted app authentication setup schema could not be found.');
                 }
 

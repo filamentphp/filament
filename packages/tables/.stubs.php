@@ -4,7 +4,6 @@ namespace Livewire\Features\SupportTesting {
 
     use BackedEnum;
     use Closure;
-    use Illuminate\Database\Eloquent\Model;
     use Illuminate\Support\Collection;
 
     class Testable {

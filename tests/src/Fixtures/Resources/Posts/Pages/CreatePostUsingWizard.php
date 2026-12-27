@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Resources\Posts\Pages;
 
 use Filament\Forms\Components\TextInput;
@@ -14,6 +16,9 @@ class CreatePostUsingWizard extends CreateRecord
 
     protected static string $resource = PostResource::class;
 
+    /**
+     * @return array<Step>
+     */
     public function getSteps(): array
     {
         return [

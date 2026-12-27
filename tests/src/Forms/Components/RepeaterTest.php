@@ -62,6 +62,14 @@ beforeEach(function (): void {
 });
 
 describe('properties', function (): void {
+    it('preserves leading acronyms in the default add action label', function (): void {
+        $repeater = Repeater::make('keys')
+            ->label('API keys')
+            ->validationAttribute('credentials');
+
+        expect($repeater->getAddActionLabel())->toBe('Add to API keys');
+    });
+
     it('can set `addActionLabel()` with a string or `Closure`', function (): void {
         $repeater = Repeater::make('items')
             ->addActionLabel('Add new item');
@@ -215,7 +223,7 @@ describe('properties', function (): void {
             ->schema([
                 TextInput::make('name'),
             ])
-            ->compact(fn () => true);
+            ->compact(fn (): bool => true);
 
         expect($repeater->isCompact())->toBeTrue();
 
@@ -223,7 +231,7 @@ describe('properties', function (): void {
             ->schema([
                 TextInput::make('name'),
             ])
-            ->compact(fn () => false);
+            ->compact(fn (): bool => false);
 
         expect($repeater->isCompact())->toBeFalse();
     });
@@ -402,6 +410,22 @@ describe('boolean properties', function (): void {
 
         expect($repeater->isReorderableWithButtons())->toBeTrue();
         expect($repeater->isReorderableWithDragAndDrop())->toBeFalse();
+    });
+
+    it('evaluates item restrictions against the cloned repeater', function (): void {
+        $isLocked = static fn (Repeater $component): bool => $component->getStatePath() === 'locked';
+        $repeater = Repeater::make('items')
+            ->disableItemCreation($isLocked)
+            ->disableItemDeletion($isLocked)
+            ->disableItemMovement($isLocked);
+
+        Schema::make(Livewire::make())->components([$repeater])->fill();
+
+        $clone = $repeater->getClone()->statePath('locked');
+
+        expect($clone->isAddable())->toBeFalse()
+            ->and($clone->isDeletable())->toBeFalse()
+            ->and($clone->isReorderable())->toBeFalse();
     });
 });
 
@@ -1208,7 +1232,7 @@ describe('processing item limits', function (): void {
 
     it('rejects oversized state before evaluating item schemas without truncating it', function (): void {
         $items = array_fill(0, 3, ['foo' => 'Keep me']);
-        $fields = static fn () => throw new RuntimeException('Item schemas must not be evaluated.');
+        $fields = static fn (): never => throw new RuntimeException('Item schemas must not be evaluated.');
         $component = Repeater::make('items')
             ->maxItemsForProcessing(2)
             ->schema($fields);
@@ -1257,7 +1281,7 @@ describe('processing item limits', function (): void {
     });
 
     it('rejects oversized nested data during `fill()` before evaluating item schemas', function (): void {
-        $fields = static fn () => throw new RuntimeException('Item schemas must not be evaluated.');
+        $fields = static fn (): never => throw new RuntimeException('Item schemas must not be evaluated.');
         $component = Repeater::make('children')->maxItemsForProcessing(1)->schema($fields);
 
         $schema = Schema::make(Livewire::make())
@@ -1273,7 +1297,7 @@ describe('processing item limits', function (): void {
     });
 
     it('rejects oversized builder data nested in a repeater during `fill()` before evaluating item schemas', function (): void {
-        $fields = static fn () => throw new RuntimeException('Item schemas must not be evaluated.');
+        $fields = static fn (): never => throw new RuntimeException('Item schemas must not be evaluated.');
         $component = Builder::make('children')
             ->maxItemsForProcessing(1)
             ->blocks([Builder\Block::make('one')->schema($fields)]);
@@ -1723,7 +1747,7 @@ describe('item actions', function (): void {
             'other' => ['foo' => 'Beta', 'nested' => ['left' => 31, 'right' => []]],
         ];
 
-        $livewire = livewire(RepeaterWithItemActions::class, compact('generateUuids'))
+        $livewire = livewire(RepeaterWithItemActions::class, ['generateUuids' => $generateUuids])
             ->set('data.group.items', $items)
             ->call('mountAction', 'clone', ['item' => 'source'], ['schemaComponent' => 'form.group.items'])
             ->assertDispatched('items-updated');
@@ -1883,7 +1907,7 @@ describe('item actions', function (): void {
                     Arr::first($data['normal']),
                 ],
             ])
-            ->assertSchemaStateSet(function (array $data) {
+            ->assertSchemaStateSet(function (array $data): array {
                 expect($data['normal'])->toHaveCount(1);
 
                 return [
@@ -1912,6 +1936,19 @@ describe('item actions', function (): void {
             ->assertActionVisible($deleteAction2);
 
         $undoRepeaterFake();
+    });
+
+    it('describes shared item actions using the current repeater', function (): void {
+        $repeater = Repeater::make('people')->id('people');
+        $guests = Repeater::make('guests')->id('guests')
+            ->registerActions([$repeater->getActions(...)]);
+
+        Schema::make(Livewire::make())->components([$repeater, $guests])->fill();
+
+        foreach (['delete', 'clone', 'moveDown', 'moveUp'] as $name) {
+            expect($guests->getAction($name)(['item' => 'first'])->getExtraAttributes()['aria-describedby'])->toStartWith('guests-')
+                ->and($repeater->getAction($name)(['item' => 'first'])->getExtraAttributes()['aria-describedby'])->toStartWith('people-');
+        }
     });
 
     it('describes each item action with the position of its item', function (Closure $configureRepeater, bool $isNested): void {
@@ -2014,7 +2051,7 @@ describe('relationships', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithHasManyRelationship::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) {
+            ->assertSchemaStateSet(function (array $state): array {
                 expect($state['posts'])->toHaveCount(3);
 
                 return [];
@@ -2029,7 +2066,7 @@ describe('relationships', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithHasManyRelationship::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) {
+            ->assertSchemaStateSet(function (array $state): array {
                 expect($state['posts'])->toHaveCount(3);
 
                 return [];
@@ -2057,7 +2094,7 @@ describe('relationships', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithHasManyRelationshipAndModifyQuery::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) {
+            ->assertSchemaStateSet(function (array $state): array {
                 expect($state['posts'])->toHaveCount(3);
 
                 return [];
@@ -2072,7 +2109,7 @@ describe('relationships', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithHasManyRelationshipAndModifyQuery::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) {
+            ->assertSchemaStateSet(function (array $state): array {
                 expect($state['posts'])->toHaveCount(3);
 
                 return [];
@@ -2093,7 +2130,7 @@ describe('relationships', function (): void {
         Post::factory()->count(3)->create(['author_id' => $user->id]);
 
         livewire(RepeaterWithHasManyRelationshipJoinAndOrderColumn::class, ['record' => $user])
-            ->assertSchemaStateSet(function (array $state) {
+            ->assertSchemaStateSet(function (array $state): array {
                 expect($state['posts'])->toHaveCount(3);
 
                 return [];
@@ -2142,7 +2179,7 @@ describe('relationships', function (): void {
 
         $schema
             ->saveRelationships();
-    })->throws(Exception::class, 'The relationship [missing] does not exist on the model [Filament\Tests\Fixtures\Models\Post].');
+    })->throws(Exception::class, 'The relationship [missing] does not exist on the model [' . Post::class . '].');
 });
 
 describe('nested singular relationships', function (): void {
@@ -2663,6 +2700,41 @@ describe('relationship persistence', function (): void {
                 ? [$retainedPost->id]
                 : [$retainedPost->id, $omittedPost->id]);
     })->with([true, false])->with([false, true]);
+
+    it('counts kept relationship records toward `maxItems()` when items cannot be deleted', function (bool $isDeletable, bool $isDisabled, bool $isValid): void {
+        $user = User::factory()->create();
+        $existingPosts = Post::factory()->count(2)->create(['author_id' => $user->id]);
+
+        $schema = Schema::make(Livewire::make())
+            ->statePath('data')
+            ->model($user)
+            ->components([
+                $repeater = Repeater::make('posts')
+                    ->relationship()
+                    ->maxItems(2)
+                    ->deletable($isDeletable)
+                    ->disabled($isDisabled)
+                    ->schema([TextInput::make('title')]),
+            ]);
+        $schema->loadStateFromRelationships();
+
+        $repeater->rawState([
+            'new-1' => ['title' => 'Extra 1'],
+            'new-2' => ['title' => 'Extra 2'],
+        ]);
+
+        if (! $isValid) {
+            expect(fn () => $schema->getState())->toThrow(ValidationException::class);
+
+            return;
+        }
+
+        expect(fn () => $schema->getState())->not->toThrow(ValidationException::class);
+    })->with([
+        'not deletable' => [false, false, false],
+        'deletable' => [true, false, true],
+        'disabled' => [false, true, true],
+    ]);
 
     it('does not save the relationship records of another parent record that the repeater was used for', function (): void {
         $user = User::factory()->create();
@@ -3228,7 +3300,7 @@ describe('browser interactions', function (): void {
             ->assertPresent($firstDown . ':focus')
             ->assertDisabled(':nth-match(' . $moveUp . ', 1)');
 
-        if (in_array($view, ['regular', 'full', 'ancestor'])) {
+        if (in_array($view, ['regular', 'full', 'ancestor'], true)) {
             $page->keys(':nth-match([data-testid="children"] [data-reorder-direction="down"], 1)', 'Enter')
                 ->assertValue(':nth-match([data-testid="child-name"], 1)', 'Child B')
                 ->assertValue(':nth-match([data-testid="child-name"], 2)', 'Child A')
@@ -3239,7 +3311,7 @@ describe('browser interactions', function (): void {
 
         $page->assertNoSmoke();
 
-        if (in_array($view, ['regular', 'simple', 'table'])) {
+        if (in_array($view, ['regular', 'simple', 'table'], true)) {
             $page->assertNoAccessibilityIssues();
             $page->inDarkMode()->assertNoAccessibilityIssues();
         }
@@ -3260,7 +3332,7 @@ describe('browser interactions', function (): void {
 
         $page->assertNoSmoke();
 
-        if (in_array($view, ['regular', 'simple', 'table'])) {
+        if (in_array($view, ['regular', 'simple', 'table'], true)) {
             $page->assertNoAccessibilityIssues();
             $page->inDarkMode()->assertNoAccessibilityIssues();
         }
@@ -4046,7 +4118,7 @@ class TestComponentWithRepeater extends Livewire
         return $form
             ->components([
                 Repeater::make('normal')
-                    ->itemLabel(function (array $state) {
+                    ->itemLabel(function (array $state): string {
                         return $state['title'] . $state['category'];
                     })
                     ->schema([
@@ -4075,7 +4147,7 @@ class TestComponentWithRepeater extends Livewire
                         'simple 3',
                     ]),
                 Repeater::make('parent')
-                    ->itemLabel(fn (array $state) => $state['title'] . $state['category'])
+                    ->itemLabel(fn (array $state): string => $state['title'] . $state['category'])
                     ->schema([
                         TextInput::make('title'),
                         TextInput::make('category'),

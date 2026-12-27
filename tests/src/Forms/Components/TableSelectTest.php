@@ -41,9 +41,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(TableSelectWithBelongsToManyRelationship::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -57,9 +57,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(TableSelectWithBelongsToManyRelationship::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) use ($teams) {
+            ->assertSchemaStateSet(function (array $state) use ($teams): array {
                 expect(collect($state['teams'])->sort()->values()->all())
-                    ->toBe($teams->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($teams->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -117,9 +117,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(TableSelectWithHasManyRelationship::class, ['record' => $freshUser])
-            ->assertSchemaStateSet(function (array $state) use ($posts) {
+            ->assertSchemaStateSet(function (array $state) use ($posts): array {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -133,9 +133,9 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(TableSelectWithHasManyRelationship::class, ['record' => $eagerUser])
-            ->assertSchemaStateSet(function (array $state) use ($posts) {
+            ->assertSchemaStateSet(function (array $state) use ($posts): array {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -162,11 +162,12 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithTableSelectBelongsToManyRelationship::class, ['record' => $company->fresh()])
-            ->assertSchemaStateSet(function (array $state) use ($users) {
+            ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
+
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
-                        ->toBe($users->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                        ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
                 }
 
                 return [];
@@ -177,11 +178,12 @@ describe('eager loading', function (): void {
         DB::flushQueryLog();
 
         livewire(RepeaterWithTableSelectBelongsToManyRelationshipEagerLoaded::class, ['record' => $company->fresh()])
-            ->assertSchemaStateSet(function (array $state) use ($users) {
+            ->assertSchemaStateSet(function (array $state) use ($users): array {
                 expect($state['teams'])->toHaveCount(2);
+
                 foreach ($state['teams'] as $teamState) {
                     expect(collect($teamState['users'])->sort()->values()->all())
-                        ->toBe($users->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                        ->toBe($users->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
                 }
 
                 return [];
@@ -233,7 +235,7 @@ describe('loading relationships', function (): void {
         livewire(TableSelectWithHasManyThroughRelationship::class, ['record' => $team])
             ->assertSchemaStateSet(function (array $state) use ($posts): array {
                 expect(collect($state['posts'])->sort()->values()->all())
-                    ->toBe($posts->pluck('id')->map(fn ($id) => (string) $id)->sort()->values()->all());
+                    ->toBe($posts->pluck('id')->map(fn ($id): string => (string) $id)->sort()->values()->all());
 
                 return [];
             });
@@ -257,7 +259,7 @@ describe('saving relationships', function (): void {
         $teams = Team::factory()->count(3)->create();
 
         livewire(TableSelectWithBelongsToManyRelationship::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->teams)->toHaveCount(3);
@@ -269,7 +271,7 @@ describe('saving relationships', function (): void {
         $user->teams()->attach($teams);
 
         livewire(TableSelectWithBelongsToManyRelationship::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->take(2)->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->take(2)->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($user->fresh()->teams)->toHaveCount(2);
@@ -280,7 +282,7 @@ describe('saving relationships', function (): void {
         $teams = Team::factory()->count(2)->create();
 
         livewire(TableSelectWithBelongsToManyRelationshipAndPivotData::class, ['record' => $user])
-            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['teams' => $teams->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         $pivotRows = DB::table('team_user')
@@ -334,10 +336,11 @@ describe('saving relationships', function (): void {
         $existingPost = Post::factory()->create(['author_id' => $user->id]);
 
         livewire(TableSelectWithHasManyRelationship::class, ['record' => $user])
-            ->fillForm(['posts' => $orphanPosts->pluck('id')->map(fn ($id) => (string) $id)->all()])
+            ->fillForm(['posts' => $orphanPosts->pluck('id')->map(fn ($id): string => (string) $id)->all()])
             ->call('save');
 
         expect($existingPost->fresh()->author_id)->toBeNull();
+
         foreach ($orphanPosts as $post) {
             expect($post->fresh()->author_id)->toBe($user->id);
         }
@@ -428,13 +431,46 @@ describe('scope enforcement', function (): void {
         expect($user->fresh()->team_id)->toBe($allowedTeam->id);
     });
 
+    it("rejects a value that only matches a record's key in the database", function (): void {
+        $team = Team::factory()->create();
+        $otherTeam = Team::factory()->create();
+        $user = User::factory()->create(['team_id' => $team->id]);
+
+        $component = livewire(TableSelectWithBelongsToRelationship::class, ['record' => $user])
+            ->fillForm(['team_id' => "0{$otherTeam->id}"])
+            ->call('save')
+            ->assertHasFormErrors(['team_id' => ['in']]);
+
+        expect($component->instance()->record->team_id)->toBe($team->id);
+    });
+
+    it('validates a `BelongsTo` relationship by the owner key that it saves', function (): void {
+        $activeAuthor = User::factory()->create(['status' => 'active', 'score' => 200]);
+        $inactiveAuthor = User::factory()->create(['status' => 'inactive', 'score' => $activeAuthor->id]);
+        $post = Post::factory()->create(['rating' => 0]);
+
+        $component = livewire(TableSelectWithCustomOwnerKeyBelongsToRelationship::class, ['record' => $post])
+            ->fillForm(['rating' => (string) $activeAuthor->id])
+            ->call('save')
+            ->assertHasFormErrors(['rating']);
+
+        expect($component->instance()->record->rating)->toBe(0);
+
+        $component = livewire(TableSelectWithCustomOwnerKeyBelongsToRelationship::class, ['record' => $post])
+            ->fillForm(['rating' => '200'])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect($component->instance()->record->rating)->toBe(200);
+    });
+
     it('rejects out-of-relationship IDs when saving a `BelongsToMany` relationship', function (): void {
         $user = User::factory()->create();
         $availableTeams = Team::factory()->count(2)->create();
         $nonExistentTeamId = (string) (Team::max('id') + 1000);
 
         livewire(TableSelectWithBelongsToManyRelationship::class, ['record' => $user])
-            ->fillForm(['teams' => [...$availableTeams->pluck('id')->map(fn ($id) => (string) $id)->all(), $nonExistentTeamId]])
+            ->fillForm(['teams' => [...$availableTeams->pluck('id')->map(fn ($id): string => (string) $id)->all(), $nonExistentTeamId]])
             ->call('save')
             ->assertHasFormErrors();
 
@@ -733,6 +769,43 @@ class TableSelectWithBelongsToRelationship extends Component implements HasActio
                 TableSelect::make('team_id')
                     ->relationship('team')
                     ->tableConfiguration(TeamsTable::class),
+            ])
+            ->model($this->record)
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->form->getState();
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class TableSelectWithCustomOwnerKeyBelongsToRelationship extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public $data = [];
+
+    public Post $record;
+
+    public function mount(): void
+    {
+        $this->form->fill([]);
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->schema([
+                TableSelect::make('rating')
+                    ->relationship('activeAuthorByScore')
+                    ->tableConfiguration(UsersTable::class),
             ])
             ->model($this->record)
             ->statePath('data');

@@ -6,6 +6,7 @@ use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Enums\StringBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
+use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\ReadReplica;
 use Filament\Tests\TestCase;
@@ -181,7 +182,7 @@ describe('basic validation', function (): void {
 });
 
 describe('string validation rules', function (): void {
-    test('the `in()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `in()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -231,9 +232,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -259,7 +260,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -275,7 +276,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -302,7 +303,7 @@ describe('string validation rules', function (): void {
             ->toBeEmpty();
     });
 
-    test('the `notIn()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `notIn()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -352,9 +353,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -368,7 +369,7 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
             'allowed' => fn () => null,
         ],
@@ -384,7 +385,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -400,7 +401,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -427,7 +428,7 @@ describe('string validation rules', function (): void {
             ->toBeEmpty();
     });
 
-    test('the `startsWith()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `startsWith()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -486,9 +487,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -502,7 +503,7 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
             'allowed' => fn () => null,
         ],
@@ -518,7 +519,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -534,7 +535,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -561,7 +562,7 @@ describe('string validation rules', function (): void {
             ->toBeEmpty();
     });
 
-    test('the `doesntStartWith()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `doesntStartWith()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -620,9 +621,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -636,7 +637,7 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
             'allowed' => fn () => null,
         ],
@@ -652,7 +653,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -668,7 +669,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -695,7 +696,7 @@ describe('string validation rules', function (): void {
             ->toBeEmpty();
     });
 
-    test('the `endsWith()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `endsWith()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -754,9 +755,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -770,7 +771,7 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
             'allowed' => fn () => null,
         ],
@@ -786,7 +787,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -802,7 +803,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -829,7 +830,7 @@ describe('string validation rules', function (): void {
             ->toBeEmpty();
     });
 
-    test('the `doesntEndWith()` rule behaves the same as Laravel\'s', function (?string $input, array | Arrayable | string | Closure $allowed): void {
+    test("the `doesntEndWith()` rule behaves the same as Laravel's", function (?string $input, array | Arrayable | string | Closure $allowed): void {
         $filamentFails = [];
 
         $laravelFails = [];
@@ -888,9 +889,9 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => 'bar',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
-            'allowed' => fn () => 'bar',
+            'allowed' => fn (): string => 'bar',
         ],
         [
             'input' => 'foo',
@@ -904,7 +905,7 @@ describe('string validation rules', function (): void {
             'input' => 'foo',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => 'foo',
             'allowed' => fn () => null,
         ],
@@ -920,7 +921,7 @@ describe('string validation rules', function (): void {
             'input' => null,
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => null,
             'allowed' => fn () => null,
         ],
@@ -936,7 +937,7 @@ describe('string validation rules', function (): void {
             'input' => '',
             'allowed' => '',
         ],
-        fn () => [
+        fn (): array => [
             'input' => '',
             'allowed' => fn () => null,
         ],
@@ -1050,6 +1051,31 @@ describe('scoped database validation rules', function (): void {
 
         expect($errors)
             ->toContain('The selected email is invalid.');
+    });
+
+    test('`scopedExists()` refuses soft-deleted records unless the query includes them', function (): void {
+        $post = Post::factory()->create();
+        $post->delete();
+
+        $validate = function (?Closure $modifyQueryUsing = null) use ($post): array {
+            try {
+                Schema::make(Livewire::make()->data(['title' => $post->title]))
+                    ->statePath('data')
+                    ->components([
+                        $field = (new Field('title'))->scopedExists(Post::class, modifyQueryUsing: $modifyQueryUsing),
+                    ])
+                    ->validate();
+
+                return [];
+            } catch (ValidationException $exception) {
+                return $exception->validator->errors()->get($field->getStatePath());
+            }
+        };
+
+        expect($validate())
+            ->toContain('The selected title is invalid.')
+            ->and($validate(fn (Builder $query): Builder => $query->withTrashed()))
+            ->toBeEmpty();
     });
 
     test('`scopedExists()` validates against the write PDO after the query is replaced', function (): void {
@@ -1193,6 +1219,26 @@ describe('enum validation', function (): void {
 });
 
 describe('validation attributes', function (): void {
+    test('field validation attributes preserve leading acronyms and internal capitals', function (string $label, string $expected): void {
+        $field = Field::make('value')->label($label);
+
+        expect($field->getValidationAttribute())->toBe($expected);
+    })->with([
+        'trailing acronym' => ['Contract ID', 'contract ID'],
+        'leading acronym' => ['VAT number', 'VAT number'],
+        'uppercase Roman numeral' => ['AⅠ', 'AⅠ'],
+    ]);
+
+    test('single-character field labels work with `intl.use_exceptions` enabled', function (): void {
+        $previous = ini_set('intl.use_exceptions', '1');
+
+        try {
+            expect(Field::make('value')->label('X')->getValidationAttribute())->toBe('x');
+        } finally {
+            ini_set('intl.use_exceptions', $previous);
+        }
+    });
+
     test('fields with `Htmlable` labels use the default label for validation attribute', function (): void {
         $field = (new Field('user_name'))
             ->label(JsContent::make('dynamicLabel'));

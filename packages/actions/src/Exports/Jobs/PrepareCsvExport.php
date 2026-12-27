@@ -9,7 +9,7 @@ use Illuminate\Bus\Batchable;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Contracts\Queue\ShouldQueue;
-use Illuminate\Database\Connection;
+use Illuminate\Database\Query\Grammars\PostgresGrammar;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
@@ -89,72 +89,6 @@ class PrepareCsvExport implements ShouldQueue
         $keyName = $query->getModel()->getKeyName();
         $qualifiedKeyName = $query->getModel()->getQualifiedKeyName();
 
-        /** @var Connection $databaseConnection */
-        $databaseConnection = $query->getConnection();
-        $databaseGrammar = $query->getGrammar();
-
-        if ($databaseConnection->getDriverName() === 'pgsql') {
-            $originalOrders = collect($query->getQuery()->orders)
-                ->reject(function (array $order) use ($qualifiedKeyName): bool {
-                    if (($order['type'] ?? null) === 'Raw') {
-                        return false;
-                    }
-
-                    return ($order['column'] ?? null) === $qualifiedKeyName;
-                })
-                ->unique(function (array $order) use ($databaseGrammar): string {
-                    if (($order['type'] ?? null) === 'Raw') {
-                        return 'raw:' . ($order['sql'] ?? '');
-                    }
-
-                    if ($databaseGrammar->isExpression($order['column'] ?? null)) {
-                        return 'expression:' . $order['column']->getValue($databaseGrammar);
-                    }
-
-                    return 'column:' . ($order['column'] ?? '');
-                });
-
-            /** @var array<string, mixed> $originalBindings */
-            $originalBindings = $query->getRawBindings();
-
-            if (! empty($originalOrders->all())) {
-                $firstOrder = $originalOrders->first();
-
-                if (($firstOrder['type'] ?? null) === 'Raw') {
-                    /** @var literal-string $sql */
-                    $sql = $firstOrder['sql'];
-
-                    $query->reorder();
-                    $query->orderByRaw($sql);
-                } else {
-                    $query->reorder($firstOrder['column'], $firstOrder['direction']);
-                }
-
-                $originalOrders->forget(0);
-            } else {
-                $query->reorder($qualifiedKeyName);
-            }
-
-            foreach ($originalOrders as $order) {
-                if (($order['type'] ?? null) === 'Raw') {
-                    /** @var literal-string $orderSql */
-                    $orderSql = $order['sql'];
-
-                    $query->orderByRaw($orderSql);
-                } elseif (filled($order['column'] ?? null) && filled($order['direction'] ?? null)) {
-                    $query->orderBy($order['column'], $order['direction']);
-                }
-            }
-
-            $newBindings = $query->getRawBindings();
-
-            foreach ($originalBindings as $key => $value) {
-                if ($binding = array_diff($value, $newBindings[$key])) {
-                    $query->addBinding($binding, $key);
-                }
-            }
-        }
-
         $exportCsvJob = $this->getExportCsvJob();
 
         $totalRows = 0;
@@ -203,6 +137,15 @@ class PrepareCsvExport implements ShouldQueue
         }
 
         $chunkKeySize = $this->chunkSize * 10;
+
+        if (
+            ($query->getQuery()->getGrammar() instanceof PostgresGrammar) &&
+            collect($query->getQuery()->orders)->every(
+                static fn (array $order): bool => in_array($order['column'] ?? null, [$keyName, $qualifiedKeyName], true),
+            )
+        ) {
+            $query->reorder($qualifiedKeyName, $query->getQuery()->orders[0]['direction'] ?? 'asc');
+        }
 
         $baseQuery = $query->toBase();
 

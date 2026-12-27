@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Schemas\Components\StateCasts;
 
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
@@ -15,7 +17,7 @@ class StripCharactersStateCast implements StateCast
 
     public function get(mixed $state): mixed
     {
-        if (empty($this->characters)) {
+        if ($this->characters === []) {
             return $state;
         }
 
@@ -32,7 +34,7 @@ class StripCharactersStateCast implements StateCast
 
     public function set(mixed $state): mixed
     {
-        if (empty($this->characters)) {
+        if ($this->characters === []) {
             return $state;
         }
 

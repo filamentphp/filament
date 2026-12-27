@@ -14,6 +14,7 @@ beforeEach(function (): void {
     Route::get('/pending-js-renderer.js', static fn () => response(file_get_contents(__DIR__ . '/../../resources/js/pending-js-renderer.js'), headers: ['Content-Type' => 'text/javascript']));
 
     $directory = dirname(__DIR__, 3) . '/build/js-renderer-starters';
+
     foreach (File::allFiles($directory) as $file) {
         $id = substr(str_replace('\\', '/', $file->getRelativePathname()), 0, -3);
         FilamentAsset::register([

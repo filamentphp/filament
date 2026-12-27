@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Accesso',
@@ -58,7 +60,7 @@ return [
             'actions' => [
 
                 'authenticate' => [
-                    'label' => 'Conferma l\'accesso',
+                    'label' => "Conferma l'accesso",
                 ],
 
             ],

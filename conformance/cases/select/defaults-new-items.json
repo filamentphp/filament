@@ -1,0 +1,47 @@
+{
+    "description": "A new repeater item's multiple select reads its preceding sibling's default and resolves both selected labels.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-defaults",
+                "json": {
+                    "component": "fill.rows",
+                    "method": "add",
+                    "arguments": {},
+                    "state": { "rows": [] }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "nodes": {
+                        "fill.rows": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "optionLabels": {
+                                                    "b": "B",
+                                                    "a": "A"
+                                                }
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

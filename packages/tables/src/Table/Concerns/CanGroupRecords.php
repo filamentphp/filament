@@ -20,6 +20,8 @@ use Illuminate\View\Compilers\BladeCompiler;
 use Illuminate\View\ComponentAttributeBag;
 use Illuminate\View\ComponentSlot;
 
+use function Filament\Support\htmlable_to_text;
+
 trait CanGroupRecords
 {
     protected string | Group | Closure | null $defaultGroup = null;
@@ -138,7 +140,7 @@ trait CanGroupRecords
             ->table($this)
             ->authorize(true);
 
-        if ($this->modifyGroupRecordsTriggerActionUsing) {
+        if ($this->modifyGroupRecordsTriggerActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyGroupRecordsTriggerActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -153,11 +155,11 @@ trait CanGroupRecords
     {
         $defaultGroup = $this->getDefaultGroup();
 
-        if (! $defaultGroup) {
+        if (! $defaultGroup instanceof Group) {
             return false;
         }
 
-        return $this->getGroup($defaultGroup->getId()) !== null;
+        return $this->getGroup($defaultGroup->getId()) instanceof Group;
     }
 
     public function areGroupingSettingsInDropdownOnDesktop(): bool
@@ -194,7 +196,7 @@ trait CanGroupRecords
 
         $group = $this->getGroup($defaultGroup);
 
-        if ($group) {
+        if ($group instanceof Group) {
             return $group;
         }
 
@@ -260,7 +262,7 @@ trait CanGroupRecords
      */
     protected function isRenderGroupsOnly(): bool
     {
-        return $this->isGroupsOnly() && $this->getGrouping();
+        return $this->isGroupsOnly() && $this->getGrouping() instanceof Group;
     }
 
     /**
@@ -453,7 +455,7 @@ trait CanGroupRecords
 
             <?php if ($isRecordGroupCollapsible) { ?>
                 <button
-                    aria-label="<?= e(filled($recordGroupLabel) ? ($recordGroupLabel . ': ' . $recordGroupTitle) : $recordGroupTitle); ?>"
+                    aria-label="<?= e(filled($recordGroupLabel) ? (htmlable_to_text($recordGroupLabel) . ': ' . htmlable_to_text($recordGroupTitle)) : htmlable_to_text($recordGroupTitle)); ?>"
                     x-bind:aria-expanded="! isGroupCollapsed(<?= Js::from($recordGroupTitle)->toHtml() ?>)"
                     type="button"
                     class="fi-icon-btn fi-size-sm"
@@ -570,7 +572,7 @@ trait CanGroupRecords
 
                         <?php if ($isRecordGroupCollapsible) { ?>
                             <button
-                                aria-label="<?= e(filled($recordGroupLabel) ? ($recordGroupLabel . ': ' . $recordGroupTitle) : $recordGroupTitle); ?>"
+                                aria-label="<?= e(filled($recordGroupLabel) ? (htmlable_to_text($recordGroupLabel) . ': ' . htmlable_to_text($recordGroupTitle)) : htmlable_to_text($recordGroupTitle)); ?>"
                                 x-bind:aria-expanded="! isGroupCollapsed(<?= Js::from($recordGroupTitle)->toHtml() ?>)"
                                 type="button"
                                 class="fi-icon-btn fi-size-sm"

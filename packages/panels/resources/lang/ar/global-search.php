@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'field' => [
@@ -10,7 +12,7 @@ return [
 
     'results_label' => 'نتائج البحث العام',
 
-    'results_count' => 'تم عرض نتيجة واحدة.|تم عرض :count من النتائج.',
+    'results_count' => 'تم عرض :count من النتائج.|تم عرض نتيجة واحدة.|تم عرض :count من النتائج.|تم عرض :count من النتائج.|تم عرض :count من النتائج.|تم عرض :count من النتائج.',
 
     'loading_message' => 'جارٍ البحث...',
 

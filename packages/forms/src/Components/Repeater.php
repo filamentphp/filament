@@ -16,6 +16,7 @@ use Filament\Schemas\Schema;
 use Filament\Schemas\StatePathSegment;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Concerns\HasReorderAnimationDuration;
+use Filament\Support\Contracts\TranslatableContentDriver;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Size;
 use Filament\Support\Enums\VerticalAlignment;
@@ -29,11 +30,11 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasOneOrMany;
 use Illuminate\Support\Js;
-use Illuminate\Support\Str;
 use LogicException;
 
 use function Filament\Forms\array_move_after;
 use function Filament\Forms\array_move_before;
+use function Filament\Support\lcfirst_preserving_acronyms;
 
 class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
 {
@@ -157,17 +158,17 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         });
 
         $this->registerActions([
-            fn (Repeater $component): Action => $component->getAddAction(),
-            fn (Repeater $component): Action => $component->getAddBetweenAction(),
-            fn (Repeater $component): Action => $component->getCloneAction(),
-            fn (Repeater $component): Action => $component->getCollapseAction(),
-            fn (Repeater $component): Action => $component->getCollapseAllAction(),
-            fn (Repeater $component): Action => $component->getDeleteAction(),
-            fn (Repeater $component): Action => $component->getExpandAction(),
-            fn (Repeater $component): Action => $component->getExpandAllAction(),
-            fn (Repeater $component): Action => $component->getMoveDownAction(),
-            fn (Repeater $component): Action => $component->getMoveUpAction(),
-            fn (Repeater $component): Action => $component->getReorderAction(),
+            static fn (Repeater $component): Action => $component->getAddAction(),
+            static fn (Repeater $component): Action => $component->getAddBetweenAction(),
+            static fn (Repeater $component): Action => $component->getCloneAction(),
+            static fn (Repeater $component): Action => $component->getCollapseAction(),
+            static fn (Repeater $component): Action => $component->getCollapseAllAction(),
+            static fn (Repeater $component): Action => $component->getDeleteAction(),
+            static fn (Repeater $component): Action => $component->getExpandAction(),
+            static fn (Repeater $component): Action => $component->getExpandAllAction(),
+            static fn (Repeater $component): Action => $component->getMoveDownAction(),
+            static fn (Repeater $component): Action => $component->getMoveUpAction(),
+            static fn (Repeater $component): Action => $component->getReorderAction(),
         ]);
 
         $this->mutateDehydratedStateUsing(static function (Repeater $component, ?array $state): array {
@@ -193,7 +194,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         $simpleField = $this->getSimpleField();
 
         foreach ($this->getRawState() ?? [] as $itemData) {
-            if ($simpleField) {
+            if ($simpleField instanceof Field) {
                 $itemData = [$simpleField->getName() => $itemData];
             }
 
@@ -213,7 +214,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
      */
     public function dehydrateItems(?array $state): array
     {
-        if ($simpleField = $this->getSimpleField()) {
+        if (($simpleField = $this->getSimpleField()) instanceof Field) {
             return collect($state ?? [])
                 ->values()
                 ->pluck($simpleField->getName())
@@ -226,9 +227,9 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddAction(): Action
     {
         $action = Action::make($this->getAddActionName())
-            ->label(fn (Repeater $component) => $component->getAddActionLabel())
+            ->label(static fn (Repeater $component): string => $component->getAddActionLabel())
             ->color('gray')
-            ->action(function (Repeater $component): void {
+            ->action(static function (Repeater $component): void {
                 $newUuid = $component->generateUuid();
 
                 $items = $component->getRawState();
@@ -251,9 +252,9 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             })
             ->button()
             ->size(Size::Small)
-            ->visible(fn (Repeater $component): bool => $component->isAddable());
+            ->visible(static fn (Repeater $component): bool => $component->isAddable());
 
-        if ($this->modifyAddActionUsing) {
+        if ($this->modifyAddActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyAddActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -295,9 +296,9 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddBetweenAction(): Action
     {
         $action = Action::make($this->getAddBetweenActionName())
-            ->label(fn (Repeater $component) => $component->getAddBetweenActionLabel())
+            ->label(static fn (Repeater $component): string => $component->getAddBetweenActionLabel())
             ->color('gray')
-            ->action(function (array $arguments, Repeater $component): void {
+            ->action(static function (array $arguments, Repeater $component): void {
                 $state = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['afterItem'], $state)) {
@@ -336,7 +337,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->size(Size::Small)
             ->visible(false);
 
-        if ($this->modifyAddBetweenActionUsing) {
+        if ($this->modifyAddBetweenActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyAddBetweenActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -375,7 +376,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->label(__('filament-forms::components.repeater.actions.clone.label'))
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_REPEATER_ACTIONS_CLONE) ?? Heroicon::Square2Stack)
             ->color('gray')
-            ->action(function (array $arguments, Repeater $component): void {
+            ->action(static function (array $arguments, Repeater $component): void {
                 $items = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['item'], $items)) {
@@ -400,15 +401,15 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             })
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (Repeater $component): bool => $component->isCloneable());
+            ->visible(static fn (Repeater $component): bool => $component->isCloneable());
 
-        if ($this->modifyCloneActionUsing) {
+        if ($this->modifyCloneActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCloneActionUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
-        return $action->extraAttributes(fn (array $arguments): array => $this->getItemActionAttributes($arguments), merge: true);
+        return $action->extraAttributes(static fn (array $arguments, Repeater $component): array => $component->getItemActionAttributes($arguments), merge: true);
     }
 
     public function cloneAction(?Closure $callback): static
@@ -429,7 +430,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->label(__('filament-forms::components.repeater.actions.delete.label'))
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_REPEATER_ACTIONS_DELETE) ?? Heroicon::Trash)
             ->color('danger')
-            ->action(function (array $arguments, Repeater $component): void {
+            ->action(static function (array $arguments, Repeater $component): void {
                 $items = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['item'], $items)) {
@@ -446,15 +447,15 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             })
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (Repeater $component): bool => $component->isDeletable());
+            ->visible(static fn (Repeater $component): bool => $component->isDeletable());
 
-        if ($this->modifyDeleteActionUsing) {
+        if ($this->modifyDeleteActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyDeleteActionUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
-        return $action->extraAttributes(fn (array $arguments): array => $this->getItemActionAttributes($arguments), merge: true);
+        return $action->extraAttributes(static fn (array $arguments, Repeater $component): array => $component->getItemActionAttributes($arguments), merge: true);
     }
 
     public function deleteAction(?Closure $callback): static
@@ -475,7 +476,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->label(__('filament-forms::components.repeater.actions.move_down.label'))
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_REPEATER_ACTIONS_MOVE_DOWN) ?? Heroicon::ArrowDown)
             ->color('gray')
-            ->action(function (array $arguments, Repeater $component): void {
+            ->action(static function (array $arguments, Repeater $component): void {
                 $items = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['item'], $items)) {
@@ -492,16 +493,16 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             })
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (Repeater $component): bool => $component->isReorderable());
+            ->visible(static fn (Repeater $component): bool => $component->isReorderable());
 
-        if ($this->modifyMoveDownActionUsing) {
+        if ($this->modifyMoveDownActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyMoveDownActionUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
         return $action->extraAttributes(
-            fn (Action $action): array => $this->getReorderingActionAttributes($action, 'down', ! $this->isReorderableWithButtons()),
+            static fn (Action $action, Repeater $component): array => $component->getReorderingActionAttributes($action, 'down', ! $component->isReorderableWithButtons()),
             merge: true,
         );
     }
@@ -524,7 +525,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->label(__('filament-forms::components.repeater.actions.move_up.label'))
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_REPEATER_ACTIONS_MOVE_UP) ?? Heroicon::ArrowUp)
             ->color('gray')
-            ->action(function (array $arguments, Repeater $component): void {
+            ->action(static function (array $arguments, Repeater $component): void {
                 $items = $component->getRawState() ?? [];
 
                 if (! array_key_exists($arguments['item'], $items)) {
@@ -541,16 +542,16 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             })
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (Repeater $component): bool => $component->isReorderable());
+            ->visible(static fn (Repeater $component): bool => $component->isReorderable());
 
-        if ($this->modifyMoveUpActionUsing) {
+        if ($this->modifyMoveUpActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyMoveUpActionUsing, [
                 'action' => $action,
             ]) ?? $action;
         }
 
         return $action->extraAttributes(
-            fn (Action $action): array => $this->getReorderingActionAttributes($action, 'up', ! $this->isReorderableWithButtons()),
+            static fn (Action $action, Repeater $component): array => $component->getReorderingActionAttributes($action, 'up', ! $component->isReorderableWithButtons()),
             merge: true,
         );
     }
@@ -573,7 +574,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->label(__('filament-forms::components.repeater.actions.reorder.label'))
             ->icon(FilamentIcon::resolve(FormsIconAlias::COMPONENTS_REPEATER_ACTIONS_REORDER) ?? Heroicon::ArrowsUpDown)
             ->color('gray')
-            ->action(function (array $arguments, Repeater $component): void {
+            ->action(static function (array $arguments, Repeater $component): void {
                 $items = $component->getRawState() ?? [];
                 $order = array_flip($arguments['items']);
 
@@ -592,9 +593,9 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->livewireClickHandlerEnabled(false)
             ->iconButton()
             ->size(Size::Small)
-            ->visible(fn (Repeater $component): bool => $component->isReorderableWithDragAndDrop());
+            ->visible(static fn (Repeater $component): bool => $component->isReorderableWithDragAndDrop());
 
-        if ($this->modifyReorderActionUsing) {
+        if ($this->modifyReorderActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyReorderActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -625,7 +626,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->iconButton()
             ->size(Size::Small);
 
-        if ($this->modifyCollapseActionUsing) {
+        if ($this->modifyCollapseActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCollapseActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -656,7 +657,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->iconButton()
             ->size(Size::Small);
 
-        if ($this->modifyExpandActionUsing) {
+        if ($this->modifyExpandActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyExpandActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -686,7 +687,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->link()
             ->size(Size::Small);
 
-        if ($this->modifyCollapseAllActionUsing) {
+        if ($this->modifyCollapseAllActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyCollapseAllActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -716,7 +717,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             ->link()
             ->size(Size::Small);
 
-        if ($this->modifyExpandAllActionUsing) {
+        if ($this->modifyExpandAllActionUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyExpandAllActionUsing, [
                 'action' => $action,
             ]) ?? $action;
@@ -787,7 +788,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
 
     public function default(mixed $state): static
     {
-        parent::default(function (Repeater $component) use ($state) {
+        parent::default(static function (Repeater $component) use ($state): array {
             $state = $component->evaluate($state);
 
             $simpleField = $component->getSimpleField();
@@ -795,7 +796,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             $items = [];
 
             foreach ($state ?? [] as $itemData) {
-                if ($simpleField) {
+                if ($simpleField instanceof Field) {
                     $itemData = [$simpleField->getName() => $itemData];
                 }
 
@@ -842,7 +843,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
      */
     public function disableItemCreation(bool | Closure $condition = true): static
     {
-        $this->addable(fn (Repeater $component): bool => ! $this->evaluate($condition));
+        $this->addable(static fn (Repeater $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -852,7 +853,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
      */
     public function disableItemDeletion(bool | Closure $condition = true): static
     {
-        $this->deletable(fn (Repeater $component): bool => ! $this->evaluate($condition));
+        $this->deletable(static fn (Repeater $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -862,7 +863,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
      */
     public function disableItemMovement(bool | Closure $condition = true): static
     {
-        $this->reorderable(fn (Repeater $component): bool => ! $this->evaluate($condition));
+        $this->reorderable(static fn (Repeater $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }
@@ -926,10 +927,13 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         $items = [];
 
         foreach ($rawState as $itemKey => $itemData) {
+            $isRecordItem = $relationship && $records->has($itemKey);
+
             $items[$itemKey] = $this
                 ->getChildSchema()
                 ->statePath($itemKey)
-                ->constantState(($relationship && $records->has($itemKey)) ? null : (is_array($itemData) ? $itemData : []))
+                ->constantState($isRecordItem ? null : (is_array($itemData) ? $itemData : []))
+                ->constantStateFromRawState(! $isRecordItem)
                 ->model($relationship ? $records[$itemKey] ?? $this->getRelatedModel() : null)
                 ->inlineLabel(false)
                 ->getClone();
@@ -967,7 +971,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     public function getAddActionLabel(): string
     {
         return $this->evaluate($this->addActionLabel) ?? __('filament-forms::components.repeater.actions.add.label', [
-            'label' => Str::lcfirst($this->getLabel()),
+            'label' => lcfirst_preserving_acronyms((string) $this->getLabel()),
         ]);
     }
 
@@ -1054,6 +1058,26 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             $component->saveToRelationship();
         });
 
+        $this->rule(static fn (Repeater $component): Closure => static function (string $attribute, mixed $value, Closure $fail) use ($component): void {
+            if (! is_array($value)) {
+                return;
+            }
+
+            $maxItems = $component->getMaxItems();
+
+            // Existing records that are left out of the state are kept when items cannot be deleted.
+            $keptRecordsCount = $component->getCachedExistingRecords()->diffKeys($value)->count();
+
+            if ((count($value) + $keptRecordsCount) <= $maxItems) {
+                return;
+            }
+
+            $fail(__($component->getValidationMessages()['max'] ?? 'validation.max.array', [
+                'attribute' => $component->getValidationAttribute(),
+                'max' => $maxItems,
+            ]));
+        }, static fn (Repeater $component): bool => filled($component->getMaxItems()) && (! $component->isDisabled()) && (! $component->isDeletable()));
+
         $this->dehydrated(false);
 
         $this->reorderable(false);
@@ -1120,21 +1144,21 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             $record = $existingRecords[$itemKey] ?? null;
 
             if ($orderColumn) {
-                if ($record && (! $isReorderable)) {
+                if ($record instanceof Model && (! $isReorderable)) {
                     unset($itemData[$orderColumn]);
                 } else {
                     $itemData[$orderColumn] = $itemOrder++;
                 }
             }
 
-            if ($record) {
+            if ($record instanceof Model) {
                 $itemData = $this->mutateRelationshipDataBeforeSave($itemData, record: $record);
 
                 if ($itemData === null) {
                     continue;
                 }
 
-                $translatableContentDriver ?
+                $translatableContentDriver instanceof TranslatableContentDriver ?
                     $translatableContentDriver->updateRecord($record, $itemData) :
                     $record->fill($itemData)->save();
 
@@ -1151,7 +1175,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
                 continue;
             }
 
-            if ($translatableContentDriver) {
+            if ($translatableContentDriver instanceof TranslatableContentDriver) {
                 $record = $translatableContentDriver->makeRecord($relatedModel, $itemData);
             } else {
                 $record = new $relatedModel;
@@ -1242,7 +1266,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
                     ]);
                 }
 
-                $data = $translatableContentDriver ?
+                $data = $translatableContentDriver instanceof TranslatableContentDriver ?
                     $translatableContentDriver->getRecordAttributesToArray($record) :
                     $record->attributesToArray();
 
@@ -1309,13 +1333,13 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     protected function areCachedExistingRecordsForCurrentParentRecord(): bool
     {
         // Records cached while there was no existing parent, as when creating, are always empty.
-        return ($this->cachedExistingRecordsParentRecord === null)
+        return (! $this->cachedExistingRecordsParentRecord instanceof Model)
             || ($this->cachedExistingRecordsParentRecord === $this->getModelInstance());
     }
 
     public function getCachedExistingRecords(): Collection
     {
-        if ($this->cachedExistingRecords) {
+        if ($this->cachedExistingRecords instanceof Collection) {
             if ($this->areCachedExistingRecordsForCurrentParentRecord()) {
                 return $this->cachedExistingRecords;
             }
@@ -1363,7 +1387,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
             $relationshipQuery->select($relationshipQuery->getModel()->getTable() . '.*');
         }
 
-        if ($this->modifyRelationshipQueryUsing) {
+        if ($this->modifyRelationshipQueryUsing instanceof Closure) {
             $relationshipQuery = $this->evaluate($this->modifyRelationshipQueryUsing, [
                 'query' => $relationshipQuery,
             ]) ?? $relationshipQuery;
@@ -1415,7 +1439,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     public function simple(Field | Closure | null $field): static
     {
         $this->simpleField = $field;
-        $this->schema(fn (Repeater $component): array => [$component->getSimpleField()]);
+        $this->schema(static fn (Repeater $component): array => [$component->getSimpleField()]);
 
         return $this;
     }
@@ -1748,7 +1772,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
                         $itemLabel = $this->getItemLabel($itemKey, $itemIndex - 1);
                         $visibleExtraItemActions = array_filter(
                             $extraItemActions,
-                            fn (Action $action): bool => $action(['item' => $itemKey])->isVisible(),
+                            static fn (Action $action): bool => $action(['item' => $itemKey])->isVisible(),
                         );
                         $itemCloneAction = $cloneAction(['item' => $itemKey]);
                         $cloneActionIsVisible = $isCloneable && $itemCloneAction->isVisible();
@@ -1951,7 +1975,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
 
                         $visibleExtraItemActions = array_filter(
                             $extraItemActions,
-                            fn (Action $action): bool => $action(['item' => $itemKey])->isVisible(),
+                            static fn (Action $action): bool => $action(['item' => $itemKey])->isVisible(),
                         );
                         $itemCloneAction = $cloneAction(['item' => $itemKey]);
                         $cloneActionIsVisible = $isCloneable && $itemCloneAction->isVisible();
@@ -2146,7 +2170,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
 
                             $visibleExtraItemActions = array_filter(
                                 $extraItemActions,
-                                fn (Action $action): bool => $action(['item' => $itemKey])->isVisible(),
+                                static fn (Action $action): bool => $action(['item' => $itemKey])->isVisible(),
                             );
                             $itemCloneAction = $cloneAction(['item' => $itemKey]);
                             $cloneActionIsVisible = $isCloneable && $itemCloneAction->isVisible();
@@ -2350,7 +2374,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
     {
         return [
             'data-reorder-owner' => true,
-            'data-reorder-items' => e(json_encode(array_map('strval', array_keys($items)))),
+            'data-reorder-items' => e(json_encode(array_map(strval(...), array_keys($items)))),
             'x-load' => true,
             'x-load-src' => FilamentAsset::getAlpineComponentSrc('repeater', 'filament/forms'),
             'x-data' => 'repeaterFormComponent(' . Js::from([
@@ -2375,7 +2399,7 @@ class Repeater extends Field implements HasEmbeddedView, HasExtraItemActions
         return [
             ...($isVisuallyHidden ? ['tabindex' => -1, 'data-reorder-hidden' => true] : []),
             'data-reorder-direction' => $direction,
-            'data-reorder-action' => ($action->getActionFunction() && (! $action->getLivewireEventClickHandler()) && blank($action->getParentActionCallLivewireClickHandler())) ? $action->getLivewireClickHandler() : null,
+            'data-reorder-action' => ($action->getActionFunction() instanceof Closure && (! $action->getLivewireEventClickHandler()) && blank($action->getParentActionCallLivewireClickHandler())) ? $action->getLivewireClickHandler() : null,
             ...$this->getItemActionAttributes($action->getArguments()),
         ];
     }

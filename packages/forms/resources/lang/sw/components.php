@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
@@ -243,7 +245,7 @@ return [
 
             'svg' => [
                 'messages' => [
-                    'confirmation' => 'Kuhariri faili za SVG haipendekezwi kwa sababu kunaweza kusababisha upotezaji wa ubora unapozidisha ukubwa.\\n Una uhakika unataka kuendelea?',
+                    'confirmation' => "Kuhariri faili za SVG haipendekezwi kwa sababu kunaweza kusababisha upotezaji wa ubora unapozidisha ukubwa.\n Una uhakika unataka kuendelea?",
                     'disabled' => 'Kuhariri faili za SVG kumezimwa kwa sababu kunaweza kusababisha upotezaji wa ubora unapozidisha ukubwa.',
                 ],
             ],

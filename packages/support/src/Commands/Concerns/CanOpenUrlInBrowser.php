@@ -11,9 +11,11 @@ trait CanOpenUrlInBrowser
         if (PHP_OS_FAMILY === 'Darwin') {
             exec('open "' . $url . '"', result_code: $result);
         }
+
         if (PHP_OS_FAMILY === 'Linux') {
             exec('xdg-open "' . $url . '"', result_code: $result);
         }
+
         if (PHP_OS_FAMILY === 'Windows') {
             exec('start "" "' . $url . '"', result_code: $result);
         }

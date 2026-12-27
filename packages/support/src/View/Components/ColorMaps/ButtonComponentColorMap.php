@@ -84,11 +84,11 @@ class ButtonComponentColorMap
      */
     public function get(): array
     {
-        if (empty($this->lightBackgrounds)) {
+        if ($this->lightBackgrounds === []) {
             throw new LogicException('At least one `lightBackground()` candidate must be configured before calling `get()`.');
         }
 
-        if (empty($this->darkBackgrounds)) {
+        if ($this->darkBackgrounds === []) {
             throw new LogicException('At least one `darkBackground()` candidate must be configured before calling `get()`.');
         }
 
