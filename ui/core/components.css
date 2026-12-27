@@ -51,6 +51,7 @@
 @import './repeatable-table.css' layer(filament.components);
 @import './key-value-entry.css' layer(filament.components);
 @import './tabs.css' layer(filament.components);
+@import './schema-tabs.css' layer(filament.components);
 @import './table.css' layer(filament.components);
 @import './pagination.css' layer(filament.components);
 @import './inbox.css' layer(filament.components);

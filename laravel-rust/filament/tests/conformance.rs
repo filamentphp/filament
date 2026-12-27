@@ -22,6 +22,8 @@ mod select_defaults;
 mod subjects;
 #[path = "conformance/tables.rs"]
 mod tables;
+#[path = "conformance/tabs.rs"]
+mod tabs;
 #[path = "conformance/timeline.rs"]
 mod timeline;
 #[path = "common/user.rs"]
@@ -229,6 +231,7 @@ fn fixture() -> Panel {
         section_slots::page(),
         section_slots::labels(),
         fieldsets::page(),
+        tabs::page(),
         actions::page(),
         actions::notifications(),
         actions::outcomes(),

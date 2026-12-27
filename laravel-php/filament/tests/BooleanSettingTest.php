@@ -12,6 +12,7 @@ use Filament\Resources\Resource;
 use Filament\Schema;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Surface;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -74,6 +75,10 @@ function makeBooleanSettingOwner(string $class): Component | Surface
 
     if ($owner instanceof Section) {
         $owner->key('section');
+    }
+
+    if ($owner instanceof Tab) {
+        $owner->label('Profile');
     }
 
     if ($owner instanceof Table) {

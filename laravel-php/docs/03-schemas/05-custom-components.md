@@ -173,6 +173,8 @@ app(StatusCard::class)
     ]);
 ```
 
+To return props from a method such as `getBadge` for a [lazy-loaded tab badge](tabs#lazy-loading-tab-badges), resolve each setting with `$context->prop()`. Return the values as `props` and any expressions from `$context->getExpressions()` as `expressions`.
+
 Filament reserves `filament:authorizeRealtime`, `filament:refreshSubject`, `filament:authorizeForm` and `filament:refreshForm` for [real-time updates](realtime) and [refreshing a form](../actions/overview#refreshing-a-form). It reserves `filament:presence` for [presence](presence), `filament:refresh` for [polling](polling) and `filament:load` for [lazy loading](overview#lazy-loading-a-read-only-component).
 
 ### Changing the form's state from a method

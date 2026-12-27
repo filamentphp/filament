@@ -72,6 +72,8 @@ use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\InboxItem;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Timeline;
 use Filament\Schemas\Components\UnorderedList;
@@ -1060,6 +1062,7 @@ class ConformanceFixture
             ]),
             static::fieldBasesPage(),
             static::fieldsetsPage(),
+            static::tabsPage(),
             static::fieldWrapperPage(),
             static::entryWrapperPage(),
         ]);
@@ -1127,6 +1130,30 @@ class ConformanceFixture
                     Text::make('Note')->id('note')->extraAttributes(['data-text' => 'note']),
                     UnorderedList::make()->id('removed')->id(null)->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
                 ]),
+        ]);
+    }
+
+    protected static function tabsPage(): Page
+    {
+        return Page::make('tabs')->content([
+            Form::make('edit')->schema([
+                Tabs::make('Settings')->id('account-settings')->persistTab()->persistTabInQueryString('settings')
+                    ->activeTab(2)->vertical()->scrollable(false)->contained(false)->activateTabOnFocus()
+                    ->tabs([
+                        Tab::make('Profile')->columns(2)->icon('heroicon-o-user')->iconPosition('after')->badge(0)
+                            ->id('profile-panel')->extraAttributes(['id' => 'profile-header'])
+                            ->schema([TextInput::make('name')->default('Ada')]),
+                        Tab::make('Billing')->key('billing')
+                            ->badge(static fn (Context $context): string => $context->getString('name'))
+                            ->badgeColor(static fn (string $badge): string => $badge === 'Grace' ? 'success' : 'warning')
+                            ->badgeIcon('heroicon-o-check')->badgeIconPosition('after')
+                            ->badgeTooltip(Expression::when(Expression::state('name')->is('Grace'), 'Account owner', 'Member'))
+                            ->lazyLoadedBadge()
+                            ->schema(Schema::make()->components([TextInput::make('email')->required()])->lazyLoaded()),
+                        Tab::make('Stats')->key('project.stats')->lazyLoaded(),
+                        Tab::make('Secret')->hidden()->badge('Private')->lazyLoadedBadge(),
+                    ]),
+            ]),
         ]);
     }
 

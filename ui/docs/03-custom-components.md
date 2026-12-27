@@ -141,6 +141,8 @@ summary.layoutOnly = true
 
 Set `layoutOnly` on a layout that shares the surrounding state. This keeps actions without triggers registered outside the layout so they don't count as visible children.
 
+When your layout reads a visible child's props directly, use `const resolveProps = useSchemaProps()` and call `resolveProps(child)`. This evaluates expressions against the form's current values and scopes HTML IDs to the repeated item.
+
 ### Keeping inactive panels mounted
 
 Use `SchemaPanel` inside a custom layout to keep fields and errors mounted while a panel is closed. Set `active` on the open panel and open it in `onReveal` so validation can focus an invalid field. Deferred children wait until their panel is active.
@@ -160,6 +162,10 @@ export function BillingPanel({ active, open, schema }: {
     )
 }
 ```
+
+For a tab list, use the built-in `tabs` renderer with keyed `tab` children. `TabsProps` configures the group and `TabProps` configures each header. Each tab's `schema` contains its panel content.
+
+If you set `lazyLoadedBadge` on a tab, provide a `getBadge` method on that tab. Return `PreparedProps<TabBadgeProps>` with `props` and any `expressions` the browser should follow.
 
 ### Arranging children with flex
 

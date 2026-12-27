@@ -1,5 +1,5 @@
 import { Toggle, ToggleGroup } from '@ui-sdk/react/toggle'
-import { useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 
 import type { TableProps } from '../core/contract'
 import { ownValue } from '../core/object'
@@ -15,8 +15,12 @@ export function TabLabel({
     badge,
     pending,
 }: {
-    tab: Tabs[number]
-    badge?: string
+    tab: {
+        label: ReactNode
+        icon?: string | null
+        iconPosition?: 'before' | 'after' | null
+    }
+    badge?: ReactNode
     pending: boolean
 }) {
     const icon = tab.icon && <Icon name={tab.icon} size="sm" />
@@ -31,8 +35,10 @@ export function TabLabel({
                     className="fi-tabs-item-badge-placeholder"
                     aria-hidden="true"
                 />
+            ) : typeof badge === 'string' ? (
+                <Badge>{badge}</Badge>
             ) : (
-                badge != null && <Badge>{badge}</Badge>
+                badge
             )}
         </>
     )

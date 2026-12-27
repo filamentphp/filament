@@ -20,6 +20,7 @@ You may mix strings, [`HtmlString`](primes#rendering-html) values and components
 Filament provides these components:
 
 - [Sections](sections) group components under a heading.
+- [Tabs](tabs) show one panel of components at a time.
 - [Callouts](callouts) highlight instructions or feedback.
 - [Empty states](empty-states) explain why there's no content and what to do next.
 - [Inbox](inbox) shows outstanding work by person or group.

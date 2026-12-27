@@ -134,6 +134,16 @@ impl Props {
         props
     }
 
+    /// Returns a serializable result for a [component method](crate::schemas::CustomComponent::method)
+    /// with the resolved `props` and, when present, their scoped `expressions`.
+    #[must_use]
+    pub fn into_prepared(self) -> impl Serialize {
+        PreparedProps {
+            props: self.values,
+            expressions: self.expressions,
+        }
+    }
+
     /// Adds every prop of `other`, replacing those with the same names.
     pub(crate) fn extend(&mut self, other: Self) {
         self.expressions
@@ -150,6 +160,13 @@ impl From<Map<String, Value>> for Props {
             expressions: Map::new(),
         }
     }
+}
+
+#[derive(Serialize)]
+struct PreparedProps {
+    props: Map<String, Value>,
+    #[serde(skip_serializing_if = "Map::is_empty")]
+    expressions: Map<String, Value>,
 }
 
 /// What a custom component's [`props()`](crate::schemas::CustomComponent::props) closure

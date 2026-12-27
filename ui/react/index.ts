@@ -69,6 +69,9 @@ export type {
     SelectOptionGroup,
     TableColumn,
     TableProps,
+    TabBadgeProps,
+    TabProps,
+    TabsProps,
     TenantMenuProps,
     TextColumnProps,
     TextContent,
@@ -121,7 +124,12 @@ export {
     registerComponents,
 } from './components'
 export { evaluate } from '../core/expression'
-export { builtInRenderers, Schema, useSchemaVisibility } from './schema'
+export {
+    builtInRenderers,
+    Schema,
+    useSchemaProps,
+    useSchemaVisibility,
+} from './schema'
 export {
     type DataBinding,
     dataMethods,

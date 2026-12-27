@@ -258,6 +258,26 @@ func HasCallbacks(settings ...interface{ hasCallback() bool }) bool {
 	return false
 }
 
+// PrepareProps returns a component method result with resolved props and,
+// when present, their browser expressions. As in [Renderer.Render], each
+// [Prop] reads from the component's state scope and expressions sent to the
+// browser use absolute state paths.
+func PrepareProps(ctx *Context, props map[string]any) (map[string]any, error) {
+	resolved, expressions, err := resolveProps(ctx, props)
+	if err != nil {
+		return nil, err
+	}
+	if resolved == nil {
+		resolved = map[string]any{}
+	}
+	result := map[string]any{"props": resolved}
+	if len(expressions) > 0 {
+		result["expressions"] = expressions
+	}
+
+	return result, nil
+}
+
 // exprAt returns the setting's Expression with absolute state paths, for a
 // component in the container with the state path levels container, or nil.
 func (p Prop[T]) exprAt(container []string) *expressionNode {

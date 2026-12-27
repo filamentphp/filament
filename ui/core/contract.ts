@@ -312,6 +312,8 @@ export interface SchemaComponentProps {
     center: CenterProps
     flex: FlexProps
     fieldset: FieldsetProps
+    tabs: TabsProps
+    tab: TabProps
     section: SectionProps
     inbox: InboxProps
     'inbox-item': InboxItemProps
@@ -380,6 +382,8 @@ export type PollingInterval = number
 
 export interface LazyLoading {
     target: 'component' | 'schema'
+    /** A deferred component's key when it contains dots and can't be inferred from the last segment. */
+    relativeKey?: string
     placeholder?: string
     fields?: string[]
 }
@@ -531,6 +535,7 @@ export interface LazySchemaComponent extends CustomSchemaComponent {
     props: Record<string, never>
     lazyLoaded: {
         target: 'component'
+        relativeKey?: string
         placeholder?: string
         /** For an entry, the label it keeps while its state loads. */
         entry?: LazyLoadedEntry
@@ -645,6 +650,43 @@ export interface FieldsetProps {
     hiddenLabel?: boolean
     /** Marks the legend as required without changing child validation. */
     markedAsRequired?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+/** A group of keyed panels, with one visible at a time. */
+export interface TabsProps {
+    label: TextContent | null
+    hiddenLabel?: boolean
+    /** One-based initial position. Defaults to the first available tab. */
+    activeTab?: number
+    tabQueryStringKey?: string | null
+    persistTab?: boolean
+    vertical?: boolean
+    contained?: boolean
+    /** When false, a menu holds the tabs that don't fit. */
+    scrollable?: boolean
+    activateTabOnFocus?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface TabBadgeProps {
+    badge?: string | number | null
+    badgeColor?: Color | null
+    badgeIcon?: string | null
+    badgeIconPosition?: 'before' | 'after' | null
+    badgeTooltip?: string | null
+}
+
+export interface TabProps extends TabBadgeProps {
+    label: TextContent | null
+    /** Relative key when it contains dots and can't be inferred from the last segment. */
+    tabKey?: string
+    extraPanelAttributes?: ExtraAttributes
+    hiddenLabel?: boolean
+    icon?: string | null
+    iconPosition?: 'before' | 'after' | null
+    /** Read the badge using `getBadge` when the group comes into view. */
+    lazyLoadedBadge?: boolean
     extraAttributes?: ExtraAttributes
 }
 

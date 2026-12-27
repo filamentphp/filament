@@ -1906,6 +1906,11 @@ impl Tree {
             ),
         };
         let mut loading = json!({"target": name});
+        if matches!(target, LazyTarget::Component)
+            && let Some(key) = node.get_key().filter(|key| key.contains('.'))
+        {
+            loading["relativeKey"] = json!(key);
+        }
         if let Some(placeholder) = placeholder
             && let Some(html) = placeholder.resolve_in(at, state).await?
         {

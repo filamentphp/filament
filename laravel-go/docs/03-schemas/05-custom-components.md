@@ -264,6 +264,8 @@ Arguments that don't fit the type fail with a `422`. Each field is required unle
 
 A reading method may run alongside the form's other requests, so it only reads the form's state.
 
+To return props from a method such as `getBadge` for a [lazy-loaded tab badge](tabs#lazy-loading-tab-badges), use `filament.PrepareProps(ctx, props)`. It resolves each `Prop` in the component's state scope and returns `props` alongside any `expressions` the browser can follow.
+
 Filament reserves `filament:authorizeRealtime`, `filament:refreshSubject`, `filament:authorizeForm` and `filament:refreshForm` for [real-time updates](realtime) and [refreshing a form](../actions/overview#refreshing-a-form). It reserves `filament:presence` for [presence](presence), `filament:refresh` for [polling](polling) and `filament:load` for [lazy loading](overview#lazy-loading-a-read-only-component).
 
 ### Changing the form's state from a method

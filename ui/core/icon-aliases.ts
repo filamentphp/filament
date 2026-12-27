@@ -93,6 +93,7 @@ export const iconAliases = {
     'schema::components.callout.info': 'heroicon-o-information-circle',
     'schema::components.callout.success': 'heroicon-o-check-circle',
     'schema::components.callout.warning': 'heroicon-o-exclamation-circle',
+    'schema::components.tabs.more-tabs-button': 'heroicon-m-ellipsis-horizontal',
     'section.collapse-button': 'heroicon-m-chevron-down',
     'tables::actions.filter': 'heroicon-m-funnel',
     'tables::empty-state': 'heroicon-o-inbox',
