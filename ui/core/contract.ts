@@ -47,6 +47,9 @@ export interface Panel {
     actions?: SchemaComponent[]
     /** Absent without tenancy or when the panel hides the menu. */
     tenantMenu?: TenantMenuProps
+    topNavigation?: boolean
+    sidebarCollapsibleOnDesktop?: boolean
+    sidebarFullyCollapsibleOnDesktop?: boolean
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
 }
@@ -67,9 +70,14 @@ export interface TenantMenuProps {
 
 /** Pages in the panel's navigation that share a group, or have none. */
 export interface NavigationGroup {
+    /** Stable identifier when it differs from the displayed label. */
+    key?: string
     /** Absent for pages without a group. */
     label?: string
     icon?: string
+    /** Labelled groups are collapsible by default. */
+    collapsible?: boolean
+    collapsed?: boolean
     items: NavigationItem[]
 }
 

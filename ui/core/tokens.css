@@ -158,6 +158,8 @@
     --fi-page-padding: calc(
         var(--spacing, 0.25rem) * 4 * clamp(0.5, var(--fi-layout-density), 1.5)
     );
+    --fi-sidebar-width: 16rem;
+    --fi-collapsed-sidebar-width: 4.5rem;
     --fi-content-width: var(--container-7xl, 80rem);
     --fi-select-max-height: 15rem;
     --fi-border-width: 1px;

@@ -56,8 +56,9 @@ use crate::collaboration::audience::{PageSlug, Participant};
 #[cfg(feature = "database")]
 use crate::database_notifications::{self, Mailbox};
 use crate::error_notifications::ErrorNotifications;
-use crate::navigation::NavigationGroup;
+use crate::navigation::{NavigationGroup, navigation_condition};
 use crate::page::{Page, PageProps, ResourcePage, filled};
+use crate::props::Prop;
 #[cfg(feature = "database")]
 use crate::realtime::Realtime;
 #[cfg(feature = "database")]
@@ -155,6 +156,10 @@ impl Panel {
                 tenancy: None,
                 #[cfg(feature = "database")]
                 tenant_routes: tenancy::TenantRoutes::default(),
+                top_navigation: false.into(),
+                sidebar_collapsible_on_desktop: false.into(),
+                sidebar_fully_collapsible_on_desktop: false.into(),
+                collapsible_navigation_groups: true.into(),
                 navigation_groups: Vec::new(),
                 profile_action: OnceLock::new(),
                 actions: OnceLock::new(),
@@ -470,6 +475,49 @@ impl<User, Tenant> Panel<User, Tenant> {
         self.settings.resource(slug)
     }
 
+    /// Displays navigation in the topbar instead of the sidebar on desktop.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn top_navigation(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.settings.top_navigation = navigation_condition(condition);
+        self
+    }
+
+    /// Lets users collapse the sidebar to icons on desktop.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn sidebar_collapsible_on_desktop(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.settings.sidebar_collapsible_on_desktop = navigation_condition(condition);
+        self
+    }
+
+    /// Lets users hide the entire sidebar on desktop.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn sidebar_fully_collapsible_on_desktop(
+        mut self,
+        condition: impl Into<Prop<bool>>,
+    ) -> Self {
+        self.settings.sidebar_fully_collapsible_on_desktop = navigation_condition(condition);
+        self
+    }
+
+    /// Sets whether users can collapse sidebar groups by default. Enabled by default.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn collapsible_navigation_groups(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.settings.collapsible_navigation_groups = navigation_condition(condition);
+        self
+    }
+
     /// Registers groups for the panel's navigation, after any that earlier calls registered.
     /// They come after ungrouped pages, in this order, and before groups that aren't
     /// registered. A page joins one with [`Page::navigation_group`] and its label, and the
@@ -514,6 +562,10 @@ pub(crate) struct Settings {
     tenancy: Option<tenancy::Tenancy>,
     #[cfg(feature = "database")]
     tenant_routes: tenancy::TenantRoutes,
+    top_navigation: Prop<bool>,
+    sidebar_collapsible_on_desktop: Prop<bool>,
+    sidebar_fully_collapsible_on_desktop: Prop<bool>,
+    collapsible_navigation_groups: Prop<bool>,
     navigation_groups: Vec<NavigationGroup>,
     profile_action: OnceLock<Schema>,
     actions: OnceLock<Schema>,
@@ -660,7 +712,7 @@ impl Settings {
             });
             groups.push(Navigation {
                 label,
-                icon: registered.and_then(|index| self.navigation_groups[index].icon_name()),
+                registered: registered.map(|index| &self.navigation_groups[index]),
                 position: match (label, registered) {
                     (None, _) => -1,
                     (Some(_), Some(index)) => index_position(index),
@@ -680,13 +732,31 @@ impl Settings {
         path: &str,
         context: &Context,
     ) -> laravel::Result<Vec<NavigationGroupProps>> {
-        Ok(self
-            .navigation(context)
-            .await?
-            .into_iter()
-            .map(|group| NavigationGroupProps {
+        let mut navigation = Vec::new();
+        for group in self.navigation(context).await? {
+            let (collapsible, collapsed) = if current.is_simple || group.label.is_none() {
+                (None, false)
+            } else {
+                let collapsible = group
+                    .registered
+                    .and_then(|group| group.collapsible.as_ref())
+                    .unwrap_or(&self.collapsible_navigation_groups)
+                    .resolve(context)
+                    .await?;
+                let collapsed = match group.registered {
+                    Some(group) => group.collapsed.resolve(context).await?,
+                    None => false,
+                };
+                ((!collapsible).then_some(false), collapsed)
+            };
+            navigation.push(NavigationGroupProps {
                 label: group.label.map(str::to_owned),
-                icon: group.icon.map(str::to_owned),
+                icon: group
+                    .registered
+                    .and_then(NavigationGroup::icon_name)
+                    .map(str::to_owned),
+                collapsible,
+                collapsed,
                 items: group
                     .pages
                     .into_iter()
@@ -706,8 +776,9 @@ impl Settings {
                         }
                     })
                     .collect(),
-            })
-            .collect())
+            });
+        }
+        Ok(navigation)
     }
 
     fn brand_name(&self) -> String {
@@ -747,6 +818,7 @@ impl Settings {
         let path = self.current_path(context.request());
         #[cfg(feature = "database")]
         let mailbox = Mailbox::current(context).await?;
+        let show_navigation = current.is_some_and(|page| !page.is_simple);
         let panel = PanelProps {
             id: self.id.clone(),
             path: path.to_owned(),
@@ -761,6 +833,14 @@ impl Settings {
                 Some(page) => self.navigation_props(page, path, context).await?,
                 None => Vec::new(),
             },
+            top_navigation: show_navigation && self.top_navigation.resolve(context).await?,
+            sidebar_collapsible_on_desktop: show_navigation
+                && self.sidebar_collapsible_on_desktop.resolve(context).await?,
+            sidebar_fully_collapsible_on_desktop: show_navigation
+                && self
+                    .sidebar_fully_collapsible_on_desktop
+                    .resolve(context)
+                    .await?,
             actions: (!actions.is_empty()).then_some(actions),
             #[cfg(feature = "database")]
             tenant_menu: match &self.tenancy {
@@ -1324,7 +1404,7 @@ impl<User: Clone + Send + Sync + 'static, Tenant: Clone + Send + Sync + 'static>
 /// A group of pages in a panel's navigation, before it's rendered.
 struct Navigation<'a> {
     label: Option<&'a str>,
-    icon: Option<&'a str>,
+    registered: Option<&'a NavigationGroup>,
     /// Where the group sorts: `-1` without a label, then its index among the registered
     /// groups, then after every registered group.
     position: i64,
@@ -1576,6 +1656,12 @@ struct PanelProps {
     #[serde(skip_serializing_if = "Option::is_none")]
     database_notifications: Option<Value>,
     navigation: Vec<NavigationGroupProps>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    top_navigation: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    sidebar_collapsible_on_desktop: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    sidebar_fully_collapsible_on_desktop: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     actions: Option<Vec<Node>>,
     #[cfg(feature = "database")]
@@ -1589,6 +1675,10 @@ struct NavigationGroupProps {
     label: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     icon: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    collapsible: Option<bool>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    collapsed: bool,
     items: Vec<NavigationItem>,
 }
 

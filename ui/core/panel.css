@@ -3,6 +3,17 @@
 
     background-color: var(--fi-body-bg);
     color: var(--fi-text-color);
+
+    &:has(> .fi-main-sidebar:not([hidden])) {
+        @apply grid;
+
+        grid-template-columns: auto minmax(0, 1fr);
+        grid-template-rows: auto 1fr;
+
+        & > .fi-topbar-ctn {
+            @apply col-span-full;
+        }
+    }
 }
 
 /* Hidden until a keyboard user tabs to it, like Classic's. */
@@ -108,11 +119,13 @@
     @apply text-fi-label shrink-0;
 }
 
-.fi-dropdown-panel.fi-topbar-group-menu {
+.fi-dropdown-panel:is(.fi-topbar-group-menu, .fi-sidebar-group-dropdown) {
     @apply p-fi-option-list min-w-44;
 
     width: auto;
+    max-width: var(--available-width);
     max-height: var(--available-height);
+    overflow-wrap: anywhere;
 }
 
 .fi-dropdown-list-item:where(:not(.fi-btn)) {

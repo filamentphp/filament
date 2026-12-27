@@ -3,6 +3,7 @@
 mod common;
 
 use filament::actions::{Action, ActionGroup};
+use filament::expression::state;
 use filament::forms::{Form, Select, TextInput};
 use filament::navigation::NavigationGroup;
 use filament::notifications::Notification;
@@ -700,6 +701,94 @@ async fn each_navigation_groups_call_adds_to_the_registered_groups() {
             ] },
         ]),
     );
+}
+
+#[laravel::test]
+async fn navigation_groups_from_an_enum_resolve_collapse_settings_per_request() {
+    enum Group {
+        Shop,
+        Settings,
+    }
+
+    impl From<Group> for NavigationGroup {
+        fn from(group: Group) -> Self {
+            match group {
+                Group::Shop => Self::new("Shop").collapsible(true).collapsed(false),
+                Group::Settings => Self::new("Settings").collapsed(|context: Context| async move {
+                    Ok(context.request().header("Compact").is_some())
+                }),
+            }
+        }
+    }
+
+    let app = common::app([Panel::new("admin")
+        .top_navigation(|context: Context| async move {
+            Ok(context.request().header("Compact").is_some())
+        })
+        .collapsible_navigation_groups(|context: Context| async move {
+            Ok(context.request().header("Compact").is_none())
+        })
+        .navigation_groups([Group::Shop, Group::Settings])
+        .pages([
+            Page::new("dashboard"),
+            Page::new("orders").navigation_group("Shop"),
+            Page::new("billing").navigation_group("Settings"),
+            Page::new("weekly").navigation_group("Reports"),
+        ])]);
+
+    app.get("/admin/dashboard")
+        .await
+        .assert_inertia()
+        .missing("panel.topNavigation")
+        .equals("panel.navigation.1.collapsible", false)
+        .equals("panel.navigation.2.collapsible", false)
+        .missing("panel.navigation.2.collapsed")
+        .missing("panel.navigation.3.collapsible");
+    app.get("/admin/dashboard")
+        .header("Compact", "yes")
+        .await
+        .assert_inertia()
+        .equals("panel.topNavigation", true)
+        .missing("panel.navigation.0.collapsible")
+        .missing("panel.navigation.2.collapsible")
+        .equals("panel.navigation.2.collapsed", true)
+        .equals("panel.navigation.3.collapsible", false);
+}
+
+#[laravel::test]
+async fn simple_pages_keep_navigation_items_without_resolving_layout_callbacks() {
+    let unexpected = |_: Context| async { Err(laravel::Error::msg("unexpected layout callback")) };
+    let app = common::app([Panel::new("admin")
+        .top_navigation(unexpected)
+        .sidebar_collapsible_on_desktop(unexpected)
+        .sidebar_fully_collapsible_on_desktop(unexpected)
+        .collapsible_navigation_groups(unexpected)
+        .navigation_groups([NavigationGroup::new("Shop").collapsed(unexpected)])
+        .pages([
+            Page::simple("welcome")
+                .register_navigation(true)
+                .navigation_group("Shop"),
+            Page::new("billing").navigation_group("Settings"),
+        ])]);
+
+    app.get("/admin/welcome")
+        .await
+        .assert_ok()
+        .assert_inertia()
+        .equals("panel.navigation.0.items.0.active", true)
+        .equals("panel.navigation.1.items.0.active", false);
+}
+
+#[test]
+#[should_panic(expected = "navigation settings do not support form expressions")]
+fn panel_navigation_rejects_form_expressions() {
+    let _ = Panel::new("admin").sidebar_collapsible_on_desktop(state("compact").is_true());
+}
+
+#[test]
+#[should_panic(expected = "navigation settings do not support form expressions")]
+fn navigation_groups_reject_form_expressions() {
+    let _ = NavigationGroup::new("Shop").collapsed(state("compact").is_true());
 }
 
 #[laravel::test]

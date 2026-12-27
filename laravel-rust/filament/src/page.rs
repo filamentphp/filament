@@ -51,7 +51,7 @@ pub struct Page {
     header: Option<Box<Schema>>,
     header_actions: Vec<Component>,
     header_key: Option<&'static str>,
-    is_simple: bool,
+    pub(crate) is_simple: bool,
     pub(crate) is_login: bool,
     title: Option<String>,
     heading: Option<String>,

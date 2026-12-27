@@ -5695,6 +5695,36 @@ fn navigation() -> Panel {
         ])
 }
 
+fn sidebar() -> Panel {
+    #[laravel::query]
+    struct Sidebar {
+        #[default]
+        layout: String,
+    }
+
+    Panel::new("sidebar")
+        .brand_name("Shop")
+        .error_notifications(false)
+        .sidebar_collapsible_on_desktop(|context: Context| async move {
+            Ok(context.request().query::<Sidebar>().await?.layout == "icons")
+        })
+        .sidebar_fully_collapsible_on_desktop(|context: Context| async move {
+            Ok(context.request().query::<Sidebar>().await?.layout == "full")
+        })
+        .collapsible_navigation_groups(false)
+        .navigation_groups([
+            NavigationGroup::new("Sales")
+                .collapsible(true)
+                .without_collapsible(),
+            NavigationGroup::new("Settings").collapsed(true),
+        ])
+        .pages([
+            Page::new("orders").navigation_group("Sales"),
+            Page::new("billing").navigation_group("Settings"),
+            Page::simple("welcome"),
+        ])
+}
+
 fn replace_edit_tokens(data: &mut Value, baseline: &Value, details: &Value, comparison: &Value) {
     let token = match data["editBaseline"].as_str() {
         Some("$editBaseline") => Some(baseline),
@@ -5857,7 +5887,11 @@ async fn every_conformance_case_passes() {
         } else {
             fixture()
         };
-        let builder = user::configure([panel, navigation(), plugins()])
+        let top = Panel::new("top")
+            .brand_name("Support")
+            .error_notifications(false)
+            .top_navigation(true);
+        let builder = user::configure([panel, navigation(), sidebar(), top, plugins()])
             .with_routing(|routing, _| {
                 routing.web(|route| directory().register(route));
             })

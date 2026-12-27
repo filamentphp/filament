@@ -240,8 +240,15 @@ The build fails if an alias is already defined. Components in your app pass icon
 | `modal.close-button` | `heroicon-m-x-mark` | Button to close a modal |
 | `pagination.next-button` | `heroicon-m-chevron-right` | Button to go to the next page |
 | `pagination.previous-button` | `heroicon-m-chevron-left` | Button to go to the previous page |
+| `panels::sidebar.collapse-button` | `heroicon-o-chevron-left` | Button to collapse the sidebar on desktop |
+| `panels::sidebar.collapse-button.rtl` | `heroicon-o-chevron-right` | Button to collapse the sidebar in right-to-left layouts |
+| `panels::sidebar.expand-button` | `heroicon-o-chevron-right` | Button to expand the sidebar on desktop |
+| `panels::sidebar.expand-button.rtl` | `heroicon-o-chevron-left` | Button to expand the sidebar in right-to-left layouts |
+| `panels::sidebar.group.collapse-button` | `heroicon-m-chevron-up` | Button to toggle a sidebar group |
 | `panels::tenant-menu.toggle-button` | `heroicon-m-chevron-down` | Button to open the tenant menu |
+| `panels::topbar.close-sidebar-button` | `heroicon-o-x-mark` | Button to close the navigation drawer |
 | `panels::topbar.group.toggle-button` | `heroicon-m-chevron-down` | Button to open a navigation group in the topbar |
+| `panels::topbar.open-sidebar-button` | `heroicon-o-bars-3` | Button to open the navigation drawer |
 | `query-builder::add-rule-action` | `heroicon-m-plus` | Button to add a rule |
 | `query-builder::constraints.text` | `heroicon-m-language` | Text constraint in the query builder |
 | `query-builder::or-group.add-group-action` | `heroicon-m-rectangle-stack` | Button to add a group of rules |

@@ -10,12 +10,20 @@ Filament for Laravel PHP, Laravel Rust and Laravel Go send the same Inertia prop
 
 Every panel page renders the Inertia page `filament/Page` with these props:
 
-- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `navigation`, a list of groups. Each group has an optional `label` and its `items`, each `{ label, url, icon?, active }`.
+- `panel`: the panel's `id`, `path`, `brandName`, optional `actions` schema, optional `tenantMenu` and `navigation`, a list of groups. Each group has optional `key`, `label` and `icon` properties and its `items`, each `{ label, url, icon?, active }`.
 - `page`: the page's `title`, `heading`, optional `subheading`, `schema`, optional `schemaLayout` and `methodsUrl`.
 
 Components [call methods](custom-components#calling-methods-on-the-server) at `methodsUrl` and forms [sync changes](custom-fields#sending-changes-to-the-server) with the server by default.
 
 Filament renders `panel.actions` in the topbar or below a simple page. Panel actions only support URLs, not server methods, form submissions or modals. With `postToUrl: true`, a panel action such as Sign out posts to its same-origin `url` through Inertia in the current tab.
+
+### Rendering panel navigation
+
+On desktop, `panel.topNavigation` replaces the sidebar with topbar links and group menus. On smaller screens, both layouts use a drawer.
+
+`panel.sidebarCollapsibleOnDesktop` lets users collapse the sidebar to icons, while `panel.sidebarFullyCollapsibleOnDesktop` hides it completely when collapsed. The icon setting takes precedence if both are enabled. You can change the widths in your [theme](themes).
+
+Groups with a label can start `collapsed` or stay open with `collapsible: false`. Filament remembers each group's state by `key` or, if omitted, by `label`. The `active` item's link has `aria-current="page"`, and its group stays open in the expanded sidebar and mobile drawer.
 
 ### Replacing the tenant menu
 

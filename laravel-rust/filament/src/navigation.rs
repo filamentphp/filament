@@ -1,6 +1,7 @@
 //! Navigation: the groups that a panel's navigation puts its pages in.
 
 use crate::page::filled;
+use crate::props::Prop;
 
 /// A group in a panel's navigation, which [`Panel::navigation_groups`] registers. Pages join
 /// it by its label, using [`Page::navigation_group`].
@@ -32,6 +33,8 @@ use crate::page::filled;
 pub struct NavigationGroup {
     label: String,
     icon: Option<String>,
+    pub(crate) collapsed: Prop<bool>,
+    pub(crate) collapsible: Option<Prop<bool>>,
 }
 
 impl NavigationGroup {
@@ -43,6 +46,8 @@ impl NavigationGroup {
         Self {
             label: label.into(),
             icon: None,
+            collapsed: false.into(),
+            collapsible: None,
         }
     }
 
@@ -52,6 +57,35 @@ impl NavigationGroup {
     #[must_use]
     pub fn icon(mut self, icon: impl Into<String>) -> Self {
         self.icon = filled(icon.into());
+        self
+    }
+
+    /// Starts the group collapsed and sets [`Self::collapsible`] to the same condition.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn collapsed(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        let condition = navigation_condition(condition);
+        self.collapsed = condition.clone();
+        self.collapsible = Some(condition);
+        self
+    }
+
+    /// Overrides whether users can collapse this group in the sidebar.
+    ///
+    /// # Panics
+    /// Panics for a form expression. Use a fixed flag or a context callback.
+    #[must_use]
+    pub fn collapsible(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.collapsible = Some(navigation_condition(condition));
+        self
+    }
+
+    /// Inherits the panel's [`collapsible_navigation_groups`](crate::Panel::collapsible_navigation_groups) setting again.
+    #[must_use]
+    pub fn without_collapsible(mut self) -> Self {
+        self.collapsible = None;
         self
     }
 
@@ -74,4 +108,13 @@ impl From<String> for NavigationGroup {
     fn from(label: String) -> Self {
         Self::new(label)
     }
+}
+
+pub(crate) fn navigation_condition(condition: impl Into<Prop<bool>>) -> Prop<bool> {
+    let condition = condition.into();
+    assert!(
+        !condition.is_expression(),
+        "navigation settings do not support form expressions"
+    );
+    condition
 }

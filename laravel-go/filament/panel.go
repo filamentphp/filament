@@ -83,21 +83,27 @@ type Panel struct {
 	resources                map[string]ResourceReader
 	apis                     []resourceAPI
 	dataSources              []resourceDataSource
-	groups                   []*NavigationGroup
+
+	groups                           []*NavigationGroup
+	topNavigation                    Prop[bool]
+	sidebarCollapsibleOnDesktop      Prop[bool]
+	sidebarFullyCollapsibleOnDesktop Prop[bool]
+	collapsibleNavigationGroups      Prop[bool]
 }
 
 // NewPanel returns a panel served at /{id}, with the app's name as its brand
 // name and one empty "Dashboard" page.
 func NewPanel(id string) *Panel {
 	return &Panel{
-		id:                      id,
-		path:                    normalizePath(id),
-		panelPages:              []*Page{NewPage("dashboard")},
-		simpleProfilePage:       true,
-		emailChangeVerification: new(fixed(false)),
-		emailChangePrefix:       "email-change-verification",
-		emailChangeSlug:         "verify",
-		revealablePasswords:     fixed(true),
+		id:                          id,
+		path:                        normalizePath(id),
+		panelPages:                  []*Page{NewPage("dashboard")},
+		simpleProfilePage:           true,
+		emailChangeVerification:     new(fixed(false)),
+		emailChangePrefix:           "email-change-verification",
+		emailChangeSlug:             "verify",
+		revealablePasswords:         fixed(true),
+		collapsibleNavigationGroups: fixed(true),
 	}
 }
 
@@ -198,6 +204,34 @@ func (p *Panel) ModifyOpenAPIUsing(modify func(ctx context.Context, document map
 // WithoutModifyOpenAPIUsing restores the generated document unchanged.
 func (p *Panel) WithoutModifyOpenAPIUsing() *Panel {
 	p.modifyOpenAPI = nil
+
+	return p
+}
+
+// TopNavigation displays navigation in the topbar instead of the sidebar on desktop.
+func (p *Panel) TopNavigation[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.topNavigation = NewProp[bool](condition)
+
+	return p
+}
+
+// SidebarCollapsibleOnDesktop lets users collapse the desktop sidebar to icons.
+func (p *Panel) SidebarCollapsibleOnDesktop[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.sidebarCollapsibleOnDesktop = NewProp[bool](condition)
+
+	return p
+}
+
+// SidebarFullyCollapsibleOnDesktop lets users hide the entire desktop sidebar.
+func (p *Panel) SidebarFullyCollapsibleOnDesktop[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.sidebarFullyCollapsibleOnDesktop = NewProp[bool](condition)
+
+	return p
+}
+
+// CollapsibleNavigationGroups sets whether users can collapse sidebar groups by default.
+func (p *Panel) CollapsibleNavigationGroups[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.collapsibleNavigationGroups = NewProp[bool](condition)
 
 	return p
 }
@@ -560,14 +594,20 @@ type panelProps struct {
 	BrandName             string                     `json:"brandName"`
 	Notifications         notificationSettings       `json:"notifications,omitzero"`
 	DatabaseNotifications *databaseNotificationProps `json:"databaseNotifications,omitempty"`
-	Navigation            []navigationGroup          `json:"navigation"`
 	Actions               []wireNode                 `json:"actions,omitempty"`
+
+	TopNavigation                    bool              `json:"topNavigation,omitzero"`
+	SidebarCollapsibleOnDesktop      bool              `json:"sidebarCollapsibleOnDesktop,omitzero"`
+	SidebarFullyCollapsibleOnDesktop bool              `json:"sidebarFullyCollapsibleOnDesktop,omitzero"`
+	Navigation                       []navigationGroup `json:"navigation"`
 }
 
 type navigationGroup struct {
-	Label string           `json:"label,omitempty"`
-	Icon  string           `json:"icon,omitempty"`
-	Items []navigationItem `json:"items"`
+	Label       string           `json:"label,omitempty"`
+	Icon        string           `json:"icon,omitempty"`
+	Collapsible *bool            `json:"collapsible,omitempty"`
+	Collapsed   bool             `json:"collapsed,omitzero"`
+	Items       []navigationItem `json:"items"`
 }
 
 type navigationItem struct {
@@ -605,6 +645,20 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		panel.Navigation, err = p.navigation(ctx, view.current)
 		if err != nil {
 			return web.Fail(err)
+		}
+		if !view.current.simple {
+			panel.TopNavigation, err = p.topNavigation.resolve(ctx, nil)
+			if err != nil {
+				return web.Fail(err)
+			}
+			panel.SidebarCollapsibleOnDesktop, err = p.sidebarCollapsibleOnDesktop.resolve(ctx, nil)
+			if err != nil {
+				return web.Fail(err)
+			}
+			panel.SidebarFullyCollapsibleOnDesktop, err = p.sidebarFullyCollapsibleOnDesktop.resolve(ctx, nil)
+			if err != nil {
+				return web.Fail(err)
+			}
 		}
 		if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && tenant.panel == p {
 			panel.TenantMenu, err = p.tenancy.menuProps(newContext(ctx, nil), view.current, tenant)
@@ -735,11 +789,26 @@ func (p *Panel) navigation(ctx context.Context, current *Page) ([]navigationGrou
 		index := slices.IndexFunc(navigation, func(group navigationGroup) bool { return group.Label == page.navigationGroup })
 		if index < 0 {
 			position := slices.IndexFunc(p.groups, func(group *NavigationGroup) bool { return group.label == page.navigationGroup })
-			group := navigationGroup{Label: page.navigationGroup}
+			settings := NewNavigationGroup(page.navigationGroup)
 			if position < 0 {
 				position = len(p.groups)
 			} else {
-				group.Icon = p.groups[position].icon
+				settings = p.groups[position]
+			}
+
+			group := navigationGroup{Label: settings.label, Icon: settings.icon}
+			if current != nil && !current.simple {
+				collapsible, err := cmp.Or(settings.collapsible, &p.collapsibleNavigationGroups).resolve(ctx, nil)
+				if err != nil {
+					return nil, err
+				}
+				if !collapsible {
+					group.Collapsible = &collapsible
+				}
+				group.Collapsed, err = settings.collapsed.resolve(ctx, nil)
+				if err != nil {
+					return nil, err
+				}
 			}
 
 			index = len(navigation)

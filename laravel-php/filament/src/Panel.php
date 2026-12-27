@@ -21,8 +21,10 @@ use Filament\Panel\Concerns\HasNotifications;
 use Filament\Panel\Concerns\HasPlugins;
 use Filament\Panel\Concerns\HasProfile;
 use Filament\Panel\Concerns\HasResourceApi;
+use Filament\Panel\Concerns\HasSidebar;
 use Filament\Panel\Concerns\HasTenancy;
 use Filament\Panel\Concerns\HasTenantMenu;
+use Filament\Panel\Concerns\HasTopNavigation;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Model;
@@ -46,8 +48,10 @@ class Panel
     use HasPlugins;
     use HasProfile;
     use HasResourceApi;
+    use HasSidebar;
     use HasTenancy;
     use HasTenantMenu;
+    use HasTopNavigation;
 
     protected string $path;
 
@@ -604,7 +608,7 @@ class Panel
     /**
      * The groups of pages in the navigation, ungrouped pages first, as Classic orders them.
      *
-     * @return list<array{label: ?string, icon: string | BackedEnum | null, pages: non-empty-list<Page>}>
+     * @return list<array{key: ?string, label: ?string, icon: string | BackedEnum | null, group: ?NavigationGroup, pages: non-empty-list<Page>}>
      */
     public function getNavigation(): array
     {
@@ -617,10 +621,10 @@ class Panel
 
         foreach ($pages as $page) {
             $group = $page->getNavigationGroup();
+            $key = $group instanceof UnitEnum ? $group::class . '::' . $group->name : $group;
             // Prefixed keys stay strings, so numeric labels aren't renumbered.
-            $key = 'group:' . ($group instanceof UnitEnum ? $group::class . '::' . $group->name : ($group ?? ''));
-            $groups[$key] ??= $this->resolveNavigationGroup($group, $registered);
-            $groups[$key]['pages'][] = $page;
+            $groups['group:' . $key] ??= ['key' => $key, ...$this->resolveNavigationGroup($group, $registered)];
+            $groups['group:' . $key]['pages'][] = $page;
         }
 
         $groups = array_values($groups);
@@ -628,20 +632,22 @@ class Panel
         usort($groups, static fn (array $first, array $second): int => $first['sort'] <=> $second['sort']);
 
         return array_map(static fn (array $group): array => [
+            'key' => $group['key'],
             'label' => $group['label'],
             'icon' => $group['icon'],
+            'group' => $group['group'],
             'pages' => $group['pages'],
         ], $groups);
     }
 
     /**
      * @param  array<string | int, NavigationGroup | string>  $registered
-     * @return array{label: ?string, icon: string | BackedEnum | null, sort: int, pages: list<Page>}
+     * @return array{label: ?string, icon: string | BackedEnum | null, group: ?NavigationGroup, sort: int, pages: list<Page>}
      */
     protected function resolveNavigationGroup(string | UnitEnum | null $group, array $registered): array
     {
         if ($group === null) {
-            return ['label' => null, 'icon' => null, 'sort' => -1, 'pages' => []];
+            return ['label' => null, 'icon' => null, 'group' => null, 'sort' => -1, 'pages' => []];
         }
 
         $name = $group instanceof UnitEnum ? $group->name : $group;
@@ -659,8 +665,9 @@ class Panel
             $position++;
         }
 
-        $fallback = $group instanceof UnitEnum ? NavigationGroup::fromEnum($group) : NavigationGroup::make($name);
-        $resolved = $match instanceof NavigationGroup ? $match : $fallback;
+        $resolved = $match instanceof NavigationGroup ? $match : (
+            $group instanceof UnitEnum ? NavigationGroup::fromEnum($group) : NavigationGroup::make($name)
+        );
 
         if ($group instanceof UnitEnum) {
             // Like Classic, enum groups follow the order of their cases.
@@ -672,6 +679,7 @@ class Panel
         return [
             'label' => $resolved->getLabel() ?? $name,
             'icon' => $resolved->getIcon(),
+            'group' => $resolved,
             'sort' => (int) $sort,
             'pages' => [],
         ];
@@ -680,9 +688,13 @@ class Panel
     /** @return array<string, mixed> */
     public function getProps(?Page $current, bool $showActions = true): array
     {
+        $showNavigation = $current !== null && ! $current->isSimple();
         $navigation = $current === null ? [] : array_map(fn (array $group): array => [
+            ...($group['key'] === $group['label'] ? [] : ['key' => $group['key']]),
             ...($group['label'] === null ? [] : ['label' => $group['label']]),
             ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
+            ...($showNavigation && $group['group']?->isCollapsible() === false ? ['collapsible' => false] : []),
+            ...($showNavigation && $group['group']?->isCollapsed() ? ['collapsed' => true] : []),
             'items' => array_map(function (Page $page) use ($current): array {
                 $active = $page === $current || ($page instanceof ResourcePage && $current instanceof ResourcePage && $page->getResource() === $current->getResource());
                 $icon = $active ? $page->getActiveNavigationIcon() : $page->getNavigationIcon();
@@ -707,6 +719,9 @@ class Panel
             'brandName' => $this->getBrandName(),
             ...$this->tenantMenuProps($current),
             ...($actions === [] ? [] : ['actions' => Schema::render($actions, app(Context::class))]),
+            ...($showNavigation && $this->hasTopNavigation() ? ['topNavigation' => true] : []),
+            ...($showNavigation && $this->isSidebarCollapsibleOnDesktop() ? ['sidebarCollapsibleOnDesktop' => true] : []),
+            ...($showNavigation && $this->isSidebarFullyCollapsibleOnDesktop() ? ['sidebarFullyCollapsibleOnDesktop' => true] : []),
             'navigation' => $navigation,
         ];
     }

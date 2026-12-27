@@ -161,6 +161,21 @@ it('passes the shared HTTP contract', function (string $name): void {
     config(['auth.providers.users.model' => User::class]);
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
+    Panel::make('sidebar')->brandName('Shop')->errorNotifications(false)
+        ->sidebarCollapsibleOnDesktop(static fn (Context $context): bool => $context->request->query('layout') === 'icons')
+        ->sidebarFullyCollapsibleOnDesktop(static fn (Context $context): bool => $context->request->query('layout') === 'full')
+        ->collapsibleNavigationGroups(false)
+        ->navigationGroups([
+            NavigationGroup::make('Sales')->collapsible()->collapsible(null),
+            NavigationGroup::make('Settings')->collapsed(),
+        ])
+        ->pages([
+            Page::make('orders')->navigationGroup('Sales'),
+            Page::make('billing')->navigationGroup('Settings'),
+            SimplePage::make('welcome'),
+        ])
+        ->register();
+    Panel::make('top')->brandName('Support')->errorNotifications(false)->topNavigation()->register();
     Schema::make('directory')->inputs(['team' => ['required', 'in:north,south']])->components([
         Form::make('filters')->submitAction(false)->schema([
             TextInput::make('country'),

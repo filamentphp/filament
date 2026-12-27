@@ -27,6 +27,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 
 	return filament.NewPanel("admin").
 		BrandName("Admin").
+		SidebarCollapsibleOnDesktop(true).
 		DatabaseNotifications(true).
 		Login[models.User]().
 		CanAccessPanel(func(user *models.User) bool { return user.IsAdmin }).
@@ -36,7 +37,11 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 			page.Email.HelperText("Demo: admin@example.com / password")
 		}).
 		ViteTheme("resources/css/filament/admin/theme.css").
-		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
+		NavigationGroups(
+			filament.NewNavigationGroup("Components").Icon(filament.HeroiconOutlinedRectangleStack).Collapsed(true),
+			filament.NewNavigationGroup("Forms").Icon(filament.HeroiconOutlinedPencilSquare).Collapsed(true),
+			filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth),
+		).
 		Middleware(web.MiddlewareFunc(withProjectSelection)).
 		Resources(projectResource, productResource).
 		Plugin(billing.New().Currency("GBP")).
@@ -45,19 +50,19 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 				NavigationIcon(filament.HeroiconOutlinedHome).
 				ActiveNavigationIcon(filament.HeroiconHome).
 				Subheading("Your workspace at a glance."),
-			pages.Sections(),
-			pages.Callouts(),
-			pages.EmptyStates(),
-			pages.Icons(),
-			pages.Contact(),
-			pages.Publishing(),
-			pages.Teams(),
-			pages.Discussions(),
-			pages.CollaborationCenter(),
-			pages.Products(productResource),
-			projectsPage,
-			pages.Tables(projectResource),
-			pages.FileUploads(documents),
+			pages.Teams().NavigationIcon(filament.HeroiconOutlinedUsers),
+			projectsPage.NavigationIcon(filament.HeroiconOutlinedFolder),
+			pages.Discussions().NavigationIcon(filament.HeroiconOutlinedChatBubbleLeftRight),
+			pages.CollaborationCenter().NavigationIcon(filament.HeroiconOutlinedInbox),
+			pages.Products(productResource).NavigationIcon(filament.HeroiconOutlinedShoppingBag),
+			pages.Sections().NavigationGroup("Components"),
+			pages.Callouts().NavigationGroup("Components"),
+			pages.EmptyStates().NavigationGroup("Components"),
+			pages.Icons().NavigationGroup("Components"),
+			pages.Tables(projectResource).NavigationGroup("Components"),
+			pages.Contact().NavigationGroup("Forms"),
+			pages.Publishing().NavigationGroup("Forms"),
+			pages.FileUploads(documents).NavigationGroup("Forms"),
 			pages.Site().NavigationGroup("Settings"),
 			pages.Billing().NavigationGroup("Settings"),
 			pages.Settings().NavigationGroup("Settings").NavigationLabel("Preferences"),

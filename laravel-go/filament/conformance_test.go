@@ -3682,6 +3682,24 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				).Columns(2))
 			})
 			panel := conformanceFixture()
+			sidebar := filament.NewPanel("sidebar").BrandName("Shop").ErrorNotifications(false).
+				SidebarCollapsibleOnDesktop(func(ctx *filament.Context) (bool, error) {
+					return ctx.Request().URL.Query().Get("layout") == "icons", nil
+				}).
+				SidebarFullyCollapsibleOnDesktop(func(ctx *filament.Context) (bool, error) {
+					return ctx.Request().URL.Query().Get("layout") == "full", nil
+				}).
+				CollapsibleNavigationGroups(false).
+				NavigationGroups(
+					filament.NewNavigationGroup("Sales").Collapsible(true).WithoutCollapsible(),
+					filament.NewNavigationGroup("Settings").Collapsed(true),
+				).
+				Pages(
+					filament.NewPage("orders").NavigationGroup("Sales"),
+					filament.NewPage("billing").NavigationGroup("Settings"),
+					filament.NewSimplePage("welcome"),
+				)
+			top := filament.NewPanel("top").BrandName("Support").ErrorNotifications(false).TopNavigation(true)
 			updates := realtime.New().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
 			changes := history.New()
 			plugins := filament.NewPanel("plugins").Plugin(newConformancePlugin().Currency("GBP")).Pages(filament.NewPage("overview"))
@@ -3692,7 +3710,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			} else {
 				updates.Observe[persistedArticle]()
 			}
-			client := newApp(t, true, panel, navigationConformancePanel(), staff, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
+			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, staff, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
 			if isHistory {
 				if err := seedHistory(client.Context()); err != nil {
 					t.Fatal(err)

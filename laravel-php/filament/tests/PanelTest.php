@@ -7,6 +7,7 @@ use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\PasswordReset\ResetPassword;
 use Filament\Auth\Pages\Register;
 use Filament\Context;
+use Filament\Contracts\Collapsible;
 use Filament\Contracts\HasIcon;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
@@ -502,7 +503,7 @@ it('orders navigation groups and takes their labels and icons from `navigationGr
     // Registered groups come in their order, matched by key or label, and other groups follow.
     $this->get('/admin/help', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.panel.navigation', [
-            ['label' => 'Your team', 'icon' => 'heroicon-o-users', 'items' => [['label' => 'Members', 'url' => '/admin/members', 'active' => false]]],
+            ['key' => 'team', 'label' => 'Your team', 'icon' => 'heroicon-o-users', 'items' => [['label' => 'Members', 'url' => '/admin/members', 'active' => false]]],
             ['label' => 'Reports', 'items' => [['label' => 'Billing', 'url' => '/admin/billing', 'active' => false]]],
             ['label' => 'Support', 'items' => [['label' => 'Help', 'url' => '/admin/help', 'active' => true]]],
         ]);
@@ -516,8 +517,20 @@ it('orders navigation groups and takes their labels and icons from `navigationGr
     $this->get('/staff/posts', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.panel.navigation.0.label', 'Content')
         ->assertJsonMissingPath('props.panel.navigation.0.icon')
+        ->assertJsonPath('props.panel.navigation.0.collapsible', false)
+        ->assertJsonPath('props.panel.navigation.1.collapsed', true)
         ->assertJsonPath('props.panel.navigation.1.label', 'Site settings')
         ->assertJsonPath('props.panel.navigation.1.icon', 'heroicon-o-cog-6-tooth');
+
+    Panel::make('store')->pages([
+        Page::make('preferences')->navigationGroup(PanelTestNavigationGroup::Settings),
+        Page::make('billing')->navigationGroup(PanelTestStoreGroup::Settings),
+        Page::make('team')->navigationGroup('Settings'),
+    ])->register();
+
+    $groups = $this->get('/store/team', ['X-Inertia' => 'true'])->assertOk()->json('props.panel.navigation');
+    $keys = array_map(static fn (array $group): string => $group['key'] ?? $group['label'], $groups);
+    expect(array_unique($keys))->toHaveCount(3);
 
     // Registering the enum class lets a group set as a string match a case by its name.
     Panel::make('editor')->navigationGroups(PanelTestNavigationGroup::class)->pages([
@@ -848,11 +861,26 @@ class Reports extends Page
     }
 }
 
-enum PanelTestNavigationGroup implements HasIcon, HasLabel
+enum PanelTestStoreGroup
+{
+    case Settings;
+}
+
+enum PanelTestNavigationGroup implements Collapsible, HasIcon, HasLabel
 {
     case Content;
 
     case Settings;
+
+    public function isCollapsible(): bool
+    {
+        return $this === self::Settings;
+    }
+
+    public function isCollapsed(): bool
+    {
+        return $this === self::Settings;
+    }
 
     public function getLabel(): ?string
     {

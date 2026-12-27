@@ -69,6 +69,7 @@ func Panel() *filament.Panel {
 
 	return filament.NewPanel("workspace").
 		BrandName("Workspace").
+		TopNavigation(true).
 		Login[models.User]().
 		CanAccessPanel(true).
 		LoginPage(func(page *filament.LoginPage) {

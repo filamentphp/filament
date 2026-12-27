@@ -31,6 +31,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
     let (products, products_page) = pages::products::resource_and_page();
     Panel::new("admin")
         .brand_name("Admin")
+        .sidebar_collapsible_on_desktop(true)
         .login::<User>()
         .database_notifications(true)
         .can_access_panel(|user: &User| user.is_admin)
@@ -42,7 +43,15 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
             })
         })
         .vite_theme("resources/css/filament/admin/theme.css")
-        .navigation_groups([NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth)])
+        .navigation_groups([
+            NavigationGroup::new("Components")
+                .icon(Heroicon::OutlinedRectangleStack)
+                .collapsed(true),
+            NavigationGroup::new("Forms")
+                .icon(Heroicon::OutlinedPencilSquare)
+                .collapsed(true),
+            NavigationGroup::new("Settings").icon(Heroicon::OutlinedCog6Tooth),
+        ])
         .resources([projects])
         .resources([products])
         .plugin(Billing::new().currency("GBP"))
@@ -51,19 +60,20 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
                 .navigation_icon(Heroicon::OutlinedHome)
                 .active_navigation_icon(Heroicon::Home)
                 .subheading("Your workspace at a glance."),
-            pages::sections::page(),
-            pages::callouts::page(),
-            pages::empty_states::page(),
-            pages::icons::page(),
-            pages::contact::page(),
-            pages::publishing::page(),
-            pages::teams::page(),
-            pages::projects::page(shared_project_id, history),
-            pages::discussions::page(),
-            pages::collaboration_center::page(),
-            products_page,
-            tables,
-            pages::file_uploads::page(upload_documents_to_s3),
+            pages::teams::page().navigation_icon(Heroicon::OutlinedUsers),
+            pages::projects::page(shared_project_id, history)
+                .navigation_icon(Heroicon::OutlinedFolder),
+            pages::discussions::page().navigation_icon(Heroicon::OutlinedChatBubbleLeftRight),
+            pages::collaboration_center::page().navigation_icon(Heroicon::OutlinedInbox),
+            products_page.navigation_icon(Heroicon::OutlinedShoppingBag),
+            pages::sections::page().navigation_group("Components"),
+            pages::callouts::page().navigation_group("Components"),
+            pages::empty_states::page().navigation_group("Components"),
+            pages::icons::page().navigation_group("Components"),
+            tables.navigation_group("Components"),
+            pages::contact::page().navigation_group("Forms"),
+            pages::publishing::page().navigation_group("Forms"),
+            pages::file_uploads::page(upload_documents_to_s3).navigation_group("Forms"),
             pages::site::page().navigation_group("Settings"),
             pages::billing::page().navigation_group("Settings"),
             pages::settings::page()

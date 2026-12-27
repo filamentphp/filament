@@ -222,6 +222,15 @@
                     "$ref": "#/definitions/TenantMenuProps",
                     "description": "Absent without tenancy or when the panel hides the menu."
                 },
+                "topNavigation": {
+                    "type": "boolean"
+                },
+                "sidebarCollapsibleOnDesktop": {
+                    "type": "boolean"
+                },
+                "sidebarFullyCollapsibleOnDesktop": {
+                    "type": "boolean"
+                },
                 "navigation": {
                     "type": "array",
                     "items": {
@@ -9483,12 +9492,23 @@
         "NavigationGroup": {
             "type": "object",
             "properties": {
+                "key": {
+                    "type": "string",
+                    "description": "Stable identifier when it differs from the displayed label."
+                },
                 "label": {
                     "type": "string",
                     "description": "Absent for pages without a group."
                 },
                 "icon": {
                     "type": "string"
+                },
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Labelled groups are collapsible by default."
+                },
+                "collapsed": {
+                    "type": "boolean"
                 },
                 "items": {
                     "type": "array",

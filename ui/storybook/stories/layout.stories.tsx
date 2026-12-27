@@ -3,6 +3,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 
 import { MethodsUrlContext } from '../node_modules/@filament-hq/ui/react/call-method'
 import { PageHeader } from '../node_modules/@filament-hq/ui/react/panel-layout'
+import { SidebarNavigation } from '../node_modules/@filament-hq/ui/react/sidebar'
 import {
     button,
     component,
@@ -22,6 +23,90 @@ const meta = {
 
 export default meta
 type Story = StoryObj<typeof meta>
+
+export const Sidebar: Story = {
+    render: () => (
+        <div className="story-row">
+            {[false, true].map((collapsed) => (
+                <aside
+                    key={String(collapsed)}
+                    className={
+                        collapsed
+                            ? 'fi-sidebar fi-main-sidebar'
+                            : 'fi-sidebar fi-main-sidebar fi-sidebar-open'
+                    }
+                >
+                    <SidebarNavigation
+                        collapsed={collapsed}
+                        panel={{
+                            id: 'shop',
+                            path: '/',
+                            brandName: 'Shop',
+                            navigation: [
+                                {
+                                    items: [
+                                        {
+                                            label: 'Dashboard',
+                                            url: '#dashboard',
+                                            active: true,
+                                            icon: 'heroicon-o-home',
+                                        },
+                                        {
+                                            label: 'Reports',
+                                            url: '#reports',
+                                            active: false,
+                                            icon: 'heroicon-o-chart-bar',
+                                        },
+                                    ],
+                                },
+                                {
+                                    label: 'Sales',
+                                    icon: 'heroicon-o-shopping-cart',
+                                    items: [
+                                        {
+                                            label: 'Orders',
+                                            url: '#orders',
+                                            active: false,
+                                            icon: 'heroicon-o-inbox',
+                                        },
+                                        {
+                                            label: 'Customers',
+                                            url: '#customers',
+                                            active: false,
+                                        },
+                                    ],
+                                },
+                                {
+                                    label: 'Settings',
+                                    collapsed: true,
+                                    icon: 'heroicon-o-cog-6-tooth',
+                                    items: [
+                                        {
+                                            label: 'Billing',
+                                            url: '#billing',
+                                            active: false,
+                                        },
+                                    ],
+                                },
+                                {
+                                    label: 'Support',
+                                    collapsible: false,
+                                    items: [
+                                        {
+                                            label: 'Help center',
+                                            url: '#help',
+                                            active: false,
+                                        },
+                                    ],
+                                },
+                            ],
+                        }}
+                    />
+                </aside>
+            ))}
+        </div>
+    ),
+}
 
 export const TenantSwitcher: Story = {
     render: () => (

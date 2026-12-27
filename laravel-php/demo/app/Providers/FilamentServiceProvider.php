@@ -82,30 +82,35 @@ class FilamentServiceProvider extends ServiceProvider
 
         Panel::make('admin')
             ->brandName('Admin')
+            ->sidebarCollapsibleOnDesktop()
             ->databaseNotifications()
             ->login(Login::class)
             ->profile()
             ->emailChangeVerification()
             ->canAccessPanel(static fn (User $user): bool => $user->is_admin)
             ->viteTheme('resources/css/filament/admin/theme.css')
-            ->navigationGroups([NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth)])
+            ->navigationGroups([
+                NavigationGroup::make('Components')->icon(Heroicon::OutlinedRectangleStack)->collapsed(),
+                NavigationGroup::make('Forms')->icon(Heroicon::OutlinedPencilSquare)->collapsed(),
+                NavigationGroup::make('Settings')->icon(Heroicon::OutlinedCog6Tooth),
+            ])
             ->resources([ProjectResource::class, $products])
             ->plugin(BillingPlugin::make()->currency('GBP'))
             ->pages([
                 Dashboard::make()->navigationIcon(Heroicon::OutlinedHome)->activeNavigationIcon(Heroicon::Home)->subheading('Your workspace at a glance.'),
-                Sections::class,
-                Callouts::class,
-                EmptyStates::class,
-                Icons::class,
-                Contact::class,
-                Publishing::class,
-                Teams::class,
-                Projects::class,
-                Discussions::class,
-                Page::make('collaboration-center')->title('Collaboration center')->content([CollaborationCenter::make()]),
-                app(Products::class, ['products' => $products]),
-                Tables::class,
-                FileUploads::class,
+                Teams::make()->navigationIcon(Heroicon::OutlinedUsers),
+                Projects::make()->navigationIcon(Heroicon::OutlinedFolder),
+                Discussions::make()->navigationIcon(Heroicon::OutlinedChatBubbleLeftRight),
+                Page::make('collaboration-center')->title('Collaboration center')->navigationIcon(Heroicon::OutlinedInbox)->content([CollaborationCenter::make()]),
+                app(Products::class, ['products' => $products])->navigationIcon(Heroicon::OutlinedShoppingBag),
+                Sections::make()->navigationGroup('Components'),
+                Callouts::make()->navigationGroup('Components'),
+                EmptyStates::make()->navigationGroup('Components'),
+                Icons::make()->navigationGroup('Components'),
+                Tables::make()->navigationGroup('Components'),
+                Contact::make()->navigationGroup('Forms'),
+                Publishing::make()->navigationGroup('Forms'),
+                FileUploads::make()->navigationGroup('Forms'),
                 Site::make()->navigationGroup('Settings'),
                 Billing::make()->navigationGroup('Settings'),
                 Settings::make()->navigationGroup('Settings')->navigationLabel('Preferences'),
@@ -116,6 +121,7 @@ class FilamentServiceProvider extends ServiceProvider
 
         Panel::make('app')
             ->brandName('App')
+            ->sidebarFullyCollapsibleOnDesktop()
             ->middleware(['auth'])
             ->resources([
                 Resource::make(ProjectTemplate::class)
@@ -159,6 +165,7 @@ class FilamentServiceProvider extends ServiceProvider
             ]);
 
         $workspace->brandName('Workspace')
+            ->topNavigation()
             ->login(Login::class)
             ->canAccessPanel(true)
             ->tenant(Organization::class, slugAttribute: 'slug')

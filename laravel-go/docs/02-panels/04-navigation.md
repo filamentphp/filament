@@ -6,6 +6,8 @@ title: Navigation
 
 Filament adds [pages](pages) to the panel's navigation using their titles as labels. [Simple pages](pages#using-a-simple-page) are hidden by default.
 
+By default, Filament displays a sidebar on desktop. On small screens, the menu button opens the navigation in a drawer.
+
 ## Customizing the page navigation label
 
 To change the page's label in the navigation without changing its title, use `NavigationLabel()`:
@@ -53,7 +55,7 @@ filament.NewPage("settings").
 
 ## Grouping navigation items
 
-To put pages under a label in the navigation, use `NavigationGroup()`. Each group opens as a dropdown of its pages:
+To put pages under a label in the navigation, use `NavigationGroup()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -106,6 +108,78 @@ filament.NewPanel("admin").
 ```
 
 Groups you don't register come after the registered ones, in the order of their first page.
+
+#### Collapsing navigation groups
+
+Users can collapse sidebar groups by default. To start a group collapsed, use `Collapsed(true)`. To keep a group open, use `Collapsible(false)`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	NavigationGroups(
+		filament.NewNavigationGroup("Shop").
+			Collapsible(false),
+		filament.NewNavigationGroup("Settings").
+			Collapsed(true),
+	)
+```
+
+Filament remembers group choices in the browser for each panel. In the expanded sidebar and mobile drawer, the group containing the current page stays open.
+
+<DynamicSetting language="go" methods="Collapsed() Collapsible()" expressions="none" />
+
+To keep groups open by default, use `CollapsibleNavigationGroups(false)`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	CollapsibleNavigationGroups(false)
+```
+
+`Collapsed()` also sets `Collapsible()` to the same value. Call `WithoutCollapsible()` to inherit the panel setting again.
+
+<DynamicSetting language="go" methods="CollapsibleNavigationGroups()" expressions="none" />
+
+## Collapsing the sidebar on desktop
+
+To let users collapse the sidebar to icons, use `SidebarCollapsibleOnDesktop(true)`. Filament remembers the choice in the browser for each panel:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	SidebarCollapsibleOnDesktop(true)
+```
+
+The collapsed sidebar shows each item's icon, or its initials if it has no icon. If you set an [icon on a group](#customizing-navigation-groups), the group icon opens a dropdown of its items instead. Item icons appear in the dropdown rather than the expanded group.
+
+To let users hide the entire sidebar instead, use `SidebarFullyCollapsibleOnDesktop(true)`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	SidebarFullyCollapsibleOnDesktop(true)
+```
+
+If both options are enabled, the icons remain visible. You may change the sidebar widths in your [theme](../../../ui/docs/08-themes.md#setting-density-shape-and-elevation).
+
+<DynamicSetting language="go" methods="SidebarCollapsibleOnDesktop() SidebarFullyCollapsibleOnDesktop()" expressions="none" />
+
+## Using top navigation
+
+To display navigation in the topbar instead of the sidebar on desktop, use `TopNavigation(true)`. Each group opens as a dropdown:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("app").
+	TopNavigation(true)
+```
+
+<DynamicSetting language="go" methods="TopNavigation()" expressions="none" />
 
 ## Disabling page navigation items
 
