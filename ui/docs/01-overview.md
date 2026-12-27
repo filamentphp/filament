@@ -33,6 +33,7 @@ npm install --save-dev file:../filament/ui/vite-plugin
 npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
 npm install --save-exact @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
 npm install dompurify@^3.5.1 marked@^18.4.2
+npm install chart.js@^4.6.4 chartjs-adapter-luxon@^1.3.1 luxon@^3.7.2
 ```
 
 ### Copying the package on install

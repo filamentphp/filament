@@ -1,0 +1,73 @@
+.fi-wi-chart {
+    & .fi-empty-state {
+        @apply p-0;
+
+        outline: none;
+        box-shadow: none;
+    }
+}
+
+.fi-wi-chart-image {
+    @apply relative min-w-0;
+
+    container-type: inline-size;
+
+    & > .fi-wi-chart-assistive-content {
+        @apply sr-only;
+    }
+
+    & > :is(.fi-sc-loading-indicator, .fi-sc-loading-error) {
+        @apply text-fi-tight text-fi-muted absolute inset-0 z-10 flex items-center justify-center;
+    }
+}
+
+.fi-wi-chart-frame {
+    @apply relative mx-auto aspect-square w-full;
+
+    @container (width >= 24rem) {
+        aspect-ratio: 1.5;
+    }
+
+    & > span {
+        @apply hidden;
+    }
+}
+
+.fi-wi-chart-bg-color,
+.fi-wi-chart-border-color {
+    color: var(--fi-chart-color);
+}
+
+:where([data-chart-type='line']) .fi-wi-chart-bg-color {
+    color: color-mix(in srgb, var(--fi-chart-color) 24%, transparent);
+}
+
+:where([data-chart-type='radar']) .fi-wi-chart-bg-color {
+    color: color-mix(in srgb, var(--fi-chart-color) 14%, transparent);
+}
+
+:where(
+        [data-chart-type='pie'],
+        [data-chart-type='doughnut'],
+        [data-chart-type='polarArea']
+    )
+    .fi-wi-chart-border-color {
+    color: var(--fi-color-surface);
+}
+
+.fi-wi-chart-grid-color,
+.fi-wi-chart-tooltip-border-color {
+    color: var(--fi-surface-ring-color);
+}
+
+.fi-wi-chart-text-color {
+    @apply text-fi-muted;
+}
+
+.fi-wi-chart-tooltip-bg-color {
+    color: var(--fi-surface-bg);
+}
+
+.fi-wi-chart-tooltip-text-color {
+    @apply text-fi-text;
+}

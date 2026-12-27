@@ -85,6 +85,7 @@ export const iconAliases = {
     'query-builder::add-rule-action': 'heroicon-m-plus',
     'query-builder::constraints.text': 'heroicon-m-language',
     'query-builder::or-group.add-group-action': 'heroicon-m-rectangle-stack',
+    'schemas::chart.empty-state': 'heroicon-o-x-mark',
     'schemas::collaboration-center.empty-state':
         'heroicon-o-chat-bubble-left-right',
     'schemas::refresh-notice': 'heroicon-m-exclamation-triangle',

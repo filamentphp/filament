@@ -4,7 +4,6 @@ mod selection;
 use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::marker::PhantomData;
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -44,7 +43,9 @@ use crate::resources::{
     AttributeName, CursorScope, IntoDefaultSort, IntoItems, InvalidSelection, ListLayers,
     Pagination, Record, RecordList, ResolvedList, Rule, invalid_selection,
 };
-use crate::schemas::{Component, CustomComponent, EmptyState};
+use crate::schemas::{
+    Component, CustomComponent, EmptyState, EmptyStateContent, EmptyStateSource as Content,
+};
 use crate::{Color, Context, Subject};
 #[cfg(feature = "database")]
 pub(crate) use selection::TableRequest;
@@ -248,45 +249,6 @@ where
 struct EmptyStateSettings {
     heading: Option<Prop<String>>,
     content: Option<Content>,
-}
-
-enum Content {
-    Fixed(Component),
-    Using(Box<dyn Fn(Context, EmptyState) -> CallbackFuture<Component> + Send + Sync>),
-}
-
-/// A component or a callback that customizes the table's default [`EmptyState`]. `Kind` is inferred.
-pub struct EmptyStateContent<Kind>(Content, PhantomData<fn() -> Kind>);
-
-impl<Kind> fmt::Debug for EmptyStateContent<Kind> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("EmptyStateContent")
-            .finish_non_exhaustive()
-    }
-}
-
-impl<C: Into<Component>> From<C> for EmptyStateContent<()> {
-    fn from(component: C) -> Self {
-        Self(Content::Fixed(component.into()), PhantomData)
-    }
-}
-
-impl<F, Fut, C> From<F> for EmptyStateContent<(Fut, C)>
-where
-    F: Fn(Context, EmptyState) -> Fut + Send + Sync + 'static,
-    Fut: Future<Output = laravel::Result<C>> + Send + 'static,
-    C: Into<Component>,
-{
-    fn from(configure: F) -> Self {
-        Self(
-            Content::Using(Box::new(move |context, default| {
-                let future = configure(context, default);
-                Box::pin(async move { future.await.map(Into::into) })
-            })),
-            PhantomData,
-        )
-    }
 }
 
 /// A schema component or a resource's table definition for callers of type `A`.

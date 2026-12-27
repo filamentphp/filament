@@ -26,6 +26,7 @@ function suppliedAtRuntime(file, name) {
         return true
     if (name === '--line-clamp') return file === 'entry.css'
     if (name === '--fi-textarea-rows') return file === 'textarea.css'
+    if (name === '--fi-chart-color') return file === 'chart.css'
     if (name === '--fi-callout-color')
         return ['callout.css', 'tokens.css'].includes(file)
     return /^--(anchor-width|available-height|available-width|transform-origin)$/.test(

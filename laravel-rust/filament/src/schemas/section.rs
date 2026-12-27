@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use laravel::str::Str;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -312,18 +311,8 @@ impl From<Section> for Component {
             settings,
         } = section;
 
-        if component.key.is_none()
-            && settings.needs_key(&component)
-            && let Some(slug) = settings
-                .heading
-                .value()
-                .map(|heading| heading.ascii().slug())
-                .filter(|slug| !slug.is_empty())
-        {
-            component.key = Some(match component.nested_state_path() {
-                Some(path) if !path.is_empty() => format!("{slug}::{path}::section"),
-                _ => format!("{slug}::section"),
-            });
+        if settings.needs_key(&component) {
+            component.infer_key_from_heading(&settings.heading);
         }
 
         let persists_collapsed = settings.persist_collapsed.value() != Some(&false);

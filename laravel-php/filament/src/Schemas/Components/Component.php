@@ -21,6 +21,7 @@ use Filament\Subject;
 use Filament\Upload;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Str;
 use LogicException;
 
 abstract class Component
@@ -403,6 +404,18 @@ abstract class Component
     public function getKey(): ?string
     {
         return $this->key;
+    }
+
+    protected function inferKeyFromHeading(mixed $heading, string $type): ?string
+    {
+        if (! is_string($heading) || ! $this->needsKey()) {
+            return null;
+        }
+
+        $slug = Str::slug(Str::transliterate($heading, strict: true));
+        $statePath = $this->getStatePath();
+
+        return $slug === '' ? null : $slug . '::' . (filled($statePath) ? "{$statePath}::{$type}" : $type);
     }
 
     protected function needsKey(): bool

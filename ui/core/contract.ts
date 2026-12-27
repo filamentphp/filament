@@ -324,6 +324,8 @@ export interface SchemaComponentProps {
     tabs: TabsProps
     tab: TabProps
     section: SectionProps
+    chart: ChartProps
+    'chart-plot': ChartPlotProps
     inbox: InboxProps
     'inbox-item': InboxItemProps
     'collaboration-center': CollaborationCenterProps
@@ -759,6 +761,33 @@ export interface CalloutProps {
     /** Defaults to `lg`. */
     iconSize?: 'sm' | 'md' | 'lg' | null
 }
+
+export interface ChartProps {
+    heading: TextContent | null
+    description: TextContent | null
+    collapsible: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface ChartDataProps {
+    chartType:
+        | 'line'
+        | 'bar'
+        | 'pie'
+        | 'doughnut'
+        | 'scatter'
+        | 'bubble'
+        | 'radar'
+        | 'polarArea'
+    data: Record<string, FormValue>
+    options: Record<string, FormValue> | null
+    color: Color
+    maxHeight: string | null
+    chartAssistiveContent: TextContent | null
+    placeholder?: string
+}
+
+export type ChartPlotProps = ChartDataProps | { emptyStateHeading: string }
 
 /** An `empty-state` can put actions and other components in its `footer` slot. */
 export interface EmptyStateProps {

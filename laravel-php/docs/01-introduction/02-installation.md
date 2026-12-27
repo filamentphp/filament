@@ -54,7 +54,7 @@ composer require filament/laravel:dev-main
 
 ## Installing the frontend
 
-Follow the [shared frontend setup](../../../ui/docs/01-overview.md#installing-the-frontend) to install the Vite plugin, Tailwind CSS, UI SDK, `dompurify` and `marked`, configure Vite and resolve Filament's Inertia pages.
+Follow the [shared frontend setup](../../../ui/docs/01-overview.md#installing-the-frontend) to install the Vite plugin, Tailwind CSS, UI SDK, `dompurify`, `marked`, `chart.js`, `chartjs-adapter-luxon` and `luxon`, configure Vite and resolve Filament's Inertia pages.
 
 ### Loading the panel's theme
 

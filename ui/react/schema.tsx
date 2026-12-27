@@ -33,6 +33,7 @@ import { Button } from './button'
 import { EmbeddedSchemaContext, MethodsUrlContext } from './call-method'
 import { Callout } from './callout'
 import { Center } from './center'
+import { Chart, ChartPlot } from './chart'
 import { CheckboxField } from './checkbox'
 import { CollaborationCenter } from './collaboration-center'
 import { useComponentTransport } from './component-methods'
@@ -178,6 +179,15 @@ export const builtInRenderers: {
         )) satisfies ComponentRenderer<SchemaComponentProps['empty-state']>,
         { layoutOnly: true },
     ),
+    chart: Object.assign(
+        ((props, { children, slots }) => (
+            <Chart {...props} emptyState={slots.emptyState}>
+                {children}
+            </Chart>
+        )) satisfies ComponentRenderer<SchemaComponentProps['chart']>,
+        { layoutOnly: true },
+    ),
+    'chart-plot': (props) => <ChartPlot {...props} />,
     text: (props: SchemaComponentProps['text']) => <Text {...props} />,
     timeline: (props: SchemaComponentProps['timeline'], { key }) => (
         <Timeline {...props} component={key} />

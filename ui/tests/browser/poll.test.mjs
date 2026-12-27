@@ -2,23 +2,13 @@ import { test } from 'node:test'
 import { expect } from 'playwright/test'
 
 import { modalButton } from './fixtures/repeater.mjs'
-import { schemaPage } from './schema-page.mjs'
+import { refreshResponse, schemaPage } from './schema-page.mjs'
 
 const total = (content, key = 'total', pollingInterval = 50) => ({
     type: 'text',
     key,
     props: { content },
     pollingInterval,
-})
-
-const refreshResponse = (request, render) => ({
-    result: request.arguments?.components
-        ? request.arguments.components.map((component) => ({
-              component,
-              status: 200,
-              result: render(component),
-          }))
-        : render(request.component),
 })
 
 async function pauseClock(page) {

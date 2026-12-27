@@ -12,6 +12,9 @@ export type {
     Alignment,
     CalloutProps,
     CenterProps,
+    ChartProps,
+    ChartDataProps,
+    ChartPlotProps,
     CollaborationCenterProps,
     FlexProps,
     CollectionItemProps,
@@ -174,6 +177,7 @@ export { Center } from './center'
 export { Fieldset } from './fieldset'
 export { SchemaPanel } from './schema-panel'
 export { Section } from './section'
+export { Chart, ChartPlot, ChartCanvas, registerChartPlugin } from './chart'
 export { SimpleHeader } from './simple-header'
 export { Callout } from './callout'
 export { EmptyState } from './empty-state'

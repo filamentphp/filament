@@ -15,6 +15,7 @@ import {
     LoadingIndicator,
     Pagination,
     type Localization,
+    registerChartPlugin,
     registerComponents,
     Schema,
     type SchemaComponent,
@@ -40,12 +41,14 @@ declare global {
     interface Window {
         exampleSchema: SchemaComponent[]
         exampleLocalization?: Localization
+        chartPlugin?: Parameters<typeof registerChartPlugin>[0]
         realtime?: Realtime
         entryRenders?: EntryProps[]
     }
 }
 
 configureRealtime(window.realtime)
+if (window.chartPlugin) registerChartPlugin(window.chartPlugin)
 
 timelineRenderers.set('messages', {
     Controls({ component, sourceKey, refresh, disabled }) {

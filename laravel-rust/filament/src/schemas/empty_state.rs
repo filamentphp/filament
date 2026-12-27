@@ -1,3 +1,5 @@
+use std::fmt;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -5,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::text::Content;
 use super::{Component, CustomComponent, HeadingLevel, TextContent};
-use crate::forms::ContentSlot;
+use crate::forms::{CallbackFuture, ContentSlot};
 use crate::icon_size;
 use crate::props::{Prop, Props, non_empty};
 use crate::{Color, Context, IconSize};
@@ -231,4 +233,43 @@ struct EmptyStateProps {
     compact: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     contained: Option<bool>,
+}
+
+pub(crate) enum EmptyStateSource {
+    Fixed(Component),
+    Using(Box<dyn Fn(Context, EmptyState) -> CallbackFuture<Component> + Send + Sync>),
+}
+
+/// A component or a callback that customizes the default [`EmptyState`]. `Kind` is inferred.
+pub struct EmptyStateContent<Kind>(pub(crate) EmptyStateSource, PhantomData<fn() -> Kind>);
+
+impl<Kind> fmt::Debug for EmptyStateContent<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("EmptyStateContent")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<C: Into<Component>> From<C> for EmptyStateContent<()> {
+    fn from(component: C) -> Self {
+        Self(EmptyStateSource::Fixed(component.into()), PhantomData)
+    }
+}
+
+impl<F, Fut, C> From<F> for EmptyStateContent<(Fut, C)>
+where
+    F: Fn(Context, EmptyState) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<C>> + Send + 'static,
+    C: Into<Component>,
+{
+    fn from(configure: F) -> Self {
+        Self(
+            EmptyStateSource::Using(Box::new(move |context, default| {
+                let future = configure(context, default);
+                Box::pin(async move { future.await.map(Into::into) })
+            })),
+            PhantomData,
+        )
+    }
 }

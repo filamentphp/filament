@@ -30,6 +30,7 @@ import { LoadingIndicator } from './loading-indicator'
 import { MethodError } from './method-error'
 import { independentRead, nextRefreshSequence } from './poll'
 import { denied } from './realtime'
+import { useHydratedHtml } from './rich-content'
 import { PanelActiveContext } from './schema-panel'
 import { type Translate, useTranslations } from './translations'
 
@@ -208,6 +209,23 @@ async function load(candidates: Member[], group?: string) {
     }
 }
 
+export function useLoadingPlaceholder(source?: string) {
+    const html = useHydratedHtml(source)
+    return html ? (
+        <div
+            className="fi-loading-placeholder-content"
+            aria-hidden="true"
+            inert
+            dangerouslySetInnerHTML={{
+                __html: DOMPurify.sanitize(html, {
+                    ALLOWED_TAGS: ['div', 'span', 'p', 'strong', 'em', 'br'],
+                    ALLOWED_ATTR: ['class'],
+                }),
+            }}
+        />
+    ) : undefined
+}
+
 export function LazyContent({
     component,
     definition,
@@ -345,19 +363,7 @@ export function LazyContent({
         else for (const reset of groups.retries.get(group) ?? []) reset()
     }
 
-    const placeholder = loading.placeholder ? (
-        <div
-            className="fi-loading-placeholder-content"
-            aria-hidden="true"
-            inert
-            dangerouslySetInnerHTML={{
-                __html: DOMPurify.sanitize(loading.placeholder, {
-                    ALLOWED_TAGS: ['div', 'span', 'p', 'strong', 'em', 'br'],
-                    ALLOWED_ATTR: ['class'],
-                }),
-            }}
-        />
-    ) : undefined
+    const placeholder = useLoadingPlaceholder(loading.placeholder)
 
     const loadingLabel = t('filament::loading.indicator')
     const indicator = placeholder ? (

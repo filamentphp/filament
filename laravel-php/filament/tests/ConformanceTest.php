@@ -60,6 +60,7 @@ use Filament\Schema;
 use Filament\Schemas\Components\Button;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\Center;
+use Filament\Schemas\Components\Chart;
 use Filament\Schemas\Components\CollaborationCenter;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Dropdown;
@@ -555,6 +556,20 @@ class ConformanceFixture
                         ->submitUsing(static fn (string $state): string => strtolower($state)),
                 ]),
             ])->fillUsing(static fn (): array => ['rows' => [['code' => '  row  ']]])]),
+            Page::make('charts')->registerNavigation(false)->content([
+                Chart::make('bar')->heading('Orders')->description('This quarter')->collapsible()
+                    ->data(['labels' => ['Jan', 'Feb'], 'datasets' => [['label' => 'Paid', 'data' => [0, 17]], ['label' => 'Pending', 'data' => [3, null], 'backgroundColor' => 'blue']]])
+                    ->options(['plugins' => ['legend' => ['display' => false]], 'scales' => ['y' => ['min' => 0]]])
+                    ->maxHeight('18rem')->color('info')->lazyLoaded(false)->poll(null),
+                Chart::make('pie'),
+                Form::make('editor')->schema([
+                    TextInput::make('period')->default('month'),
+                    Chart::make('line')->heading('Net sales')->lazyLoaded()->poll('10s')
+                        ->data(static fn (Context $context): array => $context->getString('period') === 'year' ? ['labels' => ['Jan', 'Feb'], 'datasets' => [['data' => [3, 9]]]] : [])
+                        ->chartAssistiveContent(static fn (array $data): string => 'Sales rose to ' . $data['datasets'][0]['data'][1])
+                        ->emptyState(EmptyState::make('No sales')->footer([Action::make('import')->action(static fn (): string => 'Imported')])),
+                ]),
+            ]),
             Page::make('lazy-entries')->registerNavigation(false)->content([
                 TextEntry::make('health')->lazyLoadedState(group: $metrics, key: 'score')->badge(),
                 TextEntry::make('flag')->lazyLoadedState(group: $metrics),

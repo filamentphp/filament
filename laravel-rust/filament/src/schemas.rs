@@ -4,6 +4,7 @@ mod badge;
 mod button;
 mod callout;
 mod center;
+mod chart;
 #[cfg(feature = "database")]
 mod collaboration_center;
 pub(crate) mod display_items;
@@ -44,6 +45,7 @@ use std::sync::Arc;
 use std::sync::Weak;
 use std::time::Duration;
 
+use laravel::str::Str;
 use laravel::validation::{InvalidInput, Rules};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -67,12 +69,14 @@ pub use badge::Badge;
 pub use button::Button;
 pub use callout::Callout;
 pub use center::Center;
+pub use chart::{Chart, ChartAssistiveContent, ChartSetting};
 #[cfg(feature = "database")]
 pub use collaboration_center::CollaborationCenter;
 pub use display_items::{DisplayItem, DisplayItems};
 pub use dropdown::{Dropdown, DropdownConfiguration, DropdownPlacement};
 pub use dropdown_item::DropdownItem;
-pub use empty_state::EmptyState;
+pub(crate) use empty_state::EmptyStateSource;
+pub use empty_state::{EmptyState, EmptyStateContent};
 pub use fieldset::Fieldset;
 pub use flex::Flex;
 #[doc(hidden)]
@@ -1136,6 +1140,20 @@ impl CustomComponent {
             "{} does not support child schemas",
             self.kind
         );
+    }
+
+    fn infer_key_from_heading(&mut self, heading: &Prop<String>) {
+        if self.key.is_none()
+            && let Some(slug) = heading
+                .value()
+                .map(|heading| heading.ascii().slug())
+                .filter(|slug| !slug.is_empty())
+        {
+            self.key = Some(match self.nested_state_path() {
+                Some(path) if !path.is_empty() => format!("{slug}::{path}::{}", self.kind),
+                _ => format!("{slug}::{}", self.kind),
+            });
+        }
     }
 
     /// Whether the component uses a key to address itself or its content: for slots, methods,

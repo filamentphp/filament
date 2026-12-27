@@ -6,6 +6,7 @@ mod record_actions;
 mod table;
 mod text_column;
 
+pub use crate::schemas::EmptyStateContent;
 #[cfg(feature = "database")]
 pub(crate) use column::Cell;
 pub use column::{Column, ColumnState, IntoColumns, IntoSortable};
@@ -17,7 +18,7 @@ pub(crate) use record_actions::{RecordActionRequest, RecordActionSchema};
 pub(crate) use table::TableRequest;
 #[cfg(feature = "database")]
 pub(crate) use table::{Caller, ResolveAccess};
-pub use table::{EmptyStateContent, ListOptions, Records, Table};
+pub use table::{ListOptions, Records, Table};
 pub use text_column::TextColumn;
 
 /// How a table or record list moves between pages.

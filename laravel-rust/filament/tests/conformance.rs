@@ -3,6 +3,8 @@
 
 #[path = "conformance/actions.rs"]
 mod actions;
+#[path = "conformance/charts.rs"]
+mod charts;
 mod common;
 #[path = "conformance/entries.rs"]
 mod entries;
@@ -230,6 +232,7 @@ fn fixture() -> Panel {
         dynamic_items(),
         section_slots::page(),
         section_slots::labels(),
+        charts::page(),
         fieldsets::page(),
         tabs::page(),
         actions::page(),
