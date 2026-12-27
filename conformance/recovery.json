@@ -1,0 +1,38 @@
+{
+    "original": {
+        "address": "8 River Lane",
+        "phone": "01234",
+        "code": "private"
+    },
+    "change": { "address": "14 New Street", "code": "replaced" },
+    "later": { "phone": "05678" },
+    "preview": [
+        {
+            "name": "address",
+            "label": "Address",
+            "previous": "8 River Lane",
+            "current": "14 New Street",
+            "conflict": false
+        }
+    ],
+    "duringReview": { "address": "25 Park Road" },
+    "conflict": [
+        {
+            "name": "address",
+            "label": "Address",
+            "previous": "8 River Lane",
+            "current": "25 Park Road",
+            "conflict": true
+        }
+    ],
+    "restore": ["address"],
+    "unrestorable": "These values can no longer be restored.",
+    "result": {
+        "address": "8 River Lane",
+        "phone": "05678",
+        "code": "replaced"
+    },
+    "history": [
+        { "name": "address", "before": "25 Park Road", "after": "8 River Lane" }
+    ]
+}

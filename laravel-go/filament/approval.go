@@ -343,11 +343,16 @@ func (r *ApprovalRequest) decide(ctx context.Context, decision string, explanati
 	if _, _, _, err := r.load(ctx, false); err != nil {
 		return err
 	}
-	if decision == "approved" && r.approval.definition.appliedByReviewer {
+
+	return r.approval.recordDecision(ctx, r.ID, decision, explanation)
+}
+
+func (b *boundApproval) recordDecision(ctx context.Context, id, decision string, explanation *string) error {
+	if decision == "approved" && b.definition.appliedByReviewer {
 		return errApprovalUnavailable()
 	}
 
-	return r.approval.rounds.decide(ctx, r.ID, decision, explanation, nil)
+	return b.rounds.decide(ctx, id, decision, explanation, nil)
 }
 
 // load reads the round and its records. Deciding needs someone other than the

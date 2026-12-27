@@ -1332,7 +1332,7 @@ func (s *editSnapshot) reconcile(ctx *Context, original editProof, local *editSn
 			continue
 		}
 		target := local.tree.entries[local.indexes[path]].path
-		if request.Resolutions[target] == nil && mine.Filled == before.Filled || mine.Filled == now.Filled {
+		if keepSavedField(before.Filled, mine.Filled, now.Filled, request.Resolutions[target] != nil) {
 			edit.preserved[target] = true
 			source := s.source(path)
 			local.state.Set(target, source.state.Get(source.tree.entries[source.indexes[path]].path))
@@ -1341,6 +1341,11 @@ func (s *editSnapshot) reconcile(ctx *Context, original editProof, local *editSn
 	local.tree.forget()
 
 	return s.compare(ctx, original, local, request, true)
+}
+
+// When the saved value changed, an unchanged or converging draft needs no choice.
+func keepSavedField[T comparable](original, draft, saved T, hasResolution bool) bool {
+	return !hasResolution && draft == original || draft == saved
 }
 
 // Verify saved choices first: a driver later in the schema can make an

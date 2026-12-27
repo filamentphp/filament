@@ -711,15 +711,23 @@ impl<M: Model, A> Resource<M, A> {
         )
     }
 
-    pub(crate) fn readable_names(&self, access: &A, model: &M) -> laravel::Result<Vec<String>>
+    pub(crate) async fn history_attributes(
+        &self,
+        access: &A,
+        model: &M,
+    ) -> laravel::Result<crate::history::HistoryAttributes>
     where
         M: Serialize,
     {
         let fields = Attributes::record_fields(self.readable_attributes(), access, None)?;
-        Ok(project(model, &fields)?
-            .attributes
+        let mut values = project(model, &fields)?.attributes;
+        SelectedField::hide_denied(&fields, model, &mut values).await?;
+        Ok(fields
             .into_iter()
-            .map(|(name, _)| name)
+            .filter_map(|field| {
+                let name = field.column.field;
+                Some((name, (values.remove(name)?, field.case)))
+            })
             .collect())
     }
 
@@ -949,21 +957,28 @@ impl<M: Model, A> Resource<M, A> {
                     query
                 };
                 let model = query.find_or_fail(key).await?;
-                if !check {
-                    return run(model).await;
-                }
-                let Some((identifier, payload)) =
-                    read.identifier.zip(self.read_binding(access, &model)?)
-                else {
-                    return Err(laravel::Error::new(409, crate::actions::StaleRecord));
-                };
-                let encrypter = Encrypter::from_config(&laravel::config().app)?;
-                if !hmac::verify(encrypter.key(), [payload], identifier) {
-                    return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+                if check {
+                    self.check_read_identifier(access, &model, read.identifier)?;
                 }
                 run(model).await
             })
             .await
+    }
+
+    pub(crate) fn check_read_identifier(
+        &self,
+        access: &A,
+        model: &M,
+        identifier: Option<&str>,
+    ) -> laravel::Result<()> {
+        let Some((identifier, payload)) = identifier.zip(self.read_binding(access, model)?) else {
+            return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+        };
+        let encrypter = Encrypter::from_config(&laravel::config().app)?;
+        if !hmac::verify(encrypter.key(), [payload], identifier) {
+            return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+        }
+        Ok(())
     }
 
     pub(crate) fn tenant_resource(&self) -> Option<&Weak<Self>> {
@@ -1062,6 +1077,13 @@ pub(crate) struct RecordCheck<'a> {
     pub(crate) required: bool,
     pub(crate) identifier: Option<&'a str>,
     pub(crate) lock: bool,
+}
+
+#[cfg(feature = "database")]
+pub(crate) enum ActionRecord<M: Model> {
+    Key(M::Key),
+    /// Scoped and locked by the caller in the same transaction.
+    Locked(M, Option<String>),
 }
 
 #[cfg(feature = "database")]

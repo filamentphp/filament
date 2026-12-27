@@ -238,8 +238,7 @@ class Approvals implements ProvidesSurfaces, TimelineSource
         }
 
         $canRun = ! $edit && $status === 'approved' && ! $superseded && $row->outcome === null && $isRequester && $rounds->isOrigin($row)
-            && $action->canRunFromTimeline($context)
-            && $approval->canRequest($record, $snapshot['target'], $snapshot['input']);
+            && $action->canRunFromTimeline($context) && $this->canRun($approval, $record, $snapshot);
         $label = $action->getApprovalLabel($context);
 
         return [
@@ -267,8 +266,18 @@ class Approvals implements ProvidesSurfaces, TimelineSource
         ];
     }
 
-    /** @param array<array-key, mixed> $arguments */
-    private function explanation(array $arguments): ?string
+    /** @param Snapshot $snapshot */
+    protected function canRun(Approval $approval, Model $record, array $snapshot): bool
+    {
+        return $approval->canRequest($record, $snapshot['target'], $snapshot['input']);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $arguments
+     */
+    public static function explanation(array $arguments): ?string
     {
         $explanation = $arguments['explanation'] ?? null;
 

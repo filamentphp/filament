@@ -74,7 +74,7 @@ func newAppWithQueryListener(t testing.TB, rawInput bool, listener db.Listener, 
 
 	return laraveltest.New(t, laravel.Options{
 		Packages:      packages,
-		Migrations:    append(persistenceMigrations, userMigration, resourceMigration, tenancyMigration, notificationsMigration, associationMigration, receiptMigration, acceptedActionMigration, filament.ApprovalRoundsMigration(), reviewMigration, accessOrderMigration, discussionMigration, schemaReadsMigration, discussionOriginsMigration),
+		Migrations:    append(persistenceMigrations, userMigration, resourceMigration, tenancyMigration, notificationsMigration, associationMigration, receiptMigration, acceptedActionMigration, filament.ApprovalRoundsMigration(), reviewMigration, accessOrderMigration, discussionMigration, schemaReadsMigration, discussionOriginsMigration, recoveryMigration),
 		QueryListener: listener,
 		Middleware: func(stack *laravel.Middleware, _ *config.Config) {
 			stack.Web.Append(inertia.Middleware{})

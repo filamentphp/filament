@@ -32,7 +32,7 @@ use crate::Panel;
 #[cfg(feature = "database")]
 use crate::props::Prop;
 #[cfg(feature = "database")]
-use crate::resources::Resource;
+use crate::resources::{ActionRecord, Resource};
 use crate::schemas::Method;
 #[cfg(feature = "database")]
 use crate::{Context, actions::StaleRecord, context::ActionStop, forms::BoxFuture, tree::lock};
@@ -205,11 +205,18 @@ impl<F, A: Authenticatable, Input: 'static, R: 'static> ActionHandle<F, ((A,), I
 
 #[cfg(feature = "database")]
 impl<F, A: 'static, M: Model, Input, R: 'static> ActionHandle<F, ((A, M), Input, R)> {
-    async fn run_record(
+    pub(crate) fn shared(&self) -> Arc<Self> {
+        Arc::new(Self::from_parts(
+            Arc::clone(&self.action),
+            Arc::clone(&self.handler),
+        ))
+    }
+
+    pub(crate) async fn run_record(
         &self,
         resource: &Resource<M, A>,
         access: &A,
-        key: M::Key,
+        record: ActionRecord<M>,
         identifier: Option<&str>,
         data: Map<String, Value>,
         handler: impl AsyncFnOnce(M) -> laravel::Result<R>,
@@ -217,22 +224,51 @@ impl<F, A: 'static, M: Model, Input, R: 'static> ActionHandle<F, ((A, M), Input,
         self.require(resource)?;
         let required = self.action.approval::<A, M>()?;
         let mut pending = None;
-        let result = resource
-            .with_action_record(access, key, &self.action, identifier, async |model| {
-                if let Some(required) = required {
+        let locked = matches!(record, ActionRecord::Locked(..));
+        let approval = match &record {
+            ActionRecord::Locked(_, approval) => approval.clone(),
+            ActionRecord::Key(_) => None,
+        };
+        let run = async |model| {
+            if approval.is_some() {
+                ensure_approved(&self.action)?;
+            } else if let Some(required) = required {
+                if locked {
+                    // History already checked each mapped attribute on this locked record.
+                    required
+                        .require_direct(
+                            access,
+                            Some(&model),
+                            Some(&M::META.key.get(&model).to_string()),
+                        )
+                        .await?;
+                } else {
                     required
                         .direct_record(&self.action, resource, access, &model, &data)
                         .await?;
                 }
-                pending = self.pending_receipt::<(A, M)>(
-                    resource,
-                    access,
-                    M::META.key.get(&model),
-                    None,
-                )?;
-                Pending::run(pending.as_ref(), handler(model)).await
-            })
-            .await;
+            }
+            pending = self.pending_receipt::<(A, M)>(
+                resource,
+                access,
+                M::META.key.get(&model),
+                approval.as_deref(),
+            )?;
+            Pending::run(pending.as_ref(), handler(model)).await
+        };
+        let result = match record {
+            ActionRecord::Key(key) => {
+                resource
+                    .with_action_record(access, key, &self.action, identifier, run)
+                    .await
+            }
+            ActionRecord::Locked(model, _) => {
+                if self.action.requires_read_identifier || identifier.is_some() {
+                    resource.check_read_identifier(access, &model, identifier)?;
+                }
+                run(model).await
+            }
+        };
         // Laravel can report a failed deferred queue push after the record transaction commits.
         if result.is_err()
             && let Some(pending) = pending.filter(|pending| pending.accepted())
@@ -258,9 +294,14 @@ where
         access: &A,
         key: M::Key,
     ) -> laravel::Result<R> {
-        self.run_record(resource, access, key, None, Map::new(), async |model| {
-            (self.handler)(access, model).await
-        })
+        self.run_record(
+            resource,
+            access,
+            ActionRecord::Key(key),
+            None,
+            Map::new(),
+            async |model| (self.handler)(access, model).await,
+        )
         .await
     }
 
@@ -278,7 +319,7 @@ where
         self.run_record(
             resource,
             access,
-            key,
+            ActionRecord::Key(key),
             Some(identifier),
             Map::new(),
             async |model| (self.handler)(access, model).await,
@@ -309,9 +350,14 @@ where
             .map(|required| required.input(&input))
             .transpose()?
             .unwrap_or_default();
-        self.run_record(resource, access, key, None, data, async |model| {
-            (self.handler)(access, model, input).await
-        })
+        self.run_record(
+            resource,
+            access,
+            ActionRecord::Key(key),
+            None,
+            data,
+            async |model| (self.handler)(access, model, input).await,
+        )
         .await
     }
 
@@ -336,7 +382,7 @@ where
         self.run_record(
             resource,
             access,
-            key,
+            ActionRecord::Key(key),
             Some(identifier),
             data,
             async |model| (self.handler)(access, model, input).await,
@@ -860,7 +906,7 @@ impl Actions {
             .is_some_and(|registered| Arc::ptr_eq(registered, action))
     }
 
-    pub(super) fn require(&self, action: &Arc<Action>) -> laravel::Result<()> {
+    pub(crate) fn require(&self, action: &Arc<Action>) -> laravel::Result<()> {
         if !self.contains(action) {
             let name = action.name();
             return Err(laravel::Error::msg(format!(

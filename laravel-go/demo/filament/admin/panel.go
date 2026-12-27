@@ -8,9 +8,14 @@ import (
 	"github.com/acme/billing"
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/filament/admin/pages"
@@ -76,6 +81,9 @@ func ProjectResource() *filament.Resource[models.Project] {
 			selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)
 			return query.WhereEq("owner", selection.owner)
 		}).
+		Actions(actions.NewAction("rename").
+			Schema([]filament.Component{forms.NewTextInput("name").Required(true).MaxLength(100)}).
+			Handler(renameProject)).
 		Table(tables.NewTable().
 			Columns(
 				tables.NewTextColumn("name").Sortable(true),
@@ -100,4 +108,24 @@ func ProjectResource() *filament.Resource[models.Project] {
 				return query.WhereEq("id", selection.id)
 			}),
 		})
+}
+
+type projectRename struct {
+	Name string `json:"name"`
+}
+
+func renameProject(ctx context.Context, project *models.Project, input projectRename) (*models.Project, error) {
+	selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)
+	if err := auth.Allow(project.OrganizationID == nil && project.Owner == selection.owner); err != nil {
+		return nil, err
+	}
+	failed, err := validation.Validate(ctx, &input, rule.Field(&input.Name, rule.Required, rule.Max(100)))
+	if err != nil {
+		return nil, err
+	}
+	if len(failed) > 0 {
+		return nil, &web.InputError{Fields: failed}
+	}
+
+	return project, model.Update(ctx, project, db.Values{"name": input.Name})
 }

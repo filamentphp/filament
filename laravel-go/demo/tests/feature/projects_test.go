@@ -184,6 +184,30 @@ func TestProjectSessionContinuesEditingAndOrdersOwnedTasks(t *testing.T) {
 	client.AssertDatabaseCount("tasks", 0)
 }
 
+func TestProjectHistoryRestoresTheReviewedNameWithoutSubmittingTheEditor(t *testing.T) {
+	client := tests.AsAdmin(t)
+	const path = "/admin/projects"
+	created := client.PostJSON(path, projectSubmission(map[string]any{"name": "Release", "tasks": []string{}})).AssertOK()
+	update := projectSubmission(map[string]any{"name": "Launch", "tasks": []string{}})
+	update["editBaseline"] = created.JSON[map[string]any]()["submitted"].(map[string]any)["editBaseline"]
+	client.PostJSON(path, update).AssertOK().AssertJSONMissingPath("errors")
+
+	const source = "page.schema.0.schema.0.schema.6.props.sources.0."
+	page := client.Get(path).AssertOK().AssertProp(source+"entries.0.data.canRecover", true)
+	arguments := map[string]any{"id": page.Prop[string](source + "entries.0.id"), "scope": page.Prop[string](source + "props.scope")}
+	request := map[string]any{
+		"component": "project.timeline", "method": "history:previewRecovery", "arguments": arguments,
+		"state":        map[string]any{"name": "Draft", "tasks": []string{}},
+		"editBaseline": page.Prop[string]("page.schema.0.schema.0.props.editBaseline"),
+	}
+	preview := client.PostJSON(path, request).AssertOK().AssertJSONPath("result.fields.0.current", "Launch").AssertJSONPath("result.fields.0.previous", "Release")
+	arguments["token"] = preview.JSON[map[string]any]()["result"].(map[string]any)["token"]
+	arguments["restore"] = []string{"name"}
+	request["method"] = "history:recover"
+	client.PostJSON(path, request).AssertOK().AssertJSONPath("result", nil)
+	client.AssertDatabaseHas("projects", db.Values{"name": "Release"})
+}
+
 func TestClearingALockedBriefRollsBackProjectChanges(t *testing.T) {
 	client := tests.AsAdmin(t)
 	client.PostJSON("/admin/projects", projectSubmission(map[string]any{

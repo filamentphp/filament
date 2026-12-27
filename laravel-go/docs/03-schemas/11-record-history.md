@@ -98,6 +98,90 @@ func ProjectHistory(projects *filament.Resource[models.Project]) filament.Timeli
 }
 ```
 
+## Restoring previous values
+
+History is read-only by default. To offer **Restore previous values**, pass the name of a [shared action](../actions/overview#sharing-an-action-across-interfaces) registered on the resource to `RecoveryAction()`:
+
+```go
+import (
+	"context"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/history"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/web"
+
+	"app/models"
+)
+
+type UpdateProject struct {
+	Name string `json:"name"`
+}
+
+func updateProject(ctx context.Context, project *models.Project, input UpdateProject) (*models.Project, error) {
+	user := auth.User[models.User](ctx)
+	if err := auth.Allow(user != nil && user.IsAdmin); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(input.Name) == "" || utf8.RuneCountInString(input.Name) > 100 {
+		var invalid validation.Errors
+		invalid.Add("name", "Enter a name of at most 100 characters.")
+
+		return nil, &web.InputError{Fields: invalid}
+	}
+
+	return project, model.Update(ctx, project, db.Values{"name": input.Name})
+}
+
+var update = actions.NewAction("update").
+	Schema([]filament.Component{
+		forms.NewTextInput("name").
+			Required(true).
+			MaxLength(100),
+	}).
+	Handler(updateProject)
+
+var projects = filament.NewResource[models.Project]().
+	Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).
+	Actions(update)
+
+var timeline = schemas.NewTimeline().
+	Sources([]filament.TimelineSource{
+		history.Record(projects).
+			RecoveryAction("update"),
+	})
+```
+
+Place `timeline` on the project subject. Use a fixed schema with one field per scalar attribute. Match the handler's struct JSON names or string-keyed map keys to the columns. Exclude the record key, layouts, relationships, collections, uploads and passwords. Keep numbers within JavaScript's safe integer range.
+
+The user reviews retained values and chooses which to keep if a field changed again. Every action field must remain readable and editable with both saved and proposed values.
+
+Use `WithoutRecoveryAction()` to make the history read-only again.
+
+### Requiring approval to restore values
+
+If the action [requires approval](../actions/approvals), confirmation requests approval instead of changing the record, unless the user may run the action directly. The request stores only the selected, retained changes. Reviewers need access to both the history and the request.
+
+The requester confirms the approved values in the history. If any input to the action has changed, they need fresh approval. If [the reviewer applies changes](../actions/approvals#letting-the-reviewer-apply-changes), they resolve conflicts and confirm the restore instead. History records both people.
+
+### Saving restored values in the handler
+
+Filament validates the fields and passes the selected previous values and the latest saved values for all other inputs to the handler. As with `Run()`, UI hooks and rate limits don't run. Enforce authorization and application rules in the handler.
+
+Update the locked record once using the handler's context and [report writes that bypass model events](#reporting-writes-that-bypass-model-events). Both versions must satisfy `When()`.
+
+Save the confirmed values exactly. Apart from automatic timestamps, changes to other fields cancel the restore. Use the history entry to identify the editor instead of updating `edited_by` in an observer.
+
+The new `recovery` entry records the signed-in user as performer and the original entry's ID as its group. Restoring values doesn't undo external effects such as payments.
+
 ## Identifying the requester and the actor
 
 For `model.Update()`, load the record with `LockForUpdate()` inside the writing transaction. Laravel uses the model's in-memory values as the previous values, so don't pass a model with unsaved edits. `model.Save()` locks and reads the previous row for you when history is registered.
@@ -129,7 +213,7 @@ func ImportProject(ctx context.Context, project *models.Project, buyer *models.U
 
 Use `history.Agent("catalogue-assistant")` for an agent or `history.User(user)` for a person. A panel form save records the panel's signed-in user as the actor, with the source `panel`, unless it runs inside your own `Change`. Writes in `AfterSave()` and other work after the commit aren't part of it. Filament never assumes the signed-in user did any other write.
 
-An [approved action](../actions/approvals#running-an-approved-action) records its requester as the actor, with the source `approval` and the approval request ID as the group. Outside a panel request, the entry has an actor only when a panel the resource is registered on knows the user. When [the reviewer applies changes](../actions/approvals#letting-the-reviewer-apply-changes), history records both the requester and the reviewer who performed the change.
+An [approved action](../actions/approvals#running-an-approved-action) records its requester as the actor, with the source `approval` and the approval request ID as the group. [Restoring previous values](#restoring-previous-values) keeps the `recovery` source and original entry ID even after approval. Outside a panel request, the entry has an actor only when a panel the resource is registered on knows the user. When [the reviewer applies changes](../actions/approvals#letting-the-reviewer-apply-changes), history records both the requester and the reviewer who performed the change.
 
 `RequestedBy()` and `history.User()` default to the `web` guard. Use `RequestedByGuard("buyers")` or `history.User(user).WithGuard("staff")` to record a different guard.
 
@@ -137,7 +221,9 @@ Reuse the group ID for writes from the same import. Everyone who can see any cha
 
 ## Reporting writes that bypass model events
 
-Filament observes `model.Created` and `model.Updated`. It captures the time of each write and stores the entry after the outer transaction commits on the writing connection. Rolling back a savepoint discards its changes. A failure to store history after commit cannot undo the write.
+Filament observes `model.Created` and `model.Updated`. It captures the time of each write and normally stores the entry after the outer transaction commits on the writing connection. Rolling back a savepoint discards its changes. A failure to store history after commit cannot undo the write.
+
+When [restoring previous values](#restoring-previous-values), Filament saves the restored values and their history entry in the same transaction. If either fails, both roll back.
 
 Report deletes explicitly. `model.Deleted` carries the model passed to `model.Delete()`, which may contain only an ID or unsaved values. Load the persisted record with `LockForUpdate()` in the authorized writing transaction before deleting it, then call `history.ReportChange(ctx, record, before, nil)` after the delete succeeds.
 

@@ -172,16 +172,6 @@ func (h *recordHandler[T, Input, Result]) bindReviewer(resource *Resource[T], ap
 
 		return []Component{form}, nil
 	}
-	methods.apply = func(ctx *Context, record any, data map[string]any) (any, error) {
-		method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
-			typed := record.(*T)
-			key := resource.key.Value(reflect.ValueOf(typed).Elem()).Interface()
-
-			return pageHandlerResult(h.binding(resource).invoke(ctx.Context, key, "", func(ctx context.Context) (Result, error) { return h.invoke(ctx, typed, input) }))
-		})
-
-		return method.call(ctx, data)
-	}
 }
 
 func reviewForm[T any](ctx *Context, resource *Resource[T], template *Action, record *T, name, id string) (*Form, error) {
@@ -264,7 +254,11 @@ func (a *Approvals[T]) reviewFields(ctx *Context, record *T, row approvalTimelin
 	hidden := len(snapshot.Input) - len(fields)
 	data["fields"], data["hiddenFields"], data["canApply"] = fields, hidden, false
 	if canDecide && hidden == 0 && len(readable) == len(names) {
-		data["canApply"], err = approvalAllows(func() error { return action.template.reviewGuard(recordContext(ctx, record)) })
+		if a.recovery != nil {
+			data["canApply"] = a.recovery.writable
+		} else {
+			data["canApply"], err = approvalAllows(func() error { return action.template.reviewGuard(recordContext(ctx, record)) })
+		}
 	}
 
 	return err

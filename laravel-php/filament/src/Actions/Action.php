@@ -606,6 +606,39 @@ class Action extends ActionTrigger
         return ['type' => 'object', 'properties' => $properties, 'required' => $required];
     }
 
+    /**
+     * @internal
+     *
+     * @return array<string, Field>
+     */
+    public function prepareForRecovery(): array
+    {
+        $this->ensureRecordHandler();
+        // A plain re-read can predate the locked preview under repeatable read.
+        $this->requiresRecordLock = true;
+        $this->isRecovery = true;
+
+        if (! $this->actionSchema instanceof Schema || $this->actionSchema->hasSubjectBinding() || ! $this->actionSchema->getComponents()) {
+            throw new LogicException('Recovery needs a fixed action schema.');
+        }
+
+        $fields = [];
+
+        foreach ($this->actionSchema->getComponents() as $field) {
+            if (
+                ! $field instanceof Field || $field->hasSubjectBinding() || $field->getRelationship() !== null ||
+                $field->getAssociation() !== null || $field->getItemSchema() !== null || $field->getUpload() !== null ||
+                $field->getAttribute() !== $field->getName() || str_contains($field->getName(), '.') || isset($fields[$field->getName()])
+            ) {
+                throw new LogicException('Recovery needs one field per record attribute.');
+            }
+
+            $fields[$field->getName()] = $field;
+        }
+
+        return $fields;
+    }
+
     private function ensureRecordHandler(): void
     {
         if (($this->handler === null) || ($this->resource === null)) {

@@ -240,7 +240,7 @@ func (a *ActionBase[Self]) execute(ctx *Context, arguments map[string]any) (any,
 		} else if check {
 			value, _ := identifier.(string)
 			var err error
-			handler, err = a.recordBinding.checked(&here, value)
+			handler, err = a.recordBinding.locked(&here, &value)
 			if err != nil {
 				return nil, err
 			}

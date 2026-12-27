@@ -6,7 +6,7 @@ use serde_json::{Map, Value, json};
 use super::text_lengths::{TextLengths, positive};
 use super::{Affixes, BoxFuture, Field, FieldBase, ResolvedField, RuleShortcut, to_text};
 use crate::expression::Expression;
-use crate::props::{Prop, Props, non_empty};
+use crate::props::{MAX_SAFE_INTEGER, Prop, Props, non_empty};
 use crate::{Attributes, Context};
 
 /// A numeric bound that may be absent. `Kind` is inferred.
@@ -771,9 +771,6 @@ impl TextInput {
         self.lengths.error(context, field, digits, true).await
     }
 }
-
-/// The largest integer the browser holds exactly, 2⁵³ − 1.
-const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
 
 /// The most significant digits a numeric input's value may have, which the browser holds exactly.
 const MAX_SIGNIFICANT_DIGITS: usize = 15;

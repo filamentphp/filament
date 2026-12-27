@@ -45,6 +45,28 @@ impl fmt::Display for StructureConflict {
 
 impl std::error::Error for StructureConflict {}
 
+pub(crate) enum Merge {
+    Draft,
+    Saved,
+    Conflict,
+}
+
+pub(crate) fn merge_field<T: PartialEq>(
+    original: &T,
+    draft: &T,
+    saved: &T,
+    same_attribute: bool,
+    has_resolution: bool,
+) -> Merge {
+    if !has_resolution && same_attribute && original == saved {
+        Merge::Draft
+    } else if (!has_resolution && draft == original) || draft == saved {
+        Merge::Saved
+    } else {
+        Merge::Conflict
+    }
+}
+
 /// Only fingerprints go into the encrypted baseline. The native rows stay in this
 /// request so the writer cannot delete a child that wasn't checked under lock.
 #[derive(Default)]
@@ -854,16 +876,20 @@ impl EditSnapshot {
                 return Ok(Some(conflict("structure")));
             }
             let resolution = &resolutions[entry.path];
-            if entry.rows.is_some()
-                || (resolution.is_null()
-                    && before == &now.fingerprint
-                    && stored == original.storage.attributes.get(path))
-            {
+            if entry.rows.is_some() {
                 continue;
             }
-            if (resolution.is_null() && &entry.fingerprint == before)
-                || entry.fingerprint == now.fingerprint
-            {
+            let merge = merge_field(
+                before,
+                &entry.fingerprint,
+                &now.fingerprint,
+                stored == original.storage.attributes.get(path),
+                !resolution.is_null(),
+            );
+            if matches!(merge, Merge::Draft) {
+                continue;
+            }
+            if matches!(merge, Merge::Saved) {
                 lock(&self.preserved).insert(entry.path.to_owned());
                 draft.set(entry.path, fresh.get(now.path));
             } else {

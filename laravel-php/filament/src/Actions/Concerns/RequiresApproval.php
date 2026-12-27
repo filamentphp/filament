@@ -33,6 +33,8 @@ trait RequiresApproval
 {
     protected ?Approval $approval = null;
 
+    private bool $isRecovery = false;
+
     // Set only on the per-run copy, after the approval is checked inside the write.
     private bool $isApprovedRun = false;
 
@@ -63,7 +65,8 @@ trait RequiresApproval
         $this->ensureRegistered?->__invoke(null, true);
 
         return $this->approval->forAction(
-            ($this->hasRecordParameter() ? 'record:' : 'recordless:') . $name,
+            // Ordinary requests must never authorize a restore or expose its input outside history.
+            ($this->isRecovery ? 'recovery:' : ($this->hasRecordParameter() ? 'record:' : 'recordless:')) . $name,
             $this->resource,
             $this->approval->isAppliedByReviewer() ? $this->reviewFields() : [],
             $this->ensureRegistered,
@@ -378,6 +381,57 @@ trait RequiresApproval
         if ($result instanceof Throwable) {
             throw $result;
         }
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<string, mixed>  $data
+     * @param  Closure(): void  $verify
+     */
+    public function runApprovedRecovery(Model $record, string $id, array $data, ?string $explanation, Closure $verify): ?Throwable
+    {
+        $approval = $this->getApproval() ?? abort(404);
+        $rounds = $approval->rounds();
+        $key = $record->getKey();
+
+        if (! $this->isRecovery || (! is_int($key) && ! is_string($key)) || $record->getConnection() !== DB::connection() || ! DB::transactionLevel()) {
+            abort(409);
+        }
+
+        $row = $rounds->get($id, lock: true);
+        abort_unless($row->target === ApprovalRounds::target($record), 404);
+        $snapshot = $rounds->snapshot($row);
+        $this->authorizeRun($record);
+
+        if ($approval->isAppliedByReviewer()) {
+            abort_if($rounds->isRequester($row) || ! $approval->canReadFields($record) || ! $approval->canDecide($snapshot, $record) || ! $approval->canDecide([...$snapshot, 'input' => $data], $record), 403);
+            $rounds->decide($id, 'approved', $explanation, [...$snapshot, 'reviewed' => array_intersect_key($data, $snapshot['input'])]);
+        } else {
+            $rounds->check($id, $snapshot, lock: true, record: $record);
+            $approval->authorizeRequest($record, $key, $data);
+            $rounds->reserve($id);
+        }
+
+        $action = clone $this;
+        $action->checkedRecord = $record;
+        $action->isApprovedRun = true;
+        $action->approvalId = $id;
+
+        // Keep the decision and outcome even if verification rolls the edit back.
+        try {
+            DB::transaction(static function () use ($action, $key, $data, $verify): void {
+                $action->invokeApprovedHandler($key, $data);
+                $verify();
+            });
+        } catch (Throwable $exception) {
+            $rounds->finish($id, self::approvalExceptionOutcome($exception));
+
+            return $exception;
+        }
+        $rounds->finish($id, 'success');
+
+        return null;
     }
 
     /** Checks the action's own policy, so an approved run can be refused before it counts as started. */

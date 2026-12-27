@@ -41,6 +41,7 @@ export type {
     FormValue,
     HeadingLevel,
     HiddenSchemaComponent,
+    HistoryRecoveryPreview,
     IconSize,
     KeyValueEntryProps,
     KeyValueFieldProps,

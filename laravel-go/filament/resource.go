@@ -416,11 +416,15 @@ func (r *Resource[T]) Find(ctx context.Context, key any, only ...string) (*Recor
 }
 
 func (r *Resource[T]) findViewableRecord(ctx context.Context, key any) (*T, error) {
+	return r.viewableRecord(ctx, key, false)
+}
+
+func (r *Resource[T]) viewableRecord(ctx context.Context, key any, lock bool) (*T, error) {
 	if allowed, err := r.CanViewAny(ctx); err != nil || !allowed {
 		return nil, err
 	}
 
-	record, err := r.findModel(ctx, key, false)
+	record, err := r.findModel(ctx, key, lock)
 	if _, missing := errors.AsType[*db.NotFoundError](err); missing {
 		return nil, nil
 	}

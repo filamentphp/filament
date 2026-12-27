@@ -2,19 +2,31 @@ mod pages;
 
 use acme_billing::Billing;
 use filament::actions::Action;
+use filament::forms::TextInput;
 use filament::navigation::NavigationGroup;
 use filament::resources::{RecordList, Resource};
-use filament::schemas::EmptyState;
+use filament::schemas::{EmptyState, Timeline};
 use filament::tables::TextColumn;
-use filament::{Heroicon, Panel};
+use filament::{Heroicon, History, Panel};
 use laravel::session::Session;
 use laravel::time::Timestamp;
+use laravel::validation::InvalidInput;
+use serde::Deserialize;
 use serde_json::json;
 
 use crate::models::{Project, User};
 
 pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Panel<User> {
-    let projects = projects();
+    let rename = Action::new("rename")
+        .schema([TextInput::new(Project::name)
+            .required(true)
+            .max_length(100)])
+        .handler(rename_project);
+    let projects = projects().actions([&rename]);
+    let history = Timeline::new()
+        .sources([
+            History::record_from_extension::<Project, Session>("projects").recovery_action(&rename),
+        ]);
     let tables = pages::tables::page(&projects);
     let (products, products_page) = pages::products::resource_and_page();
     Panel::new("admin")
@@ -46,7 +58,7 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
             pages::contact::page(),
             pages::publishing::page(),
             pages::teams::page(),
-            pages::projects::page(shared_project_id),
+            pages::projects::page(shared_project_id, history),
             pages::discussions::page(),
             pages::collaboration_center::page(),
             products_page,
@@ -58,6 +70,30 @@ pub fn panel(upload_documents_to_s3: bool, shared_project_id: Option<u64>) -> Pa
                 .navigation_group("Settings")
                 .navigation_label("Preferences"),
         ])
+}
+
+#[derive(Deserialize)]
+struct RenameProject {
+    name: String,
+}
+
+async fn rename_project(
+    session: &Session,
+    mut project: Project,
+    input: RenameProject,
+) -> laravel::Result<()> {
+    if project.organization_id.is_some()
+        || session.get::<String>("project-owner").as_ref() != Some(&project.owner)
+    {
+        return Err(laravel::abort(403));
+    }
+    if input.name.trim().is_empty() || input.name.chars().count() > 100 {
+        return Err(InvalidInput::new()
+            .with("name", "Enter a name of 1 to 100 characters.")
+            .into());
+    }
+    project.update().name(input.name).await?;
+    Ok(())
 }
 
 fn projects() -> Resource<Project, Session> {

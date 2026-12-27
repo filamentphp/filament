@@ -37,6 +37,8 @@ pub use approval::{
 #[cfg(feature = "database")]
 pub use approvals::Approvals;
 #[cfg(feature = "database")]
+pub(crate) use approvals::{RecoveryApprovals, RecoveryFields, RecoveryRound};
+#[cfg(feature = "database")]
 pub use bulk::{ActionFailed, BulkResult, BulkStatus, RunBulk};
 pub(crate) use create_action::ActionForm;
 #[cfg(feature = "database")]
@@ -44,9 +46,9 @@ pub use create_action::{CreateAction, CreateData, PreservedData};
 #[cfg(feature = "database")]
 pub use delete_action::DeleteAction;
 pub(crate) use handle::Actions;
-#[cfg(feature = "database")]
-pub(crate) use handle::Placement;
 pub use handle::{ActionHandle, Handler, RegisteredAction};
+#[cfg(feature = "database")]
+pub(crate) use handle::{Placement, UiHandler};
 #[cfg(feature = "database")]
 pub(crate) use receipts::Pending;
 #[cfg(feature = "database")]

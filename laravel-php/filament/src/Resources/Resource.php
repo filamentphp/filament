@@ -764,11 +764,11 @@ class Resource
     /**
      * @internal
      *
-     * @return list<string>
+     * @return array<string, Attribute>
      */
-    public function getReadableAttributeNames(Model $record): array
+    public function getHistoryAttributes(Model $record): array
     {
-        return array_keys($this->getReadableAttributes($record, null));
+        return $this->viewableAttributes($this->getReadableAttributes($record, null), $record);
     }
 
     /**

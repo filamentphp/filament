@@ -1,5 +1,6 @@
 import {
     type ApprovalTimelineEntryData,
+    type HistoryRecoveryPreview,
     Notifications,
     type TimelineProps,
     type TimelineSourcePage,
@@ -410,3 +411,178 @@ export const RunningAnApprovedRequest: Story = {
         ],
     },
 }
+
+const history: TimelineSourcePage = {
+    type: 'history',
+    key: 'history',
+    props: { scope: 'project-7' },
+    nextCursor: null,
+    entries: [
+        {
+            id: '2',
+            occurredAt: '2026-05-07T14:20:00.000000Z',
+            data: {
+                source: 'panel',
+                performedBy: { kind: 'user', name: '28' },
+                fields: [
+                    { name: 'status', before: 'In review', after: 'Approved' },
+                ],
+            },
+        },
+        {
+            id: '1',
+            occurredAt: '2026-05-04T09:00:00.000000Z',
+            data: {
+                source: 'panel',
+                performedBy: { kind: 'user', name: '19' },
+                canRecover: true,
+                fields: [
+                    {
+                        name: 'summary',
+                        before: 'New entrance',
+                        after: 'Accessible main entrance',
+                    },
+                    { name: 'status', before: 'Draft', after: 'In review' },
+                    { name: 'budget' },
+                ],
+            },
+        },
+    ],
+}
+
+const preview: HistoryRecoveryPreview = {
+    token: 'revision-2',
+    fields: [
+        {
+            name: 'summary',
+            label: 'Summary',
+            current: 'Accessible main entrance',
+            previous: 'New entrance',
+            conflict: false,
+        },
+        {
+            name: 'status',
+            label: 'Status',
+            current: 'Approved',
+            previous: 'Draft',
+            conflict: true,
+        },
+    ],
+}
+
+function recoveryStory(mode?: HistoryRecoveryPreview['approval']): Story {
+    const initial = structuredClone(history)
+    const decision = {
+        reviewer: 'Sam Ortiz',
+        decidedAt: '2026-05-07T16:00:00.000000Z',
+    }
+    const request = (fields: HistoryRecoveryPreview['fields']) =>
+        round(
+            'f32e7098-194b-45f6-ae55-793cd915354c',
+            '2026-05-07T15:00:00.000000Z',
+            {
+                action: 'Update project',
+                recoveryOf: '1',
+                input: fields.map(({ name, label, previous }) => ({
+                    name,
+                    label,
+                    value: previous,
+                })),
+            },
+        )
+    const approval = request(preview.fields)
+    if (mode === 'apply') {
+        approval.data.input = []
+        approval.data.canDecide = true
+        approval.data.canApply = true
+        approval.data.fields = preview.fields.map(
+            ({ name, label, current, previous }) => ({
+                name,
+                label,
+                current,
+                original: name === 'status' ? 'In review' : current,
+                suggested: previous,
+            }),
+        )
+    } else if (mode === 'run') {
+        approval.data = {
+            ...approval.data,
+            ...decision,
+            status: 'approved',
+            canRun: true,
+        }
+    }
+    if (mode === 'apply' || mode === 'run') initial.entries.unshift(approval)
+
+    let source: TimelineSourcePage
+    const server: Server = ({ method, arguments: input }) => {
+        if (method === 'getTimeline') return { result: { sources: [source] } }
+        const operation = mode && !input.approvalId ? 'request' : mode
+        if (method === 'history:previewRecovery')
+            return { result: { ...preview, approval: operation } }
+
+        const selected = (input.restore ?? []) as string[]
+        const fields = preview.fields.filter(({ name }) =>
+            selected.includes(name),
+        )
+        if (method === 'history:decide' || input.approvalId) {
+            const data = source.entries[0].data
+            Object.assign(data, decision, {
+                status:
+                    input.decision === 'reject'
+                        ? 'rejected'
+                        : input.decision === 'requestChanges'
+                          ? 'changesRequested'
+                          : 'approved',
+                explanation: input.explanation ?? null,
+                canDecide: false,
+                canRun: false,
+                canApply: false,
+            })
+            if (method === 'history:decide') return { result: null }
+            data.outcome = 'success'
+            if (approval.data.fields)
+                data.fields = approval.data.fields.map((field) => ({
+                    ...field,
+                    reviewed: selected.includes(field.name)
+                        ? field.suggested
+                        : field.current,
+                }))
+        } else if (operation === 'request') {
+            source = structuredClone(history)
+            source.entries.unshift(request(fields))
+            return { result: { requested: true } }
+        }
+
+        source.entries.at(-1)!.data.canRecover = false
+        source.entries.unshift({
+            id: '3',
+            occurredAt: '2026-05-08T10:00:00.000000Z',
+            data: {
+                source: 'recovery',
+                group: '1',
+                performedBy: { kind: 'user', name: '19' },
+                fields: fields.map(({ name, current, previous }) => ({
+                    name,
+                    before: current,
+                    after: previous,
+                })),
+            },
+        })
+        return { result: null }
+    }
+
+    return {
+        args: { sources: [initial] },
+        parameters: { server },
+        beforeEach: () => {
+            source = structuredClone(initial)
+        },
+        render: (props) => <Notifications>{meta.render(props)}</Notifications>,
+    }
+}
+
+export const Reversal: Story = { ...recoveryStory() }
+export const RequestingRecovery: Story = { ...recoveryStory('request') }
+export const RunningAnApprovedRecovery: Story = { ...recoveryStory('run') }
+export const ReviewingRecovery: Story = { ...recoveryStory('apply') }

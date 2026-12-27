@@ -214,7 +214,30 @@ Filament loads a deferred component or child schema when it comes into view. A [
 
 `TimelineProps.sources` contains one `TimelineSourcePage` per visible source. Each page supplies a `key`, renderer `type`, source `props`, `entries` and a `nextCursor` or `null`. An entry's `id` is unique within its source. The `text` renderer displays `entry.data.text` as plain text.
 
+For sources that can change records or permissions between pages, set `props.scope` to a stable string identifying the current scope. When the scope changes during pagination, the timeline drops previous results and requests the first page again.
+
+The timeline sorts entries by `occurredAt` (newest first), then source key and entry ID. To link to an entry on a page, use a URL fragment such as `#timeline=timeline&source=projects&entry=opened` with the absolute component key, source key and entry ID. The mounted timeline requests the entry from its source and focuses it only if the server returns it.
+
+### Restoring previous values
+
 The `history` renderer shows the source, requester, actor, group, reason and changed fields. When the server omits both `before` and `after`, the renderer shows only that the field changed. A single omitted side is unavailable, while `null` and an empty string are distinct values.
+
+When `entry.data.canRecover` is `true`, **Restore previous values** calls the history source's `previewRecovery` method with `{ scope, id }`. Return a `HistoryRecoveryPreview` with a `token` and the fields the viewer may restore. Mark a field as `conflict` to require a choice between its saved and previous values.
+
+Confirmation calls `recover` with `{ scope, id, token, restore }`. `restore` lists the field names to restore, including all fields without conflicts, never replacement values. Return `null` after restoring the values or a refreshed preview to clear the choices and require another confirmation.
+
+### Requesting approval for a recovery
+
+For a direct restore, omit `approval` from the preview. Set it to `request` to ask for approval instead. Return `{ requested: true }` from `recover` to refresh the timeline without reporting a restore.
+
+Send each request in the same `history` source with the approval UUID as `entry.id` and `ApprovalTimelineEntryData` as `entry.data`. Set `recoveryOf` to the original history entry ID. Decisions use the history source's `decide` method with `{ scope, id, decision, explanation }`, where `id` is the approval UUID.
+
+Both `canRun` and `canApply` open the recovery dialog. `previewRecovery` and `recover` take the original history entry ID as `id` and the approval UUID as `approvalId`:
+
+- For a requester running an approved recovery, send `input` on the entry and `approval: 'run'` in the preview. The dialog restores exactly the approved fields without offering conflict choices. Return HTTP `409` if the requester needs fresh approval.
+- For a reviewer applying the recovery, send `fields` on the entry and `approval: 'apply'` in the preview. The reviewer may resolve conflicts and include an optional `explanation` with `recover`, but can't enter replacement values.
+
+### Reviewing action approvals
 
 The `approvals` renderer reads `ApprovalTimelineEntryData`. For actions the requester runs, `input` lists the visible values and `canDecide` allows a decision. When `canRun` is true, `confirmation` supplies the action's heading, description, button labels and color.
 
@@ -223,10 +246,6 @@ The renderer records a decision with the source's `decide` method and `{ id, dec
 When the reviewer applies changes, send `fields` instead, leave `input` empty and count unreadable changes in `hiddenFields` without sending their values. Each visible field includes its `original`, `current` and `suggested` values. `canDecide` allows rejection or a request for changes. `canApply` opens the timeline's `applyApproval` surface with `{ id }`. Submitting the `approval` form adds the optional `explanation` to the mount arguments.
 
 After approval, `reviewed` holds the value the reviewer applied, including `null` if they cleared the field. When it differs from `suggested`, the timeline shows the originally requested value beneath the applied change.
-
-For sources that can change records or permissions between pages, set `props.scope` to a stable string identifying the current scope. When the scope changes during pagination, the timeline drops previous results and requests the first page again.
-
-The timeline sorts entries by `occurredAt` (newest first), then source key and entry ID. To link to an entry on a page, use a URL fragment such as `#timeline=timeline&source=projects&entry=opened` with the absolute component key, source key and entry ID. The mounted timeline requests the entry from its source and focuses it only if the server returns it.
 
 ## Rendering schemas
 

@@ -10632,6 +10632,10 @@
                     "type": "string",
                     "description": "The label of the action that needs approval."
                 },
+                "recoveryOf": {
+                    "type": "string",
+                    "description": "For recovery requests, the original entry's ID in the same `history` source."
+                },
                 "requester": {
                     "type": [
                         "string",
@@ -10758,11 +10762,11 @@
                 },
                 "canApply": {
                     "type": "boolean",
-                    "description": "Open the `applyApproval` surface to approve and apply changes."
+                    "description": "Approve and apply changes in the `applyApproval` surface or the recovery dialog."
                 },
                 "canRun": {
                     "type": "boolean",
-                    "description": "Run the approved request with the source's `run` method, after confirmation."
+                    "description": "Run the approved request after confirmation, using `recover` for recovery requests."
                 },
                 "confirmation": {
                     "type": "object",
@@ -10813,7 +10817,61 @@
                 "canRun"
             ],
             "additionalProperties": false,
-            "description": "An approval request's `data` in a `Timeline` source of type `approvals`. The `filament:approval-requested` notification refreshes this source after submission."
+            "description": "An approval request's `data` in an `approvals` or `history` timeline source. The `filament:approval-requested` notification refreshes the `approvals` source."
+        },
+        "HistoryRecoveryPreview": {
+            "type": "object",
+            "properties": {
+                "token": {
+                    "type": "string"
+                },
+                "approval": {
+                    "type": "string",
+                    "enum": [
+                        "request",
+                        "run",
+                        "apply"
+                    ],
+                    "description": "Omitted for a direct restore."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "label": {
+                                "type": "string"
+                            },
+                            "current": {
+                                "$ref": "#/definitions/FormValue"
+                            },
+                            "previous": {
+                                "$ref": "#/definitions/FormValue"
+                            },
+                            "conflict": {
+                                "type": "boolean"
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "label",
+                            "current",
+                            "previous",
+                            "conflict"
+                        ],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": [
+                "token",
+                "fields"
+            ],
+            "additionalProperties": false,
+            "description": "The retained values a viewer may restore, checked again on confirmation."
         },
         "HintProps": {
             "type": "object",

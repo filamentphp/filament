@@ -5,12 +5,11 @@ use filament::expression::state;
 use filament::forms::{Form, Repeater, TextInput};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::schemas::{Component, Section, TableColumn, Text, Timeline};
-use filament::{Color, Context, Heroicon, History, Page, Subject};
-use laravel::session::Session;
+use filament::{Color, Context, Heroicon, Page, Subject};
 
 use crate::models::{Project, ProjectBrief, Task};
 
-pub fn page(shared_project_id: Option<u64>) -> Page {
+pub fn page(shared_project_id: Option<u64>, history: Timeline) -> Page {
     let mut sections = Vec::new();
     if let Some(id) = shared_project_id {
         sections.push(
@@ -42,7 +41,7 @@ pub fn page(shared_project_id: Option<u64>) -> Page {
     sections.push(
         Section::new("Your project")
             .description("Create a project and its tasks. Changes are saved to the database for this browser session.")
-            .schema(move |context| project_form(context, shared_project_id)),
+            .schema(move |context| project_form(context, shared_project_id, history.clone())),
     );
     Page::new("projects").title("Projects").content(sections)
 }
@@ -50,6 +49,7 @@ pub fn page(shared_project_id: Option<u64>) -> Page {
 async fn project_form(
     context: Context,
     shared_project_id: Option<u64>,
+    history: Timeline,
 ) -> laravel::Result<Vec<Component>> {
     let session = context.request().session()?;
     let owner = session.get::<String>("project-owner").unwrap_or_else(|| {
@@ -167,9 +167,7 @@ async fn project_form(
                         })
                         .refresh(),
                 ]),
-                Timeline::new().sources([History::record_from_extension::<Project, Session>(
-                    "projects",
-                )]),
+                history,
             ))
             .into(),
     ])

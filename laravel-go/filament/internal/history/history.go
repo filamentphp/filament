@@ -63,6 +63,14 @@ type Requested struct {
 	PerformedBy        any
 }
 
+// Recovery binds the one allowed report to the record the user reviewed.
+type Recovery struct {
+	Requested
+	Subject string
+	ID      string
+	Reports atomic.Int32
+}
+
 // WithChange describes the writes in ctx. A later call replaces it for the returned context only.
 func WithChange(ctx context.Context, change any) context.Context {
 	return context.WithValue(ctx, currentChange{}, change)

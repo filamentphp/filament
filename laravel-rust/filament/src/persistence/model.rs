@@ -2677,6 +2677,10 @@ impl ColumnBinding {
         self.2
     }
 
+    pub(crate) fn belongs_to<M: Model>(&self) -> bool {
+        self.0.is::<AttributeFactory<M>>()
+    }
+
     pub(crate) fn read(&self, context: &Context) -> laravel::Result<Option<Value>> {
         (self.1)(context)
     }

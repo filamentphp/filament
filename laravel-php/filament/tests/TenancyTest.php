@@ -248,7 +248,16 @@ it('binds presence to the current tenant even for a member of both tenants', fun
     ])->assertForbidden();
 });
 
-it('rechecks the tenant before showing history for a previously loaded subject', function (): void {
+class ChangeSponsor
+{
+    public function __invoke(Project $record, array $data): void
+    {
+        $record->sponsor_id = $data['sponsor_id'];
+        $record->saveOrFail();
+    }
+}
+
+it('rechecks the tenant before showing or reversing history for a previously loaded subject', function (): void {
     (require __DIR__ . '/../database/migrations/2026_01_01_000000_create_filament_history_table.php')->up();
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
@@ -256,17 +265,35 @@ it('rechecks the tenant before showing history for a previously loaded subject',
     FilamentHistory::observe(Project::class, Tracking::make()->fields(['sponsor_id']));
     $project->sponsor_id = 3;
     $project->save();
+    $actions = [Action::make('changeSponsor')->schema([TextInput::make('sponsor_id')->integer()])->action(ChangeSponsor::class)];
     Panel::make('app')->tenant(Organization::class, 'slug')
-        ->resources([Resource::make(Project::class)->attributes([Attribute::make('sponsor_id')])])
+        ->resources([
+            Resource::make(Project::class)->attributes([Attribute::make('sponsor_id')])->actions($actions),
+            Resource::make(Project::class)->slug('catalogue')->scopeToTenant(false)->attributes([Attribute::make('sponsor_id')])->actions($actions),
+        ])
         ->pages([Page::make('activity')->content([
-            Timeline::make()->subject(static fn (): Project => $project)->sources([History::record('projects')]),
+            Timeline::make()->subject(static fn (): Project => $project)->sources([History::record('projects')->recoveryAction('changeSponsor')]),
+            Timeline::make()->key('shared')->subject(static fn (): Project => $project)->sources([History::record('catalogue')->recoveryAction('changeSponsor')]),
         ])])->register();
 
     $method = ['component' => 'timeline', 'method' => 'getTimeline'];
     $north = $this->get('/app/north/activity', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
-    $this->postJson($north, $method)->assertOk()->assertJsonCount(1, 'result.sources.0.entries');
+    $source = $this->postJson($north, $method)->assertOk()->assertJsonCount(1, 'result.sources.0.entries')->json('result.sources.0');
+    $target = ['scope' => $source['props']['scope'], 'id' => $source['entries'][0]['id']];
+    $preview = ['component' => 'timeline', 'method' => 'history:previewRecovery', 'arguments' => $target];
+    $token = $this->postJson($north, $preview)->assertOk()->json('result.token');
+    $restore = ['component' => 'timeline', 'method' => 'history:recover', 'arguments' => $target + ['token' => $token, 'restore' => ['sponsor_id']]];
     $south = $this->get('/app/south/activity', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
     $this->postJson($south, $method)->assertOk()->assertJsonPath('result.sources', []);
+    $this->postJson($south, $preview)->assertNotFound();
+    $this->postJson($south, $restore)->assertNotFound();
+    $this->postJson($south, ['component' => 'shared'] + $restore)->assertNotFound();
+    $shared = $this->postJson($south, ['component' => 'shared'] + $method)->assertOk()->json('result.sources.0');
+    $preview['arguments']['scope'] = $shared['props']['scope'];
+    $this->postJson($south, ['component' => 'shared'] + $preview)->assertOk()->assertJsonPath('result.fields.0.previous', 2);
+    expect($project->fresh()->sponsor_id)->toBe(3);
+    $this->postJson($north, $restore)->assertOk();
+    expect($project->fresh()->sponsor_id)->toBe(2);
 });
 
 it('serves the registered resource pages and rechecks access on every request', function (): void {

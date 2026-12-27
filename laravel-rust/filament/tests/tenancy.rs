@@ -202,14 +202,25 @@ async fn seed_projects() -> laravel::Result<Value> {
     Ok(cases)
 }
 
-#[laravel::test]
-async fn history_rechecks_the_resource_tenant_even_for_a_bound_subject() -> laravel::Result<()> {
-    let projects =
-        Resource::<_, User>::new(Project::query).attributes([Attribute::new(Project::name)]);
+fn history_app() -> Application {
+    #[derive(serde::Deserialize)]
+    struct Update {
+        name: String,
+    }
+
+    let update = Action::new("update")
+        .schema([TextInput::new(Project::name)])
+        .handler(async |_: &User, mut project: Project, input: Update| {
+            project.update().name(input.name).await
+        });
+    let projects = Resource::<_, User>::new(Project::query)
+        .attributes([Attribute::new(Project::name)])
+        .actions([&update]);
     let shared = Resource::<_, User>::new(Project::query)
         .slug("catalogue")
         .scope_to_tenant(false)
-        .attributes([Attribute::new(Project::name)]);
+        .attributes([Attribute::new(Project::name)])
+        .actions([&update]);
     let timeline = |slug| {
         Timeline::new()
             .key(slug)
@@ -217,12 +228,12 @@ async fn history_rechecks_the_resource_tenant_even_for_a_bound_subject() -> lara
                 Subject::of::<Project>()
                     .resolve_using(|_| async { Project::find_or_fail(11).await }),
             )
-            .sources([History::record::<Project, User>(slug)])
+            .sources([History::record::<Project, User>(slug).recovery_action(&update)])
     };
     let workspace = panel()
         .resources([projects, shared])
         .pages([Page::new("history").content([timeline("projects"), timeline("catalogue")])]);
-    let app = common::configure([])
+    common::configure([])
         .with_providers(|providers| {
             providers.add(workspace);
             providers
@@ -230,7 +241,12 @@ async fn history_rechecks_the_resource_tenant_even_for_a_bound_subject() -> lara
         })
         .with_migrations(migrations())
         .with_migrations(history_migrations())
-        .create();
+        .create()
+}
+
+#[laravel::test]
+async fn history_rechecks_the_resource_tenant_even_for_a_bound_subject() -> laravel::Result<()> {
+    let app = history_app();
     app.scope(async || {
         seed_projects().await?;
         Project::find_or_fail(11)
@@ -243,6 +259,7 @@ async fn history_rechecks_the_resource_tenant_even_for_a_bound_subject() -> lara
     .await?;
 
     let mut scopes = Vec::new();
+    let mut pages = Vec::new();
     for tenant in ["north", "south"] {
         let response = app
             .get(format!("/app/{tenant}/history"))
@@ -260,8 +277,63 @@ async fn history_rechecks_the_resource_tenant_even_for_a_bound_subject() -> lara
         let shared = &schema[1]["props"]["sources"][0];
         assert_eq!(shared["entries"][0]["data"]["fields"][0]["after"], "North");
         scopes.push(shared["props"]["scope"].clone());
+        pages.push(response);
     }
     assert_ne!(scopes[0], scopes[1]);
+
+    let north = pages[0]["props"]["page"]["methodsUrl"].as_str().unwrap();
+    let south = pages[1]["props"]["page"]["methodsUrl"].as_str().unwrap();
+    let source = &pages[0]["props"]["page"]["schema"][0]["props"]["sources"][0];
+    assert_eq!(source["entries"][0]["data"]["canRecover"], true);
+    let target = json!({"scope":source["props"]["scope"], "id":source["entries"][0]["id"]});
+    let post = |url: &str, component: &str, method: &str, arguments: Value| {
+        app.post(url).acting_as(&member()).json(common::call(
+            component,
+            method,
+            arguments,
+            json!({}),
+        ))
+    };
+    let preview = post(north, "projects", "history:previewRecovery", target.clone())
+        .await
+        .assert_ok()
+        .json()["result"]
+        .take();
+    assert_eq!(preview["fields"][0]["previous"], "Launch");
+    let mut restore = target.clone();
+    restore["token"] = preview["token"].clone();
+    restore["restore"] = json!(["name"]);
+
+    post(south, "projects", "getTimeline", json!({}))
+        .await
+        .assert_ok()
+        .assert_json_path("result.sources", json!([]));
+    post(south, "projects", "history:previewRecovery", target)
+        .await
+        .assert_not_found();
+    post(south, "projects", "history:recover", restore.clone())
+        .await
+        .assert_not_found();
+    post(south, "catalogue", "history:recover", restore.clone())
+        .await
+        .assert_not_found();
+    let shared = &pages[1]["props"]["page"]["schema"][1]["props"]["sources"][0];
+    post(
+        south,
+        "catalogue",
+        "history:previewRecovery",
+        json!({"scope":shared["props"]["scope"], "id":shared["entries"][0]["id"]}),
+    )
+    .await
+    .assert_ok()
+    .assert_json_path("result.fields.0.previous", "Launch");
+    app.assert_database_has("projects", json!({"id":11, "name":"North"}))
+        .await;
+    post(north, "projects", "history:recover", restore)
+        .await
+        .assert_ok();
+    app.assert_database_has("projects", json!({"id":11, "name":"Launch"}))
+        .await;
     Ok(())
 }
 

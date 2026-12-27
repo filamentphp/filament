@@ -13,10 +13,12 @@ use crate::forms::FormState;
 
 pub use prop::Prop;
 
+/// The largest integer the browser holds exactly, 2⁵³ − 1.
+pub(crate) const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
 pub(crate) fn browser_number(value: Value) -> Value {
-    const MAX_SAFE_INTEGER: u128 = 9_007_199_254_740_991;
     if let Some(integer) = value.as_number().and_then(Number::as_i128)
-        && integer.unsigned_abs() > MAX_SAFE_INTEGER
+        && integer.unsigned_abs() >= 1 << f64::MANTISSA_DIGITS
     {
         // JavaScript would round the number. Keep the original integer for callbacks.
         return Value::String(integer.to_string());

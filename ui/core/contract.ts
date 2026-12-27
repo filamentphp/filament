@@ -1236,12 +1236,14 @@ export interface TimelineProps {
 }
 
 /**
- * An approval request's `data` in a `Timeline` source of type `approvals`.
- * The `filament:approval-requested` notification refreshes this source after submission.
+ * An approval request's `data` in an `approvals` or `history` timeline source.
+ * The `filament:approval-requested` notification refreshes the `approvals` source.
  */
 export interface ApprovalTimelineEntryData {
     /** The label of the action that needs approval. */
     action: string
+    /** For recovery requests, the original entry's ID in the same `history` source. */
+    recoveryOf?: string
     /** `null` when the requester no longer exists. */
     requester: string | null
     status: 'pending' | 'approved' | 'rejected' | 'changesRequested'
@@ -1277,15 +1279,29 @@ export interface ApprovalTimelineEntryData {
         | null
     /** Reject or request changes, or approve if the requester runs the action. */
     canDecide: boolean
-    /** Open the `applyApproval` surface to approve and apply changes. */
+    /** Approve and apply changes in the `applyApproval` surface or the recovery dialog. */
     canApply?: boolean
-    /** Run the approved request with the source's `run` method, after confirmation. */
+    /** Run the approved request after confirmation, using `recover` for recovery requests. */
     canRun: boolean
     /** The action's confirmation, when the requester can run it. */
     confirmation?: Pick<
         ModalProps,
         'heading' | 'description' | 'submitActionLabel' | 'cancelActionLabel'
     > & { color?: string | null }
+}
+
+/** The retained values a viewer may restore, checked again on confirmation. */
+export interface HistoryRecoveryPreview {
+    token: string
+    /** Omitted for a direct restore. */
+    approval?: 'request' | 'run' | 'apply'
+    fields: {
+        name: string
+        label: string
+        current: FormValue
+        previous: FormValue
+        conflict: boolean
+    }[]
 }
 
 /** The `props` that every field sends, whatever its type. */

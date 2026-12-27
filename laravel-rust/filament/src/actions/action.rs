@@ -702,6 +702,26 @@ impl Action {
         }
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) async fn can_run_directly<A: 'static, M: Model>(
+        &self,
+        user: &A,
+        record: &M,
+    ) -> laravel::Result<bool> {
+        match self.approval::<A, M>()? {
+            Some(required) => {
+                required
+                    .direct(
+                        user,
+                        Some(record),
+                        Some(&M::META.key.get(record).to_string()),
+                    )
+                    .await
+            }
+            None => Ok(true),
+        }
+    }
+
     pub(super) fn placement(&self) -> Self {
         #[cfg(not(feature = "database"))]
         return self.clone();
@@ -795,7 +815,7 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
-    pub(super) async fn allows_review<M: Model>(
+    pub(crate) async fn allows_review<M: Model>(
         &self,
         context: &Context,
         record: &M,

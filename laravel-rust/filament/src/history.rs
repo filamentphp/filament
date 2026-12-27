@@ -2,10 +2,12 @@
 
 mod change;
 mod record;
+mod recovery;
 
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::fmt::{self, Write as _};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
@@ -27,6 +29,7 @@ use crate::tree::lock;
 pub(crate) use change::identify;
 pub use change::{Actor, Change};
 pub use record::RecordHistory;
+pub(crate) use recovery::HistoryAttributes;
 
 /// Creates the history table in an application migration on each writing connection.
 ///
@@ -270,6 +273,12 @@ async fn capture<M: Model>(
     let tracking = history.tracking::<M>().ok_or_else(|| {
         laravel::Error::msg("register history tracking before reporting a change")
     })?;
+    let change = Change::current();
+    if let Some(entry) = &change.recovery
+        && entry.reports.fetch_add(1, Ordering::Relaxed) != 0
+    {
+        return Err(laravel::abort(422));
+    }
     if !tracking.should_track(record) {
         return Ok(());
     }
@@ -300,24 +309,36 @@ async fn capture<M: Model>(
         return Ok(());
     }
 
-    let mut data = serde_json::to_value(Change::current())?;
+    let mut data = serde_json::to_value(&change)?;
     data["fields"] = serde_json::to_value(fields)?;
     let payload = serde_json::to_string(&data)?;
     let connection = models::connection(record)?;
     let subject = identity(&connection, record)?;
-    // Nested transactions may deliver their callbacks out of write order.
-    let (id, occurred_at) = entry_time()?;
+    let recovery = change.recovery.is_some();
+    let (id, occurred_at) = if let Some(entry) = change.recovery {
+        if entry.subject != subject || !connection.in_transaction() {
+            return Err(laravel::abort(422));
+        }
+        (entry.id, entry.occurred_at)
+    } else {
+        // Nested transactions may deliver their callbacks out of write order.
+        entry_time()?
+    };
     // This is an append to the ledger on the observed model's own writing connection.
     let entries = connection.table("filament_history");
-    models::after_commit(&connection, move || async move {
+    let append = move || async move {
         entries
             .insert(
                 values! { id: id, subject: subject, occurred_at: occurred_at, payload: payload },
             )
             .await?;
         Ok(())
-    })
-    .await
+    };
+    if recovery {
+        append().await
+    } else {
+        models::after_commit(&connection, append).await
+    }
 }
 
 fn entry_time() -> laravel::Result<(Ulid, String)> {
