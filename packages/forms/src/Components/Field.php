@@ -259,10 +259,10 @@ class Field extends Component implements Contracts\HasValidationRules
             $schema
                 ->inline()
                 ->embeddedInParentComponent()
-                ->modifyActionsUsing(fn (Action $action) => $action
+                ->modifyActionsUsing(static fn (Action $action) => $action
                     ->defaultSize(Size::Small)
                     ->defaultView(Action::LINK_VIEW))
-                ->modifyActionGroupsUsing(fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
+                ->modifyActionGroupsUsing(static fn (ActionGroup $actionGroup) => $actionGroup->defaultSize(Size::Small));
         }
 
         return $schema;
@@ -339,7 +339,7 @@ class Field extends Component implements Contracts\HasValidationRules
         $descriptionIds = $this->getDescriptionIds();
 
         return [
-            'aria-describedby' => $descriptionIds ? e(implode(' ', $descriptionIds)) : null,
+            'aria-describedby' => $descriptionIds !== [] ? e(implode(' ', $descriptionIds)) : null,
             'aria-invalid' => $this->hasValidationError() ? 'true' : null,
         ];
     }
@@ -545,7 +545,7 @@ class Field extends Component implements Contracts\HasValidationRules
                         <div
                             <?= (new FilamentComponentAttributeBag)->class([
                                 'fi-fo-field-content-ctn',
-                                'fi-empty' => ! ($beforeContentSchema instanceof HtmlString || $afterContentSchema instanceof HtmlString),
+                                'fi-empty' => ! $beforeContentSchema instanceof HtmlString && ! $afterContentSchema instanceof HtmlString,
                             ])->toHtml() ?>
                         >
                             <?php if ($hasBeforeContentSchema) { ?>

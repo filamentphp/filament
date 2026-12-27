@@ -137,9 +137,9 @@ class Action extends ViewComponent implements Arrayable
 
     protected ?ActionStatus $status = null;
 
-    protected ?Action $parentAction = null;
+    protected ?self $parentAction = null;
 
-    protected ?Action $mountedParentAction = null;
+    protected ?self $mountedParentAction = null;
 
     /**
      * The render pass during which table actions may cache their visibility and authorization, or `null` outside of one.
@@ -418,7 +418,7 @@ class Action extends ViewComponent implements Arrayable
 
     protected function getLivewireKey(): ?string
     {
-        if (! ($this->getRecord(withDefault: false) && $this->getTable() instanceof Table)) {
+        if (! $this->getRecord(withDefault: false) || ! $this->getTable() instanceof Table) {
             return null;
         }
 
@@ -592,7 +592,7 @@ class Action extends ViewComponent implements Arrayable
                 : $recordKey;
         }
 
-        if ($this->getParentAction() instanceof Action) {
+        if ($this->getParentAction() instanceof self) {
             return $context;
         }
 
@@ -1265,22 +1265,26 @@ class Action extends ViewComponent implements Arrayable
 
     public function getClone(): static
     {
-        return clone $this;
+        $clone = clone $this;
+
+        unset($clone->cachedModalActions, $clone->cachedModalFooterActions, $clone->cachedExtraModalFooterActions);
+
+        return $clone;
     }
 
-    public function parentAction(?Action $action): static
+    public function parentAction(?self $action): static
     {
         $this->parentAction = $action;
 
         return $this;
     }
 
-    public function getParentAction(): ?Action
+    public function getParentAction(): ?self
     {
         return $this->parentAction;
     }
 
-    public function mountedParentAction(?Action $action): static
+    public function mountedParentAction(?self $action): static
     {
         $this->mountedParentAction = $action;
 

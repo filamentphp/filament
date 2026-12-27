@@ -2,9 +2,12 @@
 
 mod common;
 
-use filament::Context;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use filament::expression::{state, when};
 use filament::forms::{Form, InputType, TextInput};
-use filament::schema::Component;
+use filament::{Color, Context, Heroicon, Schema};
 use laravel::testing::prelude::*;
 
 use common::{METHODS, PAGE, Submission, Submitted};
@@ -12,25 +15,25 @@ use common::{METHODS, PAGE, Submission, Submitted};
 #[laravel::test]
 async fn a_text_input_sends_its_props() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(
-                TextInput::new("website")
-                    .label("Website")
-                    .placeholder("example.com")
-                    .helper_text("Your homepage.")
-                    .prefix("https://")
-                    .suffix("/")
-                    .required(true)
-                    .max_length(255)
-                    .datalist(["example.com", "example.org"]),
-            ),
+        Form::new("settings").schema((
+            TextInput::new("website")
+                .label("Website")
+                .placeholder("example.com")
+                .helper_text("Your homepage.")
+                .prefix("https://")
+                .suffix("/")
+                .suffix_icon(Heroicon::GlobeAlt)
+                .suffix_icon_color(Color::Success)
+                .inline_suffix(true)
+                .required(true)
+                .max_length(255)
+                .datalist(["example.com", "example.org"]),
             TextInput::new("siteName")
                 .email()
                 .placeholder("")
                 .max_length(0)
-                .disabled(true)
-                .into(),
-        ]),
+                .disabled(true),
+        )),
     );
 
     app.get(PAGE)
@@ -49,17 +52,24 @@ async fn a_text_input_sends_its_props() {
                     "helperText": "Your homepage.",
                     "prefix": "https://",
                     "suffix": "/",
+                    "prefixIcon": null,
+                    "suffixIcon": "heroicon-globe-alt",
+                    "prefixIconColor": "gray",
+                    "suffixIconColor": "success",
+                    "inlinePrefix": false,
+                    "inlineSuffix": true,
                     "required": true,
                     "disabled": false,
                     "maxLength": 255,
+                    "minLength": null, "inputMode": null, "autocomplete": null,
+                    "autocapitalize": null, "readOnly": false,
                     "datalist": ["example.com", "example.org"],
                     "revealable": false,
                     "copyable": false,
-                    "copyMessage": "Copied!",
-                    "copyMessageDuration": 2000.0,
+                    "copyMessage": "Copied",
                     "minValue": null,
                     "maxValue": null,
-                    "step": 1.0,
+                    "step": null,
                 "live": null,
                 },
             }),
@@ -74,20 +84,99 @@ async fn a_text_input_sends_its_props() {
                 "helperText": null,
                 "prefix": null,
                 "suffix": null,
+                "prefixIcon": null,
+                "suffixIcon": null,
+                "prefixIconColor": "gray",
+                "suffixIconColor": "gray",
+                "inlinePrefix": false,
+                "inlineSuffix": false,
                 "required": false,
                 "disabled": true,
                 "maxLength": null,
+                "minLength": null, "inputMode": null, "autocomplete": null,
+                "autocapitalize": null, "readOnly": false,
                 "datalist": [],
                 "revealable": false,
                 "copyable": false,
-                "copyMessage": "Copied!",
-                "copyMessageDuration": 2000.0,
+                "copyMessage": "Copied",
                 "minValue": null,
                 "maxValue": null,
-                "step": 1.0,
+                "step": null,
                 "live": null,
             }),
         );
+}
+
+#[laravel::test]
+async fn numeric_bounds_accept_plain_callbacks_and_optional_or_integer_expressions() {
+    let trial = state("plan").is("trial");
+    let app = common::form_app(Submitted::default().form().schema(vec![
+            TextInput::new("plan"),
+            TextInput::new("quantity")
+                .integer()
+                .min_value(|_| async { Ok(1.0) })
+                .max_value(when(trial.clone(), 10, 100)),
+            TextInput::new("weight")
+                .numeric()
+                .min_value(0)
+                .max_value(when(trial.clone(), 1.5, 3.5)),
+            TextInput::new("price")
+                .numeric()
+                .min_value(when(trial, Some(2.0), None))
+                .max_value(|_| async { Ok(50.0) }),
+        ]));
+
+    for (quantity, price, weight) in [(0, 51, -1), (11, 1, 2)] {
+        app.post(METHODS)
+            .json(common::submit(json!({
+                "plan": "trial", "quantity": quantity, "price": price, "weight": weight,
+            })))
+            .await
+            .assert_errors(&["quantity", "price", "weight"]);
+    }
+    app.post(METHODS)
+        .json(common::submit(json!({
+            "plan": "paid", "quantity": 11, "price": 1, "weight": 2,
+        })))
+        .await
+        .assert_submitted();
+}
+
+#[laravel::test]
+async fn numeric_bounds_can_be_set_and_removed_by_callbacks() {
+    let app = common::form_app(
+        Submitted::default().form().schema([
+            TextInput::new("plan"),
+            TextInput::new("quantity")
+                .integer()
+                .min_value(|context: Context| async move {
+                    Ok((context.get_string("plan").as_deref() == Some("trial")).then_some(1.0))
+                })
+                .max_value(|context: Context| async move {
+                    Ok((context.get_string("plan").as_deref() == Some("trial")).then_some(10.0))
+                }),
+        ]),
+    );
+
+    for quantity in [0, 11] {
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "plan": "trial", "quantity": quantity }),
+            ))
+            .await
+            .assert_errors(&["quantity"]);
+        app.post(METHODS)
+            .json(common::submit(
+                json!({ "plan": "paid", "quantity": quantity }),
+            ))
+            .await
+            .assert_submitted();
+    }
+
+    app.post(METHODS)
+        .json(common::submit(json!({ "plan": "trial", "quantity": 5 })))
+        .await
+        .assert_submitted();
 }
 
 #[laravel::test]
@@ -161,6 +250,180 @@ async fn a_text_input_limits_its_length_in_characters() {
 }
 
 #[laravel::test]
+async fn a_number_input_limits_its_length_in_digits() {
+    let app = common::form_app(Form::new("settings").schema((
+        TextInput::new("pin").integer().length(4),
+        TextInput::new("amount").numeric().max_length(3),
+        TextInput::new("count").integer().min_length(2),
+    )));
+
+    app.post(METHODS)
+        .json(common::submit(
+            json!({ "pin": 1234, "amount": 999, "count": 10 }),
+        ))
+        .await
+        .assert_submitted();
+
+    let response = app
+        .post(METHODS)
+        .json(common::submit(
+            json!({ "pin": 123, "amount": 1.5, "count": -12 }),
+        ))
+        .await;
+    response.assert_ok();
+    assert_eq!(
+        response.json()["errors"],
+        json!({
+            "pin": "The pin field must be 4 digits.",
+            "amount": "The amount field must not have more than 3 digits.",
+            "count": "The count field must have at least 2 digits.",
+        }),
+    );
+}
+
+#[laravel::test]
+async fn cleanup_runs_once_on_defaults_and_hook_writes_without_changing_the_raw_state() {
+    let submitted = Submitted::default();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let app = common::form_app(submitted.form().schema(vec![
+            TextInput::new("mode")
+                .live(true)
+                .after_state_updated(|context| async move {
+                    context.set("name", "# Ada #");
+                    Ok(())
+                }),
+            TextInput::new("name")
+                .strip_characters("Ada")
+                .strip_characters(move |context: Context| {
+                    counted.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        Ok(vec![
+                            if context.get("mode") == "on" {
+                                "#"
+                            } else {
+                                "-"
+                            }
+                            .to_owned(),
+                        ])
+                    }
+                })
+                .trim(|context: Context| async move { Ok(context.get("mode") == "on") })
+                .length(3)
+                .regex("^Ada$")
+                .submit_using(
+                    |context, value| async move { Ok(json!([value, context.get("name")])) },
+                ),
+            TextInput::new("code")
+                .default("U-SD AB-CD U-SD")
+                .trim(true)
+                .strip_characters(["-", "USD"])
+                .length(4),
+            TextInput::new("literal")
+                .default(" # ")
+                .trim(true)
+                .trim(false)
+                .strip_characters(|_: Context| async {
+                    Err(laravel::Error::msg("replaced callback ran"))
+                })
+                .without_strip_characters()
+                .length(1)
+                .length(0),
+            TextInput::new("untouched").trim(|_: Context| async { Ok(false) }),
+        ]));
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.schema.1.props.hasStateCleanup", true)
+        .equals("page.schema.0.schema.2.props.hasStateCleanup", true)
+        .missing("page.schema.0.schema.3.props.hasStateCleanup")
+        .equals("page.schema.0.schema.4.props.hasStateCleanup", true);
+    app.post(METHODS)
+        .json(json!({
+            "component": "settings", "method": "submit", "state": {"mode": "on", "untouched": " x "},
+            "updated": ["mode"], "old": {"mode": "off"},
+        }))
+        .await
+        .assert_submitted()
+        .assert_json_path("state.name", "# Ada #");
+    assert_eq!(
+        submitted.get(),
+        Some(json!({
+            "mode": "on", "name": ["Ada", "# Ada #"], "code": "ABCD", "literal": " # ", "untouched": " x "
+        }))
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[laravel::test]
+async fn formatted_numbers_keep_their_text_until_validation_and_never_round_into_range() {
+    let submitted = Submitted::default();
+    let app = common::form_app(
+        submitted.form().schema([
+            TextInput::new("price")
+                .numeric()
+                .default("0019.90")
+                .strip_characters(["$", ","])
+                .step(0.01),
+            TextInput::new("count")
+                .integer()
+                .strip_characters(",".to_owned())
+                .max_value(1200),
+            TextInput::new("empty").numeric().strip_characters("$"),
+        ]),
+    );
+
+    app.get(PAGE)
+        .await
+        .assert_inertia()
+        .equals("page.schema.0.props.state.price", "0019.90");
+    app.post(METHODS)
+        .json(common::submit(json!({"count": "1,200", "empty": "$"})))
+        .await
+        .assert_submitted();
+    assert_eq!(
+        submitted.get(),
+        Some(json!({"price": "19.9", "count": 1200, "empty": null}))
+    );
+
+    for (price, count) in [
+        ("$1,200.001", "1,201"),
+        ("$19.90000000000000001", "1,200.00000000000001"),
+    ] {
+        app.post(METHODS)
+            .json(common::submit(json!({"price": price, "count": count})))
+            .await
+            .assert_errors(&["price", "count"]);
+    }
+}
+
+#[laravel::test]
+async fn invalid_phone_patterns_from_callbacks_fail_the_request_even_for_empty_values() {
+    let phone = TextInput::new("phone")
+        .tel()
+        .tel_regex(|_: Context| async { Ok("(".to_owned()) });
+    let app = common::form_app(Form::new("settings").schema([phone.clone()]));
+    app.get(PAGE).await.assert_ok();
+    app.post(METHODS)
+        .json(common::submit(json!({})))
+        .await
+        .assert_server_error();
+
+    let reset = common::form_app(Form::new("settings").schema([phone.tel_regex("")]));
+    reset
+        .post(METHODS)
+        .json(common::submit(json!({"phone": "abc"})))
+        .await
+        .assert_errors(&["phone"]);
+    reset
+        .post(METHODS)
+        .json(common::submit(json!({"phone": "+44 20"})))
+        .await
+        .assert_submitted();
+}
+
+#[laravel::test]
 async fn an_email_text_input_accepts_only_email_addresses() {
     let app =
         common::form_app(Form::new("settings").schema([TextInput::new("contact.email").email()]));
@@ -199,11 +462,11 @@ async fn an_email_text_input_accepts_only_email_addresses() {
 
 #[laravel::test]
 async fn tel_and_url_text_inputs_send_their_type_and_validate_their_values() {
-    let app = common::form_app(Form::new("settings").schema([
-        Component::from(TextInput::new("phone").tel()),
-        TextInput::new("website").url().into(),
-        TextInput::new("secret").password().revealable(true).into(),
-    ]));
+    let app = common::form_app(Form::new("settings").schema((
+        TextInput::new("phone").tel(),
+        TextInput::new("website").url(),
+        TextInput::new("secret").password().revealable(true),
+    )));
 
     app.get(PAGE)
         .await
@@ -251,8 +514,8 @@ async fn tel_and_url_text_inputs_send_their_type_and_validate_their_values() {
 #[laravel::test]
 async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("method")),
+        Form::new("settings").schema((
+            TextInput::new("method"),
             TextInput::new("contact")
                 .default(|context: Context| async move {
                     Ok(format!("from {}", context.request().path()))
@@ -263,9 +526,8 @@ async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
                         Some("phone") => InputType::Tel,
                         _ => InputType::Text,
                     })
-                })
-                .into(),
-        ]),
+                }),
+        )),
     );
 
     app.get(PAGE)
@@ -298,10 +560,11 @@ async fn a_text_inputs_type_and_default_can_come_from_a_callback() {
 #[laravel::test]
 async fn an_empty_text_input_submits_null() {
     let submitted = Submitted::default();
-    let app = common::form_app(submitted.form().schema([
-        Component::from(TextInput::new("name")),
-        TextInput::new("bio").into(),
-    ]));
+    let app = common::form_app(
+        submitted
+            .form()
+            .schema((TextInput::new("name"), TextInput::new("bio"))),
+    );
 
     app.post(METHODS)
         .json(common::submit(json!({ "name": "Ada", "bio": "" })))
@@ -317,10 +580,10 @@ async fn a_disabled_text_input_is_left_out_of_the_submitted_values() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "slug": "acme" })) })
-            .schema([
-                Component::from(TextInput::new("name")),
-                TextInput::new("slug").required(true).disabled(true).into(),
-            ]),
+            .schema((
+                TextInput::new("name"),
+                TextInput::new("slug").required(true).disabled(true),
+            )),
     );
 
     app.post(METHODS)
@@ -330,4 +593,42 @@ async fn a_disabled_text_input_is_left_out_of_the_submitted_values() {
         .await
         .assert_submitted();
     assert_eq!(submitted.get(), Some(json!({ "name": "Ada" })));
+}
+
+#[laravel::test]
+async fn a_field_without_wrapper_settings_sends_none_of_their_props() {
+    let app = common::form_app(
+        Form::new("settings").schema(
+            Schema::new([
+                TextInput::new("name").inline_label(false),
+                TextInput::new("code")
+                    .inline_label(false)
+                    .after_label("Removed")
+                    .without_after_label(),
+            ])
+            .inline_label(true),
+        ),
+    );
+
+    let response = app.get(PAGE).await;
+    let page = response.assert_inertia();
+    let fields = page.prop("page.schema.0.schema").unwrap();
+
+    for field in fields.as_array().expect("fields") {
+        for prop in [
+            "hint",
+            "hintIcon",
+            "hintIconTooltip",
+            "hintColor",
+            "hiddenLabel",
+            "inlineLabel",
+            "autofocus",
+            "markedAsRequired",
+            "extraAttributes",
+            "extraFieldWrapperAttributes",
+        ] {
+            assert!(field["props"].get(prop).is_none(), "{prop} is sent");
+        }
+        assert!(field.get("schema").is_none());
+    }
 }

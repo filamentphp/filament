@@ -30,7 +30,7 @@ trait HasIcon
      */
     public function icons(array | Arrayable | Closure $icons): static
     {
-        $this->icon(function (Column $column, $state, ?Model $relatedRecord) use ($icons) {
+        $this->icon(static function (Column $column, $state, ?Model $relatedRecord) use ($icons) {
             $icons = $column->evaluate($icons, [
                 'state' => $state,
                 'relatedRecord' => $relatedRecord,

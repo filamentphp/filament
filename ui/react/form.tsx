@@ -1,26 +1,228 @@
+import { router } from '@inertiajs/react'
 import {
     createContext,
+    type FormHTMLAttributes,
+    type ReactNode,
+    type RefObject,
+    useCallback,
     useContext,
     useEffect,
+    useLayoutEffect,
     useMemo,
     useRef,
     useState,
 } from 'react'
 import { flushSync } from 'react-dom'
+import DOMPurify from 'dompurify'
 
 import type {
     FormProps,
     FormValue,
     MethodResponse,
+    ModalSurfaceDefinition,
+    Notification,
     SchemaComponent,
+    SchemaLayout,
+    SurfaceResponse,
 } from '../core/contract'
+import { sameValue } from '../core/expression'
+import { validationMessages } from '../core/object'
+import { ButtonScopeContext } from './action'
+import { navigationUrl } from './action-effects'
+import { redirectWithNotifications } from './notification-queue'
 import { Button } from './button'
-import { callMethod, MethodsUrlContext } from './call-method'
-import { failureMessage, FormUpdates } from './form-updates'
+import {
+    callMethod,
+    EmbeddedSchemaContext,
+    MethodsUrlContext,
+} from './call-method'
+import { recovered } from './action-receipt'
+import {
+    fieldErrors,
+    revealInvalidControl,
+    submittedValues,
+} from './direct-submit'
+import { DisabledFieldsetContext } from './disclosure'
+import { FormFooter } from './footer-action'
+import { FormReview } from './form-review'
+import {
+    advanceBaseline,
+    blocksResubmission,
+    type EditReview,
+    failureMessage as requestFailureMessage,
+    FormUpdates,
+    hasValidationErrors,
+    mergeReloadedState,
+    needsReview,
+    outcomeMessage,
+    replacedItems,
+    resetFormValues,
+    unsavedEdits,
+    type WriteOptions,
+} from './form-updates'
+import { withAttributes } from './input-attributes'
+import { createLazyGroups, type LazyGroups } from './lazy-content'
+import { Modal, modalFieldSelector } from './modal'
+import { OperationScopeContext } from './operation-scope'
+import { subscribeToForm } from './realtime'
+import { replaceNodes } from './replace-nodes'
 import { Schema } from './schema'
-import { fieldNames, reconcileValues, shownValues } from './schema-values'
+import {
+    fieldNames,
+    htmlMessageNames,
+    reconcileValues,
+    shownValues,
+} from './schema-values'
+import {
+    firstSubmitAction,
+    FormTargets,
+    FormTargetsContext,
+    type Submitter,
+    submitters,
+    useFormTarget,
+} from './form-targets'
+import { unknownOutcome } from './method-error'
+import { closeNotification, sendNotification } from './notification-queue'
+import { SurfaceOwner } from './use-surface'
+import {
+    MethodTransportContext,
+    SurfaceActivityContext,
+} from './surface-context'
+
+interface DetachedDraft {
+    componentKey: string
+    state: Record<string, FormValue>
+    schema: SchemaComponent[]
+    saved: boolean
+}
+
+// Keep the rendered representation, including masking and visibility.
+// A disabled fieldset prevents keyboard copying but not content editing.
+function readOnlyDraft(container: HTMLDivElement) {
+    const lockControls = () => {
+        for (const control of container.querySelectorAll<HTMLElement>(
+            'input, textarea, select, button, [contenteditable]',
+        )) {
+            if (
+                control instanceof HTMLTextAreaElement ||
+                (control instanceof HTMLInputElement &&
+                    ['text', 'email', 'url', 'tel', 'search'].includes(
+                        control.type,
+                    ))
+            ) {
+                if (!control.readOnly) control.readOnly = true
+            } else if (control.isContentEditable) {
+                control.contentEditable = 'false'
+                control.tabIndex = 0
+                control.setAttribute('aria-readonly', 'true')
+            } else if (control.matches(':enabled')) {
+                control.setAttribute('disabled', '')
+            }
+        }
+    }
+
+    lockControls()
+    // Custom fields may mount their inputs asynchronously.
+    const observer = new MutationObserver(lockControls)
+    observer.observe(container, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ['contenteditable', 'disabled', 'readonly', 'type'],
+    })
+    return () => observer.disconnect()
+}
+
+export type FormTransport = (
+    request: Parameters<typeof callMethod>[1],
+    signal?: AbortSignal,
+    mode?: 'read' | 'isolated' | 'write',
+    repeat?: boolean,
+    unsavedDraft?: (response: MethodResponse) => DetachedDraft | undefined,
+) => Promise<MethodResponse<unknown>>
+
+export interface FormWriteOptions extends WriteOptions {
+    menuTrigger?: HTMLElement | null
+}
+
+interface FocusRequest {
+    focused: Element | null
+    trigger?: HTMLElement | null
+    repeat?: boolean
+}
+
+// A named control can shadow the form's own DOM methods.
+export function formElements<T extends Element = Element>(
+    form: HTMLFormElement,
+    selector: string,
+) {
+    return Element.prototype.querySelectorAll.call(
+        form,
+        selector,
+    ) as NodeListOf<T>
+}
+
+/** Reveal inline errors and invalid controls, then focus the first invalid control. */
+export function revealInvalidFields(
+    form: HTMLFormElement,
+    shouldFocus: () => boolean,
+) {
+    const targets = formElements<HTMLElement>(
+        form,
+        '[aria-invalid="true"], [data-fi-error-for]',
+    )
+    const reveals: Promise<void>[] = []
+
+    for (const target of targets) {
+        target.dispatchEvent(
+            new CustomEvent('filament:reveal', {
+                bubbles: true,
+                detail: reveals,
+            }),
+        )
+    }
+
+    let cancelled = false
+
+    void Promise.all(reveals).then(() => {
+        if (cancelled || !shouldFocus()) return
+
+        for (const invalid of targets) {
+            if (
+                !Node.prototype.contains.call(form, invalid) ||
+                invalid.getAttribute('aria-invalid') !== 'true'
+            ) {
+                continue
+            }
+
+            invalid.focus()
+            if (invalid.ownerDocument.activeElement === invalid) break
+        }
+    })
+
+    return () => {
+        cancelled = true
+    }
+}
 
 interface FormContextValue {
+    /** Changes when a successful submission reloads the form's input. */
+    resetVersion: number
+    beginSlotRead: () => (slot?: SchemaComponent) => void
+    /** Returns whether the form still had `expected` to replace. */
+    installSchemaNode: (
+        node: SchemaComponent,
+        expected: SchemaComponent,
+    ) => boolean
+    componentKey: string
+    submitting: boolean
+    uploading: boolean
+    beginUpload: () => (() => void) | undefined
+    /** Includes edits made before React has rendered them. */
+    currentValues: () => Record<string, FormValue>
+    childDrafts: Set<() => boolean>
+    recoverDraft: (draft: DetachedDraft) => void
+    /** The explicit lazy loading groups that the form's header, body and footers share. */
+    lazyGroups: LazyGroups
     values: Record<string, FormValue>
     /**
      * The values that expressions read: those of the fields the form
@@ -29,20 +231,25 @@ interface FormContextValue {
      */
     shownValues: Record<string, FormValue>
     applyingChange: FormUpdates['applyingChange']
+    reportFailure: (message: string) => void
+    /** Sends pending changes when an expression changes a server-rendered control. */
+    flushChanges: () => void
     /** Sets a field and returns the live update for this batch of changes. */
     setValue: (name: string, value: FormValue) => (() => void) | undefined
-    errors: Partial<Record<string, string>>
+    errors: Partial<Record<string, string | string[]>>
     /**
      * Runs the method `method` of the component at the absolute key `key`, with
-     * the form's values, and resolves to its result. Methods only read, so
+     * the form's values, and resolves to its response. Methods only read, so
      * they run alongside the form's updates.
      */
-    call: <Result>(
+    call: (
         key: string,
         method: string,
         methodArguments: Record<string, unknown>,
         signal: AbortSignal,
-    ) => Promise<Result>
+        mode?: 'read' | 'isolated',
+        state?: Record<string, FormValue>,
+    ) => Promise<MethodResponse>
     /**
      * Runs the writing method `method` of the component at the absolute key
      * `key`, such as a repeater's `add`, in turn with the form's updates, and
@@ -53,10 +260,31 @@ interface FormContextValue {
         key: string,
         method: string,
         methodArguments: Record<string, unknown>,
+        options?: FormWriteOptions,
     ) => Promise<MethodResponse<unknown>>
 }
 
 export const FormContext = createContext<FormContextValue | null>(null)
+
+type FieldState = Pick<
+    FormContextValue,
+    | 'componentKey'
+    | 'submitting'
+    | 'values'
+    | 'shownValues'
+    | 'errors'
+    | 'setValue'
+>
+
+// Local fields participate in expressions without exposing their values to component methods.
+export const LocalFieldContext = createContext<FieldState | null>(null)
+
+export function useFieldState() {
+    const form = useContext(FormContext)
+    const local = useContext(LocalFieldContext)
+
+    return local ?? form
+}
 
 export function useFormContext(): FormContextValue {
     const form = useContext(FormContext)
@@ -68,6 +296,181 @@ export function useFormContext(): FormContextValue {
     return form
 }
 
+export interface SchemaFormProps extends FormProps {
+    componentKey: string
+    schema: SchemaComponent[]
+    layout?: SchemaLayout
+    surfaces?: Record<string, ModalSurfaceDefinition>
+}
+
+interface FormContentProps
+    extends
+        Pick<SchemaFormProps, 'extraAttributes' | 'schema' | 'layout'>,
+        Pick<
+            FormHTMLAttributes<HTMLFormElement>,
+            'onInvalidCapture' | 'onInputCapture' | 'onSubmit'
+        > {
+    element: RefObject<HTMLFormElement | null>
+    children?: ReactNode
+    body: SchemaComponent[]
+    header?: SchemaComponent
+    footer?: SchemaComponent
+    submitAction?: SchemaComponent[]
+    direct?: string
+    status?: string
+    /** A failure popup summarized the errors, so fields show their own. */
+    summarized?: boolean
+    formErrors?: string[]
+    failure?: string | null
+}
+
+function FormContent({
+    element,
+    children,
+    extraAttributes,
+    schema,
+    layout,
+    body,
+    header,
+    footer,
+    submitAction,
+    direct,
+    status,
+    summarized,
+    formErrors = [],
+    failure,
+    onSubmit,
+    onInvalidCapture,
+    onInputCapture,
+}: FormContentProps) {
+    const { componentKey, errors, submitting, values } = useFieldState()!
+    const targets = useContext(FormTargetsContext)!
+    const formSubmitter = useRef<HTMLElement | null>(null)
+    useFormTarget(componentKey, element)
+
+    const htmlMessageFields = useMemo(() => htmlMessageNames(schema), [schema])
+    const [inlineErrors, setInlineErrors] = useState<Set<string>>()
+    const omitInlineErrors = !!direct || !!summarized
+    // Match rendered fields by name: an HTML message's text can differ from the server's error.
+    useLayoutEffect(() => {
+        if (!omitInlineErrors || !Object.keys(errors).length) return
+        const displayed = formElements<HTMLElement>(
+            element.current!,
+            '[data-fi-error-for]',
+        )
+        setInlineErrors(
+            new Set(
+                Array.from(displayed, (field) => field.dataset.fiErrorFor!),
+            ),
+        )
+    }, [omitInlineErrors, element, errors, schema, values])
+
+    const messages = new Map<string, readonly [string, boolean]>()
+    for (const message of formErrors)
+        messages.set(`false:${message}`, [message, false])
+    for (const [name, error] of Object.entries(errors)) {
+        if (omitInlineErrors && inlineErrors?.has(name)) continue
+        const html = htmlMessageFields.has(name)
+        for (const message of validationMessages(error)) {
+            messages.set(`${html}:${message}`, [message, html])
+        }
+    }
+    const feedback = (
+        <>
+            {status !== undefined && (
+                <p className="fi-fo-actions-message" role="status">
+                    {status && <bdi>{status}</bdi>}
+                </p>
+            )}
+            <div className="fi-fo-actions-error" role="alert">
+                {failure ??
+                    Array.from(messages, ([key, [message, html]]) =>
+                        html ? (
+                            <div
+                                key={key}
+                                dangerouslySetInnerHTML={{
+                                    __html: DOMPurify.sanitize(message),
+                                }}
+                            />
+                        ) : (
+                            <div key={key}>{message}</div>
+                        ),
+                    )}
+            </div>
+        </>
+    )
+    const submit = submitAction && (
+        <ButtonScopeContext.Provider
+            value={{ formSubmitter, className: 'fi-fo-submit' }}
+        >
+            <Schema unwrapped schema={submitAction} />
+        </ButtonScopeContext.Provider>
+    )
+    const actions =
+        footer && !footer.hidden ? (
+            <Schema schema={footer.schema ?? []} layout={footer.schemaLayout}>
+                {submit}
+            </Schema>
+        ) : (
+            submit
+        )
+
+    return (
+        <form
+            {...withAttributes(extraAttributes, {
+                className: 'fi-fo',
+                ...(direct
+                    ? { action: direct, method: 'post' }
+                    : { noValidate: true }),
+            })}
+            ref={element}
+            onInputCapture={onInputCapture}
+            onInvalidCapture={onInvalidCapture}
+            onSubmit={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                onSubmit?.(event)
+            }}
+        >
+            {/* Never let an implicit submit bypass the configured action's confirmation. */}
+            <button
+                type="submit"
+                hidden
+                disabled={submitting}
+                onClick={(event) => {
+                    event.preventDefault()
+                    if (submitAction) return formSubmitter.current?.click()
+                    const primary = targets.submitActions.get(componentKey)
+                    if (primary) return primary.click()
+                    const key = targets.schema
+                        ? firstSubmitAction(
+                              targets.schema,
+                              componentKey,
+                              schema,
+                          )
+                        : firstSubmitAction(schema, componentKey)
+                    if (key) targets.submitActions.get(key)?.click()
+                }}
+            />
+            {direct && feedback}
+            {header && <Schema unwrapped schema={[header]} />}
+            <Schema schema={body} layout={layout} />
+            {children}
+            {!direct && !footer && submit ? (
+                <div className="fi-sc-actions">
+                    {submit}
+                    {feedback}
+                </div>
+            ) : (
+                <>
+                    {actions}
+                    {!direct && feedback}
+                </>
+            )}
+        </form>
+    )
+}
+
 /**
  * A form from a page's schema, addressed by its absolute key `componentKey`: it
  * holds its fields' values by state path, sends their changes to the server
@@ -76,35 +479,180 @@ export function useFormContext(): FormContextValue {
  */
 export function Form({
     componentKey,
+    submitDirectly: direct,
+    extraAttributes,
     state,
+    editBaseline,
+    baselineState,
+    realtime,
+    localItems,
     submitActionLabel,
+    successNotification,
+    failureNotification,
     schema: initialSchema,
-    columns = 1,
-}: FormProps & {
-    componentKey: string
-    schema: SchemaComponent[]
-    columns?: number
-}) {
+    layout,
+    surfaces: initialSurfaces,
+    initialLoadedSchemas,
+    detached,
+}: SchemaFormProps & { detached?: boolean; initialLoadedSchemas?: string[] }) {
     const methodsUrl = useContext(MethodsUrlContext)
+    const embedded = useContext(EmbeddedSchemaContext) !== null
+    const submitDirectly = !embedded && direct
+    const inheritedTransport = useContext(MethodTransportContext)
+    const activity = useContext(SurfaceActivityContext)
+    const {
+        getBlock,
+        block,
+        directPending,
+        setDirectPending,
+        setReviewing,
+        refreshers,
+    } = useContext(FormTargetsContext)!
+    const [draft, recoverDraft] = useState<DetachedDraft>()
+    const [lazyGroups] = useState(createLazyGroups)
+    const submissionBlock = detached
+        ? { message: undefined }
+        : getBlock(componentKey)
+    const send = useMemo<FormTransport>(
+        () =>
+            inheritedTransport ??
+            ((request, signal) =>
+                callMethod(
+                    methodsUrl,
+                    request.component === componentKey
+                        ? request
+                        : { ...request, form: componentKey },
+                    signal,
+                )),
+        [inheritedTransport, methodsUrl, componentKey],
+    )
     const element = useRef<HTMLFormElement>(null)
     const [values, setValuesState] = useState(state)
-    const [errors, setErrors] = useState<Partial<Record<string, string>>>({})
+    const [errors, setErrors] = useState<
+        Partial<Record<string, string | string[]>>
+    >({})
     const [formErrors, setFormErrors] = useState<string[]>([])
+    const invalidAction = useRef<string | null>(null)
     const [status, setStatus] = useState<
-        'idle' | 'saving' | 'saved' | 'savedWithoutReload'
+        'idle' | 'saving' | 'saved' | 'invalid'
     >('idle')
+    const uploads = useRef(0)
+    const submitting = useRef(false)
+    const [uploading, setUploading] = useState(false)
     const [failure, setFailure] = useState<string | null>(null)
-    const [schema, setSchema] = useState(initialSchema)
-    const revealsInvalidFields = useRef(false)
-    const pendingFocus = useRef<{ focused: Element | null } | null>(null)
+    const [subscription, setSubscription] = useState(realtime)
+    const [stale, setStale] = useState<{ only?: string[]; scope?: string }>()
+    const [offline, setOffline] = useState(false)
+    const [review, setReview] = useState<EditReview>()
+    const [reviewOpen, setReviewOpen] = useState(false)
+    const [retry, setRetry] = useState<Submitter['retry']>()
+    const unavailable = review?.reason === 'unavailable'
+    const reviewing = needsReview(review)
+    const [updatedSchema, setSchema] = useState(initialSchema)
+    const schema = submitDirectly ? initialSchema : updatedSchema
+    const { modalFooter, ...content } = useMemo(() => {
+        let header: SchemaComponent | undefined
+        let footer: SchemaComponent | undefined
+        let modalFooter: SchemaComponent | undefined
+        let submitAction: SchemaComponent[] | undefined
+        if (submitActionLabel != null) {
+            submitAction = [
+                {
+                    type: 'button',
+                    key: `${componentKey}.submit`,
+                    props: { label: submitActionLabel, submit: true },
+                },
+            ]
+        }
+        const body = schema.filter((node) => {
+            if (node.hidden || node.type !== 'slot') return true
+            if (node.props.slot === 'header') header = node
+            else if (node.props.slot === 'footer') footer = node
+            else if (node.props.slot === 'modalFooter') modalFooter = node
+            else if (node.props.slot === 'submitAction')
+                submitAction = node.schema
+            else return true
+            return false
+        })
+        return {
+            body,
+            header,
+            footer,
+            modalFooter,
+            submitAction: embedded ? undefined : submitAction,
+        }
+    }, [schema, componentKey, submitActionLabel, embedded])
+    const revealsInvalidFields = useRef<FocusRequest | null>(null)
+    const pendingFocus = useRef<FocusRequest | null>(null)
+    const [resetVersion, setResetVersion] = useState(0)
+    const [surfaces, setSurfaces] = useState(initialSurfaces)
+    const latestSurfaces = useRef(initialSurfaces)
     // The form's values now, which every change sets through `setValues`.
     const latestValues = useRef(state)
+    const currentValues = useCallback(() => latestValues.current, [])
+    const baseline = useRef(baselineState ?? state)
+    const [childDrafts] = useState(() => new Set<() => boolean>())
     const latestSchema = useRef(initialSchema)
+    const loadedSchemas = useRef(new Set(initialLoadedSchemas))
+    const slotReads = useRef(new Set<Record<string, SchemaComponent>[]>())
+
+    function updateSchema(next: SchemaComponent[]) {
+        if (next === latestSchema.current) return
+        if (loadedSchemas.current.size) {
+            const retained = new Set<string>()
+            function visit(node: SchemaComponent) {
+                if (node.hidden) return
+                if (
+                    node.key &&
+                    !node.lazyLoaded &&
+                    loadedSchemas.current.has(node.key)
+                )
+                    retained.add(node.key)
+                node.schema?.forEach(visit)
+            }
+            next.forEach(visit)
+            loadedSchemas.current = retained
+        }
+        latestSchema.current = next
+        setSchema(next)
+    }
+
+    // Loaded fields must participate in subsequent patches and queued write checks.
+    function installSchemaNode(
+        node: SchemaComponent,
+        expected?: SchemaComponent,
+    ) {
+        if (!node.key) return false
+        const next = replaceNodes(
+            latestSchema.current,
+            { [node.key]: node },
+            expected,
+        )
+        const installed = next !== latestSchema.current
+        if (expected && installed) loadedSchemas.current.add(node.key)
+        updateSchema(next)
+        return installed
+    }
     const names = useMemo(() => fieldNames(schema), [schema])
     const shown = useMemo(() => shownValues(values, names), [values, names])
-    // A custom layout can omit a field even when it's present in the schema.
-    const messages = [...new Set([...formErrors, ...Object.values(errors)])]
-    const blocked = status === 'saving' || status === 'savedWithoutReload'
+    const blocked =
+        status === 'saving' ||
+        !!submissionBlock ||
+        !!(submitDirectly && directPending)
+
+    useLayoutEffect(() => {
+        if (!submitDirectly) return
+        latestSchema.current = initialSchema
+        if (sameValue(baseline.current, state)) return
+        baseline.current = latestValues.current = state
+        setValuesState(state)
+        if (!submitting.current) setErrors({})
+    }, [submitDirectly, state, initialSchema])
+
+    useEffect(() => {
+        latestSurfaces.current = initialSurfaces
+        setSurfaces(initialSurfaces)
+    }, [initialSurfaces])
 
     // Sets the form's values at once, so a request that starts before React
     // renders sends them.
@@ -119,9 +667,8 @@ export function Form({
             next,
         )
         latestValues.current = reconciled.values
-        latestSchema.current = nextSchema
         setValuesState(reconciled.values)
-        setSchema(nextSchema)
+        updateSchema(nextSchema)
         for (const name of reconciled.changed) {
             updates.current?.changed(name)
         }
@@ -132,127 +679,501 @@ export function Form({
     const updates = useRef<FormUpdates | null>(null)
 
     useEffect(() => {
+        if (unavailable) {
+            activity?.unavailable()
+            return
+        }
+        activity?.dirty(
+            baseline,
+            () => !sameValue(latestValues.current, baseline.current),
+        )
+        return () => {
+            activity?.dirty(baseline, null)
+        }
+    }, [activity, componentKey, unavailable])
+
+    useEffect(() => {
+        if (!reviewing) return
+        setReviewing(componentKey, true)
+        return () => setReviewing(componentKey, false)
+    }, [componentKey, setReviewing, reviewing])
+
+    useEffect(() => {
+        if (unavailable || submitDirectly || submissionBlock) return
         const created = new FormUpdates(
             {
                 values: () => latestValues.current,
                 schema: () => latestSchema.current,
+                localItems,
+                editBaseline,
+                onStale: (request) =>
+                    setStale((previous) => {
+                        if (!previous || !request.only) return request
+                        if (!previous.only) return previous
+                        return {
+                            only: [
+                                ...new Set([...previous.only, ...request.only]),
+                            ],
+                        }
+                    }),
+                baseline: () => baseline.current,
+                hasChildDraft: () =>
+                    uploads.current > 0 ||
+                    [...childDrafts].some((dirty) => dirty()),
+                onRefreshed: (sent, returned, only) => {
+                    baseline.current = advanceBaseline(
+                        baseline.current,
+                        sent,
+                        returned,
+                    )
+                    setStale((previous) => {
+                        if (!only) return undefined
+                        if (!previous?.only) return previous
+                        const remaining = previous.only.filter(
+                            (path) =>
+                                !only.some(
+                                    (root) =>
+                                        path === root ||
+                                        path.startsWith(`${root}.`),
+                                ),
+                        )
+                        return remaining.length
+                            ? { only: remaining }
+                            : undefined
+                    })
+                },
+                onReview: (next) => {
+                    setReview(next)
+                    if (!next || next.reason) {
+                        setRetry(undefined)
+                        setReviewOpen(false)
+                    }
+                },
                 // Apply field corrections, such as clearing removed options,
                 // before a queued submit reads the values.
-                setValues: (next, schema) =>
-                    flushSync(() => setValues(next, schema)),
-                send: (request, signal) =>
-                    callMethod(
-                        methodsUrl,
+                setValues: (next, schema, response, removedItem) =>
+                    flushSync(() => {
+                        // Reconcile first. If it fails, the editor must stay mounted to show the outcome.
+                        setValues(next, schema)
+                        if (response?.nodes) {
+                            for (const patches of slotReads.current)
+                                patches.push(response.nodes)
+                        }
+                        if (response) {
+                            latestSurfaces.current = response.surfaces
+                            setSurfaces(response.surfaces)
+                        }
+                        if (response?.submitted) {
+                            loadedSchemas.current.clear()
+                            setResetVersion((version) => version + 1)
+                            setSubscription(response.submitted.realtime)
+                            setStale(undefined)
+                        } else if (
+                            response?.editBaseline !== undefined &&
+                            response.state
+                        )
+                            // Only newly revealed paths get an original value.
+                            baseline.current = {
+                                ...response.state,
+                                ...baseline.current,
+                            }
+                        if (removedItem) {
+                            setErrors((errors) =>
+                                Object.fromEntries(
+                                    Object.entries(errors).filter(
+                                        ([name]) =>
+                                            name !== removedItem &&
+                                            !name.startsWith(`${removedItem}.`),
+                                    ),
+                                ),
+                            )
+                        }
+                    }),
+                send: (request, signal, repeat) =>
+                    send(
                         {
+                            ...request,
+                            ...(request.method !== 'filament:refreshForm' &&
+                                loadedSchemas.current.size && {
+                                    loadedSchemas: [
+                                        ...loadedSchemas.current,
+                                    ].slice(0, 500),
+                                }),
                             component: request.component ?? componentKey,
-                            method: request.method,
                             arguments: request.arguments ?? {},
-                            state: request.state,
-                            updated: request.updated,
-                            old: request.old,
                         },
                         signal,
+                        request.method === 'filament:refreshForm'
+                            ? 'read'
+                            : 'write',
+                        repeat,
+                        ({ submitted, conflict }) => {
+                            const state = latestValues.current
+                            if (submitted) {
+                                if (
+                                    request.editBaseline === undefined &&
+                                    submitted.editBaseline === undefined
+                                )
+                                    return
+                                const sent = request.state
+                                const replaced = replacedItems(
+                                    sent,
+                                    submitted.state,
+                                    submitted.schema,
+                                    latestSchema.current,
+                                )
+                                if (
+                                    !unsavedEdits(
+                                        state,
+                                        sent,
+                                        submitted.state,
+                                        replaced,
+                                    ).length
+                                )
+                                    return
+                            } else if (
+                                !conflict ||
+                                conflict.reason === 'unavailable'
+                            )
+                                return
+
+                            return {
+                                componentKey,
+                                state,
+                                schema: latestSchema.current,
+                                saved: !!submitted,
+                            }
+                        },
                     ),
-                failed: (error) => setFailure(failureMessage(error)),
-                succeeded: () => setFailure(null),
+                failed: (error) => setFailure(requestFailureMessage(error)),
+                clearFailure: () => setFailure(null),
+                beginWrite: activity?.beginWrite,
+                hasSurfaces: () => latestSurfaces.current !== undefined,
             },
             latestValues.current,
         )
         updates.current = created
+        refreshers.set(componentKey, (only) => created.refresh(only))
 
-        return () => created.destroy()
-    }, [methodsUrl, componentKey])
-
-    useEffect(() => {
-        if (status !== 'saved') {
-            return
+        return () => {
+            refreshers.delete(componentKey)
+            updates.current = null
+            created.destroy()
         }
+    }, [
+        send,
+        componentKey,
+        submissionBlock,
+        submitDirectly,
+        unavailable,
+        refreshers,
+    ])
 
-        const timer = setTimeout(() => setStatus('idle'), 2000)
+    const { channel, scope } = subscription ?? {}
+    useEffect(() => {
+        const editor = updates.current
+        if (!channel || !scope || !editor) return
+        return subscribeToForm(
+            { channel, scope },
+            async (socketId, signal) =>
+                (
+                    await send(
+                        {
+                            component: componentKey,
+                            method: 'filament:authorizeForm',
+                            arguments: { scope, socketId },
+                            state: {},
+                        },
+                        signal,
+                        'read',
+                    )
+                ).result,
+            (signal) => editor.refresh(undefined, scope, signal),
+            () => editor.unavailable(),
+            setOffline,
+        )
+    }, [channel, scope, send, componentKey, submissionBlock, unavailable])
 
-        return () => clearTimeout(timer)
+    // The action reports the outcome of applying its surface.
+    const appliesSurface =
+        !!activity && (activity.applyForm ?? componentKey) === componentKey
+    // Like the inline feedback it replaces, the result closes when the form submits again.
+    const resultPopup = useRef<string | null>(null)
+    const succeeded = () => {
+        if (successNotification)
+            resultPopup.current = sendNotification({
+                status: 'success',
+                ...successNotification,
+            })
+    }
+    const failed = (notification: Notification) => {
+        resultPopup.current = sendNotification({
+            status: 'danger',
+            ...notification,
+        })
+    }
+    const retrying = () => {
+        if (resultPopup.current) closeNotification(resultPopup.current)
+        resultPopup.current = null
+    }
+    const invalid = () => {
+        setStatus('invalid')
+        if (failureNotification) failed(failureNotification)
+    }
+
+    const ownsFocus = (request = pendingFocus.current) => {
+        if (!request || pendingFocus.current !== request || !element.current)
+            return false
+        const active = element.current.ownerDocument.activeElement
+        return active === request.focused || active === request.trigger
+    }
+
+    // A modal disables its fieldset until the submission settles.
+    useLayoutEffect(() => {
+        const form = element.current
+        if (
+            status !== 'saved' ||
+            !form ||
+            !pendingFocus.current?.repeat ||
+            !ownsFocus()
+        )
+            return
+        for (const field of formElements<HTMLElement>(
+            form,
+            `${modalFieldSelector}:not([readonly], [aria-readonly="true"])`,
+        )) {
+            field.focus()
+            if (form.ownerDocument.activeElement === field) break
+        }
     }, [status])
 
-    // Reveal invalid fields' disclosure ancestors before trying to focus them.
-    useEffect(() => {
-        if (!revealsInvalidFields.current) {
-            return
-        }
+    const completed = (response: SurfaceResponse, repeat: boolean) => {
+        if (activity) return activity.completed(componentKey, response, repeat)
+        if (!response.actionSuccess) return
 
-        revealsInvalidFields.current = false
+        const redirect = navigationUrl(response.actionSuccess.redirectUrl)
+        if (redirect && !repeat && !response.replacement)
+            redirectWithNotifications(redirect)
+    }
+
+    useEffect(() => {
+        const request = revealsInvalidFields.current
+        if (!request || request !== pendingFocus.current) return
 
         const form = element.current
         if (!form) return
 
-        const request = pendingFocus.current
-        const invalidFields = form.querySelectorAll<HTMLElement>(
-            '[aria-invalid="true"]',
-        )
-
-        const reveals: Promise<void>[] = []
-
-        for (const invalid of invalidFields) {
-            invalid.dispatchEvent(
-                new CustomEvent('filament:reveal', {
-                    bubbles: true,
-                    detail: reveals,
-                }),
-            )
-        }
-
-        let cancelled = false
-
-        void Promise.all(reveals).then(() => {
+        return revealInvalidFields(form, () => {
+            if (revealsInvalidFields.current !== request) return false
+            const focus = ownsFocus(request)
+            // A later control may mount first. Wait for the earlier error in form order.
             if (
-                cancelled ||
-                !request ||
-                pendingFocus.current !== request ||
-                form.ownerDocument.activeElement !== request.focused
-            ) {
+                focus &&
+                formElements(
+                    form,
+                    '[aria-invalid="true"], [data-fi-deferred-error]',
+                )[0]?.hasAttribute('data-fi-deferred-error')
+            )
+                return false
+            revealsInvalidFields.current = null
+            return focus
+        })
+    }, [errors, schema])
+
+    const passwordNames = useRef(new Set<string>())
+    // An expression may hide a password field after the user edits it.
+    useLayoutEffect(() => {
+        if (!submitDirectly) return
+        for (const input of formElements<HTMLInputElement>(
+            element.current!,
+            'input[type="password"][name], input[data-slot="password-input-control"][name]',
+        )) {
+            passwordNames.current.add(input.name)
+        }
+    }, [submitDirectly, schema, values])
+
+    const fields: FieldState = {
+        componentKey,
+        submitting: blocked,
+        values,
+        shownValues: shown,
+        errors,
+        setValue: (name, value) => {
+            if (detached) return
+            setValues(
+                { ...latestValues.current, [name]: value },
+                submitDirectly ? schema : latestSchema.current,
+            )
+            const pending = updates.current
+            if (!pending) return
+
+            const batch = pending.changed(name)
+            return () => {
+                // The form shows the failure.
+                pending.update(batch).catch(() => {})
+            }
+        },
+    }
+
+    if (submitDirectly) {
+        if (!methodsUrl)
+            throw new Error('Direct submission requires a page URL.')
+
+        const submit = (form: HTMLFormElement) => {
+            if (submitting.current || blocked) return
+            const submitter = submitters.get(form)
+            if (Object.keys(submitter?.arguments ?? {}).length) {
+                setFailure(
+                    'Direct form submissions do not support action arguments.',
+                )
                 return
             }
-
-            for (const invalid of invalidFields) {
-                if (
-                    !form.contains(invalid) ||
-                    invalid.getAttribute('aria-invalid') !== 'true'
-                ) {
-                    continue
-                }
-
-                invalid.focus()
-
-                if (invalid.ownerDocument.activeElement === invalid) {
-                    break
-                }
+            const retain = submitter?.resetFormAfterSubmit
+            const data = submittedValues(form, latestValues.current)
+            const payload = { ...data }
+            for (const name of passwordNames.current) data[name] = null
+            const sent = { ...latestValues.current, ...data }
+            const focus = {
+                focused: form.ownerDocument.activeElement,
+                trigger: submitter?.trigger,
             }
-        })
 
-        return () => {
-            cancelled = true
+            let awaitingResult = false
+            let httpException = false
+            router.post(methodsUrl, payload, {
+                headers: {
+                    'X-Filament-Form': encodeURIComponent(componentKey),
+                },
+                onStart: () => {
+                    awaitingResult = true
+                    pendingFocus.current = focus
+                    submitting.current = true
+                    setDirectPending(true)
+                    setStatus('saving')
+                    setFailure(null)
+                    retrying()
+                    setValues(sent, schema)
+                    passwordNames.current.clear()
+                },
+                onNetworkError: () => false,
+                // Inertia can still call `onSuccess` for an error page after the redirect.
+                onHttpException: () => {
+                    httpException = true
+                },
+                onError: (messages) => {
+                    if (httpException) return
+                    awaitingResult = false
+                    revealsInvalidFields.current = focus
+                    setErrors(fieldErrors(messages))
+                    invalid()
+                },
+                onSuccess: () => {
+                    if (httpException) return
+                    awaitingResult = false
+                    setErrors({})
+                    setStatus('saved')
+                    succeeded()
+                    if (!retain || !sameValue(baseline.current, state)) return
+                    const reset = resetFormValues(
+                        baseline.current,
+                        sent,
+                        retain,
+                    )
+                    setValues(
+                        mergeReloadedState(latestValues.current, sent, reset),
+                    )
+                },
+                onFinish: () => {
+                    if (awaitingResult) {
+                        setErrors({})
+                        block(componentKey, { message: unknownOutcome.message })
+                        setStatus('idle')
+                    }
+                    submitting.current = awaitingResult
+                    setDirectPending(false)
+                },
+            })
         }
-    }, [errors])
+
+        return (
+            <MethodsUrlContext.Provider value={null}>
+                <LocalFieldContext.Provider value={fields}>
+                    <FormContent
+                        {...content}
+                        extraAttributes={extraAttributes}
+                        schema={schema}
+                        layout={layout}
+                        element={element}
+                        direct={methodsUrl}
+                        summarized={
+                            status === 'invalid' && !!failureNotification
+                        }
+                        failure={submissionBlock?.message ?? failure}
+                        onInvalidCapture={revealInvalidControl}
+                        onInputCapture={() => {
+                            pendingFocus.current = null
+                        }}
+                        onSubmit={(event) => submit(event.currentTarget)}
+                    />
+                </LocalFieldContext.Provider>
+            </MethodsUrlContext.Provider>
+        )
+    }
+
+    if (unavailable) {
+        return (
+            <div className="fi-fo" role="alert">
+                <div className="fi-fo-review">
+                    <h2>Record unavailable</h2>
+                    <p>
+                        <bdi>You can no longer view or save this record.</bdi>
+                    </p>
+                </div>
+            </div>
+        )
+    }
 
     return (
         <FormContext.Provider
             value={{
-                values,
-                shownValues: shown,
-                errors,
-                applyingChange: (name) => updates.current?.applyingChange(name),
-                setValue: (name, value) => {
-                    setValues({ ...latestValues.current, [name]: value })
-                    const pending = updates.current
-                    if (!pending) return
-
-                    const batch = pending.changed(name)
-
-                    return () => {
-                        // The form shows the failure.
-                        pending.update(batch).catch(() => {})
+                ...fields,
+                lazyGroups,
+                resetVersion,
+                installSchemaNode,
+                beginSlotRead: () => {
+                    // A partial render may target a child that only appears in the incoming slot.
+                    const patches: Record<string, SchemaComponent>[] = []
+                    slotReads.current.add(patches)
+                    return (slot) => {
+                        slotReads.current.delete(patches)
+                        if (!slot?.key) return
+                        let content = [slot]
+                        for (const nodes of patches)
+                            content = replaceNodes(content, nodes)
+                        installSchemaNode(content[0])
                     }
                 },
-                write: (key, method, methodArguments) => {
+                currentValues,
+                childDrafts,
+                recoverDraft,
+                uploading,
+                beginUpload: () => {
+                    if (submitting.current || submissionBlock) return
+                    uploads.current++
+                    setUploading(true)
+
+                    return () => {
+                        uploads.current--
+                        if (!uploads.current) setUploading(false)
+                    }
+                },
+                applyingChange: (name) => updates.current?.applyingChange(name),
+                reportFailure: setFailure,
+                flushChanges: () => {
+                    // The form shows the failure.
+                    updates.current?.update().catch(() => {})
+                },
+                write: (key, method, methodArguments, options) => {
                     const pending = updates.current
 
                     if (!pending) {
@@ -261,97 +1182,343 @@ export function Form({
                         )
                     }
 
-                    return pending.write(key, method, methodArguments)
+                    const focus = {
+                        focused: document.activeElement,
+                        trigger: options?.menuTrigger,
+                    }
+                    pendingFocus.current = focus
+
+                    return pending
+                        .write(key, method, methodArguments, options)
+                        .then((response) => {
+                            if (
+                                response.errors ||
+                                response.formErrors?.length ||
+                                (method === 'action' &&
+                                    invalidAction.current === key)
+                            ) {
+                                invalidAction.current =
+                                    method === 'action' &&
+                                    hasValidationErrors(response)
+                                        ? key
+                                        : null
+                                setErrors(response.errors ?? {})
+                                setFormErrors(response.formErrors ?? [])
+                                setStatus((previous) =>
+                                    previous === 'invalid' ? 'idle' : previous,
+                                )
+                                revealsInvalidFields.current =
+                                    hasValidationErrors(response) ? focus : null
+                            }
+                            return response
+                        })
                 },
-                call: async <Result,>(
+                call: (
                     key: string,
                     method: string,
                     methodArguments: Record<string, unknown>,
                     signal: AbortSignal,
-                ) =>
-                    (
-                        await callMethod<Result>(
-                            methodsUrl,
-                            {
-                                component: key,
-                                method,
-                                arguments: methodArguments,
-                                state: latestValues.current,
-                            },
-                            signal,
+                    mode: 'read' | 'isolated' = 'read',
+                    state = latestValues.current,
+                ) => {
+                    if (detached)
+                        return Promise.reject(
+                            new DOMException(
+                                'The editor has closed.',
+                                'AbortError',
+                            ),
                         )
-                    ).result,
+                    return send(
+                        {
+                            component: key,
+                            method,
+                            arguments: methodArguments,
+                            state,
+                        },
+                        signal,
+                        mode,
+                    )
+                },
             }}
         >
-            {/* Filament validates on the server, so the browser's own checks stay off. */}
-            <form
-                ref={element}
-                className="fi-fo"
-                noValidate
-                onInputCapture={() => {
-                    pendingFocus.current = null
-                }}
-                onSubmit={(event) => {
-                    event.preventDefault()
-
-                    const pending = updates.current
-
-                    if (blocked || !pending) {
-                        return
-                    }
-
-                    // The server runs the pending changes' hooks, validates
-                    // and saves in one request, which waits for the updates
-                    // before it. When it fails, the form shows the failure.
-                    pendingFocus.current = {
-                        focused:
-                            event.currentTarget.ownerDocument.activeElement,
-                    }
-                    setStatus('saving')
-                    void pending.submit().then(
-                        (response) => {
-                            setErrors(response.errors ?? {})
-                            setFormErrors(response.formErrors ?? [])
-
-                            if (response.savedWithoutReload) {
-                                setStatus('savedWithoutReload')
-                            } else if (
-                                response.errors ||
-                                response.formErrors?.length
-                            ) {
-                                revealsInvalidFields.current = true
-                                setStatus('idle')
-                            } else {
-                                setStatus('saved')
-                            }
-                        },
-                        () => setStatus('idle'),
-                    )
-                }}
+            <SurfaceOwner
+                componentKey={componentKey}
+                definitions={surfaces ?? {}}
+                lifetime={String(resetVersion)}
             >
-                <Schema schema={schema} columns={columns} />
-                <div className="fi-sc-actions">
-                    <Button
-                        type="submit"
-                        disabled={blocked}
-                        focusableWhenDisabled
-                    >
-                        {submitActionLabel}
-                    </Button>
-                    {/* Always rendered, so screen readers announce the text when it appears. */}
-                    <p className="fi-fo-actions-message" role="status">
-                        {status === 'saved' ? 'Saved.' : ''}
-                    </p>
-                    <div className="fi-fo-actions-error" role="alert">
-                        {status === 'savedWithoutReload'
-                            ? "Changes saved, but the form couldn't refresh. Reload the page before making more changes."
-                            : (failure ??
-                              messages.map((message) => (
-                                  <div key={message}>{message}</div>
-                              )))}
+                <FormContent
+                    {...content}
+                    extraAttributes={extraAttributes}
+                    element={element}
+                    schema={schema}
+                    layout={layout}
+                    status={
+                        submissionBlock?.completed
+                            ? submissionBlock.message
+                            : status === 'saving'
+                              ? 'Submitting…'
+                              : ''
+                    }
+                    failure={
+                        submissionBlock?.completed
+                            ? null
+                            : (submissionBlock?.message ?? failure)
+                    }
+                    formErrors={formErrors}
+                    summarized={status === 'invalid' && !!failureNotification}
+                    onInputCapture={() => {
+                        pendingFocus.current = null
+                    }}
+                    onSubmit={(event) => {
+                        if (embedded) return
+                        const pending = updates.current
+
+                        if (
+                            submitting.current ||
+                            reviewing ||
+                            submissionBlock ||
+                            uploads.current ||
+                            !pending
+                        ) {
+                            return
+                        }
+
+                        // The server runs the pending changes' hooks, validates
+                        // and saves in one request, which waits for the updates
+                        // before it. When it fails, the form shows the failure.
+                        const submitter = submitters.get(event.currentTarget)
+                        const retained = submitter?.resetFormAfterSubmit
+                        const focus = {
+                            focused:
+                                event.currentTarget.ownerDocument.activeElement,
+                            trigger: submitter?.trigger,
+                            repeat: !!retained,
+                        }
+                        pendingFocus.current = focus
+                        submitting.current = true
+                        setStatus('saving')
+                        setFailure(null)
+                        retrying()
+                        const releaseSubmit =
+                            activity?.beginSubmit(componentKey)
+                        void pending
+                            .submit(
+                                submitter?.arguments,
+                                retained && {
+                                    retain: retained,
+                                    state,
+                                    schema: initialSchema,
+                                    surfaces: initialSurfaces,
+                                },
+                            )
+                            .then(
+                                (response) => {
+                                    const stop = blocksResubmission(response)
+                                    submitting.current =
+                                        !!response.savedWithoutReload || stop
+                                    invalidAction.current = null
+                                    setErrors(response.errors ?? {})
+                                    setFormErrors(response.formErrors ?? [])
+
+                                    if (response.conflict) {
+                                        setFailure(null)
+                                        setStatus('idle')
+                                        if (response.conflict.reason) return
+                                        setRetry(submitter?.retry)
+                                        setReviewOpen(ownsFocus(focus))
+                                    } else if (response.outcome) {
+                                        if (response.outcome === 'accepted')
+                                            block(componentKey, {
+                                                requestId: response.requestId,
+                                            })
+                                        else if (stop)
+                                            block(componentKey, {
+                                                message:
+                                                    outcomeMessage(response)!,
+                                                completed:
+                                                    recovered in response &&
+                                                    response[recovered] ===
+                                                        true,
+                                            })
+                                        // A halt explains what to correct beside the input.
+                                        else if (response.outcome === 'halt')
+                                            setFailure(outcomeMessage(response))
+                                        // The action reports applying its surface.
+                                        else if (
+                                            response.outcome === 'failure' &&
+                                            !appliesSurface
+                                        )
+                                            failed(
+                                                (!response.message?.trim() &&
+                                                    failureNotification) || {
+                                                    title: outcomeMessage(
+                                                        response,
+                                                    )!,
+                                                },
+                                            )
+                                        activity?.completed(
+                                            componentKey,
+                                            response,
+                                        )
+                                        setStatus('idle')
+                                    } else if (response.savedWithoutReload) {
+                                        block(componentKey, {
+                                            message:
+                                                "Changes saved, but the form couldn't refresh. Reload the page before making more changes.",
+                                        })
+                                        baseline.current = latestValues.current
+                                        setStatus('idle')
+                                    } else if (hasValidationErrors(response)) {
+                                        revealsInvalidFields.current = focus
+                                        invalid()
+                                    } else {
+                                        if (response.submitted) {
+                                            baseline.current =
+                                                response.submitted.state
+                                            if (pending.hasReview) {
+                                                setStatus('idle')
+                                                return
+                                            }
+                                            completed(
+                                                response as SurfaceResponse,
+                                                !!retained,
+                                            )
+                                        }
+                                        setStatus('saved')
+                                        if (!appliesSurface) succeeded()
+                                    }
+                                },
+                                () => {
+                                    submitting.current = false
+                                    setStatus('idle')
+                                },
+                            )
+                            .finally(releaseSubmit)
+                    }}
+                >
+                    {!submissionBlock &&
+                        (stale || (subscription && offline)) && (
+                            <div className="fi-sc-actions">
+                                <p
+                                    className="fi-fo-actions-message"
+                                    role="status"
+                                >
+                                    {stale
+                                        ? 'This form may be out of date.'
+                                        : 'Live updates paused.'}
+                                </p>
+                                <Button
+                                    type="button"
+                                    color="gray"
+                                    variant="outlined"
+                                    size="sm"
+                                    disabled={blocked}
+                                    onClick={async () => {
+                                        await updates.current?.refresh(
+                                            stale?.only,
+                                            stale ? stale.scope : scope,
+                                        )
+                                    }}
+                                >
+                                    {stale ? 'Try again' : 'Refresh now'}
+                                </Button>
+                            </div>
+                        )}
+                    {review && (
+                        <FormReview
+                            review={review}
+                            schema={schema}
+                            values={shown}
+                            original={baseline.current}
+                            disabled={blocked || uploading}
+                            canFocus={ownsFocus}
+                            open={reviewOpen}
+                            onOpenChange={setReviewOpen}
+                            retryLabel={retry?.label}
+                            onRetry={() => {
+                                const target = retry?.target()
+                                if (target) {
+                                    target.focus()
+                                    if (!retry?.reopen) return target.click()
+                                    if (retry.reopen(target)) return
+                                }
+                                setRetry(undefined)
+                                setFailure(
+                                    'The original action is no longer available. Choose an action on the form.',
+                                )
+                            }}
+                            choose={(path, choice) =>
+                                updates.current?.choose(path, choice)
+                            }
+                        />
+                    )}
+                </FormContent>
+                {!detached &&
+                    modalFooter &&
+                    !modalFooter.hidden &&
+                    modalFooter.schema && (
+                        <FormFooter
+                            form={componentKey}
+                            actions={modalFooter.schema}
+                        />
+                    )}
+            </SurfaceOwner>
+            {draft && (
+                <Modal
+                    open
+                    heading={
+                        draft.saved
+                            ? 'You made more changes while saving'
+                            : 'This record changed'
+                    }
+                    description={`${draft.saved ? 'Your earlier changes were saved.' : 'Nothing was saved.'} This editor is no longer available. Copy your latest edits before discarding the draft.`}
+                    closeByEscaping={false}
+                    closeByClickingAway={false}
+                    closeButton={false}
+                    width="4xl"
+                >
+                    <FormTargets active={false}>
+                        <OperationScopeContext.Provider
+                            value={{ disabled: true }}
+                        >
+                            <div
+                                className="fi-surface-content"
+                                ref={readOnlyDraft}
+                                onKeyDownCapture={(event) => {
+                                    const target = event.target
+                                    if (
+                                        (event.ctrlKey || event.metaKey) &&
+                                        event.key.toLowerCase() === 'a' &&
+                                        target instanceof HTMLElement &&
+                                        target.contentEditable === 'false'
+                                    ) {
+                                        event.preventDefault()
+                                        window
+                                            .getSelection()
+                                            ?.selectAllChildren(target)
+                                    }
+                                }}
+                            >
+                                <DisabledFieldsetContext.Provider value={true}>
+                                    <Form
+                                        {...draft}
+                                        detached
+                                        submitActionLabel={null}
+                                    />
+                                </DisabledFieldsetContext.Provider>
+                            </div>
+                        </OperationScopeContext.Provider>
+                    </FormTargets>
+                    <div className="fi-modal-footer">
+                        <Button
+                            color="danger"
+                            onClick={() => recoverDraft(undefined)}
+                        >
+                            Discard draft
+                        </Button>
                     </div>
-                </div>
-            </form>
+                </Modal>
+            )}
         </FormContext.Provider>
     )
 }

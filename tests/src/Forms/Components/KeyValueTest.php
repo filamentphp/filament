@@ -2,6 +2,7 @@
 
 namespace Filament\Tests\Forms\Components;
 
+use Filament\Actions\Action;
 use Filament\Forms\Components\KeyValue;
 use Filament\Schemas\Schema;
 use Filament\Tests\Fixtures\Livewire\Livewire;
@@ -319,11 +320,11 @@ describe('configuration', function (): void {
 describe('action modifiers', function (): void {
     it('can modify add action via `addAction()` callback', function (): void {
         $keyValue = KeyValue::make('meta')
-            ->addAction(static fn ($action) => $action->label('New Row'));
+            ->addAction(static fn (Action $action): Action => $action->label($action->isVisible() ? 'New Row' : 'Locked'));
 
-        $action = $keyValue->getAddAction();
+        Schema::make(Livewire::make())->components([$keyValue])->fill()->toHtml();
 
-        expect($action->getLabel())->toBe('New Row');
+        expect($keyValue->getAction('add')->getLabel())->toBe('New Row');
     });
 
     it('can modify delete action via `deleteAction()` callback', function (): void {
@@ -342,6 +343,17 @@ describe('action modifiers', function (): void {
         $action = $keyValue->getReorderAction();
 
         expect($action->getColor())->toBe('primary');
+    });
+
+    it('uses the current field for shared add action visibility', function (): void {
+        $field = KeyValue::make('meta');
+        $locked = KeyValue::make('locked')->addable(false)
+            ->registerActions([$field->getActions(...)]);
+
+        Schema::make(Livewire::make())->components([$field, $locked])->fill();
+
+        expect($locked->getAction('add')->isVisible())->toBeFalse()
+            ->and($field->getAction('add')->isVisible())->toBeTrue();
     });
 
     it('returns fluent `$this` from `addAction()`', function (): void {

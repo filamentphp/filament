@@ -6,4 +6,8 @@ return [
 
     'breadcrumb' => 'Lijst',
 
+    'tabs' => [
+        'label' => 'Records filteren',
+    ],
+
 ];

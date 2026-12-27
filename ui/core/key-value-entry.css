@@ -1,0 +1,67 @@
+/* A tooltip-only table is its own tooltip trigger, so its text stays selectable and its focus ring follows its corners. */
+.fi-in-entry-content > span[tabindex]:has(> .fi-in-key-value) {
+    @apply rounded-fi-surface block no-underline;
+}
+
+/* A link or button covering the table follows its corners. */
+.fi-in-entry-value-ctn:has(> .fi-in-entry-value > .fi-in-key-value) {
+    & > a,
+    & .fi-in-entry-action {
+        @apply rounded-fi-surface;
+    }
+
+    /* Like a clickable card, a linked table's rows take half the usual hover fill, so the header still stands out. */
+    &:has(
+            > a:hover,
+            .fi-in-entry-action:not(
+                    :disabled,
+                    [data-disabled],
+                    [aria-disabled='true']
+                ):hover
+        )
+        > .fi-in-entry-value
+        > .fi-in-key-value
+        tbody
+        :is(th, td) {
+        background-color: color-mix(
+            in oklab,
+            var(--fi-hover-fill) 50%,
+            transparent
+        );
+    }
+}
+
+.fi-in-key-value {
+    @apply rounded-fi-surface bg-fi-surface w-full table-fixed border-separate border-spacing-0 overflow-hidden text-start;
+
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-surface-shadow);
+    font: inherit;
+    color: inherit;
+
+    & th,
+    & td {
+        @apply px-3 py-2 text-start align-top wrap-anywhere;
+    }
+
+    & thead th {
+        @apply bg-fi-hover text-fi-label;
+
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    & tbody th {
+        font-weight: inherit;
+    }
+
+    & tbody :is(th, td) {
+        border-block-start: var(--fi-border-width) solid var(--fi-divider-color);
+        transition: background-color var(--fi-motion-duration)
+            var(--fi-motion-easing);
+    }
+
+    & :is(th, td) + :is(th, td) {
+        border-inline-start: var(--fi-border-width) solid
+            var(--fi-divider-color);
+    }
+}

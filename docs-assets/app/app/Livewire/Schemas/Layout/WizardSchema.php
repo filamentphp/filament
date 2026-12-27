@@ -15,6 +15,9 @@ use Illuminate\Support\HtmlString;
 
 class WizardSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

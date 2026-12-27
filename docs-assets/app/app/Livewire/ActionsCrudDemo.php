@@ -16,6 +16,7 @@ use Filament\Actions\ImportAction;
 use Filament\Actions\ReplicateAction;
 use Filament\Actions\RestoreAction;
 use Filament\Actions\ViewAction;
+use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -27,6 +28,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Livewire\Component;
 
 class ActionsCrudDemo extends Component implements HasActions, HasSchemas, HasTable
@@ -83,6 +85,9 @@ class ActionsCrudDemo extends Component implements HasActions, HasSchemas, HasTa
             ]);
     }
 
+    /**
+     * @return array<Field>
+     */
     protected static function getPostForm(): array
     {
         return [
@@ -105,7 +110,7 @@ class ActionsCrudDemo extends Component implements HasActions, HasSchemas, HasTa
         ];
     }
 
-    public function render()
+    public function render(): View
     {
         return view('livewire.actions-crud-demo');
     }

@@ -4,17 +4,7 @@ title: Overview
 
 ## Introduction
 
-A panel is a set of pages under one path, such as `/admin`, with a navigation that lists them. Create one with `NewPanel()`, passing its ID:
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-func Panel() *filament.Panel {
-	return filament.NewPanel("admin")
-}
-```
-
-Register each panel as a package of your app:
+A panel groups pages under one path, with branding and navigation. Create one with `NewPanel()`, passing its ID, and register it as a package of your app:
 
 ```go
 import (
@@ -24,58 +14,27 @@ import (
 
 laravel.Options{
 	Packages: []laravel.Package{
-		filament.NewPanel("admin"),
-		filament.NewPanel("app"),
+		filament.NewPanel("admin").
+			BrandName("Acme Admin").
+			Pages(
+				filament.NewPage("dashboard"),
+				filament.NewPage("settings"),
+			),
 	},
 }
 ```
 
-A new panel is served at `/{id}`, with its ID as its brand name and one empty "Dashboard" page.
+Register the same panels for every user, and work out anything that depends on the request in [component callbacks](../forms/overview#field-callbacks).
 
-## Adding pages
+A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `Pages()` replaces. Pages from [plugins](plugins) stay. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
 
-You may set the panel's pages using the `Pages()` method:
+The panel's path redirects to the first page in the navigation. If all pages are hidden from navigation, it redirects to the first registered page.
 
-```go
-import "github.com/filamentphp/filament-laravel-go"
+To add a module's resources and pages to some of your panels, add its [plugin](plugins) to each.
 
-filament.NewPanel("admin").
-	Pages(
-		filament.NewPage("dashboard").
-			Title("Dashboard"),
-		filament.NewPage("settings").
-			Title("Settings"),
-	)
-```
+## Changing the brand name
 
-The pages appear in the navigation in this order, and the panel's own path redirects to the first. To learn how to fill a page with content, visit the [pages documentation](pages).
-
-## Changing the path
-
-A panel is served at its ID by default. You may serve it at another path using the `Path()` method:
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewPanel("app").
-	Path("/")
-```
-
-The path gets a leading `/` and loses any trailing one, so `"app/"` serves the panel at `/app`.
-
-## Calling component methods
-
-Each page has `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the page; the `POST` calls a component method and returns JSON. Their route names are `filament.{id}.pages.{slug}` and `filament.{id}.pages.{slug}.methods` respectively.
-
-Use the server-advertised `page.methodsUrl` for method requests. It includes the page's query string, so record resolvers can read the same query selectors on the subsequent POST. These selectors remain untrusted: resolve and authorize the record on every request. Form values, method arguments and changed fields belong in the JSON body, never in the URL. Do not derive the endpoint from `window.location` or append a suffix.
-
-The shared frontend sends `Accept: application/json`, `Content-Type: application/json` and the CSRF token without `X-Inertia`. Method requests are not Inertia visits: JSON requests carrying `X-Inertia` fail with `400`, and non-JSON bodies fail with `415`. Both routes use the panel's middleware group and additions, including any configured authentication and CSRF checks. Authentication failures use Laravel Go's JSON response when the request accepts JSON; your middleware may reject a request before Filament checks its body.
-
-Method bodies are limited to 512 KiB, with Laravel Go's native nesting and value-count limits (64 nesting levels and 1,000 values by default). Oversized bodies or value counts fail with `413`; excessive nesting fails with `400`. The 512 KiB limit belongs only to the POST route, not GET page rendering.
-
-## Setting the brand name
-
-The name shown at the top of the panel is its ID by default. You may set another using the `BrandName()` method:
+The brand name shows in the topbar and the browser tab. It defaults to `config.App.Name` (`APP_NAME`). To change it, use `BrandName()`:
 
 ```go
 import "github.com/filamentphp/filament-laravel-go"
@@ -84,11 +43,22 @@ filament.NewPanel("admin").
 	BrandName("Acme Admin")
 ```
 
+## Changing the path
+
+To change the panel's path, use `Path()`. A panel may use the root path, `/`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("app").
+	Path("/")
+```
+
+Each panel needs its own ID and path. Its routes are named `filament.{id}.home` for the redirect and `filament.{id}.pages.{slug}` for each page.
+
 ## Protecting a panel
 
-Panels inherit your app's `web` middleware group, including your application's changes to it. Keep your application's Inertia middleware in this group. Filament does not install a second copy of Laravel Go's middleware stack.
-
-Panels have no access control of their own. You may append middleware to every route of the panel using the `Middleware()` method. For example, to let only logged-in users in:
+A panel uses your app's `web` middleware group, which must include your Inertia middleware. You may enable [Filament's authentication pages](authentication) or keep your application's sign-in flow and use `Middleware()`:
 
 ```go
 import (
@@ -96,16 +66,15 @@ import (
 	"go.laravel.com/auth"
 )
 
-filament.NewPanel("app").
+filament.NewPanel("admin").
 	Middleware(auth.Authenticate{})
 ```
 
-> [!WARNING]
-> The middleware protects the panel's pages and the requests their components make, not what each user may see or change inside the panel, which [authorizing users](../security/authorizing-users) explains.
+`auth.Authenticate{}` checks the request's guard on every panel request. For session authentication, keep `auth.Session[models.User]{}` in `web` after session startup. [Authorize the data](../security/authorizing-users) each page shows separately.
 
 ### Replacing the middleware group
 
-If a panel needs a different base stack, pass a fully configured native `web.Stack` to `MiddlewareGroup()`. For example, a panel factory can receive the group your application's bootstrap code builds:
+To use a different middleware group, pass a native `web.Stack` to `MiddlewareGroup()`, such as one your app's bootstrap code builds:
 
 ```go
 import (
@@ -121,23 +90,78 @@ func StaffPanel(group web.Stack) *filament.Panel {
 }
 ```
 
-Global middleware still runs, followed by your replacement group and panel additions. Each `MiddlewareGroup()` call replaces the group; each `Middleware()` call appends additions. An empty or `nil` stack removes the inherited group. Middleware instances and their services remain shared.
+The group replaces `web` for this panel only, so it needs what `web` provided: cookies, sessions, the authentication guard, request forgery protection and your Inertia middleware. A replacement `middleware.StartSession` needs your `session.Store`. It doesn't isolate the panel's session cookie; set the cookie's name, path or domain for that.
 
-> [!WARNING]
-> You own the replacement stack, including cookie handling, sessions, request-forgery protection and your application's Inertia integration. Retain any authentication session-loading middleware your application needs, and configure panel access separately. `auth.Authenticate` checks access; it does not replace middleware that loads the signed-in user. Reuse your application's configured middleware instances and services rather than rebuilding a second stack with different session storage. In particular, a replacement `middleware.StartSession` needs the intended `session.Store`; its zero value only works with `SESSION_DRIVER=cookie` and encrypted cookies. A separate group does not isolate session cookies: configure cookie names, paths and domains for your deployment if isolation is required.
+## Configuring error notifications
 
-## Using a custom theme
+When `APP_DEBUG` is off, Filament shows a notification instead of the error page when a visit, or a table or lazy-loaded content load, fails. A `419` response, such as an expired session, tells the user to reload the page. To turn error notifications off, use `ErrorNotifications(false)`:
 
-Panels load Filament's default theme. You may load your own using the `ViteTheme()` method. To learn how to write one, visit the [themes documentation](themes).
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	ErrorNotifications(false)
+```
+
+To customize the notification's text, pass a title and body to `RegisterErrorNotification()`. An empty body shows only the title. Tables and lazy-loaded content keep their own text unless you register text for the status code:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	RegisterErrorNotification("An error occurred", "Please try again later.")
+```
+
+To register text for a specific HTTP status code, such as `404`, use `RegisterErrorNotificationFor()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	RegisterErrorNotification("An error occurred", "Please try again later.").
+	RegisterErrorNotificationFor(404, "Record not found", "The record you are looking for does not exist.")
+```
+
+To show nothing for a status code, such as `403`, use `HiddenErrorNotification()`. To keep the error page for a visit, and a table's or lazy-loaded content's own notification, use `DisabledErrorNotification()`:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPanel("admin").
+	HiddenErrorNotification(403).
+	DisabledErrorNotification(503)
+```
+
+### Configuring a page's error notifications
+
+A page has the same methods, which override the panel's for the same status code:
+
+```go
+import "github.com/filamentphp/filament-laravel-go"
+
+filament.NewPage("reports").
+	RegisterErrorNotificationFor(404, "Report not found", "").
+	HiddenErrorNotification(403)
+```
+
+## Calling component methods
+
+Each panel page has a `GET` route that renders it and a `POST` route at the same path that runs component methods, [direct submissions](pages#submitting-a-form-directly) and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
+
+Use the supplied `methodsUrl` unchanged. On tenant and profile pages, its query string also identifies the account or tenant that opened the page.
+
+A client of your own sends JSON to the page's `methodsUrl`, with the CSRF token and without the `X-Inertia` header, and names the component by its absolute key, with its form's key as `form`. The URL keeps the page's query string, which is untrusted, so resolve and authorize records from it on every request. A request body may be up to 512 KiB, with 64 levels of nesting and 1,000 values.
+
+If the form supplies an `editBaseline`, send it with each form write and [handle conflicts](../../../ui/docs/04-custom-fields.md#reviewing-concurrent-edits) before treating a response as a successful save. The baseline and the server's comparison tokens may bring the total request size up to 1 MiB.
+
+For a direct submission, post the flat field values to `methodsUrl` with the CSRF token and the `X-Filament-Form` header set to `encodeURIComponent()` of the form's absolute key.
 
 ## Checking the panel's setup
 
-When your app boots, each panel checks its configuration, such as duplicate component keys or a component with methods but no key. If anything is wrong, `Register()` reports the problems with their locations and the app stops:
+When your app starts, it fails on a duplicate panel ID, page slug or component key, and on any other mistake in a panel's setup, listing each with its location:
 
 ```
-panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs ResolveOptionsUsing, which resolves and validates chosen values
+panel "admin", page "settings", form "settings", field "owner": it must configure remote Options and GetOptionLabelsUsing together; the label callback validates chosen values
 ```
 
-This means mistakes show when you start the app, not when a user opens the page.
-
-Components that only a `Schema()` callback returns can't be checked at startup, since they depend on the form's state. Problems with them, such as two components with the same key, fail the request instead.
+Filament evaluates request-dependent component callbacks when rendering the page, so a duplicate key returned by a `Schema()` callback fails its request instead.

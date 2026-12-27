@@ -1,0 +1,311 @@
+{
+    "description": "Create and edit use the action form. A zero key is selectable. Submissions resolve the selected record again, preserve other edits and refresh labels. Only creation is available on a multiple select, up to its limit.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "locked.owner.@suffixActions.editOption",
+                    "method": "prepareSurface",
+                    "state": { "owner": "0" },
+                    "arguments": { "surface": "modal", "key": "editOption:0" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.owner.@suffixActions.editOption",
+                    "method": "prepareSurface",
+                    "state": { "owner": "0", "title": "locked" },
+                    "arguments": { "surface": "modal", "key": "editOption:0" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.owner.@suffixActions.editOption",
+                    "method": "prepareSurface",
+                    "state": { "owner": "0" },
+                    "arguments": { "surface": "modal", "key": "editOption:0" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "schema": [
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "state": { "name": "Ada" }
+                                }
+                            },
+                            "$any"
+                        ]
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.owner.@suffixActions.editOption",
+                    "method": "applySurface",
+                    "state": { "owner": "1" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "editOption:0",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "name": "Changed" }
+                        }
+                    }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.owner.@suffixActions.editOption",
+                    "method": "applySurface",
+                    "state": { "owner": "2" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "editOption:2",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "name": "Changed" }
+                        }
+                    }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.owner.@suffixActions.editOption",
+                    "method": "prepareSurface",
+                    "state": { "owner": "3" },
+                    "arguments": { "surface": "modal", "key": "editOption:3" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.owner.@suffixActions.editOption",
+                    "method": "prepareSurface",
+                    "state": { "owner": "42" },
+                    "arguments": { "surface": "modal", "key": "editOption:42" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.owner.@suffixActions.createOption",
+                    "method": "applySurface",
+                    "state": { "owner": "0", "members": [], "title": "Draft" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "name": "" }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "schema": "$any",
+                    "result": { "result": null, "errors": { "name": "$any" } }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.owner.@suffixActions.createOption",
+                    "method": "applySurface",
+                    "state": { "owner": "0", "members": [], "title": "Draft" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "name": "Katherine" }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "props": {
+                                "$etc": true,
+                                "managesOptions": true,
+                                "optionLabels": { "4": "Katherine" }
+                            }
+                        },
+                        "$any",
+                        "$any"
+                    ],
+                    "state": { "owner": "4" },
+                    "result": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.owner.@suffixActions.editOption",
+                    "method": "applySurface",
+                    "state": { "owner": "0", "members": [], "title": "Draft" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "editOption:0",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "name": "Ada Lovelace" }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "schema": [
+                        {
+                            "$etc": true,
+                            "props": {
+                                "$etc": true,
+                                "optionLabels": { "0": "Ada Lovelace" }
+                            }
+                        },
+                        "$any",
+                        "$any"
+                    ],
+                    "result": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.members.@suffixActions.createOption",
+                    "method": "applySurface",
+                    "state": {
+                        "owner": "0",
+                        "members": ["0"],
+                        "title": "Draft"
+                    },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "name": "Grace" }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "schema": "$any",
+                    "state": { "members": ["0", "1"] },
+                    "result": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.members.@suffixActions.createOption",
+                    "method": "prepareSurface",
+                    "state": { "members": ["0", "1"] },
+                    "arguments": { "surface": "modal", "key": "modal" }
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-actions",
+                "json": {
+                    "component": "form.members.@suffixActions.createOption",
+                    "method": "applySurface",
+                    "state": { "owner": "0", "members": "", "title": "Draft" },
+                    "arguments": {
+                        "surface": "modal",
+                        "key": "modal",
+                        "request": {
+                            "component": "form",
+                            "method": "submit",
+                            "arguments": {},
+                            "state": { "name": "Grace" }
+                        }
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "schema": "$any",
+                    "state": { "members": ["1"] },
+                    "result": "$any"
+                }
+            }
+        }
+    ]
+}

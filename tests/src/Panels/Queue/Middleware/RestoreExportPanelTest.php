@@ -188,7 +188,7 @@ it('fails closed at each serialized export stage when access is revoked', functi
         $payload = $runExportJob($prepare)[0];
     }
 
-    if (in_array($stage, ['XLSX', 'completion'])) {
+    if (in_array($stage, ['XLSX', 'completion'], true)) {
         $runExportJob($payload);
         $payload = $xlsx;
     }
@@ -364,6 +364,9 @@ class PanelUserExporter extends Exporter
         ];
     }
 
+    /**
+     * @return array<ExportColumn>
+     */
     public static function getColumns(): array
     {
         return [ExportColumn::make('name')->formatStateUsing(static function (string $state): string {
@@ -381,7 +384,9 @@ class PanelUserExporter extends Exporter
 
 class ObserveExportMiddleware
 {
-    public function __construct(public string $name) {}
+    public function __construct(
+        public string $name,
+    ) {}
 
     public function handle(ExportCsv $job, Closure $next): mixed
     {

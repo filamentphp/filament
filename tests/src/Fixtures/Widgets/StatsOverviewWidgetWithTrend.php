@@ -17,6 +17,9 @@ class StatsOverviewWidgetWithTrend extends StatsOverviewWidget
 
     protected ?string $pollingInterval = null;
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         $isFalling = (bool) ($this->pageFilters['isFalling'] ?? false);

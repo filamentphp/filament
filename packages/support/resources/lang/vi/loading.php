@@ -6,4 +6,6 @@ return [
 
     'label' => 'Đang tải...',
 
+    'error' => 'Không thể tải.',
+
 ];

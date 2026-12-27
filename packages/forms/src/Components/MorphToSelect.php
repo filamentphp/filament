@@ -81,7 +81,7 @@ class MorphToSelect extends Component
     {
         parent::setUp();
 
-        $this->schema(function (MorphToSelect $component): array {
+        $this->schema(static function (MorphToSelect $component): array {
             $relationship = $component->getRelationship();
             $typeColumn = $relationship->getMorphType();
             $keyColumn = $relationship->getForeignKeyName();
@@ -100,7 +100,7 @@ class MorphToSelect extends Component
                     ->inline()
                     ->required($isRequired)
                     ->live()
-                    ->afterStateUpdated(function (Set $set) use ($component, $keyColumn): void {
+                    ->afterStateUpdated(static function (Set $set) use ($component, $keyColumn): void {
                         $set($keyColumn, null);
                         $component->callAfterStateUpdatedForChildComponent();
                     })
@@ -114,7 +114,7 @@ class MorphToSelect extends Component
                     ->native($component->isNative())
                     ->required($isRequired)
                     ->live()
-                    ->afterStateUpdated(function (Set $set) use ($component, $keyColumn): void {
+                    ->afterStateUpdated(static function (Set $set) use ($component, $keyColumn): void {
                         $set($keyColumn, null);
                         $component->callAfterStateUpdatedForChildComponent();
                     });
@@ -148,17 +148,17 @@ class MorphToSelect extends Component
             $component->selectedTypeResolver = $getSelectedType;
 
             $keySelect = Select::make($keyColumn)
-                ->label(fn (): ?string => $getSelectedType()?->getLabel())
+                ->label(static fn (): ?string => $getSelectedType()?->getLabel())
                 ->hiddenLabel()
-                ->options(fn (Select $component): ?array => $component->evaluate($getSelectedType()?->getOptionsUsing))
-                ->dynamicOptions(fn (Select $component): ?bool => $component->isPreloaded() ? null : false)
-                ->getSearchResultsUsing(fn (Select $component, $search): ?array => $component->evaluate($getSelectedType()?->getSearchResultsUsing, ['search' => $search]))
-                ->getOptionLabelUsing(fn (Select $component, $value): ?string => $component->evaluate($getSelectedType()?->getOptionLabelUsing, ['value' => $value]))
+                ->options(static fn (Select $component): ?array => $component->evaluate($getSelectedType()?->getOptionsUsing))
+                ->dynamicOptions(static fn (Select $component): ?bool => $component->isPreloaded() ? null : false)
+                ->getSearchResultsUsing(static fn (Select $component, $search): ?array => $component->evaluate($getSelectedType()?->getSearchResultsUsing, ['search' => $search]))
+                ->getOptionLabelUsing(static fn (Select $component, $value): ?string => $component->evaluate($getSelectedType()?->getOptionLabelUsing, ['value' => $value]))
                 ->native($component->isNative())
-                ->required(fn (): bool => filled($getSelectedType()))
-                ->hidden(fn (): bool => blank($getSelectedType()))
+                ->required(static fn (): bool => filled($getSelectedType()))
+                ->hidden(static fn (): bool => blank($getSelectedType()))
                 // Clearing the type clears the key, if the type is saved.
-                ->dehydratedWhenHidden(fn (): bool => blank($getSelectedType()) && $typeSelect->isDehydrated())
+                ->dehydratedWhenHidden(static fn (): bool => blank($getSelectedType()) && $typeSelect->isDehydrated())
                 ->searchable($component->isSearchable())
                 ->searchDebounce($component->getSearchDebounce())
                 ->searchPrompt($component->getSearchPrompt())
@@ -173,10 +173,10 @@ class MorphToSelect extends Component
                     $component->isLive(),
                     fn (Select $select) => $select->live(onBlur: $component->isLiveOnBlur()),
                 )
-                ->afterStateUpdated(function () use ($component): void {
+                ->afterStateUpdated(static function () use ($component): void {
                     $component->callAfterStateUpdatedForChildComponent();
                 })
-                ->actionSchemaModel(fn (): ?string => $getSelectedType()?->getModel());
+                ->actionSchemaModel(static fn (): ?string => $getSelectedType()?->getModel());
 
             if (($callback = $component->getModifyKeySelectUsingCallback()) instanceof Closure) {
                 $keySelect = $component->evaluate($callback, [

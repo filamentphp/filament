@@ -9,7 +9,7 @@ Screenshots are in `docs-assets/screenshots/`. All paths below are relative to t
 
 ## Adding examples
 
-Add component examples to the appropriate Livewire component in `docs-assets/app/app/Livewire/` (e.g., `Schemas/LayoutDemo.php`). Give each example a unique `->id()` for the selector:
+Add component examples to the appropriate Livewire component in `docs-assets/app/app/Livewire/` (e.g., `Schemas/Layout/SectionSchema.php`). Give each example a unique `->id()` for the selector:
 
 ```php
 Group::make()
@@ -26,7 +26,7 @@ Add screenshot definitions to `docs-assets/screenshots/schema.js`:
 
 ```js
 'schemas/layout/my-component/simple': {
-    url: 'schemas/layout',
+    url: 'schemas/layout/section',
     selector: '#myComponent',
     viewport: { width: 1920, height: 640, deviceScaleFactor: 3 },
 },
@@ -34,21 +34,11 @@ Add screenshot definitions to `docs-assets/screenshots/schema.js`:
 
 ## Building assets
 
-If you changed any CSS or JS files, run both builds in order. The repo root compiles each package's dist output, and the docs app has its own Vite build that bundles those outputs into `docs-assets/app/public/build/`. Skipping the second step leaves the docs app serving stale CSS, and screenshots will render against pre-change styles.
-
-```bash
-# From the repository root: compile package dist output
-npm run build
-
-# From docs-assets/app: bundle the docs app's CSS from the package output
-npm run build
-```
-
-If you also changed the Livewire demo or Blade views, run `php artisan optimize:clear` from `docs-assets/app` afterwards.
+If you changed CSS or JS, build twice: `npm run build` from the repository root compiles the packages, then `npm run build` from `docs-assets/app` bundles them into the docs app. Skipping the second build captures stale styles. Then run `php artisan filament:assets` from `docs-assets/app` to publish the compiled JS and panel CSS that its pages load. If you changed the Livewire demo or Blade views, also run `php artisan optimize:clear` from `docs-assets/app`.
 
 ## Preparing the app
 
-Set up the disposable docs app database first. Run `php artisan migrate:fresh --seed && php artisan storage:link` from `docs-assets/app`. This resets that app's database; do not point it at a database containing non-disposable data. Seeding also copies the file upload demos' sample images from `database/seed-images/` to the `public` disk.
+Run `php artisan migrate:fresh --seed && php artisan storage:link` from `docs-assets/app`. This resets the docs app's database, so never point it at real data. Seeding also copies the file upload demos' sample images to the `public` disk.
 
 ## Generating screenshots
 
@@ -60,25 +50,17 @@ export PUPPETEER_EXECUTABLE_PATH=$(which chromium)
 node script.js --parallel "tables/*" # Add =N to --parallel for a specific worker count
 ```
 
-`--parallel` starts its own servers on ports 8001+ (no `php artisan serve` needed), each with its own copy of the seeded database, because many demos mutate the database on mount and would corrupt each other's screenshots if they shared one. The pristine database is restored before every page load, so each screenshot always sees freshly seeded data. This makes parallel mode the most reliable way to run large batches. Screenshots using the `configure` option run serially after the parallel pool because they mutate a PHP file shared by every server.
+Prefer `--parallel`. It starts its own servers on ports 8001+, each restoring a freshly seeded database before every page load, because many demos change data when they mount. Entries with the `configure` option, which writes `docs-assets/app/app/Providers/Filament/configure.php`, run serially afterwards. Add `--force` to replace images that changed by less than 0.1% of pixels; otherwise they're kept.
 
-For serial capture, start the app server from `docs-assets/app` on the default port 8000. In Amp orbs, use a supervised service:
-
-```bash
-amp orb service start filament-docs --port 8000 --command 'php artisan serve --host=0.0.0.0 --port=8000'
-```
-
-Then run from `docs-assets/screenshots`, with the same Puppeteer environment variables:
+For serial capture, start the docs app on port 8000 (the script expects `http://127.0.0.1:8000`), then run `node script.js "schemas/layout/my-component/*"`. In Amp orbs, use a supervised service, started from the repository root:
 
 ```bash
-node script.js "schemas/layout/my-component/*"
+amp orb service start filament-docs --cwd "$PWD/docs-assets/app" --port 8000 --command 'php artisan serve --host=0.0.0.0 --port=8000'
 ```
 
-The serial script expects `http://127.0.0.1:8000`. Don't use a custom port. In serial mode, a demo that truncates tables can cause later entries, e.g. tenancy or resource pages, to return 404 until you reseed.
+In serial mode, a demo that truncates tables can make later entries 404 until you reseed.
 
-Schema entries without a `before` callback that share the same URL, viewport, and theme are captured from a single page load, and one browser process is shared across the whole run. If an entry needs an isolated page load (e.g. its demo mutates state when rendered), give it a `before` callback.
-
-Pages are captured with `prefers-reduced-motion: reduce` and with CSS animations, transitions, and the input caret disabled, so screenshots never depend on which animation frame they caught (e.g. spinning loading indicators, modal fade-ins, caret blinking).
+Entries that share a URL, viewport and theme are captured from one page load. Give an entry a `before` callback if it needs its own page load, such as when its demo changes state on render. Animations, transitions and the caret are disabled during capture.
 
 ## Using screenshots in docs
 

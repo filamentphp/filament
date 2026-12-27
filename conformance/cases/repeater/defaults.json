@@ -1,0 +1,151 @@
+{
+    "description": "Only absent collections receive defaults. Nested rows fit the remaining budget exactly, keep their keys and fill once. Removing the last row keeps the table empty.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/item-defaults",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "empty": [],
+                                            "cleared": [],
+                                            "teams": ["0", "1"],
+                                            "teams.0.name": "A",
+                                            "teams.0.members": ["0", "1"],
+                                            "teams.0.members.0.role": "member!",
+                                            "teams.0.members.1.role": "member!",
+                                            "teams.1.name": "B",
+                                            "teams.1.members": []
+                                        }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        "$any",
+                                        {
+                                            "$etc": true,
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "schema": [
+                                                        "$any",
+                                                        {
+                                                            "$etc": true,
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "compact": true
+                                                            }
+                                                        }
+                                                    ]
+                                                },
+                                                {
+                                                    "$etc": true,
+                                                    "schema": [
+                                                        "$any",
+                                                        {
+                                                            "$etc": true,
+                                                            "props": {
+                                                                "$etc": true,
+                                                                "table": [
+                                                                    "$any"
+                                                                ]
+                                                            }
+                                                        }
+                                                    ]
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/item-defaults",
+                "json": {
+                    "component": "form.teams.0.members",
+                    "method": "delete",
+                    "arguments": { "item": "1" },
+                    "state": {
+                        "empty": [],
+                        "cleared": [],
+                        "teams": ["0"],
+                        "teams.0.name": "A",
+                        "teams.0.members": ["1"],
+                        "teams.0.members.1.role": "member!"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "$etc": true, "state": { "teams.0.members": [] } }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/item-defaults",
+                "json": {
+                    "component": "form",
+                    "method": "afterStateUpdated",
+                    "updated": ["teams.0.name"],
+                    "state": {
+                        "empty": [],
+                        "cleared": [],
+                        "teams": ["0"],
+                        "teams.0.name": "B",
+                        "teams.0.members": []
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        "$any",
+                        "$any",
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "repeater",
+                                            "key": "form.teams.0.members",
+                                            "props": {
+                                                "$etc": true,
+                                                "compact": true,
+                                                "table": ["$any"]
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

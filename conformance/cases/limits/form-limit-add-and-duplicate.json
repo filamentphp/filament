@@ -1,5 +1,5 @@
 {
-    "description": "Adding or duplicating an item when the form's fields already hold the form's `max_items` together, though the repeater holds more by itself, changes nothing: the repeater renders again with its items, and no state comes back.",
+    "description": "Adding or duplicating an item when the form's fields already hold the form's `max_items_for_processing()` together, though the repeater holds more by itself, changes nothing: the repeater renders again with its items, and no state comes back.",
     "steps": [
         {
             "request": {
@@ -37,7 +37,7 @@
                 "path": "/admin/conformance",
                 "json": {
                     "component": "crowded.members",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": {
                         "item": "a"
                     },

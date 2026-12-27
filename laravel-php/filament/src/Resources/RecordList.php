@@ -1,0 +1,636 @@
+<?php
+
+namespace Filament\Resources;
+
+use Closure;
+use Filament\Context;
+use Filament\Resources\Filters\BaseFilter;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Filters\QueryFilter;
+use Filament\Resources\Filters\SelectFilter;
+use Filament\Resources\Filters\TextFilter;
+use Filament\Tables\Columns\Column;
+use Filament\Tables\Enums\PaginationMode;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
+use InvalidArgumentException;
+use LogicException;
+use ReflectionMethod;
+
+class RecordList
+{
+    use Concerns\EvaluatesResourceCallbacks;
+
+    private ?RecordList $defaults = null;
+
+    private bool $inferredDefaults = false;
+
+    private bool $isNarrowed = false;
+
+    /** @var list<BaseFilter> | null */
+    private ?array $inheritedFilters = null;
+
+    /** @var list<Closure> */
+    protected array $queryModifiers = [];
+
+    /** @var list<string> | null */
+    protected ?array $only = null;
+
+    /** @var list<BaseFilter> | Closure | null */
+    protected array | Closure | null $filters = null;
+
+    /** @var list<string> | null */
+    protected ?array $sorts = null;
+
+    /** @var array{string | Closure | null, string | Closure | null} | null */
+    protected ?array $defaultSort = null;
+
+    /** @var non-empty-list<positive-int> | Closure | null */
+    protected array | Closure | null $paginationPageOptions = null;
+
+    protected int | Closure | null $defaultPaginationPageOption = null;
+
+    protected PaginationMode | Closure | null $paginationMode = null;
+
+    public static function make(): static
+    {
+        return app(static::class);
+    }
+
+    public function __clone(): void
+    {
+        if (is_array($this->filters)) {
+            $this->filters = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $this->filters);
+        }
+
+        if ($this->inheritedFilters !== null) {
+            $this->inheritedFilters = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $this->inheritedFilters);
+        }
+    }
+
+    public function modifyQueryUsing(Closure $callback): static
+    {
+        $this->queryModifiers[] = $callback;
+
+        return $this;
+    }
+
+    /** @return list<Closure> */
+    protected function getQueryModifiers(): array
+    {
+        return $this->queryModifiers;
+    }
+
+    /**
+     * @return list<Closure>
+     *
+     * @internal
+     */
+    public function resolveQueryModifiers(): array
+    {
+        return [...($this->defaults?->resolveQueryModifiers() ?? []), ...$this->getQueryModifiers()];
+    }
+
+    /** @param list<string> | null $attributes */
+    public function only(?array $attributes): static
+    {
+        $this->only = $attributes;
+
+        return $this;
+    }
+
+    /** @return list<string> | null */
+    public function getOnly(): ?array
+    {
+        return $this->only ?? $this->defaults?->getOnly();
+    }
+
+    /** @param list<BaseFilter> | Closure $filters */
+    public function filters(array | Closure $filters): static
+    {
+        $this->filters = $filters;
+
+        return $this;
+    }
+
+    /** @param list<string> | null $sorts */
+    public function sorts(?array $sorts): static
+    {
+        $this->sorts = $sorts;
+
+        return $this;
+    }
+
+    /** @return list<string> | null */
+    public function getSorts(): ?array
+    {
+        return $this->sorts ?? $this->defaults?->getSorts();
+    }
+
+    public function defaultSort(string | Closure | null $column, string | Closure | null $direction = 'asc'): static
+    {
+        if (is_string($direction) && ! in_array($direction, ['asc', 'desc'], true)) {
+            throw new LogicException('Invalid default sort direction.');
+        }
+
+        $this->defaultSort = [$column, $direction];
+
+        return $this;
+    }
+
+    public function paginationMode(PaginationMode | Closure | null $mode): static
+    {
+        $this->paginationMode = $mode;
+
+        return $this;
+    }
+
+    public function getPaginationMode(): PaginationMode
+    {
+        $mode = $this->paginationMode instanceof Closure ? $this->evaluate($this->paginationMode) : $this->paginationMode;
+
+        if (($mode !== null) && ! $mode instanceof PaginationMode) {
+            throw new LogicException('Return a pagination mode or null.');
+        }
+
+        return $mode ?? $this->defaults?->getPaginationMode() ?? PaginationMode::Default;
+    }
+
+    /** @param array<int, mixed> | Closure $condition */
+    public function paginated(array | Closure $condition): static
+    {
+        return $this->paginationPageOptions($condition);
+    }
+
+    /** @param array<int, mixed> | Closure | null $options */
+    public function paginationPageOptions(array | Closure | null $options): static
+    {
+        $this->paginationPageOptions = is_array($options) ? $this->validatePageOptions($options) : $options;
+
+        return $this;
+    }
+
+    /** @return non-empty-list<positive-int> */
+    private function validatePageOptions(mixed $options): array
+    {
+        if ((! is_array($options)) || ($options === [])) {
+            throw new LogicException('A list needs at least one page size.');
+        }
+
+        foreach ($options as $option) {
+            if ((! is_int($option)) || ($option < 1)) {
+                throw new LogicException('Page sizes must be positive integers.');
+            }
+        }
+
+        return array_values($options);
+    }
+
+    /** @return non-empty-list<positive-int> */
+    public function getPaginationPageOptions(): array
+    {
+        $options = $this->configuredPageOptions();
+
+        if ($options === null) {
+            return $this->defaults?->getPaginationPageOptions() ?? [5, 10, 25, 50];
+        }
+
+        $allowed = $this->isNarrowed ? $this->defaults?->explicitPageOptions() : null;
+
+        return $allowed === null ? $options : $this->validatePageOptions(array_intersect($options, $allowed));
+    }
+
+    /** @return non-empty-list<positive-int> | null */
+    private function configuredPageOptions(): ?array
+    {
+        if (! $this->paginationPageOptions instanceof Closure) {
+            return $this->paginationPageOptions;
+        }
+
+        $options = $this->evaluate($this->paginationPageOptions);
+
+        return $options === null ? null : $this->validatePageOptions($options);
+    }
+
+    /** @return non-empty-list<positive-int> | null */
+    private function explicitPageOptions(): ?array
+    {
+        if ($this->overrides('getPaginationPageOptions')) {
+            return $this->getPaginationPageOptions();
+        }
+
+        return $this->configuredPageOptions() ?? ($this->inferredDefaults ? null : $this->defaults?->explicitPageOptions());
+    }
+
+    public function defaultPaginationPageOption(int | Closure | null $option): static
+    {
+        if (is_int($option) && ($option < 1)) {
+            throw new LogicException('The default page size must be a positive integer.');
+        }
+
+        $this->defaultPaginationPageOption = $option;
+
+        return $this;
+    }
+
+    final public function getDefaultPaginationPageOption(): int
+    {
+        return $this->resolvePageSize($this->validatePageOptions($this->getPaginationPageOptions()), null);
+    }
+
+    protected function getConfiguredDefaultPaginationPageOption(): ?int
+    {
+        $option = $this->defaultPaginationPageOption;
+
+        if ($option instanceof Closure) {
+            $option = $this->evaluate($option);
+
+            if (($option !== null) && (! is_int($option))) {
+                throw new LogicException('The default page size must be an integer.');
+            }
+        }
+
+        return $option ?? $this->defaults?->getConfiguredDefaultPaginationPageOption();
+    }
+
+    /** @return array{?string, 'asc' | 'desc'} */
+    public function getDefaultSort(): array
+    {
+        if ($this->defaultSort === null) {
+            return $this->defaults?->getDefaultSort() ?? [null, 'asc'];
+        }
+
+        [$column, $direction] = $this->defaultSort;
+        $direction = ($direction instanceof Closure ? $this->evaluate($direction) : $direction) ?? 'asc';
+
+        if (! in_array($direction, ['asc', 'desc'], true)) {
+            throw new LogicException('Invalid default sort direction.');
+        }
+
+        if ($column instanceof Closure) {
+            $column = $this->evaluate($column, ['direction' => $direction]);
+
+            if (($column !== null) && (! is_string($column))) {
+                throw new LogicException('The default sort must be a column name or null.');
+            }
+        }
+
+        return [$column, $direction];
+    }
+
+    /** @internal */
+    public function withDefaults(self $defaults, bool $inferred = false): static
+    {
+        $list = clone $this;
+        $list->defaults = $defaults;
+        $list->inferredDefaults = $inferred;
+
+        // Keep edits to inherited filters on this builder without evaluating dynamic definitions.
+        if (($list->filters === null) && is_array($defaults->filters ?? $defaults->inheritedFilters) && ! $defaults->overrides('getFilters')) {
+            $list->inheritedFilters = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $defaults->getFilters());
+        }
+
+        return $list;
+    }
+
+    private function overrides(string $method): bool
+    {
+        return (static::class !== self::class) && (new ReflectionMethod($this, $method)->getDeclaringClass()->getName() !== self::class);
+    }
+
+    /** @internal */
+    public function hasExplicitOnly(): bool
+    {
+        return ($this->only !== null) || $this->overrides('getOnly') || ((! $this->inferredDefaults) && $this->defaults?->hasExplicitOnly());
+    }
+
+    private function hasExplicitFilters(): bool
+    {
+        if (($this->filters !== null) || $this->overrides('getFilters') || ((! $this->inferredDefaults) && $this->defaults?->hasExplicitFilters())) {
+            return true;
+        }
+
+        if ($this->inheritedFilters === null) {
+            return false;
+        }
+
+        $defaults = $this->defaults?->getFilters();
+
+        return array_any($this->inheritedFilters, fn ($filter, $index) => (array) $filter !== (array) ($defaults[$index] ?? null));
+    }
+
+    /** @internal */
+    public function narrowedBy(Closure $modify): self
+    {
+        $list = self::make()->withDefaults($this);
+        $result = $this->evaluate($modify, ['list' => $list]);
+
+        if (($result !== null) && ($result !== $list)) {
+            throw new LogicException('Modify the supplied API list instead of replacing it.');
+        }
+
+        $list->isNarrowed = true;
+
+        if (($list->sorts !== null) && (($allowed = $this->getSorts()) !== null)) {
+            $list->sorts = array_values(array_intersect($list->sorts, $allowed));
+        }
+
+        return $list;
+    }
+
+    /**
+     * @return list<string> | null
+     *
+     * @internal
+     */
+    public function getSourceOnly(): ?array
+    {
+        // Validate an inherited default sort before narrowing the HTTP response.
+        return $this->isNarrowed ? $this->defaults?->getOnly() : $this->getOnly();
+    }
+
+    /** @return list<BaseFilter> */
+    public function getFilters(): array
+    {
+        return $this->resolveFilters();
+    }
+
+    /**
+     * @param  list<BaseFilter> | null  $source
+     * @return list<BaseFilter>
+     */
+    private function resolveFilters(?array $source = null): array
+    {
+        $filters = $this->filters ?? $this->inheritedFilters;
+
+        if (! is_array($filters)) {
+            $inherited = array_map(static fn (BaseFilter $filter): BaseFilter => clone $filter, $source ?? $this->defaults?->getFilters() ?? []);
+            $filters = $filters === null ? $inherited : $this->evaluate($filters, ['filters' => $inherited]);
+        }
+
+        if (! is_array($filters)) {
+            throw new LogicException('List filters must be a list of filters.');
+        }
+
+        $names = [];
+
+        foreach ($filters as $filter) {
+            if ((! $filter instanceof BaseFilter) || ($filter->getName() === '') || isset($names[$filter->getName()])) {
+                throw new LogicException('List filters must have unique, non-empty names.');
+            }
+
+            $names[$filter->getName()] = true;
+        }
+
+        return array_values($filters);
+    }
+
+    /**
+     * @return array{list<BaseFilter>, array<string, BaseFilter>}
+     */
+    private function selectionFilters(): array
+    {
+        if ((! $this->isNarrowed) || (($this->filters ?? $this->inheritedFilters) === null) || (! $this->defaults?->hasExplicitFilters())) {
+            return [$this->getFilters(), []];
+        }
+
+        $sources = $this->defaults->getFilters();
+        $allowed = [];
+
+        foreach ($sources as $filter) {
+            $allowed[$filter->getName()] = $filter;
+        }
+
+        $restricted = [];
+        $comparisons = [];
+
+        foreach ($this->resolveFilters($sources) as $filter) {
+            $source = $allowed[$filter->getName()] ?? null;
+
+            if (($source === null) || ($source->getAttribute() !== $filter->getAttribute())) {
+                continue;
+            }
+
+            if ($source instanceof QueryFilter || $filter instanceof QueryFilter) {
+                if (($source instanceof Filter && $filter instanceof Filter) || ($source instanceof QueryBuilder && $filter instanceof QueryBuilder)) {
+                    $restricted[] = $source;
+                }
+
+                continue;
+            }
+
+            if (($source instanceof SelectFilter) && ($filter instanceof SelectFilter)) {
+                [$source, $filter] = $source->shareOptionsWith($filter);
+            }
+
+            $comparisons[$source->getName()] = $source;
+            $restricted[] = $filter;
+        }
+
+        return [$restricted, $comparisons];
+    }
+
+    /** @param non-empty-list<positive-int> $options */
+    private function resolvePageSize(array $options, ?int $perPage): int
+    {
+        $default = $this->getConfiguredDefaultPaginationPageOption() ?? (in_array(10, $options, true) ? 10 : $options[0]);
+
+        if (! in_array($default, $options, true)) {
+            throw new LogicException('The default page size must be one of the permitted page sizes.');
+        }
+
+        if (($perPage !== null) && ! in_array($perPage, $options, true)) {
+            throw new InvalidSelection('perPage');
+        }
+
+        return $perPage ?? $default;
+    }
+
+    /**
+     * @param  array<string, Attribute>  $attributes
+     * @param  array<string, mixed>  $filters
+     * @param  list<string> | null  $only
+     * @param  array<string, Column> | null  $columns
+     *
+     * @internal
+     */
+    public function select(
+        array $attributes,
+        array $filters,
+        ?string $sort,
+        string $direction,
+        int $page,
+        ?int $perPage,
+        ?array $only = null,
+        ?array $columns = null,
+        bool $describe = false,
+        ?Context $tableContext = null,
+        bool $useDefaults = false,
+        ?Model $model = null,
+        bool $fromApi = false,
+    ): ListSelection {
+        $options = $this->validatePageOptions($this->getPaginationPageOptions());
+        $perPage = $this->resolvePageSize($options, $perPage);
+
+        if (($page < 1) || ($page > intdiv(PHP_INT_MAX, $perPage))) {
+            throw new InvalidSelection('page');
+        }
+
+        if (! in_array($direction, ['asc', 'desc'], true)) {
+            throw new InvalidSelection('direction');
+        }
+
+        if (($sort === null) || ($only !== null) || $this->isNarrowed) {
+            [$defaultSort, $defaultDirection] = $this->getDefaultSort();
+
+            if (($defaultSort !== null) && ! isset($attributes[$defaultSort])) {
+                throw new InvalidArgumentException('Invalid default sort.');
+            }
+        }
+
+        // The caller can't list, sort or filter by an attribute they may not view without a record.
+        $attributes = array_filter($attributes, static fn (Attribute $attribute): bool => $attribute->canViewAttribute());
+
+        if ($only !== null) {
+            $attributes = array_intersect_key($attributes, array_flip($only));
+        }
+
+        if ($this->isNarrowed && ($this->only !== null)) {
+            $attributes = array_intersect_key($attributes, array_flip($this->only));
+        }
+
+        $sorts = [];
+
+        if ($describe || ($columns !== null) || ($sort !== null)) {
+            $allowed = $this->getSorts();
+
+            foreach ($attributes as $attribute) {
+                $name = $attribute->getName();
+
+                if ((! $describe) && (($columns === null) ? ($sort !== $name) : ! isset($columns[$name]))) {
+                    continue;
+                }
+
+                if ((($allowed === null) || in_array($name, $allowed, true)) && $attribute->isSortable() && (($columns === null) || $columns[$name]->allowsSort($attribute))) {
+                    $sorts[] = $name;
+                }
+            }
+        }
+
+        if ($sort === null) {
+            [$sort, $direction] = (($defaultSort !== null) && ! isset($attributes[$defaultSort])) ? [null, 'asc'] : [$defaultSort, $defaultDirection];
+        } elseif (! in_array($sort, $sorts, true)) {
+            throw new InvalidSelection('sort');
+        }
+
+        $available = [];
+        [$definitions, $comparisons] = $this->selectionFilters();
+
+        foreach ($definitions as $filter) {
+            if ($filter instanceof QueryBuilder) {
+                $filter = $filter->forAttributes($attributes, $model);
+
+                if ($filter !== null) {
+                    $available[$filter->getName()] = $filter;
+                }
+
+                continue;
+            }
+
+            // A filter built from an attribute also needs the caller to view it without a record.
+            $isAvailable = ($filter instanceof Filter)
+                || (isset($attributes[$filter->getAttribute()]) && ((! $filter instanceof TextFilter) || $filter->canViewAttribute()));
+
+            if ($isAvailable) {
+                if (($columns !== null) && isset($filters[$filter->getName()]) && ($filter instanceof SelectFilter)) {
+                    $filter = (clone $filter)->options($filter->getOptions());
+                }
+                $available[$filter->getName()] = $filter;
+            }
+        }
+
+        $forms = [];
+        $schemas = [];
+
+        foreach ($available as $name => $filter) {
+            if (! ($filter instanceof Filter) || $tableContext === null) {
+                continue;
+            }
+
+            if ($filter->hasForm()) {
+                $form = $forms[$name] = $filter->getForm();
+                $rendered = $form->render($tableContext->forSurface(), 'filters.' . $name);
+                $schemas[$name] = $rendered['schema'];
+                $defaults = array_filter((array) $rendered['props']['state'], static fn ($value) => filled($value) && $value !== false);
+
+                if ($useDefaults && $defaults !== []) {
+                    $filters[$name] = $defaults;
+                }
+            } elseif ($useDefaults && $filter->getDefaultState()) {
+                $filters[$name] = true;
+            }
+        }
+
+        $values = [];
+        $drafts = [];
+
+        foreach ($filters as $name => $input) {
+            $filter = $available[$name] ?? null;
+
+            try {
+                if ($filter instanceof QueryBuilder) {
+                    // Associative decoding loses the distinction between JSON objects and lists.
+                    $wire = data_get($tableContext?->wireRequest, ['arguments', 'filters', $name]);
+
+                    if ($fromApi) {
+                        $wire = is_string($input) ? json_decode($input) : null;
+                        $input = is_string($input) ? json_decode($input, true) : null;
+                    }
+
+                    $value = $filter->resolveValue($input, wire: $wire);
+
+                    if (! $fromApi && $wire !== null) {
+                        $filters[$name] = $wire;
+                    }
+                } else {
+                    $value = $filter instanceof Filter ? $filter->resolveValue($input, $forms[$name] ?? null) : $filter?->resolveValue($input);
+                }
+            } catch (ValidationException $exception) {
+                if ($useDefaults) {
+                    $drafts[$name] = $input;
+
+                    continue;
+                }
+
+                if ($tableContext === null) {
+                    throw new InvalidSelection('filters.' . $name);
+                }
+
+                $messages = [];
+
+                foreach ($exception->errors() as $field => $errors) {
+                    $messages["arguments.filters.{$name}.{$field}"] = $errors;
+                }
+
+                throw ValidationException::withMessages($messages);
+            }
+
+            if (($value !== null) && isset($comparisons[$name])) {
+                $value = $comparisons[$name]->resolveValue($input);
+            }
+
+            if ($value === null) {
+                throw new InvalidSelection('filters.' . $name);
+            }
+
+            if ($filter instanceof Filter && ($value === false || (is_array($value) && ! array_any($value, static fn (mixed $field): bool => filled($field) && ($field !== false))))) {
+                continue;
+            }
+
+            $values[$name] = $value;
+        }
+
+        return new ListSelection($attributes, $available, $values, $sorts, $sort, $direction, $options, $perPage, $comparisons, array_intersect_key($filters, $values), $schemas, $drafts, $this->getPaginationMode());
+    }
+}

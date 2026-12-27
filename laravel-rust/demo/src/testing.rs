@@ -7,7 +7,12 @@ pub fn create() -> Application {
 }
 
 pub fn configure() -> ApplicationBuilder {
-    crate::configure()
+    configure_with_shared_project(None)
+}
+
+pub fn configure_with_shared_project(shared_project_id: Option<u64>) -> ApplicationBuilder {
+    // The panel reads its settings before `for_testing` applies environment overrides.
+    crate::app::configure_panels(false, shared_project_id)
         .for_testing(env!("CARGO_MANIFEST_DIR"))
         .with_envs([
             ("APP_ENV", "testing"),

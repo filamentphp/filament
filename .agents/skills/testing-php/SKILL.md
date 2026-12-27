@@ -1,58 +1,52 @@
 ---
 name: testing-php
-description: Writes and runs Filament PHP tests with Pest, Pest Browser, accessibility checks, and test databases. Use when planning verification, adding or changing tests, running tests, or validating asynchronous JavaScript changes in Filament PHP (`packages/`, `tests/`). Not for `rust/`, `go/` or `ui/`.
+description: Writes and runs Filament PHP tests with Pest, Pest Browser, accessibility checks, and test databases. Use when planning verification, adding or changing tests, running tests, or validating asynchronous JavaScript changes in Filament PHP (`packages/`, `tests/`). Not for Neo (`laravel-php/`, `laravel-rust/`, `laravel-go/`, `ui/`).
 ---
 
 # Testing Filament
 
-Use the repository's existing tests and supported public behavior to verify changes.
-
 ## Choosing coverage
 
-Introduce new tests only for actual frontend or backend behavior changes, including bug fixes. Do not introduce new tests for styling-only changes, behavior-preserving refactors, documentation, or other non-behavior changes. Verify those changes using existing tests and, for styling, visual inspection.
-
-For bug fixes, add or retain a regression test when it covers supported behavior missed by existing tests and fails without the fix. Restoring intended behavior is a reason for regression coverage, not a reason to remove it. Prefer extending existing tests over adding duplicate coverage.
-
-- Keep inexpensive non-browser coverage of supported configuration and rendering paths, including setters, getters, `Closure` evaluation, and successful rendering.
-- For frontend behavior changes, add browser tests using Pest Browser with `visit()`.
-- For asynchronous JavaScript changes, exercise out-of-order completion, failure/cancellation, and destruction with pending work. Use the real integration where mocked callbacks would hide its contract. This validation does not automatically require new permanent tests.
+- Add tests only for frontend or backend behavior changes, including bug fixes. Verify styling-only changes, refactors and documentation with existing tests and, for styling, visual inspection.
+- Keep a regression test when it covers supported behavior that existing tests miss and fails without the fix, even when the fix restores intended behavior. Prefer extending existing tests over adding duplicate coverage.
+- Keep inexpensive non-browser coverage of supported configuration and rendering: setters, getters, `Closure` evaluation and successful rendering.
+- Cover frontend behavior changes with Pest Browser tests using `visit()`.
+- For asynchronous JavaScript changes, exercise out-of-order completion, failure or cancellation, and destruction with pending work, using the real integration where mocked callbacks would hide its contract. This validation doesn't need to become permanent tests.
 
 ## Organizing tests
 
-- Put tests in the file for the component or feature whose implementation owns the changed behavior. When the same behavior is added independently to several components, test each in its own component test file rather than collecting them in a base-class test file. Use base-class tests for behavior implemented by that base class.
-- Keep each test focused on one behavior. Separate scenarios only when combining them would obscure the behavior or introduce order-dependent state.
-- Before inserting tests, read the file's existing organization. Place new cases beside related coverage, reusing an appropriate `describe()` group when present; add a focused group only when it improves organization. Keep basic rendering and common scenarios before specialized configuration and edge cases. Do not default to inserting tests immediately after `uses()` or at the top of the file.
-- Before adding a browser test, search the file for the same route and setup. Combine related assertions into one coherently named test and reuse the page; use another visit only when isolation or a state reset is required.
+- Put a test in the file for the component or feature that owns the behavior. When several components gain the same behavior independently, test each in its own file; test a base class only for behavior it implements.
+- Keep each test to one behavior, and split scenarios only when combining them would obscure it or create order-dependent state.
+- Read the file before inserting a test. Place it beside related coverage, in an existing `describe()` group where one fits, with common scenarios before edge cases. Don't default to the top of the file.
+- Before adding a browser test, look for one with the same route and setup. Combine related assertions into one test on the same page; visit again only when the test needs a reset.
 
 ## Testing browser behavior
 
-- In browser tests, do not assert exact translated copy, CSS classes, inline styles, utility classes, incidental HTML, or computed visual styling unless that output proves the behavior under test.
-- Prefer native Pest Browser / Playwright interactions and assertions with stable semantic selectors or `data-testid` hooks. Do not inspect framework/component internals, replace component methods, simulate private lifecycle calls, or synchronize on private markup such as NProgress. Use custom JavaScript only for public integration setup or observable facts that native APIs cannot reasonably express. Do not use presentation classes or visible copy merely as readiness checks.
-- Wait for observable readiness or outcomes, not fixed delays. Server-rendered presence, default attributes, or enabled state do not necessarily establish readiness. Perform each interaction once; do not replay actions inside polling assertions or add whole-test retries to hide failures.
-- If coverage cannot be made durable without implementation coupling, remove the assertion or scenario and its exclusive fixtures, and report the lost coverage. Do not force results, weaken meaningful outcomes, or add test-only production APIs to retain coverage numbers.
-- Check representative stable states with `assertNoAccessibilityIssues()` in both light and dark modes, using the page returned by `inDarkMode()`. Report dependency-related accessibility limitations rather than suppressing violations or waiting for private framework markup.
-- Run behavior scenarios once unless the theme changes the behavior. Keep light- and dark-mode accessibility checks together for representative distinct states (such as open popups, errors, and disabled controls), not every interaction or dataset permutation. Reuse existing coverage instead of repeating equivalent whole-document scans or setup.
+- Use native Pest Browser / Playwright interactions with semantic selectors or `data-testid` hooks. Don't inspect framework internals, replace component methods, simulate private lifecycle calls or wait on private markup such as NProgress. Use custom JavaScript only for public integration setup or facts native APIs can't express.
+- Don't assert translated copy, CSS classes, inline styles, incidental HTML or computed styling unless that output is the behavior under test, and don't use them as readiness checks.
+- Wait for observable readiness or outcomes, never fixed delays; server-rendered presence or an enabled state doesn't prove readiness. Perform each interaction once: no replaying actions inside polling assertions and no whole-test retries.
+- If a test can't stay durable without coupling to the implementation, remove the assertion or scenario and its exclusive fixtures, and report the lost coverage. Don't force results, weaken outcomes or add test-only production APIs.
+- Run behavior scenarios once, not once per theme, unless the theme changes the behavior.
+- Run `assertNoAccessibilityIssues()` in light mode and on the page returned by `inDarkMode()`, for representative distinct states such as open popups, errors and disabled controls, not every interaction. Reuse existing coverage instead of repeating equivalent whole-document scans or setup. Report accessibility limitations caused by dependencies rather than suppressing them.
 
 ## Running tests
 
-Run commands from the repository root:
+Run from the repository root:
 
 ```bash
-composer test              # Run all tests (SQLite + commands + PHPStan)
-composer test:sqlite       # Run tests with SQLite
-composer test:mysql        # Run tests with MySQL
-composer test:mariadb      # Run tests with MariaDB
-composer test:pgsql        # Run tests with PostgreSQL
-composer test:sqlsrv       # Run tests with SQL Server
-composer test:phpstan      # Run PHPStan static analysis
+composer test              # All tests (SQLite, the serial group and PHPStan)
+composer test:sqlite       # SQLite
+composer test:mysql        # MySQL
+composer test:mariadb      # MariaDB
+composer test:pgsql        # PostgreSQL
+composer test:sqlsrv       # SQL Server
+composer test:serial:mysql # The `serial` group (generator commands and JS renderer browser tests), which the commands above exclude (also :sqlite, :mariadb, :pgsql, :sqlsrv)
+composer test:phpstan      # PHPStan
 
-# Run a single test file
 vendor/bin/pest tests/src/Forms/Components/FileUploadTest.php
-
-# Run a single test by name
-vendor/bin/pest --filter="it can use \`aspectRatio\(\)\` to force image cropping"
+vendor/bin/pest --filter="can use \`maxSize\(\)\` and fails validation"
 ```
 
-### Starting test databases in Amp orbs
+Browser tests load the built `dist/` assets: after changing JS or CSS, run `npm run build` (or `npm run build:js` for JS-only changes) and `node tests/js/build-renderers.js`. `npm run test:js` runs the JavaScript unit tests.
 
-The demo uses SQLite. MySQL 8.4, MariaDB 11.8, PostgreSQL 18, and SQL Server 2025 do not start automatically. Before running their tests, run `.agents/database start mysql`, `.agents/database start mariadb`, `.agents/database start pgsql`, or `.agents/database start sqlsrv`. Stop the database afterward using the corresponding `.agents/database stop` command. Database volumes persist across stops; stopping the last container also stops Docker.
+In Amp orbs, only SQLite runs by default. Start another database with `.agents/database start mysql|mariadb|pgsql|sqlsrv` before its tests, and stop it with `.agents/database stop <database>` afterwards. Volumes persist across stops.

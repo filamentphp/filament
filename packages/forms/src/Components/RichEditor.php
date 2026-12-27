@@ -1466,7 +1466,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
     public function hasMentions(): bool
     {
-        return isset($this->mentions);
+        return $this->mentions !== null;
     }
 
     public function noMergeTagSearchResultsMessage(string | Closure | null $message): static

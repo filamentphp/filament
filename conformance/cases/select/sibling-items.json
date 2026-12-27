@@ -1,0 +1,333 @@
+{
+    "description": "Inside a repeater, `fixIndistinctState()` clears a chosen single value from the same select in the other items and removes chosen values from multiple selects there, leaving the updated item and unrelated values alone, and does nothing while its condition is false. `disableOptionsWhenSelectedInSiblingRepeaterItems()` disables options chosen in other items, but never an item's own choices. Deleting an item frees only the choices no other item holds. Reordering stays local.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/select-siblings",
+                "headers": {
+                    "X-Inertia": "true"
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "siblings",
+                                    "props": {
+                                        "$etc": true,
+                                        "localItems": {
+                                            "$etc": true,
+                                            "fields": {
+                                                "members": {
+                                                    "limit": 100,
+                                                    "mode": "create"
+                                                },
+                                                "teams": {
+                                                    "limit": 100,
+                                                    "mode": "reorder"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-siblings",
+                "json": {
+                    "component": "siblings",
+                    "method": "afterStateUpdated",
+                    "updated": ["members.a.role"],
+                    "state": {
+                        "members": ["a", "b", "c"],
+                        "members.a.role": "1",
+                        "members.b.role": "1",
+                        "members.c.role": "2",
+                        "members.a.topics": ["1", "3"],
+                        "members.b.topics": ["1", "2"],
+                        "members.c.topics": ["3"],
+                        "teams": ["a", "b", "c"],
+                        "teams.a.lead": ["1"],
+                        "teams.b.lead": ["2"],
+                        "teams.c.lead": [],
+                        "teams.a.team": "1",
+                        "teams.b.team": "1",
+                        "teams.c.team": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "members.b.role": null
+                    },
+                    "schema": [
+                        "$any",
+                        {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "1",
+                                                        "label": "One"
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "Two",
+                                                        "disabled": true
+                                                    },
+                                                    {
+                                                        "value": "3",
+                                                        "label": "Three"
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "1",
+                                                        "label": "One",
+                                                        "disabled": true
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "Two"
+                                                    },
+                                                    {
+                                                        "value": "3",
+                                                        "label": "Three"
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "1",
+                                                        "label": "One",
+                                                        "disabled": true
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "Two",
+                                                        "disabled": true
+                                                    },
+                                                    {
+                                                        "value": "3",
+                                                        "label": "Three"
+                                                    }
+                                                ]
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-siblings",
+                "json": {
+                    "component": "siblings",
+                    "method": "afterStateUpdated",
+                    "updated": ["members.a.topics"],
+                    "state": {
+                        "members": ["a", "b", "c"],
+                        "members.a.role": "1",
+                        "members.b.role": "1",
+                        "members.c.role": "2",
+                        "members.a.topics": ["1", "3"],
+                        "members.b.topics": ["1", "2"],
+                        "members.c.topics": ["3"],
+                        "teams": ["a", "b", "c"],
+                        "teams.a.lead": ["1"],
+                        "teams.b.lead": ["2"],
+                        "teams.c.lead": [],
+                        "teams.a.team": "1",
+                        "teams.b.team": "1",
+                        "teams.c.team": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "members.b.topics": ["2"],
+                        "members.c.topics": []
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-siblings",
+                "json": {
+                    "component": "siblings",
+                    "method": "afterStateUpdated",
+                    "updated": ["teams.a.team", "members.a.role"],
+                    "state": {
+                        "members": ["a", "b", "c"],
+                        "members.a.role": "1",
+                        "members.b.role": "1",
+                        "members.c.role": "2",
+                        "members.a.topics": ["1", "3"],
+                        "members.b.topics": ["1", "2"],
+                        "members.c.topics": ["3"],
+                        "teams": ["a", "b", "c"],
+                        "teams.a.lead": ["1"],
+                        "teams.b.lead": ["2"],
+                        "teams.c.lead": [],
+                        "teams.a.team": "1",
+                        "teams.b.team": "1",
+                        "teams.c.team": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "state": {
+                        "members.b.role": null
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-siblings",
+                "json": {
+                    "component": "siblings.teams",
+                    "method": "delete",
+                    "arguments": {
+                        "item": "a"
+                    },
+                    "state": {
+                        "members": [],
+                        "teams": ["a", "b", "c"],
+                        "teams.a.lead": ["1", "2"],
+                        "teams.b.lead": ["2"],
+                        "teams.c.lead": [],
+                        "teams.a.team": null,
+                        "teams.b.team": null,
+                        "teams.c.team": null
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "teams": ["b", "c"]
+                    },
+                    "nodes": {
+                        "siblings.teams": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "1",
+                                                        "label": "One"
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "Two"
+                                                    },
+                                                    "$any"
+                                                ]
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "1",
+                                                        "label": "One"
+                                                    },
+                                                    {
+                                                        "value": "2",
+                                                        "label": "Two",
+                                                        "disabled": true
+                                                    },
+                                                    "$any"
+                                                ]
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        }
+    ]
+}

@@ -10,8 +10,7 @@ import (
 	"time"
 	"unicode"
 
-	"go.laravel.com/validation"
-	"go.laravel.com/web"
+	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
 
 // Node is what a component returns to render: the Type that selects its
@@ -23,8 +22,8 @@ type Node struct {
 	Props any
 }
 
-// Component is anything that can appear in a schema, such as a [Section] or
-// [Text]. A custom component returns a [Node] with its own Type.
+// Component is anything that can appear in a schema, such as schemas.Section or
+// schemas.Text. A custom component returns a [Node] with its own Type.
 type Component interface {
 	Node() Node
 }
@@ -54,11 +53,42 @@ type MethodComponent interface {
 	Methods() map[string]Method
 }
 
+// ValidatedComponent is a component that checks its own setup, as Laravel
+// PHP's validate() does, such as a setting that needs another. Validate
+// returns nil, or an error for each problem as a sentence about the component,
+// joined with [errors.Join]. The panel reports them at startup, and a request
+// fails when a component that a Schema callback returns has one. Every [Field]
+// is one.
+type ValidatedComponent interface {
+	Component
+	Validate() error
+}
+
+// validationProblems returns each problem that a Validate error joins.
+func validationProblems(err error) []string {
+	if err == nil {
+		return nil
+	}
+	if joined, ok := err.(interface{ Unwrap() []error }); ok {
+		var problems []string
+		for _, inner := range joined.Unwrap() {
+			problems = append(problems, validationProblems(inner)...)
+		}
+
+		return problems
+	}
+
+	return []string{err.Error()}
+}
+
 // Method is a method of a [MethodComponent]. Make one with [NewMethod],
 // or [NewWriteMethod] for one that changes the form's state.
 type Method struct {
-	call   func(ctx *Context, arguments map[string]any) (any, error)
-	writes bool
+	call              func(ctx *Context, arguments map[string]any) (any, error)
+	writes            bool
+	isolated          bool
+	persistsForm      bool
+	repeaterOperation string
 }
 
 // NewMethod returns a method that receives a [Context], whose State holds the
@@ -85,7 +115,7 @@ func NewMethod[Arguments, Result any](method func(ctx *Context, arguments Argume
 			// Decoder errors and map keys can contain browser values.
 			slog.DebugContext(ctx, "A component method's arguments are invalid.")
 
-			return nil, invalidArguments("arguments", "The arguments are invalid.")
+			return nil, wire.InvalidArguments("arguments", "The arguments are invalid.")
 		}
 
 		return method(ctx, arguments)
@@ -296,12 +326,4 @@ func fits(value any, typ reflect.Type) bool {
 	}
 
 	return true
-}
-
-// invalidArguments is the 422 for a method's arguments that don't fit it.
-func invalidArguments(path, message string) error {
-	var invalid validation.Errors
-	invalid.Add(path, message)
-
-	return &web.InputError{Fields: invalid}
 }

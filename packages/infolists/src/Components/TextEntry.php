@@ -482,7 +482,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
             ob_start(); ?>
 
             <div <?= $attributes->toHtml() ?>>
-                <?php if ($prefixActions) { ?>
+                <?php if ($prefixActions !== []) { ?>
                     <div class="fi-in-text-affix">
                         <?php foreach ($prefixActions as $prefixAction) { ?>
                             <?= $prefixAction->toHtml() ?>
@@ -572,7 +572,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
                     </div>
                 <?php } ?>
 
-                <?php if ($suffixActions) { ?>
+                <?php if ($suffixActions !== []) { ?>
                     <div class="fi-in-text-affix">
                         <?php foreach ($suffixActions as $suffixAction) { ?>
                             <?= $suffixAction->toHtml() ?>
@@ -625,7 +625,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
      */
     public function avg(string | array | Closure | null $relationship, string | Expression | Closure | null $column): static
     {
-        $this->state(function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
+        $this->state(static function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
             if (blank($record)) {
                 return null;
             }
@@ -646,7 +646,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
      */
     public function counts(string | array | Closure | null $relationships): static
     {
-        $this->state(function (TextEntry $entry, ?Model $record) use ($relationships): int | float | null {
+        $this->state(static function (TextEntry $entry, ?Model $record) use ($relationships): int | float | null {
             if (blank($record)) {
                 return null;
             }
@@ -666,7 +666,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
      */
     public function max(string | array | Closure | null $relationship, string | Expression | Closure | null $column): static
     {
-        $this->state(function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
+        $this->state(static function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
             if (blank($record)) {
                 return null;
             }
@@ -687,7 +687,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
      */
     public function min(string | array | Closure | null $relationship, string | Expression | Closure | null $column): static
     {
-        $this->state(function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
+        $this->state(static function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
             if (blank($record)) {
                 return null;
             }
@@ -708,7 +708,7 @@ class TextEntry extends Entry implements HasAffixActions, HasEmbeddedView
      */
     public function sum(string | array | Closure | null $relationship, string | Expression | Closure | null $column): static
     {
-        $this->state(function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
+        $this->state(static function (TextEntry $entry, ?Model $record) use ($relationship, $column): int | float | null {
             if (blank($record)) {
                 return null;
             }

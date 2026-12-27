@@ -12,6 +12,7 @@ use Filament\Enums\ThemeMode;
 use Filament\Enums\UserMenuPosition;
 use Filament\Events\ServingFilament;
 use Filament\Events\TenantSet;
+use Filament\Exceptions\CurrentDomainNotSetException;
 use Filament\Exceptions\NoDefaultPanelSetException;
 use Filament\GlobalSearch\Providers\Contracts\GlobalSearchProvider;
 use Filament\Models\Contracts\HasAvatar;
@@ -1034,8 +1035,8 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->navigationGroups($groups);
-        } catch (NoDefaultPanelSetException) {
-            throw new LogicException('Please use the `navigationGroups()` method on the panel configuration to register navigation groups. See the documentation - https://filamentphp.com/docs/panels/navigation#customizing-navigation-groups');
+        } catch (NoDefaultPanelSetException $exception) {
+            throw new LogicException('Please use the `navigationGroups()` method on the panel configuration to register navigation groups. See the documentation - https://filamentphp.com/docs/panels/navigation#customizing-navigation-groups', previous: $exception);
         }
     }
 
@@ -1048,8 +1049,8 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->navigationItems($items);
-        } catch (NoDefaultPanelSetException) {
-            throw new LogicException('Please use the `navigationItems()` method on the panel configuration to register navigation items. See the documentation - https://filamentphp.com/docs/panels/navigation#registering-custom-navigation-items');
+        } catch (NoDefaultPanelSetException $exception) {
+            throw new LogicException('Please use the `navigationItems()` method on the panel configuration to register navigation items. See the documentation - https://filamentphp.com/docs/panels/navigation#registering-custom-navigation-items', previous: $exception);
         }
     }
 
@@ -1062,8 +1063,8 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->pages($pages);
-        } catch (NoDefaultPanelSetException) {
-            throw new LogicException('Please use the `pages()` method on the panel configuration to register pages.');
+        } catch (NoDefaultPanelSetException $exception) {
+            throw new LogicException('Please use the `pages()` method on the panel configuration to register pages.', previous: $exception);
         }
     }
 
@@ -1084,8 +1085,8 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->resources($resources);
-        } catch (NoDefaultPanelSetException) {
-            throw new LogicException('Please use the `resources()` method on the panel configuration to register resources.');
+        } catch (NoDefaultPanelSetException $exception) {
+            throw new LogicException('Please use the `resources()` method on the panel configuration to register resources.', previous: $exception);
         }
     }
 
@@ -1126,8 +1127,8 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->theme($theme);
-        } catch (NoDefaultPanelSetException) {
-            throw new LogicException('Please use the `theme()` method on the panel configuration to register themes.');
+        } catch (NoDefaultPanelSetException $exception) {
+            throw new LogicException('Please use the `theme()` method on the panel configuration to register themes.', previous: $exception);
         }
     }
 
@@ -1140,8 +1141,8 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->viteTheme($theme, $buildDirectory);
-        } catch (NoDefaultPanelSetException) {
-            throw new LogicException('Please use the `viteTheme()` method on the panel configuration to register themes.');
+        } catch (NoDefaultPanelSetException $exception) {
+            throw new LogicException('Please use the `viteTheme()` method on the panel configuration to register themes.', previous: $exception);
         }
     }
 
@@ -1154,8 +1155,8 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->userMenuItems($items);
-        } catch (NoDefaultPanelSetException) {
-            throw new LogicException('Please use the `userMenuItems()` method on the panel configuration to register user menu items. See the documentation - https://filamentphp.com/docs/panels/navigation#customizing-the-user-menu');
+        } catch (NoDefaultPanelSetException $exception) {
+            throw new LogicException('Please use the `userMenuItems()` method on the panel configuration to register user menu items. See the documentation - https://filamentphp.com/docs/panels/navigation#customizing-the-user-menu', previous: $exception);
         }
     }
 
@@ -1168,8 +1169,8 @@ class FilamentManager
     {
         try {
             $this->getDefaultPanel()->widgets($widgets);
-        } catch (NoDefaultPanelSetException) {
-            throw new LogicException('Please use the `widgets()` method on the panel configuration to register widgets.');
+        } catch (NoDefaultPanelSetException $exception) {
+            throw new LogicException('Please use the `widgets()` method on the panel configuration to register widgets.', previous: $exception);
         }
     }
 
@@ -1183,6 +1184,9 @@ class FilamentManager
         return $this->getCurrentOrDefaultPanel()->arePasswordsRevealable();
     }
 
+    /**
+     * @throws CurrentDomainNotSetException
+     */
     public function getCurrentDomain(?string $testingDomain = null): string
     {
         if (filled($this->currentDomain)) {
@@ -1194,7 +1198,7 @@ class FilamentManager
         }
 
         if (app()->runningInConsole()) {
-            throw new LogicException("The current domain is not set, but multiple domains are registered for the panel. Please use [Filament::setCurrentDomain('example.com')] to set the current domain to ensure that panel URLs are generated correctly.");
+            throw new CurrentDomainNotSetException("The current domain is not set, but multiple domains are registered for the panel. Please use [Filament::setCurrentDomain('example.com')] to set the current domain to ensure that panel URLs are generated correctly.");
         }
 
         return request()->getHost();

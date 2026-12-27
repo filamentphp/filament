@@ -5,6 +5,7 @@ import {
     createCollapsibleController,
 } from '@ui-sdk/react/collapsible'
 import {
+    type ComponentProps,
     createContext,
     type ReactElement,
     type ReactNode,
@@ -45,11 +46,52 @@ export function DisclosureScope({
     )
 }
 
+/** Return `true` from `requestOpen` when focus must wait for `completeReveal`. */
+export function useDisclosureReveal(
+    requestOpen: (content: HTMLDivElement) => boolean,
+) {
+    const reveals = useRef(new Set<() => void>()).current
+    const completeReveal = useCallback(() => {
+        for (const resolve of reveals) resolve()
+        reveals.clear()
+    }, [reveals])
+
+    const panel = useCallback(
+        (content: HTMLDivElement | null) => {
+            if (!content) return
+
+            const reveal = (event: Event) => {
+                const pending = new Promise<void>((resolve) =>
+                    reveals.add(resolve),
+                )
+                if (!requestOpen(content)) {
+                    completeReveal()
+                    return
+                }
+
+                const revealEvent = event as CustomEvent<
+                    Promise<void>[] | undefined
+                >
+                revealEvent.detail?.push(pending)
+            }
+            content.addEventListener('filament:reveal', reveal)
+
+            return () => {
+                content.removeEventListener('filament:reveal', reveal)
+                completeReveal()
+            }
+        },
+        [requestOpen, completeReveal, reveals],
+    )
+
+    return { panel, completeReveal }
+}
+
 /** A mounted disclosure with scoped, best-effort persistence and validation reveal. */
 export function Disclosure({
     collapsible = true,
     collapsed = false,
-    collapsePersistenceKey,
+    persistCollapsed = false,
     componentKey = '',
     children,
     render,
@@ -58,14 +100,14 @@ export function Disclosure({
     componentKey?: string
     children: ReactNode
     render?: ReactElement
-    className?: string
+    className?: ComponentProps<typeof Collapsible>['className']
 }) {
     const scope = useContext(ScopeContext)
     const inDisabledFieldset = useContext(DisabledFieldsetContext)
     const canCollapse = collapsible && !inDisabledFieldset
     const storageKey =
-        scope && componentKey && collapsePersistenceKey?.trim()
-            ? `filament:disclosure:${JSON.stringify([scope, componentKey, collapsePersistenceKey])}`
+        scope && componentKey && persistCollapsed
+            ? `filament:disclosure:${JSON.stringify([scope, componentKey])}`
             : null
     const identity = JSON.stringify([scope, componentKey, storageKey])
     const [choice, setChoice] = useState<{
@@ -73,11 +115,11 @@ export function Disclosure({
         collapsed: boolean
     } | null>(null)
     const [controller] = useState(createCollapsibleController)
-    const reveals = useRef(new Set<() => void>()).current
     const open =
         !canCollapse ||
         !(choice?.identity === identity ? choice.collapsed : collapsed)
     const fullyOpen = useRef(open)
+    const revealed = useRef(false)
 
     useLayoutEffect(() => {
         if (!open) {
@@ -86,7 +128,8 @@ export function Disclosure({
     }, [open])
 
     useEffect(() => {
-        if (!storageKey) {
+        // A linked child can request a reveal before this parent restores its preference.
+        if (!storageKey || revealed.current) {
             return
         }
 
@@ -100,39 +143,19 @@ export function Disclosure({
         }
     }, [identity, storageKey])
 
-    const panel = useCallback(
-        (content: HTMLDivElement | null) => {
-            if (!content) {
-                return
-            }
+    const { panel, completeReveal } = useDisclosureReveal(
+        useCallback(() => {
+            revealed.current = true
+            if (controller.isOpen()) return !fullyOpen.current
+            return controller.open()
+        }, [controller]),
+    )
 
-            const reveal = (event: Event) => {
-                if (controller.isOpen() && fullyOpen.current) {
-                    return
-                }
-
-                const pending = new Promise<void>((resolve) =>
-                    reveals.add(resolve),
-                )
-                const revealEvent = event as CustomEvent<
-                    Promise<void>[] | undefined
-                >
-                revealEvent.detail?.push(pending)
-
-                if (!controller.isOpen() && !controller.open()) {
-                    for (const resolve of reveals) resolve()
-                    reveals.clear()
-                }
-            }
-            content.addEventListener('filament:reveal', reveal)
-
-            return () => {
-                content.removeEventListener('filament:reveal', reveal)
-                for (const resolve of reveals) resolve()
-                reveals.clear()
-            }
+    useLayoutEffect(
+        () => () => {
+            revealed.current = false
         },
-        [controller, reveals],
+        [identity],
     )
 
     return (
@@ -161,8 +184,7 @@ export function Disclosure({
                 }}
                 onOpenChangeComplete={(opened) => {
                     fullyOpen.current = opened
-                    for (const resolve of reveals) resolve()
-                    reveals.clear()
+                    completeReveal()
                 }}
                 controller={controller}
             >

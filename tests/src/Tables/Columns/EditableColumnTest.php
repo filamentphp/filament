@@ -50,6 +50,12 @@ it('persists boolean changes through `updateTableColumnState()` and rejects vali
     expect(data_get($post->fresh(), $columnName))->toBeFalse();
 })->with(['is_published', 'json.approved']);
 
+it('preserves leading acronyms in the default validation attribute', function (): void {
+    $column = TextInputColumn::make('url')->label('URL');
+
+    expect($column->getValidationAttribute())->toBe('URL');
+});
+
 it('rejects inline edits in `readOnly()` mode and restores editing when it becomes false', function (string $columnName, mixed $state): void {
     $post = Post::factory()->create(['is_published' => false, 'json' => ['approved' => false], 'title' => 'Original title', 'rating' => 1]);
     $originalState = data_get($post, $columnName);

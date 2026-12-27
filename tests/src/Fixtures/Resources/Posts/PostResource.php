@@ -9,6 +9,7 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms;
+use Filament\Resources\Pages\PageRegistration;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -72,7 +73,7 @@ class PostResource extends Resource
                 Action::make('randomize_title')
                     ->databaseTransaction()
                     ->action(action: function (Post $record): void {
-                        DB::afterCommit(function (): void {
+                        DB::afterCommit(function (): never {
                             throw new RuntimeException('This exception, happening after the successful commit of the current transaction, should not trigger a rollback by Filament.');
                         });
 
@@ -86,6 +87,9 @@ class PostResource extends Resource
             ]);
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [

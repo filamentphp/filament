@@ -106,7 +106,7 @@ class TableSelect extends Field implements Contracts\HasNestedRecursiveValidatio
             $component->saveStateToRelationship();
         });
 
-        $this->dehydrated(fn (TableSelect $component): bool => (! $component->isMultiple()) && $component->isSaved());
+        $this->dehydrated(static fn (TableSelect $component): bool => (! $component->isMultiple()) && $component->isSaved());
 
         return $this;
     }

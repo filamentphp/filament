@@ -1,5 +1,5 @@
 {
-    "description": "A custom field renders every field's props with its own, such as `most`, validates its value in its own way after `required()`, submits its converted value, and runs its hook with the old value. A custom field with an item schema keeps its items' fields and its `max_items()`. A custom field holding an object keeps it whole inside a repeater's item. A custom component with a key and a state path nests the components from its `schema()`, whose defaults fill what the browser leaves out, and one hidden by a closure isn't sent and its methods are not found.",
+    "description": "A custom field renders every field's props with its own, such as `most`, validates its value in its own way after `required()`, submits its converted value, and runs its hook with the old value. A custom field with an item schema keeps its items' fields and its `max_items_for_processing()`. A custom field holding an object keeps it whole inside a repeater's item. A custom component with a key and a state path nests the components from its `schema()`, whose defaults fill what the browser leaves out, and one hidden by a closure isn't sent and its methods are not found.",
     "steps": [
         {
             "request": {
@@ -27,9 +27,12 @@
                             "schema": [
                                 {
                                     "$etc": true,
-                                    "type": "repeater-item",
+                                    "type": "collection-item",
                                     "key": "customs.checks.c",
-                                    "props": { "item": "c", "done": true }
+                                    "props": {
+                                        "item": "c",
+                                        "done": true
+                                    }
                                 }
                             ]
                         },
@@ -79,7 +82,10 @@
                                             "score": null,
                                             "summary": ""
                                         },
-                                        "submitActionLabel": "Save"
+                                        "submitActionLabel": "Save",
+                                        "successNotification": {
+                                            "title": "Saved"
+                                        }
                                     },
                                     "schema": [
                                         {
@@ -102,23 +108,33 @@
                                             "key": "customs.summary",
                                             "props": {
                                                 "copyable": false,
-                                                "copyMessage": "Copied!",
-                                                "copyMessageDuration": 2000,
+                                                "copyMessage": "Copied",
                                                 "datalist": [],
                                                 "disabled": false,
                                                 "helperText": null,
                                                 "label": "Summary",
                                                 "live": null,
                                                 "maxLength": null,
+                                                "minLength": null,
+                                                "inputMode": null,
+                                                "autocomplete": null,
+                                                "autocapitalize": null,
+                                                "readOnly": false,
                                                 "minValue": null,
                                                 "maxValue": null,
-                                                "step": 1,
+                                                "step": null,
                                                 "name": "summary",
                                                 "placeholder": null,
                                                 "prefix": null,
                                                 "required": false,
                                                 "revealable": false,
                                                 "suffix": null,
+                                                "prefixIcon": null,
+                                                "suffixIcon": null,
+                                                "prefixIconColor": "gray",
+                                                "suffixIconColor": "gray",
+                                                "inlinePrefix": false,
+                                                "inlineSuffix": false,
                                                 "type": "text"
                                             },
                                             "type": "text-input"
@@ -138,11 +154,9 @@
                                         {
                                             "key": "customs.rows",
                                             "props": {
-                                                "addActionLabel": "Add to rows",
-                                                "addActionAlignment": "start",
+                                                "addActionAlignment": "center",
                                                 "simple": false,
                                                 "addBetween": false,
-                                                "addBetweenActionLabel": "Insert between",
                                                 "addable": true,
                                                 "disabled": false,
                                                 "helperText": null,
@@ -150,7 +164,21 @@
                                                 "live": null,
                                                 "name": "rows",
                                                 "reorderable": true,
-                                                "required": false
+                                                "required": false,
+                                                "cloneable": false,
+                                                "reorderableWithDragAndDrop": true,
+                                                "reorderableWithButtons": false,
+                                                "minItems": null,
+                                                "maxItems": null,
+                                                "collapsible": false,
+                                                "collapsed": false,
+                                                "itemNumbers": false,
+                                                "itemHeaders": true,
+                                                "truncateItemLabel": true,
+                                                "labelBetweenItems": null,
+                                                "compact": false,
+                                                "addActionLabel": "Add to rows",
+                                                "addBetweenActionLabel": "Insert between"
                                             },
                                             "type": "repeater"
                                         },
@@ -162,23 +190,33 @@
                                                     "key": "customs.card.title",
                                                     "props": {
                                                         "copyable": false,
-                                                        "copyMessage": "Copied!",
-                                                        "copyMessageDuration": 2000,
+                                                        "copyMessage": "Copied",
                                                         "datalist": [],
                                                         "disabled": false,
                                                         "helperText": null,
                                                         "label": "Title",
                                                         "live": null,
                                                         "maxLength": null,
+                                                        "minLength": null,
+                                                        "inputMode": null,
+                                                        "autocomplete": null,
+                                                        "autocapitalize": null,
+                                                        "readOnly": false,
                                                         "minValue": null,
                                                         "maxValue": null,
-                                                        "step": 1,
+                                                        "step": null,
                                                         "name": "card.title",
                                                         "placeholder": null,
                                                         "prefix": null,
                                                         "required": false,
                                                         "revealable": false,
                                                         "suffix": null,
+                                                        "prefixIcon": null,
+                                                        "suffixIcon": null,
+                                                        "prefixIconColor": "gray",
+                                                        "suffixIconColor": "gray",
+                                                        "inlinePrefix": false,
+                                                        "inlineSuffix": false,
                                                         "type": "text"
                                                     },
                                                     "type": "text-input"

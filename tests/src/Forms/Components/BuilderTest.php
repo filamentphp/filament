@@ -42,6 +42,20 @@ describe('properties', function (): void {
         expect($label)->not->toBeEmpty();
     });
 
+    it('preserves leading acronyms when casting an `Htmlable` label for the add action', function (): void {
+        $label = new class('<strong>URL blocks</strong>') extends HtmlString
+        {
+            public function __toString(): string
+            {
+                return 'URL blocks';
+            }
+        };
+
+        $builder = Builder::make('blocks')->label($label);
+
+        expect($builder->getAddActionLabel())->toBe('Add to URL blocks');
+    });
+
     it('can set `addActionLabel()` and get with `getAddActionLabel()`', function (): void {
         $builder = Builder::make('content')
             ->addActionLabel('Add content block');
@@ -529,6 +543,22 @@ describe('boolean properties', function (): void {
         expect($conditionallyLive->shouldPartiallyRenderAfterActionsCalled())->toBeFalse();
         expect($conditionallyNotLive->shouldPartiallyRenderAfterActionsCalled())->toBeTrue();
     });
+
+    it('evaluates item restrictions against the cloned builder', function (): void {
+        $isLocked = static fn (Builder $component): bool => $component->getStatePath() === 'locked';
+        $builder = Builder::make('content')
+            ->disableItemCreation($isLocked)
+            ->disableItemDeletion($isLocked)
+            ->disableItemMovement($isLocked);
+
+        Schema::make(Livewire::make())->components([$builder])->fill();
+
+        $clone = $builder->getClone()->statePath('locked');
+
+        expect($clone->isAddable())->toBeFalse()
+            ->and($clone->isDeletable())->toBeFalse()
+            ->and($clone->isReorderable())->toBeFalse();
+    });
 });
 
 describe('disabled interaction logic', function (): void {
@@ -915,6 +945,19 @@ describe('action modifier callbacks', function (): void {
 });
 
 describe('item action descriptions', function (): void {
+    it('describes shared item actions using the current builder', function (): void {
+        $builder = Builder::make('content')->id('content');
+        $draft = Builder::make('draft')->id('draft')
+            ->registerActions([$builder->getActions(...)]);
+
+        Schema::make(Livewire::make())->components([$builder, $draft])->fill();
+
+        foreach (['delete', 'clone', 'moveDown', 'moveUp', 'edit'] as $name) {
+            expect($draft->getAction($name)(['item' => 'first'])->getExtraAttributes()['aria-describedby'])->toStartWith('draft-')
+                ->and($builder->getAction($name)(['item' => 'first'])->getExtraAttributes()['aria-describedby'])->toStartWith('content-');
+        }
+    });
+
     it('describes each item action with the position of its item', function (bool $isNested): void {
         $builder = Builder::make('content')
             ->blocks([

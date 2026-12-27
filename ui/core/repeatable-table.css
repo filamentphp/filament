@@ -1,0 +1,157 @@
+.fi-repeatable-table {
+    @apply rounded-fi-surface bg-fi-surface min-w-0 overflow-x-auto;
+
+    container: fi-repeatable / inline-size;
+    outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+    box-shadow: var(--fi-surface-shadow);
+    /* The frame sits on the table's outermost pixel, inside the scroll container's clip, so a cell's focus or error ring can cover it. */
+    outline-offset: calc(var(--fi-border-width) * -1);
+
+    & > table {
+        @apply w-full border-collapse text-start;
+
+        font: inherit;
+        color: inherit;
+
+        & > thead > tr > th,
+        & > tbody > tr > td {
+            @apply px-3 py-2 text-start align-top;
+        }
+
+        & > thead > tr > th {
+            @apply bg-fi-hover text-fi-label whitespace-nowrap;
+
+            font-weight: var(--font-weight-medium, 500);
+
+            &[data-wrap] {
+                @apply whitespace-normal;
+            }
+
+            &[data-alignment='center'] {
+                @apply text-center;
+            }
+
+            &[data-alignment='end'] {
+                @apply text-end;
+            }
+
+            &[data-alignment='left'] {
+                @apply text-left;
+            }
+
+            &[data-alignment='right'] {
+                @apply text-right;
+            }
+
+            &[data-alignment='justify'],
+            &[data-alignment='between'] {
+                @apply text-justify;
+            }
+
+            & > span[data-hidden] {
+                @apply sr-only;
+            }
+
+            & > span[data-required]::after {
+                content: '*' / ' required';
+                margin-inline-start: calc(var(--spacing, 0.25rem) * 0.5);
+                color: var(--fi-danger-text-color);
+            }
+        }
+
+        & > tbody > tr > td {
+            border-block-start: var(--fi-border-width) solid
+                var(--fi-divider-color);
+
+            &[data-vertical-alignment='center'] {
+                @apply align-middle;
+            }
+
+            &[data-vertical-alignment='end'] {
+                @apply align-bottom;
+            }
+
+            & > .fi-repeatable-table-label {
+                @apply hidden;
+            }
+        }
+
+        @container fi-repeatable (width < 36rem) {
+            &,
+            & > tbody,
+            & > tbody > tr {
+                @apply grid min-w-0 grid-cols-1;
+            }
+
+            & > thead,
+            & > tbody > tr > td:empty {
+                @apply sr-only;
+            }
+
+            & > tbody > tr {
+                @apply gap-fi-group p-fi-group;
+
+                & + tr {
+                    border-block-start: var(--fi-border-width) solid
+                        var(--fi-divider-color);
+                }
+
+                & > td {
+                    @apply min-w-0 p-0;
+
+                    border: 0;
+
+                    &:not(
+                            :has(
+                                > .fi-sc
+                                    > .fi-sc-item
+                                    > *
+                                    > .fi-fo-field-label-col,
+                                > .fi-sc
+                                    > .fi-sc-item
+                                    > .fi-in-entry
+                                    > .fi-in-entry-label-col
+                                    > .fi-in-entry-label-ctn
+                                    > .fi-in-entry-label
+                            )
+                        )
+                        > .fi-repeatable-table-label {
+                        @apply mb-fi-field text-fi-label block wrap-anywhere;
+
+                        font-weight: var(--font-weight-medium, 500);
+                    }
+                }
+            }
+        }
+
+        @container fi-repeatable (width >= 36rem) {
+            & > thead > tr > th + th,
+            & > tbody > tr > td + td {
+                border-inline-start: var(--fi-border-width) solid
+                    var(--fi-divider-color);
+            }
+
+            & > tbody > tr > td > .fi-sc > .fi-sc-item {
+                & > * > .fi-fo-field-label-col {
+                    @apply sr-only grid;
+                }
+
+                & > .fi-in-entry {
+                    @apply grid-cols-1;
+
+                    & > .fi-in-entry-label-col {
+                        &:not(:has(.fi-sc)),
+                        & > .fi-in-entry-label-ctn:not(:has(.fi-sc)),
+                        & > .fi-in-entry-label-ctn > .fi-in-entry-label {
+                            @apply hidden;
+                        }
+                    }
+                }
+            }
+
+            & > tbody > tr > .fi-repeatable-table-actions {
+                @apply w-px;
+            }
+        }
+    }
+}

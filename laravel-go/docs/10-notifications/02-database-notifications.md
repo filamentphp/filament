@@ -1,0 +1,116 @@
+---
+title: Database notifications
+---
+
+## Setting up the notifications table
+
+Append a migration to `All` in `database/migrations/migrations.go`, then run `laravel migrate`:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/db"
+)
+
+db.Migration{
+	Name: "2026_12_22_000001_create_filament_notifications_table",
+	Run:  filament.CreateNotificationsTable,
+}
+```
+
+## Enabling database notifications
+
+Enable `DatabaseNotifications(true)` on your [authenticated panel](../02-panels/authentication) to show a bell with the signed-in user's unread count:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+filament.NewPanel("admin").
+	Login[models.User]().
+	CanAccessPanel(func(user *models.User) bool { return user.IsAdmin }).
+	DatabaseNotifications(true)
+```
+
+<DynamicSetting language="go" methods="DatabaseNotifications()" expressions="none" />
+
+Opening the list loads the latest notifications without marking them as read. Users can mark one notification as read or unread, mark all as read, or clear one or all notifications.
+
+If you use a custom layout, [place the database notifications trigger](../../../ui/docs/02-pages-and-schemas.md#placing-the-database-notifications-trigger) where you want the bell to appear.
+
+## Sending database notifications
+
+Use `SendToDatabase()` to notify one or more users. Each recipient can only read notifications for their user type and authentication ID in the current panel and tenant.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+func importFinished(ctx *filament.Context, user *models.User) error {
+	return filament.NewNotification().
+		Title("Import finished").
+		Success().
+		Body(filament.HTMLString(`<a href="/admin/imports">View imports</a>`)).
+		SendToDatabase(ctx, user)
+}
+```
+
+Authorize access on the destination page even when only the recipient can see the link.
+
+To also show a pop-up in the current browser, call `Send()` on the same notification. Dismissing the pop-up leaves the stored copy unread.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+func exportReady(ctx *filament.Context) error {
+	notification := filament.NewNotification().
+		Title("Export ready").
+		Success()
+
+	if err := notification.SendToDatabase(ctx, auth.User[models.User](ctx)); err != nil {
+		return err
+	}
+
+	return notification.Send(ctx.Request())
+}
+```
+
+## Sending notifications from a background job
+
+Outside a panel request, pass the configured panel to `Panel()` and, for a [tenant panel](../02-panels/tenancy), the tenant model to `Tenant()`.
+
+Use `SendOnNextVisit()` to show a pop-up on the recipient's next full visit to the enabled panel. Call both methods to keep a copy:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+
+	"app/models"
+)
+
+func notifyOwner(ctx context.Context, panel *filament.Panel, organization *models.Organization, user *models.User) error {
+	notification := filament.NewNotification().
+		Title("Report ready").
+		Panel(panel).
+		Tenant(organization)
+
+	if err := notification.SendToDatabase(ctx, user); err != nil {
+		return err
+	}
+
+	return notification.SendOnNextVisit(ctx, user)
+}
+```

@@ -87,7 +87,7 @@
                 "path": "/admin/conformance",
                 "json": {
                     "component": "form.members",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": {
                         "item": "a"
                     },

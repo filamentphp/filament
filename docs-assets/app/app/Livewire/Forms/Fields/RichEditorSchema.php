@@ -19,6 +19,9 @@ use Filament\Schemas\Components\Group;
 
 class RichEditorSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         $customBlockPreviewContent = [

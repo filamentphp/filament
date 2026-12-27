@@ -69,6 +69,13 @@ select.fi-select-input {
         @apply pointer-events-auto;
     }
 
+    &
+        .fi-select-input-ctn-reorderable:has(.fi-select-input-btn:enabled)
+        .fi-select-input-value-badges-ctn
+        .fi-badge {
+        @apply cursor-move;
+    }
+
     & .fi-select-input-value-label {
         @apply flex-1;
     }

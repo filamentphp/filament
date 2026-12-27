@@ -13,7 +13,10 @@ class NumberValue implements ValidationRule
 {
     public bool $implicit = true;
 
-    public function __construct(protected TextInput $input, protected Context $context) {}
+    public function __construct(
+        protected TextInput $input,
+        protected Context $context,
+    ) {}
 
     public function validate(string $attribute, mixed $value, Closure $fail): void
     {
@@ -78,6 +81,11 @@ class NumberValue implements ValidationRule
 
         $step = $this->input->getStep($this->context);
 
+        // Without `step()`, a numeric input takes any decimal and an integer input any integer.
+        if ($step === null) {
+            return;
+        }
+
         // Compare decimal values, so the tolerance cannot grow to accept off-step numbers.
         if (BigDecimal::of(TextInput::formatNumber($value))
             ->minus(TextInput::formatNumber($min ?? 0))
@@ -98,6 +106,6 @@ class NumberValue implements ValidationRule
     /** How many significant digits `$number` has, written as the shortest text that reads back as it. */
     protected static function significantDigits(int | float $number): int
     {
-        return max(strlen(trim(str_replace('.', '', TextInput::formatNumber(abs((float) $number))), '0')), 1);
+        return max(strlen(trim(str_replace('.', '', TextInput::formatNumber($number)), '-0')), 1);
     }
 }

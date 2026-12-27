@@ -1,0 +1,9 @@
+{
+    "name": "rename",
+    "defaultLimit": 80,
+    "quickLimit": 40,
+    "reserved": "ADMIN",
+    "error": "Choose another name.",
+    "input": " Spring ",
+    "saved": "Spring"
+}

@@ -1,14 +1,15 @@
 import { Button as ButtonRoot } from '@ui-sdk/react/button'
 import { mergeProps } from '@ui-sdk/react/primitive'
-import type { ComponentProps } from 'react'
+import { type ComponentProps, useMemo } from 'react'
 
 import type { ColorCombination, ColorMap, ColorSlot } from '../core/colors'
+import { badgeColors } from './badge'
 import { useComponentColor } from './colors'
 
 export type ButtonProps = Omit<ComponentProps<typeof ButtonRoot>, 'color'> & {
     color?: string
-    variant?: 'solid' | 'outlined'
-    size?: 'sm' | 'md' | 'lg'
+    variant?: 'solid' | 'outlined' | 'badge'
+    size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
 }
 
 function combination(
@@ -119,18 +120,24 @@ export function Button({
     const isNeutral = color === 'gray' && variant === 'solid'
     const colorReference = useComponentColor(
         color,
-        variant === 'outlined'
-            ? outlinedColors
-            : isNeutral
-              ? neutralColors
-              : solidColors,
+        variant === 'badge'
+            ? badgeColors
+            : variant === 'outlined'
+              ? outlinedColors
+              : isNeutral
+                ? neutralColors
+                : solidColors,
         { focus: buttonFocus },
+    )
+    const references = useMemo(
+        () => mergeProps({ ref: colorReference }, { ref }),
+        [colorReference, ref],
     )
 
     return (
         <ButtonRoot
             {...props}
-            {...mergeProps({ ref: colorReference }, { ref })}
+            {...references}
             className={(state) =>
                 [
                     'fi-btn',

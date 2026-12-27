@@ -2,10 +2,10 @@
 
 namespace Filament\Forms;
 
-use Filament\Schema\ResolvedComponent;
+use Filament\Schemas\ResolvedComponent;
 
 /** @internal */
-class HookState extends State
+class HookState extends FormState
 {
     /** @var array<string, bool> */
     private array $writes = [];
@@ -15,8 +15,11 @@ class HookState extends State
      * @param  array<string, list<ResolvedComponent>>  $fields
      * @param  array<string, mixed>  $browser
      */
-    public function __construct(array $values, private array $fields, private array $browser)
-    {
+    public function __construct(
+        array $values,
+        private array $fields,
+        private array $browser,
+    ) {
         parent::__construct($values);
     }
 
@@ -96,19 +99,25 @@ class HookState extends State
         return true;
     }
 
-    public function isRevealedRelationship(string $path, bool $wasWritten): bool
+    public function isRevealedCollection(string $path, bool $wasWritten, bool $isRelationship): bool
     {
         // Writing one item creates its container in state without replacing the retained list.
-        return ($this->writes[$path] ?? null) === false
-            || (array_all($this->fields[$path] ?? [], static fn (ResolvedComponent $entry): bool => $entry->isAttributeCollection())
-                && (! $wasWritten || ! $this->has($path)));
+        if (($this->writes[$path] ?? null) === false) {
+            return true;
+        }
+
+        if ($wasWritten && $this->has($path)) {
+            return false;
+        }
+
+        return ! isset($this->fields[$path]) || ($isRelationship && array_all($this->fields[$path], static fn (ResolvedComponent $entry): bool => $entry->isAttributeCollection()));
     }
 
     /**
      * @param  array<string, array<array-key, mixed>>  $revealed
      * @return array{bool, mixed}
      */
-    public function retainedValue(string $path, State $state, array $revealed): array
+    public function retainedValue(string $path, FormState $state, array $revealed): array
     {
         if (! array_key_exists($path, $this->browser)) {
             return [false, null];

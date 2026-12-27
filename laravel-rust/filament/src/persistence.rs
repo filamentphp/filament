@@ -1,6 +1,7 @@
 //! Opt-in form persistence. Enable the `database` feature and a Laravel database
 //! driver to use native model mappings. Data-only forms need neither.
 
+pub(crate) mod edit;
 #[cfg(feature = "database")]
 pub(crate) mod model;
 
@@ -13,8 +14,9 @@ use crate::forms::CallbackFuture;
 use crate::tree::Tree;
 use crate::{Context, Schema, Subject};
 
+pub use edit::EditConflict;
 #[cfg(feature = "database")]
-pub use model::{ModelPersistence, Operation, Relationship};
+pub use model::{ModelPersistence, Operation, OrderColumn};
 
 // A committed write can still have an after-commit error. It must not enter validation
 // or the failure path for a transaction that rolled back.
@@ -29,7 +31,15 @@ type Save = dyn Fn(
 
 #[derive(Clone)]
 pub(crate) struct PersistentForm {
+    /// The subject of a form without its own `subject()`: the model's type, for creating.
     pub subject: Subject,
+    pub model: std::any::TypeId,
+    #[cfg(feature = "database")]
+    pub connection: Option<&'static str>,
+    #[cfg(feature = "database")]
+    pub lock: Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>,
+    /// Checks the bound root record and authorizes reading it.
+    pub authorize_read: Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>,
     pub check: Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>,
     pub load: Arc<dyn Fn(Context, Schema) -> CallbackFuture<Value> + Send + Sync>,
     pub save: Arc<Save>,
@@ -40,7 +50,7 @@ pub(crate) struct PersistentForm {
 #[cfg(feature = "database")]
 #[macro_export]
 macro_rules! __persistence_field_builders {
-    ($field:ty) => {
+    ($field:ty, attribute_only) => {
         impl $field {
             /// Overrides the native attribute without changing the field's state path.
             #[must_use]
@@ -54,18 +64,37 @@ macro_rules! __persistence_field_builders {
                 $crate::forms::Field::base_mut(&mut self).attribute(column);
                 self
             }
-
-            /// Connects the items to an owned native relationship, carrying record identity automatically.
+        }
+    };
+    ($field:ty) => {
+        $crate::__persistence_field_builders!($field, attribute_only);
+        impl $field {
+            /// Connects the items to an owned native relationship, such as `Post::comments`,
+            /// carrying record identity automatically.
             #[must_use]
-            pub fn relationship<M, N>(
-                mut self,
-                relationship: impl Into<$crate::persistence::Relationship<M, N>>,
-            ) -> Self
+            pub fn relationship<M, N, R>(mut self, relation: R) -> Self
             where
                 M: $crate::__private::laravel::model::Model,
                 N: $crate::__private::laravel::model::Model,
+                R: $crate::__private::laravel::model::Relation<M, Related = N>
+                    + Fn(&M) -> $crate::__private::laravel::db::Builder<N>,
             {
-                $crate::forms::Field::base_mut(&mut self).relationship(relationship);
+                $crate::forms::Field::base_mut(&mut self).relationship(relation);
+                self
+            }
+
+            /// Adds child checks, server values, hooks or a custom save to the relationship,
+            /// before or after [`relationship()`](Self::relationship). Its model must be the
+            /// relationship's related model.
+            #[must_use]
+            pub fn relationship_persistence<N>(
+                mut self,
+                persistence: $crate::persistence::ModelPersistence<N>,
+            ) -> Self
+            where
+                N: $crate::__private::laravel::model::Model,
+            {
+                $crate::forms::Field::base_mut(&mut self).relationship_persistence(persistence);
                 self
             }
         }
@@ -77,7 +106,7 @@ macro_rules! __persistence_field_builders {
 #[cfg(not(feature = "database"))]
 #[macro_export]
 macro_rules! __persistence_field_builders {
-    ($field:ty) => {};
+    ($field:ty $(, $binding:ident)?) => {};
 }
 
 /// Model persistence builders shared by layout components.
@@ -87,17 +116,32 @@ macro_rules! __persistence_field_builders {
 macro_rules! __persistence_component_builders {
     ($component:ty) => {
         impl $component {
-            /// Connects descendants to an owned singular native relationship.
+            /// Connects descendants to an owned singular native relationship, such as
+            /// `Post::details`.
             #[must_use]
-            pub fn relationship<M, N>(
-                mut self,
-                relationship: impl Into<$crate::persistence::Relationship<M, N>>,
-            ) -> Self
+            pub fn relationship<M, N, R>(mut self, relation: R) -> Self
             where
                 M: $crate::__private::laravel::model::Model,
                 N: $crate::__private::laravel::model::Model,
+                R: $crate::__private::laravel::model::Relation<M, Related = N>
+                    + Fn(&M) -> $crate::__private::laravel::db::Builder<N>,
             {
-                self.component = self.component.relationship(relationship);
+                self.component = self.component.relationship(relation);
+                self
+            }
+
+            /// Adds child checks, server values, hooks or a custom save to the relationship,
+            /// before or after [`relationship()`](Self::relationship). Its model must be the
+            /// relationship's related model.
+            #[must_use]
+            pub fn relationship_persistence<N>(
+                mut self,
+                persistence: $crate::persistence::ModelPersistence<N>,
+            ) -> Self
+            where
+                N: $crate::__private::laravel::model::Model,
+            {
+                self.component = self.component.relationship_persistence(persistence);
                 self
             }
 

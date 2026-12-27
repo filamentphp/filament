@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 return [
 
-    'title' => 'Змінити :label',
+    'title' => 'Редагувати :label',
 
-    'breadcrumb' => 'Змінити',
+    'breadcrumb' => 'Редагувати',
 
-    'navigation_label' => 'Змінити',
+    'navigation_label' => 'Редагувати',
 
     'form' => [
 
@@ -29,7 +29,7 @@ return [
     'content' => [
 
         'tab' => [
-            'label' => 'Змінити',
+            'label' => 'Редагувати',
         ],
 
     ],

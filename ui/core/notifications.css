@@ -1,0 +1,102 @@
+.fi-no-notifications {
+    /* The region scrolls, so it clips: the open end leaves room for the shadow. */
+    @apply pointer-events-none fixed inset-auto end-0 top-0 max-h-dvh w-96 max-w-full overflow-y-auto p-4 pb-8;
+
+    &[data-position='start'] {
+        @apply start-0 end-auto;
+    }
+    &[data-position='left'] {
+        @apply right-auto left-0;
+    }
+    &[data-position='right'] {
+        @apply right-0 left-auto;
+    }
+    &[data-position='center'] {
+        @apply end-auto left-1/2 -translate-x-1/2;
+    }
+    /* At the bottom, the screen edge cuts the shadow off anyway. */
+    &[data-vertical='end'] {
+        @apply top-auto bottom-0 pb-4;
+    }
+    &[data-vertical='center'] {
+        @apply top-1/2 -translate-y-1/2 pt-8;
+    }
+
+    & [data-slot='toast-list'] {
+        @apply m-0 -mb-3 flex list-none flex-col p-0;
+    }
+    & [data-slot='toast'] {
+        @apply rounded-fi bg-fi-surface pointer-events-auto mb-3 overflow-hidden;
+        box-shadow: var(--fi-overlay-shadow);
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        /* The measured height lets the stack open and close around a popup. */
+        height: var(--toast-height, auto);
+        translate: var(--toast-swipe-x, 0px) var(--toast-swipe-y, 0px);
+        transition-property: opacity, translate, height, margin-block-end;
+        /* Popups travel further than menus, so they take twice as long. */
+        transition-duration: calc(var(--fi-motion-duration) * 2);
+        transition-timing-function: var(--fi-motion-easing);
+
+        &:is([data-starting-style], [data-ending-style]) {
+            opacity: 0;
+            height: 0;
+            margin-block-end: 0;
+            translate: 1rem 0;
+        }
+        &[data-ending-style] {
+            transition-duration: calc(var(--fi-motion-exit-duration) * 2);
+        }
+        &[data-swiping] {
+            transition: none;
+        }
+    }
+
+    /* Popups slide in from the edge they're aligned to. */
+    &:is(
+            [data-position='start']:not(:dir(rtl)),
+            [data-position='end']:dir(rtl),
+            [data-position='left']
+        )
+        [data-slot='toast']:is([data-starting-style], [data-ending-style]) {
+        translate: -1rem 0;
+    }
+    &[data-position='center']
+        [data-slot='toast']:is([data-starting-style], [data-ending-style]) {
+        translate: 0 -0.5rem;
+    }
+    &[data-position='center'][data-vertical='end']
+        [data-slot='toast']:is([data-starting-style], [data-ending-style]) {
+        translate: 0 0.5rem;
+    }
+}
+
+.fi-no-notification {
+    @apply rounded-fi text-fi-tight flex items-start gap-3 p-4 wrap-anywhere;
+    color: var(--fi-text-color);
+
+    & a {
+        @apply font-medium text-inherit underline underline-offset-2;
+    }
+}
+
+.fi-no-notification-icon {
+    @apply text-fi-muted shrink-0;
+}
+.fi-no-notification-main {
+    @apply min-w-0 flex-1;
+}
+.fi-no-notification-title {
+    @apply font-semibold;
+}
+.fi-no-notification-body {
+    @apply mt-1;
+}
+.fi-no-notification-close-btn {
+    @apply rounded-fi -m-2 flex size-9 shrink-0 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-inherit;
+    &:hover {
+        background-color: var(--fi-selected-fill);
+    }
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+    }
+}

@@ -1,0 +1,241 @@
+{
+    "description": "A field slot keeps its owner's key but shares its sibling state paths. The slot sees the filled name, its input has its own state, and simultaneous edits run each hook once. Methods and actions address the current row. A hidden owner never evaluates dynamic content or exposes its actions.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/field-slots",
+                "headers": { "X-Inertia": "true", "X-Inertia-Version": "" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "key": "slots",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": {
+                                            "members": ["first"],
+                                            "members.first.name": "ADA",
+                                            "members.first.alias": "ADA!",
+                                            "members.first.log": ""
+                                        }
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "schema": [
+                                                        {
+                                                            "$etc": true,
+                                                            "key": "slots.members.first.name",
+                                                            "schema": [
+                                                                {
+                                                                    "$etc": true,
+                                                                    "key": "slots.members.first.name.@belowContent",
+                                                                    "schema": [
+                                                                        {
+                                                                            "$etc": true,
+                                                                            "props": {
+                                                                                "$etc": true,
+                                                                                "content": "Name: ADA"
+                                                                            }
+                                                                        },
+                                                                        {
+                                                                            "$etc": true,
+                                                                            "key": "slots.members.first.name.@belowContent.alias",
+                                                                            "props": {
+                                                                                "$etc": true,
+                                                                                "name": "members.first.alias",
+                                                                                "helperText": "ADA/ADA!"
+                                                                            }
+                                                                        },
+                                                                        {
+                                                                            "$etc": true,
+                                                                            "key": "slots.members.first.name.@belowContent.copy"
+                                                                        }
+                                                                    ]
+                                                                }
+                                                            ]
+                                                        },
+                                                        "$any"
+                                                    ]
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "type": "text-input",
+                                            "key": "slots.secret",
+                                            "hidden": true,
+                                            "props": {}
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/field-slots",
+                "json": {
+                    "component": "slots",
+                    "method": "afterStateUpdated",
+                    "updated": ["members.first.name", "members.first.alias"],
+                    "old": {
+                        "members.first.name": "ADA",
+                        "members.first.alias": "ADA!"
+                    },
+                    "state": {
+                        "members": ["first"],
+                        "members.first.name": "Grace",
+                        "members.first.alias": "G",
+                        "members.first.log": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "state": {
+                        "members.first.log": "name:ADA:Grace;alias:ADA!:G;"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/field-slots",
+                "json": {
+                    "component": "slots.members.first.name.@belowContent.preview",
+                    "method": "peek",
+                    "state": {
+                        "members": ["second", "first"],
+                        "members.second.name": "Ada",
+                        "members.second.alias": "A",
+                        "members.first.name": "Grace",
+                        "members.first.alias": "G"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": ["first", 1, "G"] }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/field-slots",
+                "json": {
+                    "component": "slots.members.first.name.@belowContent.copy",
+                    "method": "action",
+                    "state": {
+                        "members": ["second", "first"],
+                        "members.second.name": "Ada",
+                        "members.second.alias": "A",
+                        "members.second.log": "",
+                        "members.first.name": "Grace",
+                        "members.first.alias": "G",
+                        "members.first.log": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": ["first", 1, "Grace"],
+                    "state": {
+                        "members.first.alias": "Grace",
+                        "members.first.log": "name::Grace;"
+                    },
+                    "schema": "$any"
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/field-slots",
+                "json": {
+                    "component": "slots.secret.@afterLabel.show",
+                    "method": "action"
+                }
+            },
+            "response": { "status": 404 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/field-slots",
+                "json": {
+                    "component": "slots",
+                    "method": "submit",
+                    "state": {
+                        "members": ["first"],
+                        "members.first.name": "Grace",
+                        "members.first.alias": ""
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "errors": { "members.first.alias": "$any" }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/field-slots",
+                "json": {
+                    "component": "slots",
+                    "method": "submit",
+                    "state": {
+                        "members": ["first"],
+                        "members.first.name": "Grace",
+                        "members.first.alias": "G"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "submitted": {
+                        "$etc": true,
+                        "schema": [
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "props": {
+                                    "$etc": true,
+                                    "content": "members.0.alias: \"G\", members.0.name: \"Grace\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

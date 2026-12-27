@@ -20,9 +20,9 @@ export default defineConfig({
     },
     plugins: lazyPlugins(() => [
         // Copies the monorepo's UI; Composer apps must also set `path` explicitly.
-        filament({ path: '../../ui' }),
+        filament({ path: '../../ui', packages: [{ path: 'packages/billing/ui' }] }),
         laravel({
-            input: ['resources/css/app.css', 'resources/js/app.tsx'],
+            input: ['resources/css/app.css', 'resources/css/filament/admin/theme.css', 'resources/js/app.tsx'],
             refresh: false,
             detectTls: false,
         }),

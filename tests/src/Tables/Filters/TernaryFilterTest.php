@@ -14,6 +14,7 @@ use Filament\Tests\Fixtures\Models\Article;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Tables\TestCase;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\Component;
 
 use function Filament\Tests\livewire;
@@ -80,6 +81,14 @@ it('can render table with `TernaryFilter`', function (): void {
         ->assertSuccessful();
 });
 
+it('queries the attribute of the cloned `TernaryFilter`', function (): void {
+    $post = Post::factory()->create(['is_published' => false]);
+    $filter = TernaryFilter::make('id');
+    $clone = (clone $filter)->attribute('is_published');
+
+    expect($clone->apply(Post::query(), ['value' => 0])->sole())->toBeSameModel($post);
+});
+
 it('can filter records where boolean is `true`', function (): void {
     $posts = Post::factory()->count(10)->create();
 
@@ -139,6 +148,21 @@ describe('`nullable()` filtering', function (): void {
             ->assertCanSeeTableRecords(Post::whereNull('content')->get())
             ->assertCanNotSeeTableRecords(Post::whereNotNull('content')->get());
     });
+});
+
+it('injects utilities into the selected `queries()` callback', function (): void {
+    $published = Post::factory()->create(['is_published' => true]);
+    $draft = Post::factory()->create(['is_published' => false]);
+
+    $filter = TernaryFilter::make('is_published')->queries(
+        true: static fn (TernaryFilter $filter, Builder $query) => $query->where($filter->getAttribute(), true),
+        false: static fn (array $data, Builder $query) => $query->where('is_published', $data['value']),
+        blank: static fn (array $state, Builder $query) => $query->whereKey($state['fallback']),
+    );
+
+    expect($filter->apply(Post::query(), ['value' => 1])->sole())->toBeSameModel($published)
+        ->and($filter->apply(Post::query(), ['value' => '0'])->sole())->toBeSameModel($draft)
+        ->and($filter->apply(Post::query(), ['value' => null, 'fallback' => $published->getKey()])->sole())->toBeSameModel($published);
 });
 
 describe('joined queries', function (): void {

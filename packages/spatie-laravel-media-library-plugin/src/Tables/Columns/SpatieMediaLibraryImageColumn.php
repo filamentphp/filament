@@ -26,7 +26,7 @@ class SpatieMediaLibraryImageColumn extends ImageColumn
     {
         parent::setUp();
 
-        $this->defaultImageUrl(function (SpatieMediaLibraryImageColumn $column, Model $record, mixed $state, ?Model $relatedRecord): ?string {
+        $this->defaultImageUrl(static function (SpatieMediaLibraryImageColumn $column, Model $record, mixed $state, ?Model $relatedRecord): ?string {
             if ($column->hasRelationship($record)) {
                 $record = $column->getRelationshipResults($record);
             }

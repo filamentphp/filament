@@ -33,6 +33,6 @@ it('generates panel middleware that verifies the CSRF token before authenticatin
 
     $csrfMiddleware = class_exists(PreventRequestForgery::class) ? PreventRequestForgery::class : VerifyCsrfToken::class;
 
-    expect(array_search($csrfMiddleware, $sortedMiddleware))
-        ->toBeLessThan(array_search(Authenticate::class, $sortedMiddleware));
+    expect(array_search($csrfMiddleware, $sortedMiddleware, true))
+        ->toBeLessThan(array_search(Authenticate::class, $sortedMiddleware, true));
 });

@@ -6,16 +6,21 @@ import (
 	"strings"
 )
 
+// Hooks can reorder a dynamic schema, and fields with different keys can share a path.
+type hookIdentity struct {
+	key, path string
+}
+
 // runHooks runs the after-state-updated hooks of the fields at the state
 // paths in updated, in the order of their last change, each with ctx and so
 // with the values the ones before it set, and with its field's value in old
 // as ctx.Old. Hooks of fields that are disabled or hidden for the current
 // values, or that aren't in the form, are skipped. The hooks of the
-// components around them run once these did, with [Form.runBubbled].
-func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[string]any) error {
+// components around them run once these did, with [formSettings.runBubbled].
+func (f *formSettings) runHooks(ctx *Context, key string, updated []string, old map[string]any, direct map[hookIdentity]bool) error {
 	var resolved *tree
 
-	for _, path := range updated {
+	for position, path := range updated {
 		// Only a hook can change the schema while these paths are processed.
 		if resolved == nil {
 			var err error
@@ -38,8 +43,14 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 
 			field := resolved.entries[index].field
 
+			// A collection and its children can change together. Run its hook once during bubbling.
+			if field.ItemSchema() != nil {
+				continue
+			}
+
 			if hook := field.afterUpdated; hook != nil {
 				here := resolved.contextFor(ctx, index, ctx.State)
+				here.laterUpdates = updated[position+1:]
 
 				// Without an old value, a hook gets nil, even for a multiple
 				// select.
@@ -57,6 +68,7 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 				if err := hook(here); err != nil {
 					return err
 				}
+				direct[hookIdentity{resolved.entries[index].key, path}] = true
 
 				// The hook changed the state in place, so the next field's
 				// hidden and disabled are worked out again.
@@ -77,21 +89,34 @@ func (f *Form) runHooks(ctx *Context, key string, updated []string, old map[stri
 // changed, or the component at an absolute key, whose writing method ran,
 // such as a repeater's add.
 type change struct {
-	path      string
-	component string
+	path       string
+	components []*entry
+	// Track the hooked levels around each start even when a validating
+	// action must wait for field changes to bubble before it can write.
+	pendingMethod bool
+	ran           [][2]int
 }
 
 // starts returns, for each component that holds the change now, it and the
 // components around it, innermost first: those around each shown, enabled
 // field at the path, or the component at the key and those around it.
 func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
-	if c.component != "" {
-		index := resolved.indexOf(c.component)
-		if index < 0 {
-			return nil, nil
+	if len(c.components) > 0 {
+		for _, previous := range c.components {
+			index := resolved.indexOf(previous.key)
+			// A fixed layout can be reused across items. Match the same
+			// instance in the same keyed scope, not a replacement at its position.
+			if settings := settingsOf(previous.component); previous.key == "" && settings != nil {
+				index = slices.IndexFunc(resolved.entries, func(current entry) bool {
+					return settingsOf(current.component) == settings && slices.Equal(current.keys, previous.keys) && slices.Equal(current.container, previous.container)
+				})
+			}
+			if index >= 0 {
+				return [][]int{append([]int{index}, resolved.ancestors(index)...)}, nil
+			}
 		}
 
-		return [][]int{append([]int{index}, resolved.ancestors(index)...)}, nil
+		return nil, nil
 	}
 
 	var starts [][]int
@@ -103,7 +128,11 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 		}
 
 		if !hidden && !disabled {
-			starts = append(starts, resolved.ancestors(index))
+			chain := resolved.ancestors(index)
+			if resolved.entries[index].itemSchema() != nil {
+				chain = append([]int{index}, chain...)
+			}
+			starts = append(starts, chain)
 		}
 	}
 
@@ -121,13 +150,12 @@ func (c change) starts(ctx *Context, resolved *tree) ([][]int, error) {
 // components around it are outside it, so one that ran stays run when a hook
 // moves it, such as by adding a component before it, or replaces it with
 // another at that level. Hooks that keep adding
-// components with hooks around a change fail the request.
-func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
-	// ran holds each run component, as the change, which component holding
-	// it, and how many hooked components outside it.
-	var ran [][3]int
-
+// components with hooks around a change fail the request. The form's own
+// hooks run last, once a request, after a change inside it: formHookRan
+// remembers that they did.
+func (f *formSettings) runBubbled(ctx *Context, key string, changed []change, direct map[hookIdentity]bool, formHookRan *bool) error {
 	runs, limit := 0, -1
+	anyChange := false
 
 	for {
 		resolved, err := f.tree(ctx, key, ctx.State)
@@ -156,6 +184,7 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 				chain = slices.DeleteFunc(chain, func(index int) bool { return resolved.entries[index].hook() == nil })
 				slices.Reverse(chain)
 				chains = append(chains, around{change: changeIndex, start: start, chain: chain})
+				anyChange = anyChange || !change.pendingMethod
 			}
 		}
 
@@ -164,9 +193,16 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 		var pending []int
 
 		for _, held := range chains {
+			if changed[held.change].pendingMethod {
+				continue
+			}
 			for level, index := range held.chain {
 				entry := &resolved.entries[index]
-				if entry.hook() == nil || slices.Contains(ran, [3]int{held.change, held.start, level}) {
+				// A slot edit must not repeat its owner's direct hook. A write is a separate change.
+				if len(changed[held.change].components) == 0 && direct[hookIdentity{entry.key, entry.path}] {
+					continue
+				}
+				if slices.Contains(changed[held.change].ran, [2]int{held.start, level}) {
 					continue
 				}
 
@@ -181,6 +217,14 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 		}
 
 		if next < 0 {
+			if anyChange && !*formHookRan && f.afterUpdated != nil {
+				*formHookRan = true
+				around := whereOf(ctx)
+				around.tree = resolved
+
+				return f.afterUpdated(at(ctx, around, ctx.State))
+			}
+
 			return nil
 		}
 
@@ -199,7 +243,7 @@ func (f *Form) runBubbled(ctx *Context, key string, changed []change) error {
 		for _, held := range chains {
 			for level, index := range held.chain {
 				if index == next {
-					ran = append(ran, [3]int{held.change, held.start, level})
+					changed[held.change].ran = append(changed[held.change].ran, [2]int{held.start, level})
 				}
 			}
 		}

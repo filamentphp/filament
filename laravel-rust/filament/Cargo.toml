@@ -15,7 +15,8 @@ include = ["src/**", "Cargo.toml", "README.md", "LICENSE.md"]
 name = "filament"
 
 [features]
-database = ["laravel/database"]
+database = ["laravel/database", "dep:laravel-core", "dep:laravel-database", "dep:tower", "dep:tokio", "dep:ulid"]
+s3 = ["laravel/s3"]
 
 [[test]]
 name = "conformance"
@@ -25,6 +26,10 @@ required-features = ["database"]
 name = "persistence"
 required-features = ["database"]
 
+[[test]]
+name = "resources"
+required-features = ["database"]
+
 [lints.rust]
 missing_debug_implementations = "warn"
 missing_docs = "warn"
@@ -32,16 +37,38 @@ unsafe_code = "forbid"
 
 [lints.clippy]
 allow_attributes_without_reason = "warn"
+# Only the library denies these. Integration tests use Laravel directly to seed fixtures.
+disallowed_methods = "allow"
+disallowed_macros = "allow"
 pedantic = { level = "warn", priority = -1 }
 
 [dependencies]
 bigdecimal = "0.4"
-laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
+html5gum = "0.9"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+infer = "0.22"
+jiff = "1.1"
+laravel = { version = "0.6", package = "laravel-rust", default-features = false, features = ["inertia", "minijinja"] }
+# Laravel's typed request-local storage and HMAC helpers.
+laravel-core = { version = "=0.6.0", package = "laravel-rust-core", default-features = false, optional = true }
+# Laravel's query metadata exposes the owner key of a belongs-to relationship.
+laravel-database = { version = "=0.6.0", package = "laravel-rust-database", default-features = false, optional = true }
+# Type-erased identities, signed URL helpers and configured error status mappings aren't re-exported by `laravel`.
+laravel-http = { version = "=0.6.0", package = "laravel-rust-http", default-features = false }
+percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.11"
+tokio = { version = "1", features = ["rt"], optional = true }
+tower = { version = "0.5", features = ["util"], optional = true }
 tracing = "0.1"
+ulid = { version = "3", optional = true }
+url = "2"
 
 [dev-dependencies]
-jsonschema = { version = "0.64.1", default-features = false }
+axum = "0.8"
+jsonschema = { version = "0.66.1", default-features = false }
 # The tests run on SQLite, MySQL, MariaDB, or PostgreSQL, whichever `DATABASE_URL` names.
-laravel = { version = "0.2", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite", "database-mysql", "database-postgres"] }
+laravel = { version = "0.6", package = "laravel-rust", default-features = false, features = ["inertia", "database-sqlite", "database-mysql", "database-postgres"] }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+tokio = { version = "1", features = ["net", "rt", "sync"] }

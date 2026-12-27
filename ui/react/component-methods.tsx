@@ -2,8 +2,18 @@ import { useContext, useEffect, useId, useRef } from 'react'
 
 import type { FieldProps, FormValue, MethodResponse } from '../core/contract'
 import { ownValue } from '../core/object'
-import { callMethod, MethodsUrlContext } from './call-method'
-import { FormContext, useFormContext } from './form'
+import {
+    callMethod,
+    EmbeddedSchemaContext,
+    MethodsUrlContext,
+} from './call-method'
+import { FormContext, type FormWriteOptions, useFieldState } from './form'
+import { unconfirmed, unknownOutcome } from './method-error'
+import { independentRead, queueRefresh } from './poll'
+import {
+    MethodTransportContext,
+    SurfaceActivityContext,
+} from './surface-context'
 
 /**
  * Returns the functions that run the methods of the component at the
@@ -15,48 +25,124 @@ import { FormContext, useFormContext } from './form'
  * - `write()` runs a writing method, such as a repeater's `add`, in turn with
  *   the form's other requests and with its changes, and resolves to the
  *   response, whose values and render the form applies. The form shows a
- *   failure. It needs a form around the component.
+ *   failure. Outside a form it sends an independent request with empty state.
  */
 export function useComponentMethod(key: string) {
-    const methodsUrl = useContext(MethodsUrlContext)
-    const form = useContext(FormContext)
+    return useComponentTransport(key, false)
+}
 
-    return {
-        call: async <Result,>(
-            method: string,
+export function useComponentTransport(
+    key: string,
+    lazyLoaded: boolean,
+    readState?: Record<string, FormValue>,
+) {
+    const methodsUrl = useContext(MethodsUrlContext)
+    const embed = useContext(EmbeddedSchemaContext)
+    const form = useContext(FormContext)
+    const transport = useContext(MethodTransportContext)
+    const activity = useContext(SurfaceActivityContext)
+
+    const read = (
+        method: string,
+        methodArguments: Record<string, unknown>,
+        signal: AbortSignal,
+        mode: 'read' | 'isolated' = 'read',
+    ): Promise<MethodResponse> => {
+        const send = (
             methodArguments: Record<string, unknown>,
             signal: AbortSignal,
-        ): Promise<Result> => {
+        ) => {
             if (form) {
-                return form.call<Result>(key, method, methodArguments, signal)
+                return form.call(
+                    key,
+                    method,
+                    methodArguments,
+                    signal,
+                    mode,
+                    readState,
+                )
             }
 
-            const response = await callMethod<Result>(
-                methodsUrl,
+            return (
+                transport ??
+                ((request, signal) => callMethod(methodsUrl, request, signal))
+            )(
                 {
                     component: key,
+                    ...((method === 'filament:refresh' ||
+                        method === 'filament:load') && { form: '' }),
                     method,
                     arguments: methodArguments,
                     state: {},
                 },
                 signal,
+                mode,
             )
+        }
 
-            return response.result
-        },
+        if (lazyLoaded && method === 'filament:refresh') {
+            return independentRead(
+                (signal) => send(methodArguments, signal),
+                signal,
+            )
+        }
+
+        return method === 'filament:refresh' &&
+            mode === 'read' &&
+            Object.keys(methodArguments).length === 0
+            ? queueRefresh(
+                  form ?? transport ?? embed ?? methodsUrl,
+                  key,
+                  (components, signal) =>
+                      send(
+                          components.length === 1 ? {} : { components },
+                          signal,
+                      ),
+                  AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+              )
+            : send(methodArguments, signal)
+    }
+
+    return {
+        read,
+        call: async <Result,>(
+            ...parameters: Parameters<typeof read>
+        ): Promise<Result> => (await read(...parameters)).result as Result,
         write: (
             method: string,
             methodArguments: Record<string, unknown>,
+            options?: FormWriteOptions,
         ): Promise<MethodResponse<unknown>> => {
             if (!form) {
-                return Promise.reject(
-                    new Error(
-                        `Filament runs the writing method \`${method}\` only inside a form.`,
-                    ),
+                if (options?.signal?.aborted)
+                    return Promise.reject(options.signal.reason)
+                const release = activity?.beginWrite()
+                return (
+                    transport ??
+                    ((request, signal) =>
+                        callMethod(methodsUrl, request, signal))
+                )(
+                    {
+                        component: key,
+                        method,
+                        arguments: methodArguments,
+                        state: {},
+                    },
+                    options?.signal,
+                    'write',
                 )
+                    .catch((error) => {
+                        if (method === 'action' && unconfirmed(error)) {
+                            if (options?.signal?.aborted)
+                                options.onDetached?.(unknownOutcome)
+                            return unknownOutcome
+                        }
+                        throw error
+                    })
+                    .finally(() => release?.())
             }
 
-            return form.write(key, method, methodArguments)
+            return form.write(key, method, methodArguments, options)
         },
     }
 }
@@ -75,20 +161,30 @@ export function useComponentMethod(key: string) {
  * its helper text and its error, which the control references with
  * `aria-describedby`, beside `aria-invalid` while there's an error.
  */
-export function useField({ name, live }: Pick<FieldProps, 'name' | 'live'>) {
-    const form = useFormContext()
-    const id = useId()
+export function useField({
+    name,
+    live,
+    extraInputAttributes,
+}: Pick<FieldProps, 'name' | 'live' | 'extraInputAttributes'>) {
+    const form = useFieldState()
+    const embed = useContext(EmbeddedSchemaContext)
+    const generatedId = useId()
+    const id = extraInputAttributes?.id
     const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
     const onBlur = useRef<(() => void) | undefined>(undefined)
 
     useEffect(() => () => clearTimeout(timer.current), [])
+
+    if (!form) {
+        throw new Error('Filament fields must be inside a form.')
+    }
 
     const set = (value: FormValue, committed: boolean) => {
         const update = form.setValue(name, value)
         clearTimeout(timer.current)
         onBlur.current = undefined
 
-        if (!live || !update) return
+        if (embed || !live || !update) return
 
         if (live.onBlur && !committed) {
             onBlur.current = update
@@ -101,9 +197,9 @@ export function useField({ name, live }: Pick<FieldProps, 'name' | 'live'>) {
     }
 
     return {
-        id,
-        descriptionId: `${id}-description`,
-        errorId: `${id}-error`,
+        id: typeof id === 'string' && id ? id : generatedId,
+        descriptionId: `${generatedId}-description`,
+        errorId: `${generatedId}-error`,
         value: ownValue(form.values, name) ?? null,
         error: ownValue(form.errors, name),
         setValue: (value: FormValue) => set(value, false),

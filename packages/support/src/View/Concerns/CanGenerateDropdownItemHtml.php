@@ -106,7 +106,7 @@ trait CanGenerateDropdownItemHtml
         <?= ($tag === 'form') ? ('<form ' . $formAttributes->toHtml() . '>' . csrf_field()) : '' ?>
 
         <<?= ($tag === 'form') ? 'button' : $tag ?>
-            <?php if (($tag === 'a') && (! ($isDisabled && $hasTooltip))) { ?>
+            <?php if (($tag === 'a') && (! $isDisabled || ! $hasTooltip)) { ?>
                 <?= generate_href_html($href, $target === '_blank', $hasSpaMode)->toHtml() ?>
             <?php } ?>
             <?php if ($keyBindings) { ?>

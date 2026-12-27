@@ -4,50 +4,40 @@ title: Overview
 
 ## Introduction
 
-Filament UI provides the React components and styles for Filament for Laravel PHP, Laravel Rust and Laravel Go. You can use it to build [custom components and fields](custom-components), [ship component packages](custom-components#shipping-components-in-a-package), and [style panels](themes).
+Filament UI provides the React components and styles for Filament for Laravel PHP, Laravel Rust and Laravel Go. You can use it to build [custom components](custom-components), [fields](custom-fields), [entries](custom-entries) and [table columns](custom-columns), [ship them in a package](custom-components#shipping-components-in-a-package), and [style panels](themes).
 
-To set up an app, follow the [Laravel PHP](../../laravel-php/docs/01-introduction/02-installation.md), [Laravel Rust](../../laravel-rust/docs/01-introduction/02-installation.md) or [Laravel Go](../../laravel-go/docs/01-introduction/02-installation.md) guide.
+To set up an app, follow the [Laravel PHP](../../laravel-php/docs/01-introduction/02-installation.md), [Laravel Rust](../../laravel-rust/docs/01-introduction/02-installation.md) or [Laravel Go](../../laravel-go/docs/01-introduction/02-installation.md) installation guide.
 
 > [!WARNING]
 > These implementations are unreleased and experimental, with no compatibility or production-readiness guarantees.
 
 ## Importing components and styles
 
-The `@filament-hq/ui` package provides these entry points:
+The `@filament-hq/ui` package has these entry points:
 
 | Import | Contents |
 | --- | --- |
 | `@filament-hq/ui/pages` | `createPageResolver()`, which resolves Filament's Inertia pages |
-| `@filament-hq/ui/react` | Components, hooks such as `useField()` and `useComponentMethod()`, `registerComponents()`, and the contract's types |
+| `@filament-hq/ui/react` | Components, hooks such as `useField()` and `useComponentMethod()`, `registerComponents()`, and the props' types |
 | `@filament-hq/ui/theme.css` | The default panel theme: base styles and every component's CSS |
 | `@filament-hq/ui/components.css` | Every component's CSS, without base styles, for your app's own pages |
 
 The React entry points import no CSS. Panel pages load their [theme](themes) instead.
 
-## Configuring the Vite plugin
+## Installing the frontend
 
-The `@filament-hq/ui-vite-plugin` package copies Filament's React components and styles into `node_modules/@filament-hq/ui`. Add the plugin to your existing Vite configuration. Set `path` to the `ui` directory of your Filament checkout, relative to the Vite root:
+From your application's root, install the Vite plugin from the Filament checkout beside your application, along with its dependencies:
 
-```ts
-import filament from '@filament-hq/ui-vite-plugin'
-import { defineConfig } from 'vite'
-
-export default defineConfig({
-    plugins: [filament({ path: '../filament/ui' })],
-})
+```bash
+npm install --save-dev file:../filament/ui/vite-plugin
+npm install --save-dev @tailwindcss/node@^4.1.0 tailwindcss@^4.1.0
+npm install --save-exact @ui-sdk/core@0.1.0-beta.24 @ui-sdk/react@0.1.0-beta.24
+npm install dompurify@^3.5.1 marked@^18.4.2
 ```
 
-The plugin compiles Filament's CSS and includes the default theme in the build. If your own CSS uses Tailwind, configure its Vite plugin separately. See [controlling the cascade](themes#controlling-the-cascade) when combining the stylesheets.
+### Copying the package on install
 
-The plugin only replaces directories it previously copied. A package whose name clashes with an installed dependency causes an error instead of replacing that dependency.
-
-### Checking dependency versions
-
-`@filament-hq/ui` needs particular versions of React, Inertia, UI SDK and Tailwind CSS, which it lists as peer dependencies. Your app installs them, and the plugin fails with the `npm install` command that fixes them when the installed versions don't match.
-
-### Copying from another directory
-
-Without `path`, the plugin looks for a `ui` directory inside the Rust crate or Go module. Neither includes it yet, and the plugin doesn't discover Composer packages. Pass the directory to both Vite and the `filament-ui` command in `package.json`. The command runs after `npm install` or `npm ci` removes the previous copy, so you can check types before starting Vite:
+Add the plugin's `filament-ui` command to the `postinstall` script in `package.json`. It copies Filament's React components into `node_modules/@filament-hq/ui` after each installation:
 
 ```json
 {
@@ -57,9 +47,38 @@ Without `path`, the plugin looks for a `ui` directory inside the Rust crate or G
 }
 ```
 
+Run `npm install` after adding the script. If your dependencies don't match Filament's requirements, the plugin prints the command that fixes them.
+
+## Configuring the Vite plugin
+
+Add `filament()` to your `vite.config.ts`, with the same `path` you passed to `filament-ui`, relative to the Vite root. Keep every application stylesheet your root view requests in `input` so Vite includes it in the production manifest:
+
+```ts
+import filament from '@filament-hq/ui-vite-plugin'
+import inertia from '@inertiajs/vite'
+import react from '@vitejs/plugin-react'
+import laravel from 'laravel-vite-plugin'
+import { defineConfig } from 'vite'
+
+export default defineConfig({
+    plugins: [
+        filament({ path: '../filament/ui' }),
+        laravel({
+            input: ['resources/css/app.css', 'resources/js/app.tsx'],
+        }),
+        inertia(),
+        react(),
+    ],
+})
+```
+
+The plugin compiles Filament's CSS and adds the default theme to the build. If your own CSS uses Tailwind, keep your Tailwind plugin too.
+
+Keep application stylesheets out of your JavaScript imports so they don't load on panel pages. In `resources/js/app.tsx`, [wrap your Inertia page resolver](pages-and-schemas#resolving-filaments-pages) with `createPageResolver()`.
+
 ### Copying Filament packages
 
-A Filament package, such as a Composer package, Rust crate or Go module with a custom field, ships its React components in a `ui` directory of its own. You may copy each package's `ui` into `node_modules` using the `packages` option. List each package by its Rust crate's name or Go module's path, or pass `{ path }` to a `ui` directory relative to the Vite root. Composer packages use `{ path }`:
+A Filament package, such as a Composer package, Rust crate or Go module with a custom field, ships its React components in a `ui` directory of its own. Copy it with the `packages` option. List a Rust crate by name or a Go module by path, or pass `{ path }` to a `ui` directory relative to the Vite root. Composer packages use `{ path }`:
 
 ```ts
 import filament from '@filament-hq/ui-vite-plugin'
@@ -70,7 +89,7 @@ filament({
 })
 ```
 
-Each package is copied into `node_modules` under the `name` in its `package.json`. The plugin then registers the components the package exports, as [shipping components in a package](custom-components#shipping-components-in-a-package) explains.
+The plugin copies each package into `node_modules` under the `name` in its `package.json`, checks its peer dependencies and [registers its components](custom-components#shipping-components-in-a-package).
 
 Pass the same packages, in the same order, to the `filament-ui` command, with `--package` for a crate or module and `--package-path` for a directory:
 
@@ -81,5 +100,3 @@ Pass the same packages, in the same order, to the `filament-ui` command, with `-
     }
 }
 ```
-
-The plugin checks each package's peer dependencies, as it does Filament's own.

@@ -47,7 +47,7 @@ func assetClient(t *testing.T, hot bool) *laraveltest.Client {
 			filament.NewPanel("default"),
 			filament.NewPanel("admin").ViteTheme("resources/css/admin.css"),
 		},
-		Views: fstest.MapFS{"app.html": {Data: []byte(`<!DOCTYPE html><html><head>{{filamentVite . "resources/js/console.tsx" "resources/css/app.css" "resources/css/app.css"}}{{.Head}}</head><body>{{.Body}}</body></html>`)}},
+		Views: fstest.MapFS{"app.html": {Data: []byte(`<!DOCTYPE html><html><head>{{filamentVite "resources/js/console.tsx" "resources/css/app.css" "resources/css/app.css"}}{{.Head}}</head><body>{{.Body}}</body></html>`)}},
 		Routes: laravel.Routes{Web: func(route *routing.Router, _ *config.Config) {
 			route.Get("/", func(*web.Request) *web.Response { return inertia.Render("Welcome") })
 		}},

@@ -31,7 +31,7 @@ class DissociateBulkAction extends BulkAction
 
         $this->label(__('filament-actions::dissociate.multiple.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::dissociate.multiple.modal.heading', ['label' => $this->getTitleCasePluralModelLabel()]));
+        $this->modalHeading(static fn (DissociateBulkAction $action): string => __('filament-actions::dissociate.multiple.modal.heading', ['label' => $action->getTitleCasePluralModelLabel()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::dissociate.multiple.modal.actions.dissociate.label'));
 
@@ -45,8 +45,8 @@ class DissociateBulkAction extends BulkAction
 
         $this->modalIcon(FilamentIcon::resolve(ActionsIconAlias::DISSOCIATE_ACTION_MODAL) ?? Heroicon::OutlinedXMark);
 
-        $this->action(function (): void {
-            $this->process(function (DissociateBulkAction $action, EloquentCollection | Collection | LazyCollection $records, Table $table): void {
+        $this->action(static function (DissociateBulkAction $action): void {
+            $action->process(static function (DissociateBulkAction $action, EloquentCollection | Collection | LazyCollection $records, Table $table): void {
                 if (! $action->shouldFetchSelectedRecords()) {
                     /** @var HasMany | MorphMany $relationship */
                     $relationship = $table->getRelationship();
@@ -72,7 +72,7 @@ class DissociateBulkAction extends BulkAction
 
                 $isFirstException = true;
 
-                $records->each(function (Model $record) use ($action, &$isFirstException, $table): void {
+                $records->each(static function (Model $record) use ($action, &$isFirstException, $table): void {
                     try {
                         /** @var BelongsTo $inverseRelationship */
                         $inverseRelationship = $table->getInverseRelationshipFor($record);

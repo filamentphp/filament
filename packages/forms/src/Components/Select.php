@@ -19,10 +19,12 @@ use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Concerns\HasExtraAlpineAttributes;
 use Filament\Support\Facades\FilamentAsset;
+use Filament\Support\Facades\FilamentColor;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Icons\Heroicon;
 use Filament\Support\Services\RelationshipJoiner;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
+use Filament\Support\View\Components\BadgeComponent;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Connection;
@@ -304,7 +306,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             ->iconButton()
             ->modalHeading($this->getCreateOptionModalHeading() ?? __('filament-forms::components.select.actions.create_option.modal.heading'))
             ->modalSubmitActionLabel(__('filament-forms::components.select.actions.create_option.modal.actions.create.label'))
-            ->extraModalFooterActions(fn (Action $action, Select $component): array => $component->isMultiple() ? [
+            ->extraModalFooterActions(static fn (Action $action, Select $component): array => $component->isMultiple() ? [
                 $action->makeModalSubmitAction('createAnother', arguments: ['another' => true])
                     ->label(__('filament-forms::components.select.actions.create_option.modal.actions.create_another.label')),
             ] : []);
@@ -414,6 +416,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         }
 
         $action = Action::make($this->getEditOptionActionName())
+            ->schemaComponent($this)
             ->label(__('filament-forms::components.select.actions.edit_option.label'))
             ->schema(static function (Select $component, Schema $schema): array | Schema | null {
                 return $component->getEditOptionActionForm(
@@ -441,7 +444,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             ->iconButton()
             ->modalHeading($this->getEditOptionModalHeading() ?? __('filament-forms::components.select.actions.edit_option.modal.heading'))
             ->modalSubmitActionLabel(__('filament-forms::components.select.actions.edit_option.modal.actions.save.label'))
-            ->visible(fn (): bool => filled($this->getState()));
+            ->visible(static fn (Select $component): bool => filled($component->getState()));
 
         if ($this->modifyManageOptionActionsUsing instanceof Closure) {
             $action = $this->evaluate($this->modifyManageOptionActionsUsing, [
@@ -929,12 +932,10 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                             $relationshipTitleAttribute = str_replace('->', '.', $relationshipTitleAttribute);
                         }
 
+                        $requestedKeyLookup = array_fill_keys($requestedKeys, true);
+
                         $filteredRecords = $relatedRecords->filter(
-                            fn (Model $relatedRecord): bool => in_array(
-                                (string) $relatedRecord->getAttribute($relatedKeyName),
-                                $requestedKeys,
-                                strict: true,
-                            ),
+                            static fn (Model $relatedRecord): bool => isset($requestedKeyLookup[(string) $relatedRecord->getAttribute($relatedKeyName)]),
                         );
 
                         if ($component->hasOptionLabelFromRecordUsingCallback()) {
@@ -1013,7 +1014,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             $schema->getRecord()?->update($data);
         });
 
-        $this->dehydrated(fn (Select $component): bool => (! $component->isMultiple()) && $component->isSaved());
+        $this->dehydrated(static fn (Select $component): bool => (! $component->isMultiple()) && $component->isSaved());
 
         return $this;
     }
@@ -1885,7 +1886,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         }
 
         if ($this->isMultiple()) {
-            if ((! $this->getOptionLabelsUsing) && ($this->options === null)) {
+            if ((! $this->getOptionLabelsUsing) && ($this->options === null) && blank($this->getEnum())) {
                 throw new LogicException("Filament failed to validate the [{$this->getStatePath()}] field\'s selected options because it did not have an [options()] or [getOptionLabelsUsing()] configuration. Please use one of these methods to inform Filament which options are valid for this field.");
             }
 
@@ -1928,7 +1929,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
             return null;
         }
 
-        if ((! $this->getOptionLabelUsing) && ($this->options === null)) {
+        if ((! $this->getOptionLabelUsing) && ($this->options === null) && blank($this->getEnum())) {
             throw new LogicException("Filament failed to validate the [{$this->getStatePath()}] field\'s selected options because it did not have an [options()] or [getOptionLabelUsing()] configuration. Please use one of these methods to inform Filament which options are valid for this field.");
         }
 
@@ -2005,7 +2006,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
     public function shouldRenderRequiredMarkDescription(): bool
     {
         return parent::shouldRenderRequiredMarkDescription()
-            && (! ($this->isRequired() && (! $this->isDisabled())));
+            && (! $this->isRequired() || $this->isDisabled());
     }
 
     public function toEmbeddedHtml(): string
@@ -2023,29 +2024,19 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
         $isHtmlAllowed = $this->isHtmlAllowed();
         $isNative = (! ($isSearchable || $isMultiple || $isHtmlAllowed) && $this->isNative());
         $isPrefixInline = $this->isPrefixInline();
-        $isSuffixInline = $this->isSuffixInline();
         $key = $this->getKey();
         $id = $this->getId();
         $prefixActions = $this->getPrefixActions();
         $prefixIcon = $this->getPrefixIcon();
-        $prefixIconColor = $this->getPrefixIconColor();
         $prefixLabel = $this->getPrefixLabel();
-        $suffixActions = $this->getSuffixActions();
-        $suffixIcon = $this->getSuffixIcon();
-        $suffixIconColor = $this->getSuffixIconColor();
-        $suffixLabel = $this->getSuffixLabel();
         $statePath = $this->getStatePath();
         $state = $this->getRawState();
         $livewireKey = $this->getLivewireKey();
         $hasDynamicOptions = $this->hasDynamicOptions();
 
-        // Filter visible prefix/suffix actions
+        // Filter visible prefix actions
         $prefixActions = array_filter(
             $prefixActions,
-            static fn (Action $action): bool => $action->isVisible(),
-        );
-        $suffixActions = array_filter(
-            $suffixActions,
             static fn (Action $action): bool => $action->isVisible(),
         );
 
@@ -2154,6 +2145,7 @@ class Select extends Field implements Contracts\CanDisableOptions, Contracts\Has
                         x-load
                         x-load-src="<?= e(FilamentAsset::getAlpineComponentSrc('select', 'filament/forms')) ?>"
                         x-data="selectFormComponent({
+                                    badgeColorClasses: <?= Js::from(implode(' ', FilamentColor::getComponentClasses(BadgeComponent::class, 'primary'))) ?>,
                                     canOptionLabelsWrap: <?= Js::from($canOptionLabelsWrap) ?>,
                                     canSelectPlaceholder: <?= Js::from($canSelectPlaceholder) ?>,
                                     clearButtonLabel: <?= Js::from(__('filament-forms::components.select.actions.clear.label')) ?>,

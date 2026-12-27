@@ -4,12 +4,10 @@ import { flushSync } from 'react-dom'
 /** Local clipboard feedback, without form requests or global notifications. */
 export function useClipboard({
     disabled = false,
-    copyMessage = 'Copied!',
-    copyMessageDuration = 2000,
+    copyMessage = 'Copied',
 }: {
     disabled?: boolean
     copyMessage?: string
-    copyMessageDuration?: number
 } = {}) {
     const [feedback, setFeedback] = useState('')
     const [pending, setPending] = useState(false)
@@ -54,18 +52,9 @@ export function useClipboard({
                 return
             }
 
-            setFeedback(
-                typeof copyMessage === 'string' && copyMessage.trim()
-                    ? copyMessage
-                    : 'Copied!',
-            )
-            const duration =
-                Number.isFinite(copyMessageDuration) &&
-                copyMessageDuration >= 1 &&
-                copyMessageDuration <= 2_147_483_647
-                    ? copyMessageDuration
-                    : 2000
-            timer.current = setTimeout(() => setFeedback(''), duration)
+            // An expression may work out empty text, which the server replaces too.
+            setFeedback(copyMessage || 'Copied')
+            timer.current = setTimeout(() => setFeedback(''), 2000)
         } catch {
             if (operation.current === current) {
                 setFeedback(
@@ -81,4 +70,17 @@ export function useClipboard({
     }
 
     return { copy, feedback, pending }
+}
+
+/** A copy control's tooltip state: new feedback opens it, then it closes on Escape, blur or leaving like any other. */
+export function useFeedbackTooltip(feedback: string) {
+    const [open, setOpen] = useState(false)
+    const [shownFeedback, setShownFeedback] = useState(feedback)
+
+    if (feedback !== shownFeedback) {
+        setShownFeedback(feedback)
+        if (feedback) setOpen(true)
+    }
+
+    return [open, setOpen] as const
 }

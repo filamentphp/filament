@@ -74,7 +74,7 @@
                 "path": "/admin/combinations",
                 "json": {
                     "component": "containers.groups",
-                    "method": "duplicate",
+                    "method": "clone",
                     "arguments": {
                         "item": "g1"
                     },

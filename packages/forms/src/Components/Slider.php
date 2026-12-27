@@ -17,6 +17,7 @@ use Filament\Support\RawJs;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Js;
+use Illuminate\Validation\Validator;
 
 class Slider extends Field implements Contracts\HasNestedRecursiveValidationRules, HasEmbeddedView
 {
@@ -103,14 +104,8 @@ class Slider extends Field implements Contracts\HasNestedRecursiveValidationRule
             return "max:{$value}";
         }, static fn (Slider $component): bool => ! $component->isMultiple());
 
-        $this->rule(static function (Slider $component): string {
-            $step = $component->getStep();
-
-            if ($step === 1) {
-                return 'integer';
-            }
-
-            return "multiple_of:{$step}";
+        $this->rule(static function (Slider $component): string | Closure {
+            return $component->getStepValidationRule();
         }, static fn (Slider $component): bool => (! $component->isMultiple()) && filled($component->getStep()));
 
         $this->rule('array', static fn (Slider $component): bool => $component->isMultiple());
@@ -130,15 +125,49 @@ class Slider extends Field implements Contracts\HasNestedRecursiveValidationRule
             return "max:{$value}";
         }, static fn (Slider $component): bool => $component->isMultiple());
 
-        $this->nestedRecursiveRule(static function (Slider $component): string {
-            $step = $component->getStep();
+        $this->nestedRecursiveRule(static function (Slider $component): string | Closure {
+            return $component->getStepValidationRule();
+        }, static fn (Slider $component): bool => $component->isMultiple() && filled($component->getStep()));
+    }
 
-            if ($step === 1) {
-                return 'integer';
+    protected function getStepValidationRule(): string | Closure
+    {
+        $step = $this->getStep();
+        $validationRule = ($step === 1) ? 'integer' : 'multiple_of';
+
+        // Nonlinear section steps retain their existing validation policy.
+        if (filled($this->getNonLinearPoints()) || (! is_numeric($step)) || ((float) $step <= 0)) {
+            return ($validationRule === 'integer') ? 'integer' : "multiple_of:{$step}";
+        }
+
+        $step = (float) $step;
+        $minValue = $this->getMinValue();
+
+        // Keep the existing rules when steps from zero and the minimum coincide.
+        if (abs(($minValue / $step) - round($minValue / $step)) < 1e-9) {
+            return ($validationRule === 'integer') ? 'integer' : "multiple_of:{$step}";
+        }
+
+        return function (string $attribute, mixed $value, Closure $fail, Validator $validator) use ($step, $minValue, $validationRule): void {
+            if (! is_numeric($value)) {
+                return;
             }
 
-            return "multiple_of:{$step}";
-        }, static fn (Slider $component): bool => $component->isMultiple() && filled($component->getStep()));
+            $steps = ($value - $minValue) / $step;
+
+            // The original maximum is selectable even when it is off-step.
+            if (((float) $value === (float) $this->getMaxValue()) || (abs($steps - round($steps)) < 1e-9)) {
+                return;
+            }
+
+            // Apply field messages to individual handles as well as scalar state.
+            if ($message = $this->getValidationMessages()[$validationRule] ?? null) {
+                $validator->setCustomMessages(["{$attribute}.{$validationRule}" => $message]);
+            }
+
+            // Preserve named failures, custom messages, and replacers.
+            $validator->addFailure($attribute, ($validationRule === 'integer') ? 'Integer' : 'MultipleOf', [$step]);
+        };
     }
 
     public function getRequiredValidationRule(): string | Closure

@@ -22,7 +22,7 @@ class TernaryFilter extends SelectFilter
 
         $this->boolean();
 
-        $this->indicateUsing(function (TernaryFilter $filter, array $state): array {
+        $this->indicateUsing(static function (TernaryFilter $filter, array $state): array {
             if (blank($state['value'] ?? null)) {
                 return [];
             }
@@ -78,28 +78,28 @@ class TernaryFilter extends SelectFilter
     public function nullable(): static
     {
         $this->queries(
-            true: function (Builder $query): Builder {
-                if ($this->hasRelationship()) {
+            true: static function (TernaryFilter $filter, Builder $query): Builder {
+                if ($filter->hasRelationship()) {
                     return $query->whereRelation(
-                        $this->getRelationshipName(),
-                        $this->getRelationshipTitleAttribute(),
+                        $filter->getRelationshipName(),
+                        $filter->getRelationshipTitleAttribute(),
                         '!=',
                         null,
                     );
                 }
 
-                return $query->whereNotNull($query->qualifyColumn($this->getAttribute()));
+                return $query->whereNotNull($query->qualifyColumn($filter->getAttribute()));
             },
-            false: function (Builder $query): Builder {
-                if ($this->hasRelationship()) {
+            false: static function (TernaryFilter $filter, Builder $query): Builder {
+                if ($filter->hasRelationship()) {
                     return $query->whereRelation(
-                        $this->getRelationshipName(),
-                        $this->getRelationshipTitleAttribute(),
+                        $filter->getRelationshipName(),
+                        $filter->getRelationshipTitleAttribute(),
                         null,
                     );
                 }
 
-                return $query->whereNull($query->qualifyColumn($this->getAttribute()));
+                return $query->whereNull($query->qualifyColumn($filter->getAttribute()));
             },
         );
 
@@ -109,27 +109,27 @@ class TernaryFilter extends SelectFilter
     public function boolean(): static
     {
         $this->queries(
-            true: function (Builder $query): Builder {
-                if ($this->hasRelationship()) {
+            true: static function (TernaryFilter $filter, Builder $query): Builder {
+                if ($filter->hasRelationship()) {
                     return $query->whereRelation(
-                        $this->getRelationshipName(),
-                        $this->getRelationshipTitleAttribute(),
+                        $filter->getRelationshipName(),
+                        $filter->getRelationshipTitleAttribute(),
                         true,
                     );
                 }
 
-                return $query->where($query->qualifyColumn($this->getAttribute()), true);
+                return $query->where($query->qualifyColumn($filter->getAttribute()), true);
             },
-            false: function (Builder $query): Builder {
-                if ($this->hasRelationship()) {
+            false: static function (TernaryFilter $filter, Builder $query): Builder {
+                if ($filter->hasRelationship()) {
                     return $query->whereRelation(
-                        $this->getRelationshipName(),
-                        $this->getRelationshipTitleAttribute(),
+                        $filter->getRelationshipName(),
+                        $filter->getRelationshipTitleAttribute(),
                         false,
                     );
                 }
 
-                return $query->where($query->qualifyColumn($this->getAttribute()), false);
+                return $query->where($query->qualifyColumn($filter->getAttribute()), false);
             },
         );
 
@@ -138,14 +138,20 @@ class TernaryFilter extends SelectFilter
 
     public function queries(Closure $true, Closure $false, ?Closure $blank = null): static
     {
-        $this->query(function (Builder $query, array $data) use ($blank, $false, $true) {
-            if (blank($data['value'] ?? null)) {
-                return $blank instanceof Closure
-                    ? $blank($query, $data)
-                    : $query;
+        $this->query(static function (TernaryFilter $filter, Builder $query, array $data) use ($blank, $false, $true) {
+            $callback = blank($data['value'] ?? null)
+                ? $blank
+                : ($data['value'] ? $true : $false);
+
+            if (! $callback instanceof Closure) {
+                return $query;
             }
 
-            return $data['value'] ? $true($query, $data) : $false($query, $data);
+            return $filter->evaluate($callback, [
+                'data' => $data,
+                'query' => $query,
+                'state' => $data,
+            ]);
         });
 
         return $this;

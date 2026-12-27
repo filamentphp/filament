@@ -16,8 +16,13 @@ return [
 
             'label' => 'Groepen',
 
+            'group' => [
+                'label' => 'Groep',
+            ],
+
             'block' => [
                 'label' => 'Disjunctie (OF)',
+                'picker_group' => 'Logica',
                 'or' => 'OF',
             ],
 
@@ -36,6 +41,8 @@ return [
     ],
 
     'no_rules' => '(Geen regels)',
+
+    'max_rules_reached_tooltip' => 'Je hebt het maximum van :count regels bereikt.',
 
     'item_separators' => [
         'and' => 'EN',

@@ -22,6 +22,10 @@ concurrency:
 jobs:
   # Tags run every check; other pushes and pull requests check the languages they touch.
   # Jobs whose condition is false are skipped without taking a runner, and GitHub reports them as passing.
+  # The step-local `cache-poisoning` exceptions retain caching in test and analysis jobs,
+  # which also run on tags but do not publish releases or receive the maintainer push token.
+  # Fork PR caches are isolated to merge refs. Branch caches remain trusted inputs;
+  # reassess these exceptions if cache consumers gain publishing or write credentials.
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -32,11 +36,15 @@ jobs:
       laravel_rust: ${{ steps.paths.outputs.laravel_rust }}
       laravel_go: ${{ steps.paths.outputs.laravel_go }}
       docs: ${{ steps.paths.outputs.docs }}
+      examples_only: ${{ steps.paths.outputs.examples_only }}
+      teams: ${{ steps.paths.outputs.teams }}
       neo_databases: ${{ steps.paths.outputs.neo_databases }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test job selection
+        run: .github/scripts/test-changed-paths.sh
       - name: Detect changed paths
         id: paths
         env:
@@ -60,6 +68,7 @@ jobs:
         run: bin/check docs
 
   test-js:
+    name: Classic - JavaScript
     needs: changes
     if: needs.changes.outputs.js == 'true'
     runs-on: ubuntu-latest
@@ -68,7 +77,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -97,26 +107,31 @@ jobs:
           tools: composer:v2
           coverage: none
       - name: Cache Composer downloads
+        # zizmor: ignore[cache-poisoning]
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.composer/cache/files
           key: neo-composer-${{ steps.php.outputs.version }}-${{ hashFiles('laravel-php/*/composer.lock') }}
           restore-keys: neo-composer-${{ steps.php.outputs.version }}-
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: laravel-php/demo/package-lock.json
-      - name: Check the package and demo
-        run: bin/check laravel-php
+      - name: Check Laravel PHP
+        run: bin/check laravel-php --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
+      - name: Test Teams in Chromium
+        if: needs.changes.outputs.teams == 'true'
+        run: .github/scripts/test-teams.sh PHP
 
   php-tests:
     needs: changes
     if: needs.changes.outputs.php == 'true'
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: true
+      fail-fast: false
       matrix:
         php: [8.6, 8.5, 8.4, 8.3]
         laravel: [13.*, 12.*, 11.*]
@@ -181,7 +196,7 @@ jobs:
             php: 8.6
           - laravel: 11.*
             php: 8.5
-    name: P${{ matrix.php }} - L${{ matrix.laravel }} - DB:${{ matrix.db }}
+    name: Classic - PHP ${{ matrix.php }} - Laravel ${{ matrix.laravel }} - ${{ matrix.db }}
     services:
       mysql:
         image: ${{ matrix.db == 'mysql' && 'mysql:8.4' || '' }}
@@ -223,6 +238,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Cache Composer dependencies
+        # zizmor: ignore[cache-poisoning]
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.composer/cache/files
@@ -251,24 +267,23 @@ jobs:
         # Laravel 11 is EOL. Keep audit reports and other dependency policies enabled.
         run: |
           composer config --json --merge policy.advisories.ignore '{
-            "laravel/framework": {"constraint": "11.*", "on-audit": false}
+            "laravel/framework": {"constraint": "11.*", "on-audit": false},
+            "spatie/laravel-medialibrary": {"constraint": "<11.23.15", "on-audit": false}
           }'
       - name: Install dependencies
         # Paratest releases compatible with Pest 4 currently cap PHP at 8.5.
         run: |
           composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" --no-interaction --no-update
           composer update --${{ matrix.dependency-version }} --prefer-dist --no-interaction ${{ matrix.php == '8.6' && '--ignore-platform-req=php+' || '' }}
-      # `.agents/setup` applies the same patches. Remove `pest-browser-http-server.patch` once
+      # Remove `pest-browser-http-server.patch` once
       # https://github.com/pestphp/pest-plugin-browser/pull/226 is released and required, and
       # `pest-browser-playwright-timeout.patch` once Pest Browser 4.x releases and requires
       # https://github.com/pestphp/pest-plugin-browser/commit/e84a76d68f210c462520a08e6ce69604b114f094.
       - name: Apply the Pest Browser patches
-        run: |
-          for patch in tests/patches/pest-browser-*.patch; do
-            git apply --directory=vendor/pestphp/pest-plugin-browser "$patch"
-          done
+        run: bin/patch-pest-browser
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -277,9 +292,7 @@ jobs:
       - name: Build JavaScript assets for browser tests
         run: |
           npm run build:js
-          if [ -f tests/js/build-renderers.js ]; then
-            node tests/js/build-renderers.js
-          fi
+          node tests/js/build-renderers.js
       - name: Install Chromium system dependencies
         run: |
           packages=(libnss3 libatk-bridge2.0-0t64 libdrm2 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libxkbcommon0 libpango-1.0-0 libcairo2 libasound2t64)
@@ -293,6 +306,7 @@ jobs:
           echo "Chromium system dependencies are already installed."
       - name: Cache Playwright Chromium
         id: playwright-cache
+        # zizmor: ignore[cache-poisoning]
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
@@ -390,12 +404,13 @@ jobs:
             php: 8.6
           - laravel: 11.*
             php: 8.5
-    name: PHPStan - P${{ matrix.php }} - L${{ matrix.laravel }}
+    name: Classic - PHPStan - PHP ${{ matrix.php }} - Laravel ${{ matrix.laravel }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Cache Composer dependencies
+        # zizmor: ignore[cache-poisoning]
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.composer/cache/files
@@ -404,6 +419,7 @@ jobs:
             composer-${{ matrix.php }}-${{ matrix.laravel }}-
             composer-${{ matrix.php }}-
       - name: Cache PHPStan result
+        # zizmor: ignore[cache-poisoning]
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /tmp/phpstan
@@ -421,7 +437,8 @@ jobs:
         # Laravel 11 is EOL. Keep audit reports and other dependency policies enabled.
         run: |
           composer config --json --merge policy.advisories.ignore '{
-            "laravel/framework": {"constraint": "11.*", "on-audit": false}
+            "laravel/framework": {"constraint": "11.*", "on-audit": false},
+            "spatie/laravel-medialibrary": {"constraint": "<11.23.15", "on-audit": false}
           }'
       - name: Install dependencies
         # Paratest releases compatible with Pest 4 currently cap PHP at 8.5.
@@ -435,13 +452,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ui == 'true'
     runs-on: ubuntu-latest
-    name: UI
+    name: Neo - UI
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Set up Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -449,15 +467,12 @@ jobs:
             package-lock.json
             conformance/package-lock.json
             ui/package-lock.json
+            ui/storybook/package-lock.json
             laravel-php/demo/package-lock.json
             laravel-rust/demo/package-lock.json
             laravel-go/demo/package-lock.json
-      - name: Install browser test dependencies
-        run: |
-          npm ci --ignore-scripts
-          npx playwright install --with-deps chromium
-      - name: Test the UI, check the conformance schema, and build the Neo demos
-        run: bin/check ui
+      - name: Check the shared UI
+        run: bin/check ui --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
 
   laravel-rust:
     needs: changes
@@ -468,7 +483,7 @@ jobs:
       matrix:
         # Neither Laravel port has a SQL Server driver.
         db: ${{ fromJSON(needs.changes.outputs.neo_databases) }}
-    name: Neo - Laravel Rust - DB:${{ matrix.db }}
+    name: Neo - Laravel Rust - ${{ matrix.db }}
     # Each entry starts only its own database: a service with an empty image is skipped.
     services: &databases
       mysql:
@@ -519,10 +534,11 @@ jobs:
         run: sed -n 's/^cargo_deny_version=/version=/p' .agents/toolchain >> "$GITHUB_OUTPUT"
       - name: Install cargo-deny
         if: matrix.db == 'sqlite'
-        uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
+        uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-deny@${{ steps.cargo-deny.outputs.version }}
       - name: Cache Cargo
+        # zizmor: ignore[cache-poisoning]
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
@@ -535,13 +551,17 @@ jobs:
           save-if: ${{ matrix.db == 'sqlite' }}
       - name: Set up Node.js
         if: matrix.db == 'sqlite'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: laravel-rust/demo/package-lock.json
-      - name: Check the package and the demo
-        run: bin/check laravel-rust --db "$DB"
+      - name: Check Laravel Rust
+        run: bin/check laravel-rust --db "$DB" --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
+      - name: Test Teams in Chromium
+        if: matrix.db == 'sqlite' && needs.changes.outputs.teams == 'true'
+        run: .github/scripts/test-teams.sh Rust
 
   laravel-go:
     needs: changes
@@ -551,7 +571,7 @@ jobs:
       fail-fast: false
       matrix:
         db: ${{ fromJSON(needs.changes.outputs.neo_databases) }}
-    name: Neo - Laravel Go - DB:${{ matrix.db }}
+    name: Neo - Laravel Go - ${{ matrix.db }}
     services: *databases
     env:
       DB: ${{ matrix.db }}
@@ -561,6 +581,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up Go
+        # zizmor: ignore[cache-poisoning]
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # The Filament module's `toolchain` line pins Go.
@@ -568,13 +589,17 @@ jobs:
           cache-dependency-path: laravel-go/*/go.sum
       - name: Set up Node.js
         if: matrix.db == 'sqlite'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        # zizmor: ignore[cache-poisoning]
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
           cache-dependency-path: laravel-go/demo/package-lock.json
-      - name: Check the package and the demo
-        run: bin/check laravel-go --db "$DB"
+      - name: Check Laravel Go
+        run: bin/check laravel-go --db "$DB" --install ${{ needs.changes.outputs.examples_only == 'true' && '--examples-only' || '' }}
+      - name: Test Teams in Chromium
+        if: matrix.db == 'sqlite' && needs.changes.outputs.teams == 'true'
+        run: .github/scripts/test-teams.sh Go
 
   shellcheck:
     runs-on: ubuntu-latest

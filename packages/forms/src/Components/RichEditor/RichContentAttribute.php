@@ -57,7 +57,10 @@ class RichContentAttribute implements Htmlable
      */
     protected ?array $linkProtocols = null;
 
-    public function __construct(protected Model $model, protected string $name) {}
+    public function __construct(
+        protected Model $model,
+        protected string $name,
+    ) {}
 
     public static function make(Model $model, string $name): static
     {

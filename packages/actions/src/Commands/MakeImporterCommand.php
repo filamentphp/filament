@@ -177,7 +177,7 @@ class MakeImporterCommand extends Command
             default: 'create',
         );
 
-        if (in_array($this->resolutionMode, ['upsert', 'update'])) {
+        if (in_array($this->resolutionMode, ['upsert', 'update'], true)) {
             $this->resolutionColumn = text(
                 label: 'What column should be used to find existing records?',
                 placeholder: 'slug',

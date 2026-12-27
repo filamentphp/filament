@@ -37,44 +37,44 @@ class ReplicateAction extends Action
 
         $this->label(__('filament-actions::replicate.single.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::replicate.single.modal.heading', ['label' => $this->getRecordTitle()]));
+        $this->modalHeading(static fn (ReplicateAction $action): string => __('filament-actions::replicate.single.modal.heading', ['label' => $action->getRecordTitle()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::replicate.single.modal.actions.replicate.label'));
 
         $this->successNotificationTitle(__('filament-actions::replicate.single.notifications.replicated.title'));
 
-        $this->fillForm(function (Model $record): array {
-            $data = Arr::except($record->attributesToArray(), $this->getExcludedAttributes() ?? []);
+        $this->fillForm(static function (ReplicateAction $action, Model $record): array {
+            $data = Arr::except($record->attributesToArray(), $action->getExcludedAttributes() ?? []);
 
-            if ($this->mutateRecordDataUsing instanceof Closure) {
-                $data = $this->evaluate($this->mutateRecordDataUsing, ['data' => $data]);
+            if ($action->mutateRecordDataUsing instanceof Closure) {
+                $data = $action->evaluate($action->mutateRecordDataUsing, ['data' => $data]);
             }
 
             return $data;
         });
 
-        $this->action(function () {
-            $result = $this->process(function (array $data, Model $record, ?Schema $schema): void {
-                if ((! $schema) && blank($data) && $this->mutateRecordDataUsing instanceof Closure) {
-                    $data = $this->evaluate(
-                        $this->mutateRecordDataUsing,
-                        ['data' => Arr::except($record->attributesToArray(), $this->getExcludedAttributes() ?? [])],
+        $this->action(static function (ReplicateAction $action) {
+            $result = $action->process(static function (ReplicateAction $action, array $data, Model $record, ?Schema $schema): void {
+                if ((! $schema) && blank($data) && $action->mutateRecordDataUsing instanceof Closure) {
+                    $data = $action->evaluate(
+                        $action->mutateRecordDataUsing,
+                        ['data' => Arr::except($record->attributesToArray(), $action->getExcludedAttributes() ?? [])],
                     );
                 }
 
-                $this->replica = $record->replicate($this->getExcludedAttributes());
+                $action->replica = $record->replicate($action->getExcludedAttributes());
 
-                $this->replica->fill($data);
+                $action->replica->fill($data);
 
-                $this->callBeforeReplicaSaved();
+                $action->callBeforeReplicaSaved();
 
-                $this->replica->save();
+                $action->replica->save();
             });
 
             try {
                 return $result;
             } finally {
-                $this->success();
+                $action->success();
             }
         });
 

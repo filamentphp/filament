@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import type { SchemaComponent } from '../../../core/contract'
@@ -8,8 +8,8 @@ import { Schema } from '../../../react/schema'
 import { Select } from '../../../react/select'
 
 registerComponents({
-    'custom-layout': (_props, _children, schema, _key, columns) => (
-        <Schema schema={schema} columns={columns} />
+    'custom-layout': (_props, { schema, layout }) => (
+        <Schema schema={schema} layout={layout} />
     ),
 })
 
@@ -27,13 +27,23 @@ function BoundExample() {
     const state = {
         mode: query.has('blank') ? 'single' : 'multiple',
         display: aliases ? 'closed' : 'shown',
-        [name]: inHeader ? ['published', 'draft'] : aliases ? [] : '',
+        [name]: inHeader
+            ? ['published', 'draft']
+            : aliases
+              ? []
+              : (query.get('selected') ?? ''),
     }
     const topics: SchemaComponent = {
         type: 'select',
         key: inHeader ? 'form.section.header.topics' : 'form.topics',
         hiddenWhen: { in: [{ state: 'display' }, { value: ['off', 'away'] }] },
-        props: { name, label: 'Topics', options, placeholder: 'Choose topics' },
+        props: {
+            name,
+            label: 'Topics',
+            options,
+            placeholder: 'Choose topics',
+            searchable: !query.has('native'),
+        },
         expressions: {
             multiple: { eq: [{ state: 'mode' }, { value: 'multiple' }] },
             disabled: { eq: [{ state: 'display' }, { value: 'locked' }] },
@@ -58,8 +68,8 @@ function BoundExample() {
         schema: [
             {
                 type: 'slot',
-                key: 'form.section.header',
-                props: { slot: 'header' },
+                key: 'form.section.afterHeader',
+                props: { slot: 'afterHeader' },
                 schema: [topics],
             },
         ],
@@ -183,6 +193,7 @@ function LocalExample() {
             >
                 <Select
                     name="status"
+                    native={false}
                     label="Status"
                     options={options}
                     defaultValue={initiallyEmpty ? undefined : 'draft'}
@@ -206,9 +217,11 @@ function LocalExample() {
                     disabled={disabled}
                     onValueChange={setLastMultiple}
                     multiple
+                    searchable
                 />
                 <Select
                     name="controlledStatus"
+                    native={false}
                     label="Controlled status"
                     options={controlledOptions}
                     value={single}
@@ -225,6 +238,7 @@ function LocalExample() {
                     placeholder="Choose controlled topics"
                     disabled={disabled}
                     multiple
+                    searchable
                 />
                 <button type="reset">Reset</button>
                 <button type="submit">Submit</button>
@@ -243,10 +257,14 @@ function LocalExample() {
     )
 }
 
-async function search(query: string, signal: AbortSignal) {
+async function search(
+    query: string | null,
+    signal: AbortSignal,
+    page?: number,
+) {
     const response = await fetch('/search', {
         method: 'POST',
-        body: JSON.stringify({ query, startedAt: Date.now() }),
+        body: JSON.stringify({ query, page, startedAt: Date.now() }),
         signal,
     })
 
@@ -257,22 +275,12 @@ async function search(query: string, signal: AbortSignal) {
     return response.json()
 }
 
-// Polish, whose result counts use the `one`, `few` and `many` forms.
+// The select's own messages, in Polish.
 const translated = {
     noOptionsMessage: 'Brak opcji.',
     noSearchResultsMessage: 'Nic nie pasuje.',
     searchPrompt: 'Zacznij pisać.',
     searchingMessage: 'Szukam…',
-    searchFailedMessage: 'Wyszukiwanie nie powiodło się.',
-    searchResultsMessage: {
-        one: ':count wynik',
-        few: ':count wyniki',
-        other: ':count wyników',
-    },
-    searchPlaceholder: 'Szukaj…',
-    searchInputLabel: 'Szukaj: :label',
-    removeOptionActionLabel: 'Usuń :label',
-    clearActionLabel: 'Wyczyść: :label',
 }
 
 function MessagesExample() {
@@ -290,6 +298,7 @@ function MessagesExample() {
             />
             <Select
                 name="status"
+                native={false}
                 label="Status"
                 options={options}
                 value={status}
@@ -299,10 +308,11 @@ function MessagesExample() {
             />
             <Select
                 name="kept"
+                native={false}
                 label="Kept"
                 options={options}
                 defaultValue="draft"
-                clearable={false}
+                selectablePlaceholder={false}
             />
             <Select
                 name="translatedStatus"
@@ -318,6 +328,7 @@ function MessagesExample() {
                 options={options}
                 defaultValue={['draft']}
                 multiple
+                searchable
                 {...translated}
             />
             <Select
@@ -326,6 +337,7 @@ function MessagesExample() {
                 options={[{ value: 'premium', label: 'Premium ($$)' }]}
                 defaultValue={['premium']}
                 multiple
+                searchable
                 {...translated}
             />
             <output aria-label="Status value">{JSON.stringify(status)}</output>
@@ -333,33 +345,111 @@ function MessagesExample() {
     )
 }
 
+function PresentationExample() {
+    const [searchable, setSearchable] = useState(false)
+    const [selected, setSelected] = useState<string | string[] | null>(null)
+    const [controlled, setControlled] = useState<string | string[] | null>(
+        'draft',
+    )
+    const author = {
+        value: '007',
+        label: {
+            html: '<a href="/author"><strong>Ada &amp; Eve</strong></a><br>Owner',
+            plain: 'Ada & Eve Owner',
+        },
+    }
+
+    return (
+        <main>
+            <form onReset={() => setControlled('published')}>
+                <Select
+                    name="controlled"
+                    label="Controlled"
+                    options={options}
+                    value={controlled}
+                    onValueChange={setControlled}
+                />
+                <Select
+                    name="archived"
+                    label="Archived"
+                    options={options}
+                    defaultValue="missing"
+                />
+                <Select
+                    name="state"
+                    label="State"
+                    required
+                    placeholder="Choose state"
+                    defaultValue="draft"
+                    options={[{ label: 'Statuses', options }]}
+                    searchable={searchable}
+                    helperText="Publication state"
+                />
+                <button type="reset">Reset</button>
+            </form>
+            <button onClick={() => setSearchable(!searchable)}>
+                Toggle search
+            </button>
+            <Select
+                name="owner"
+                label="Owner"
+                options={[author, { value: '8', label: '<b>Literal</b>' }]}
+                loadingPlaceholder="Loading authors…"
+                searchable={searchable}
+                onValueChange={setSelected}
+            />
+            <Select
+                name="writers"
+                label="Writers"
+                multiple
+                searchable
+                searchDebounce={0}
+                options={async (query) => (query ? [author] : [])}
+                onValueChange={setSelected}
+            />
+            <output aria-label="Selection">{JSON.stringify(selected)}</output>
+        </main>
+    )
+}
+
 function RemoteExample() {
     const [owner, setOwner] = useState<string | string[] | null>(null)
     const [reviewers, setReviewers] = useState<string | string[] | null>(null)
-    const locale = new URLSearchParams(location.search).get('locale') ?? ''
-    const localized =
-        location.pathname === '/localized'
-            ? {
-                  searchResultsMessage: {
-                      locale,
-                      one: ':count result',
-                      other:
-                          locale === 'de_DE'
-                              ? ':count Treffer'
-                              : locale === 'ar_EG'
-                                ? ':count نتيجة'
-                                : ':count results',
-                  },
-              }
-            : {}
+    const [team, setTeam] = useState('')
+    const options = useCallback(
+        async (query: string | null, page: number, signal: AbortSignal) => {
+            if (location.pathname === '/pages') {
+                if (query === null && !location.search)
+                    return {
+                        options: [{ value: 'initial', label: 'Initial' }],
+                        hasMore: false,
+                    }
+                return search(
+                    query === null ? null : team + query,
+                    signal,
+                    page,
+                )
+            }
+            return query === null ? [] : search(query, signal)
+        },
+        [team],
+    )
+    const source = {
+        options,
+        searchable: location.search !== '?browse',
+        searchDebounce: location.pathname === '/pages' ? 0 : undefined,
+    }
 
     return (
         <main>
             <h1>Remote select</h1>
+            {location.pathname === '/pages' && (
+                <button onClick={() => setTeam('Team ')}>Switch team</button>
+            )}
             <Select
                 name="owner"
                 label="Owner"
-                search={search}
+                {...source}
                 defaultValue={
                     location.pathname === '/labels'
                         ? 'existing'
@@ -369,16 +459,15 @@ function RemoteExample() {
                 optionLabels={{ existing: 'Existing owner' }}
                 onValueChange={setOwner}
                 {...(location.pathname === '/translated' && translated)}
-                {...localized}
             />
             <Select
                 name="reviewers"
                 label="Reviewers"
                 multiple
-                search={search}
+                {...source}
+                maxItems={location.pathname === '/pages' ? 1 : undefined}
                 onValueChange={setReviewers}
                 {...(location.pathname === '/translated' && translated)}
-                {...localized}
             />
             <output aria-label="Owner change">{JSON.stringify(owner)}</output>
             <output aria-label="Reviewers change">
@@ -421,26 +510,35 @@ function TuningExample() {
                 name="code"
                 label="Code"
                 searchable
-                caseSensitiveSearch
+                searchValues
                 options={[
-                    { value: 'upper', label: 'ABC' },
                     { value: 'lower', label: 'abc' },
+                    {
+                        label: 'Capitals',
+                        options: [{ value: 'upper', label: 'ABC' }],
+                    },
                 ]}
             />
             <Select
                 name="owner"
                 label="Owner"
                 searchable
-                search={remote ? search : undefined}
                 searchDebounce={600}
                 multiple={multiple}
                 optionsLimit={1}
                 defaultValue={multiple ? ['grace'] : 'grace'}
                 optionLabels={{ ada: ownerLabel, grace: 'Grace Hopper' }}
-                options={[
-                    { value: 'ada', label: 'Ada' },
-                    { value: 'grace', label: 'Grace' },
-                ]}
+                options={
+                    remote
+                        ? async (query, page, signal) =>
+                              query === null
+                                  ? [{ value: 'ada', label: 'Ada' }]
+                                  : search(query, signal)
+                        : [
+                              { value: 'ada', label: 'Ada' },
+                              { value: 'grace', label: 'Grace' },
+                          ]
+                }
             />
             <button type="button" onClick={() => setOwnerLabel('ada')}>
                 Mark Ada unavailable
@@ -449,21 +547,138 @@ function TuningExample() {
     )
 }
 
+function MaxItemsExample() {
+    const [multiple, setMultiple] = useState(true)
+    const labels = [
+        { value: 'bug', label: 'Bug' },
+        { value: 'design', label: 'Design' },
+        { value: 'docs', label: 'Docs' },
+    ]
+
+    return (
+        <main>
+            <h1>Issue triage</h1>
+            <Select
+                name="labels"
+                label="Labels"
+                multiple
+                searchable
+                maxItems={2}
+                options={labels}
+                defaultValue={['bug']}
+            />
+            <Select
+                name="reviewers"
+                label="Reviewers"
+                multiple={multiple}
+                searchable
+                maxItems={1}
+                maxItemsMessage="Pick up to :count reviewer."
+                options={labels}
+                defaultValue={['bug']}
+            />
+            <button onClick={() => setMultiple(!multiple)}>
+                Change reviewer selection mode
+            </button>
+        </main>
+    )
+}
+
 if (location.pathname === '/translated') {
     document.documentElement.lang = 'pl'
-} else if (['/fallback', '/localized'].includes(location.pathname)) {
+} else if (location.pathname === '/fallback') {
     document.documentElement.lang = 'ru'
+}
+
+function AffixesExample() {
+    return (
+        <main>
+            <Select
+                name="labelled"
+                native={false}
+                label="Labelled"
+                options={options}
+                defaultValue="draft"
+                prefix="Status"
+                suffixIcon="heroicon-m-flag"
+                suffixIconColor="success"
+            />
+            <Select
+                name="inlineStatus"
+                native={false}
+                label="Inline status"
+                options={options}
+                prefixIcon="heroicon-m-magnifying-glass"
+                inlinePrefix
+            />
+            <Select
+                name="tags"
+                label="Tags"
+                options={options}
+                defaultValue={['draft', 'published']}
+                multiple
+                searchable
+                prefix="Tags"
+                suffix="max 3"
+                inlineSuffix
+            />
+            <Select
+                name="invalid"
+                native={false}
+                label="Invalid"
+                options={options}
+                prefix="Status"
+                error="Choose a status."
+            />
+        </main>
+    )
+}
+
+function PlainMultipleExample() {
+    const [topics, setTopics] = useState<string | string[] | null>(null)
+    const [searchable, setSearchable] = useState(false)
+    const [limit, setLimit] = useState(2)
+
+    return (
+        <main>
+            <button onClick={() => setSearchable(!searchable)}>
+                Toggle search
+            </button>
+            <button onClick={() => setLimit(3)}>Allow three</button>
+            <button onClick={() => setLimit(1)}>Allow one</button>
+            <Select
+                name="topics"
+                label="Topics"
+                options={[...options, { value: 'archived', label: 'Archived' }]}
+                defaultValue={['draft']}
+                multiple
+                searchable={searchable}
+                maxItems={limit}
+                extraAttributes={{ 'data-test': 'topics' }}
+                onValueChange={setTopics}
+            />
+            <output aria-label="Topics value">{JSON.stringify(topics)}</output>
+        </main>
+    )
 }
 
 createRoot(document.getElementById('root')!).render(
     location.pathname === '/bound' ? (
         <BoundExample />
+    ) : location.pathname === '/plain' ? (
+        <PlainMultipleExample />
+    ) : location.pathname === '/affixes' ? (
+        <AffixesExample />
     ) : location.pathname === '/local' ? (
         <LocalExample />
+    ) : location.pathname === '/presentation' ? (
+        <PresentationExample />
     ) : location.pathname === '/messages' ? (
         <MessagesExample />
     ) : location.pathname === '/tuning' ? (
         <TuningExample />
+    ) : location.pathname === '/max' ? (
+        <MaxItemsExample />
     ) : (
         <RemoteExample />
     ),

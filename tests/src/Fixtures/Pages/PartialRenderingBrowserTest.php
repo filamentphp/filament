@@ -6,6 +6,7 @@ use BackedEnum;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Flex;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
@@ -63,6 +64,31 @@ class PartialRenderingBrowserTest extends Page
                             ->label('Post Reference')
                             ->state(static fn (): string => Str::upper(Str::random(8)))
                             ->extraAttributes(['class' => 'post-reference']),
+                    ]),
+                Section::make('Partially render inside flex')
+                    ->schema([
+                        Flex::make([
+                            TextInput::make('event_name')
+                                ->label('Event Name')
+                                ->live(debounce: 500)
+                                ->partiallyRenderComponentsAfterStateUpdated(['event_slug', 'event_venue'])
+                                ->afterStateUpdated(static fn (Set $set, ?string $state) => $set('event_slug', Str::slug($state))),
+                            TextInput::make('event_slug')
+                                ->label('Event Slug')
+                                ->afterLabel(static fn (Get $get): ?string => filled($get('event_name')) ?
+                                    'Slug of ' . $get('event_name') :
+                                    null),
+                            TextInput::make('event_venue')
+                                ->label('Event Venue')
+                                ->grow(false)
+                                ->visible(static fn (Get $get): bool => filled($get('event_name'))),
+                            TextEntry::make('event_clock')
+                                ->label('Event Clock')
+                                ->state(static fn (): string => Str::upper(Str::random(8)))
+                                ->extraAttributes(['class' => 'event-clock'])
+                                ->poll('1s')
+                                ->grow(false),
+                        ]),
                     ]),
             ])
             ->statePath('data');

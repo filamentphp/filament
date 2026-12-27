@@ -1,14 +1,18 @@
 package pages
 
 import (
-	"context"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/schemas"
+	"go.laravel.com/auth"
 	"go.laravel.com/cache"
 
 	"app/filament/rating"
+	"app/models"
 )
 
 // siteSettings are the site's settings. The demo keeps them in the cache, so
@@ -50,7 +54,7 @@ const (
 	settingsLifetime = 10 * 365 * 24 * time.Hour
 )
 
-func loadSettings(ctx context.Context) (siteSettings, error) {
+func loadSettings(ctx *filament.Context) (siteSettings, error) {
 	settings, found, err := cache.Get[siteSettings](ctx, settingsKey)
 	if err != nil || found {
 		return settings, err
@@ -64,19 +68,19 @@ func loadSettings(ctx context.Context) (siteSettings, error) {
 	}, nil
 }
 
-var countries = []filament.SelectOption{
-	filament.NewSelectOption("fr", "France"),
-	filament.NewSelectOption("gb", "United Kingdom"),
-	filament.NewSelectOption("us", "United States"),
+var countries = [][2]string{
+	{"fr", "France"},
+	{"gb", "United Kingdom"},
+	{"us", "United States"},
 }
 
-var people = []filament.SelectOption{
-	filament.NewSelectOption("1", "Ada Lovelace"),
-	filament.NewSelectOption("2", "Alan Turing"),
-	filament.NewSelectOption("3", "Grace Hopper"),
-	filament.NewSelectOption("4", "Katherine Johnson"),
-	filament.NewSelectOption("5", "Linus Torvalds"),
-	filament.NewSelectOption("6", "Margaret Hamilton"),
+var people = []forms.SelectOption{
+	forms.NewSelectOption("1", "Ada Lovelace"),
+	forms.NewSelectOption("2", "Alan Turing"),
+	forms.NewSelectOption("3", "Grace Hopper"),
+	forms.NewSelectOption("4", "Katherine Johnson"),
+	forms.NewSelectOption("5", "Linus Torvalds"),
+	forms.NewSelectOption("6", "Margaret Hamilton"),
 }
 
 var citiesByCountry = map[string][]string{
@@ -85,55 +89,53 @@ var citiesByCountry = map[string][]string{
 	"us": {"Chicago", "New York", "San Francisco"},
 }
 
-func cities(country string) []filament.SelectOption {
+func cities(country string) []forms.SelectOption {
 	names := citiesByCountry[country]
 
-	options := make([]filament.SelectOption, 0, len(names))
+	options := make([]forms.SelectOption, 0, len(names))
 	for _, name := range names {
-		options = append(options, filament.NewSelectOption(name, name))
+		options = append(options, forms.NewSelectOption(name, name))
 	}
 
 	return options
 }
 
 func Settings() *filament.Page {
-	return filament.NewPage("settings").Title("Settings").Schema([]filament.Component{
-		filament.NewForm("settings").
-			FillUsing(func(ctx *filament.Context) (any, error) {
-				return loadSettings(ctx)
-			}).
+	return filament.NewPage("settings").Title("Settings").Content([]filament.Component{
+		forms.NewForm("settings").
+			FillUsing(loadSettings).
 			SubmitUsing(func(ctx *filament.Context, submitted siteSettings) error {
 				return cache.Put(ctx, settingsKey, submitted, settingsLifetime)
 			}).
 			Schema([]filament.Component{
-				filament.NewSection("General").Schema([]filament.Component{
-					filament.NewTextInput("site_name").Label("Site name").Required(true).MaxLength(255),
-					filament.NewTextInput("support_email").
-						Label("Support email").
+				schemas.PresenceForPage().AuthorizeUsing(func(_ *filament.Context, participant *models.User) error {
+					return auth.Allow(participant.IsAdmin)
+				}),
+				schemas.NewSection("General").Schema([]filament.Component{
+					forms.NewTextInput("site_name").Trim(true).Required(true).MaxLength(255),
+					forms.NewTextInput("support_email").
+						Trim(true).
 						Email().
 						HelperText("Customers reply to this address."),
 					rating.New("satisfaction").
-						Label("Satisfaction").
 						HelperText("A custom field, which the demo app defines."),
 				}),
 				// The browser follows these conditions as the user types, without a
 				// request, and the server applies the same rules when it validates.
-				filament.NewSection("Contact").Schema([]filament.Component{
-					filament.NewSelect("contact_by").
-						Label("Contact by").
-						Options([]filament.SelectOption{filament.NewSelectOption("email", "Email"), filament.NewSelectOption("phone", "Phone")}),
-					filament.NewTextInput("contact").
+				schemas.NewSection("Contact").Schema([]filament.Component{
+					forms.NewSelect("contact_by").
+						Options([][2]string{{"email", "Email"}, {"phone", "Phone"}}),
+					forms.NewTextInput("contact").
 						Label(filament.When(filament.State("contact_by").Is("phone"), "Phone number", "Email address")).
-						InputType(filament.Switch(filament.State("contact_by"), filament.InputTypeEmail, filament.Case("phone", filament.InputTypeTel))).
+						Type(filament.Switch(filament.State("contact_by"), forms.InputTypeEmail, filament.Case("phone", forms.InputTypeTel))).
 						Required(filament.State("contact_by").IsFilled()),
-					filament.NewTextInput("agency").Label("Agency").HelperText("Fill in to add its contact."),
-					filament.NewSection("Agency").
+					forms.NewTextInput("agency").HelperText("Fill in to add its contact."),
+					schemas.NewSection("Agency").
 						Visible(filament.State("agency").IsFilled()).
-						Schema([]filament.Component{filament.NewTextInput("agency_contact").Label("Agency contact").Required(true)}),
+						Schema([]filament.Component{forms.NewTextInput("agency_contact").Required(true)}),
 				}),
-				filament.NewSection("Location").Schema([]filament.Component{
-					filament.NewSelect("country").
-						Label("Country").
+				schemas.NewSection("Location").Schema([]filament.Component{
+					forms.NewSelect("country").
 						Placeholder("Select a country").
 						Options(countries).
 						Searchable(true).
@@ -144,71 +146,69 @@ func Settings() *filament.Page {
 
 							return nil
 						}),
-					filament.NewSelect("city").
-						Label("City").
+					forms.NewSelect("city").
 						Placeholder("Select a city").
-						Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
+						Options(func(ctx *filament.Context) ([]forms.SelectOption, error) {
 							return cities(ctx.State.String("country")), nil
 						}).
 						HelperText("The cities change with the country."),
 				}),
-				filament.NewSection("Ownership").Schema([]filament.Component{
-					filament.NewSelect("owner").
-						Label("Owner").
+				schemas.NewSection("Ownership").Schema([]filament.Component{
+					forms.NewSelect("owner").
 						Placeholder("Search for a person").
-						SearchOptionsUsing(func(_ *filament.Context, search string) ([]filament.SelectOption, error) {
-							var matches []filament.SelectOption
+						Searchable(true).
+						Options(func(_ *filament.Context, search *string) ([]forms.SelectOption, error) {
+							if search == nil {
+								return nil, nil
+							}
+
+							var matches []forms.SelectOption
 							for _, person := range people {
-								if strings.Contains(strings.ToLower(person.Label), strings.ToLower(search)) {
+								if strings.Contains(strings.ToLower(person.Label), strings.ToLower(*search)) {
 									matches = append(matches, person)
 								}
 							}
 
 							return matches, nil
 						}).
-						ResolveOptionsUsing(func(_ *filament.Context, values []string) ([]filament.SelectOption, error) {
-							var matches []filament.SelectOption
+						GetOptionLabelsUsing(func(_ *filament.Context, values []string) ([]forms.SelectOption, error) {
+							var matches []forms.SelectOption
 							for _, person := range people {
-								for _, value := range values {
-									if person.Value == value {
-										matches = append(matches, person)
-									}
+								if slices.Contains(values, person.Value) {
+									matches = append(matches, person)
 								}
 							}
 
 							return matches, nil
 						}),
-					filament.NewSelect("tags").
-						Label("Tags").
+					forms.NewSelect("tags").
 						Multiple(true).
 						Placeholder("Select tags").
-						Options([]filament.SelectOption{
-							filament.NewSelectOption("news", "News"),
-							filament.NewSelectOption("guides", "Guides"),
-							filament.NewSelectOption("releases", "Releases"),
+						Options([][2]string{
+							{"news", "News"},
+							{"guides", "Guides"},
+							{"releases", "Releases"},
 						}).
 						DisableOptionWhen(func(ctx *filament.Context, value, label string) (bool, error) {
 							return value == "releases" && ctx.String("country") == "fr", nil
 						}),
 				}),
-				filament.NewSection("Team").Schema([]filament.Component{
-					filament.NewRepeater("members").
-						Label("Members").
+				schemas.NewSection("Team").Schema([]filament.Component{
+					forms.NewRepeater("members").
 						AddActionLabel("Add member").
+						DefaultItems(0).
 						Schema([]filament.Component{
-							filament.NewTextInput("name").Label("Name").Required(true),
-							filament.NewSelect("role").
-								Label("Role").
+							forms.NewTextInput("name").Required(true),
+							forms.NewSelect("role").
 								Placeholder("Select a role").
-								Options([]filament.SelectOption{filament.NewSelectOption("admin", "Admin"), filament.NewSelectOption("editor", "Editor")}),
+								Options([][2]string{{"admin", "Admin"}, {"editor", "Editor"}}),
 							// A repeater inside each member's item.
-							filament.NewRepeater("links").
-								Label("Links").
+							forms.NewRepeater("links").
 								AddActionLabel("Add link").
-								Schema([]filament.Component{filament.NewTextInput("url").Label("URL").URL().Required(true)}),
+								Schema([]filament.Component{forms.NewTextInput("url").Label("URL").URL().Required(true)}),
 						}),
 				}),
-				filament.NewSection("Billing").
+				schemas.NewSection("Billing").
 					Key("billing").
 					Description(func(ctx *filament.Context) (string, error) {
 						switch ctx.String("billing_type") {
@@ -221,21 +221,22 @@ func Settings() *filament.Page {
 						}
 					}).
 					Schema(billingFields),
-				// The secret isn't one of the settings, so it's never filled back
-				// into the form or saved.
-				filament.NewSection("Mail server").Schema([]filament.Component{
-					filament.NewSelect("mail_authentication").
+				// The secret isn't one of the settings, so it's never submitted,
+				// filled back into the form or saved.
+				schemas.NewSection("Mail server").Schema([]filament.Component{
+					forms.NewSelect("mail_authentication").
 						Label("Authentication").
-						Options([]filament.SelectOption{
-							filament.NewSelectOption("password", "Password"),
-							filament.NewSelectOption("token", "API token"),
-							filament.NewSelectOption("none", "None"),
+						Options([][2]string{
+							{"password", "Password"},
+							{"token", "API token"},
+							{"none", "None"},
 						}),
-					filament.NewTextInput("mail_secret").
+					forms.NewTextInput("mail_secret").
 						Label("Secret").
-						InputType(filament.When(filament.State("mail_authentication").Is("token"), filament.InputTypeText, filament.InputTypePassword)).
+						Type(filament.When(filament.State("mail_authentication").Is("token"), forms.InputTypeText, forms.InputTypePassword)).
 						Revealable(true).
-						Disabled(filament.State("mail_authentication").Is("none")),
+						Disabled(filament.State("mail_authentication").Is("none")).
+						Submitted(false),
 				}),
 			}),
 	})
@@ -245,20 +246,19 @@ func Settings() *filament.Page {
 // chose.
 func billingFields(ctx *filament.Context) ([]filament.Component, error) {
 	fields := []filament.Component{
-		filament.NewSelect("billing_type").
-			Label("Billing type").
+		forms.NewSelect("billing_type").
 			Placeholder("Select a billing type").
-			Options([]filament.SelectOption{filament.NewSelectOption("person", "Person"), filament.NewSelectOption("company", "Company")}).
+			Options([][2]string{{"person", "Person"}, {"company", "Company"}}).
 			Live(true),
 	}
 
 	switch ctx.String("billing_type") {
 	case "person":
-		fields = append(fields, filament.NewTextInput("billing_name").Label("Full name").Required(true))
+		fields = append(fields, forms.NewTextInput("billing_name").Label("Full name").Required(true))
 	case "company":
 		fields = append(fields,
-			filament.NewTextInput("company_name").Label("Company name").Required(true),
-			filament.NewTextInput("vat_number").Label("VAT number"),
+			forms.NewTextInput("company_name").Required(true),
+			forms.NewTextInput("vat_number").Label("VAT number"),
 		)
 	}
 

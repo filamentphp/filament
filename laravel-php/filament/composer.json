@@ -5,14 +5,17 @@
     "license": "MIT",
     "require": {
         "php": "^8.4",
+        "ext-dom": "*",
         "brick/math": "^1.0",
         "illuminate/database": "^13.0",
+        "illuminate/json-schema": "^13.0",
         "illuminate/support": "^13.0",
         "illuminate/validation": "^13.0",
         "inertiajs/inertia-laravel": "^3.0"
     },
     "require-dev": {
         "laravel/pint": "^1.27",
+        "league/flysystem-aws-s3-v3": "^3.0",
         "opis/json-schema": "^2.6",
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^4.0",
@@ -20,6 +23,7 @@
         "rector/rector": "^2.0"
     },
     "autoload": {
+        "files": ["src/helpers.php", "testing.php"],
         "psr-4": {
             "Filament\\": "src/"
         }

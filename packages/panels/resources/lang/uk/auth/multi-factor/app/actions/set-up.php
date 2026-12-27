@@ -8,19 +8,19 @@ return [
 
     'modal' => [
 
-        'heading' => 'Налаштування аутентифікатора',
+        'heading' => 'Налаштування автентифікатора',
 
         'description' => <<<'BLADE'
-            Для завершення цього процесу вам знадобиться додаток, наприклад Google Authenticator (<x-filament::link href="https://itunes.apple.com/us/app/google-authenticator/id388497605" target="_blank">iOS</x-filament::link>, <x-filament::link href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2" target="_blank">Android</x-filament::link>).
+            Для налаштування потрібен застосунок, наприклад Google Authenticator (<x-filament::link href="https://itunes.apple.com/us/app/google-authenticator/id388497605" target="_blank">iOS</x-filament::link>, <x-filament::link href="https://play.google.com/store/apps/details?id=com.google.android.apps.authenticator2" target="_blank">Android</x-filament::link>).
             BLADE,
 
         'content' => [
 
             'qr_code' => [
 
-                'instruction' => 'Відскануйте цей QR-код за допомогою аутентифікатора:',
+                'instruction' => 'Відскануйте цей QR-код за допомогою автентифікатора:',
 
-                'alt' => 'QR-код для сканування в аутентифікаторі',
+                'alt' => 'QR-код для сканування в автентифікаторі',
 
             ],
 
@@ -36,7 +36,7 @@ return [
 
             'recovery_codes' => [
 
-                'instruction' => 'Збережіть наведені нижче резервні коди в надійному місці. Їх буде показано лише один раз, але вони знадобляться, якщо ви втратите доступ до аутентифікатора:',
+                'instruction' => 'Збережіть наведені нижче резервні коди в надійному місці. Їх буде показано лише один раз, але вони знадобляться, якщо ви втратите доступ до автентифікатора:',
 
             ],
 
@@ -51,15 +51,17 @@ return [
 
             'code' => [
 
-                'label' => 'Введіть 6-значний код з аутентифікатора',
+                'label' => 'Введіть 6-значний код з автентифікатора',
 
                 'validation_attribute' => 'код',
 
-                'below_content' => 'Вам потрібно буде вводити 6-значний код з аутентифікатора щоразу при вході або виконанні чутливих дій.',
+                'below_content' => 'Вводьте 6-значний код з автентифікатора під час кожного входу або дій, що потребують додаткового захисту.',
 
                 'messages' => [
 
-                    'invalid' => 'Введений вами код недійсний.',
+                    'invalid' => 'Введений код недійсний.',
+
+                    'rate_limited' => 'Забагато спроб. Спробуйте пізніше.',
 
                 ],
 
@@ -70,7 +72,7 @@ return [
         'actions' => [
 
             'submit' => [
-                'label' => 'Увімкнути аутентифікатор',
+                'label' => 'Увімкнути автентифікатор',
             ],
 
         ],
@@ -80,7 +82,7 @@ return [
     'notifications' => [
 
         'enabled' => [
-            'title' => 'Аутентифікатор увімкнено',
+            'title' => 'Автентифікатор увімкнено',
         ],
 
     ],

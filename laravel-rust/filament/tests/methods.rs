@@ -6,12 +6,15 @@ use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use filament::forms::{Form, Select, SelectOption, TextInput};
-use filament::schema::{Component, CustomComponent, Section};
-use filament::{Context, Page, Panel};
+use filament::actions::Action;
+use filament::forms::{Form, Select, SelectOption, SelectOptions, TextInput};
+use filament::schemas::{Component, CustomComponent, Method, Section, Text};
+use filament::{Context, Page, Panel, Realtime, Schema, Subject};
+use laravel::config::broadcasting::Reverb;
+use laravel::routing::Router;
 use laravel::testing::TestResponse;
 use laravel::testing::prelude::*;
-use laravel::validation::InvalidInput;
+use laravel::validation::{InvalidInput, Rule};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -19,24 +22,24 @@ use common::{METHODS, PAGE, Submission, Submitted};
 
 fn app() -> Application {
     common::form_app(
-        Form::new("settings").schema([
-            Component::from(
-                Select::new("country")
-                    .required(true)
-                    .options([("fr", "France"), ("us", "United States")]),
-            ),
-            Select::new("city")
-                .options(|context: Context| async move {
-                    Ok(match context.state().get_string("country").as_deref() {
-                        Some(country) => {
-                            vec![SelectOption::new(format!("{country}-capital"), "Capital")]
-                        }
-                        None => vec![SelectOption::new("none", "Choose a country first")],
-                    })
+        Form::new("settings").schema((
+            Select::new("country")
+                .required(true)
+                .options([("fr", "France"), ("us", "United States")]),
+            Select::new("city").options(|context: Context| async move {
+                Ok(match context.state().get_string("country").as_deref() {
+                    Some(country) => {
+                        vec![SelectOption::new(format!("{country}-capital"), "Capital")]
+                    }
+                    None => vec![SelectOption::new("none", "Choose a country first")],
                 })
-                .into(),
+            }),
             Select::new("owner")
-                .search_options_using(|context: Context, search: String| async move {
+                .searchable(true)
+                .options(SelectOptions::remote(|context, search| async move {
+                    let Some(search) = search else {
+                        return Ok(Vec::new());
+                    };
                     Ok(vec![SelectOption::new(
                         "1",
                         format!(
@@ -48,17 +51,149 @@ fn app() -> Application {
                                 .unwrap_or("-")
                         ),
                     )])
-                })
-                .resolve_options_using(|_, values: Vec<String>| async move {
+                }))
+                .get_option_labels_using(|_, values: Vec<String>| async move {
                     Ok(values
                         .into_iter()
                         .map(|value| SelectOption::new(value.clone(), value))
                         .collect())
-                })
-                .into(),
-            TextInput::new("name").into(),
-        ]),
+                }),
+            TextInput::new("name"),
+        )),
     )
+}
+
+#[test]
+#[should_panic(expected = "more than one component has the key")]
+fn embedded_standalone_schemas_reject_duplicate_keys_during_registration() {
+    Schema::new([
+        Text::new("First").key("summary"),
+        Text::new("Second").key("summary"),
+    ])
+    .name("report")
+    .register(&mut Router::default());
+}
+
+#[laravel::test]
+async fn embedded_schemas_allow_advertised_realtime_reads() {
+    let status = Text::new("Published")
+        .key("status")
+        .subject(json!({"id":7}))
+        .subject_key("report.7")
+        .realtime(true);
+    let app = common::configure([])
+        .with_routing(|routing, _| {
+            routing.web(|route| Schema::new([status]).name("reports").register(route));
+        })
+        .with_providers(|providers| {
+            providers.add(Realtime::new().scope_using(|_| async { Ok("reader".to_owned()) }));
+        })
+        .with_config(|config, _| {
+            config.broadcasting.default = "reverb".to_owned();
+            config
+                .broadcasting
+                .add_connection("reverb", Reverb::new("app", "key", "secret"));
+        })
+        .create();
+    let url = "/_schemas/reports";
+    let schema = app.get(url).await.assert_ok().json();
+    let scope = schema["schema"][0]["realtime"]["scope"].as_str().unwrap();
+    for method in ["filament:authorizeRealtime", "filament:refreshSubject"] {
+        app.post(url)
+            .json(common::call(
+                "status",
+                method,
+                json!({"scope":scope, "socketId":"41.2"}),
+                json!({}),
+            ))
+            .await
+            .assert_ok();
+    }
+}
+
+#[laravel::test]
+async fn embedded_panel_schemas_revalidate_lazy_reads_and_reject_actions_and_uploads() {
+    #[laravel::query]
+    struct Directory {
+        team: String,
+    }
+
+    let team = Arc::new(Mutex::new("north"));
+    let allowed = Arc::clone(&team);
+    let schema = Schema::new((
+        Section::new("Summary")
+            .key("summary")
+            .schema(Schema::new([Text::new("Loaded")]).lazy_loaded(true)),
+        Form::new("filters")
+            .submit_action(false)
+            .schema([Select::new("owner")
+                .searchable(true)
+                .options(SelectOptions::remote(|_, search| async move {
+                    Ok(search.map_or_default(|search| vec![SelectOption::new("1", search)]))
+                }))
+                .get_option_labels_using(|_, _: Vec<String>| async { Ok(Vec::new()) })]),
+        Action::new("preview").action(Method::new(|_, _: Value| async { Ok("unexpected action") })),
+    ))
+    .name("report")
+    .subject(
+        Subject::of::<Value>().resolve_using(move |context: Context| {
+            let allowed = *allowed.lock().unwrap();
+            async move {
+                let query = context.request().query::<Directory>().await?;
+                if query.team != allowed {
+                    return Err(laravel::abort(403));
+                }
+                Ok(json!({"name":query.team}))
+            }
+        }),
+    )
+    .columns(2)
+    .inputs([("team", [Rule::required(), Rule::one_of(["north", "south"])])]);
+    let app = common::app([Panel::new("admin").pages([]).embeddable_schemas([schema])]);
+    let url = "/admin/_schemas/report?team=north";
+    let response = app.get(url).await.assert_ok().json();
+    assert_eq!(response["methodsUrl"], url);
+    assert_eq!(response["schemaLayout"]["columns"]["lg"], 2);
+    assert_eq!(response["schema"][0]["lazyLoaded"]["target"], "schema");
+    let search = common::call(
+        "filters.owner",
+        "search",
+        json!({"search":"Ada"}),
+        json!({"team":"south"}),
+    );
+    app.post(url)
+        .json(&search)
+        .await
+        .assert_ok()
+        .assert_json_path("result.0.label", "Ada");
+    let load = json!({"component":"summary", "method":"filament:load"});
+    app.post(url)
+        .json(&load)
+        .await
+        .assert_ok()
+        .assert_json_path("result.schema.0.props.content", "Loaded");
+    app.post("/admin/_schemas/report")
+        .json(&load)
+        .await
+        .assert_status(422);
+    app.post(url)
+        .header("X-Filament-Upload", "store")
+        .json(&load)
+        .await
+        .assert_forbidden();
+    app.post(url)
+        .json(common::call("preview", "action", json!({}), json!({})))
+        .await
+        .assert_forbidden();
+    app.post(url)
+        .json(json!({"component":"unknown", "method":"preview", "schema":[]}))
+        .await
+        .assert_not_found();
+
+    *team.lock().unwrap() = "south";
+    app.post(url).json(&search).await.assert_forbidden();
+    app.post(url).json(&load).await.assert_forbidden();
+    app.get(url).await.assert_forbidden();
 }
 
 #[laravel::test]
@@ -141,15 +276,13 @@ fn greeter() -> Component {
 
 #[laravel::test]
 async fn a_custom_components_method_gets_its_arguments_and_its_forms_state() {
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([
+    let app = common::app([Panel::new("admin").pages([Page::new("settings").content((
         greeter(),
-        Form::new("settings")
-            .schema([
-                Component::from(TextInput::new("name")),
-                Section::new("Inside").schema([greeter()]).into(),
-            ])
-            .into(),
-    ])])]);
+        Form::new("settings").schema((
+            TextInput::new("name"),
+            Section::new("Inside").schema([greeter()]),
+        )),
+    ))])]);
 
     app.get(PAGE)
         .await
@@ -226,7 +359,8 @@ impl tracing::Subscriber for Logs {
 
 #[laravel::test]
 async fn a_methods_invalid_arguments_are_logged_without_their_values() {
-    let app = common::app([Panel::new("admin").pages([Page::new("settings").schema([greeter()])])]);
+    let app =
+        common::app([Panel::new("admin").pages([Page::new("settings").content([greeter()])])]);
     let logs = Logs::default();
     let _default = tracing::subscriber::set_default(logs.clone());
 
@@ -380,7 +514,7 @@ async fn a_method_requests_value_limit_follows_server_max_input_vars() {
     let app =
         common::configure([Panel::new("admin")
             .pages([Page::new("settings")
-                .schema([Form::new("settings").schema([TextInput::new("name")])])])])
+                .content([Form::new("settings").schema([TextInput::new("name")])])])])
         .with_env("SERVER_MAX_INPUT_VARS", "8")
         .create();
     let body = |updated: Value| json!({ "component": "settings", "method": "afterStateUpdated", "state": { "name": "x" }, "updated": updated });
@@ -427,30 +561,27 @@ async fn after_state_updated_sends_only_the_enabled_fields_it_changed() {
     let app = common::form_app(
         Form::new("settings")
             .fill_using(|_| async { Ok(json!({ "locked": "kept" })) })
-            .schema([
-                Component::from(TextInput::new("title").after_state_updated(
-                    |context: Context| async move {
-                        let state = context.state();
-                        let title = state.get_string("title").unwrap_or_default();
+            .schema((
+                TextInput::new("title").after_state_updated(|context: Context| async move {
+                    let state = context.state();
+                    let title = state.get_string("title").unwrap_or_default();
 
-                        state.set("title", title.clone());
-                        state.set("slug", title.to_lowercase().replace(' ', "-"));
-                        state.set("owner_id", 5);
-                        state.set("locked", "changed");
-                        state.set("is_admin", true);
-                        // Later reads see the values set before them.
-                        assert_eq!(state.get("owner_id"), json!(5));
+                    state.set("title", title.clone());
+                    state.set("slug", title.to_lowercase().replace(' ', "-"));
+                    state.set("owner_id", 5);
+                    state.set("locked", "changed");
+                    state.set("is_admin", true);
+                    // Later reads see the values set before them.
+                    assert_eq!(state.get("owner_id"), json!(5));
 
-                        Ok(())
-                    },
-                )),
-                TextInput::new("slug").into(),
-                Select::new("owner_id").options([("5", "Five")]).into(),
+                    Ok(())
+                }),
+                TextInput::new("slug"),
+                Select::new("owner_id").options([("5", "Five")]),
                 TextInput::new("locked")
                     .disabled(true)
-                    .after_state_updated(|_| async { panic!("the hook of a disabled field ran") })
-                    .into(),
-            ]),
+                    .after_state_updated(|_| async { panic!("the hook of a disabled field ran") }),
+            )),
     );
 
     app.get(PAGE)
@@ -500,44 +631,41 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
     let runs = Arc::clone(&title_runs);
     let panics = |_: Context| async { panic!("the hook of a disabled or hidden field ran") };
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("title").after_state_updated(
-                move |context: Context| {
-                    runs.fetch_add(1, Ordering::SeqCst);
-                    async move {
-                        let title = context.state().get_string("title").unwrap_or_default();
-                        context.state().set("slug", title.to_lowercase());
-                        Ok(())
-                    }
-                },
-            )),
-            // Sees the slug the title's hook set before it.
-            TextInput::new("slug")
-                .after_state_updated(|context: Context| async move {
-                    let slug = context.state().get_string("slug").unwrap_or_default();
-                    context.state().set("path", format!("/{slug}"));
+        Form::new("settings").schema((
+            TextInput::new("title").after_state_updated(move |context: Context| {
+                runs.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    let title = context.state().get_string("title").unwrap_or_default();
+                    context.state().set("slug", title.to_lowercase());
                     Ok(())
-                })
-                .into(),
-            TextInput::new("path").into(),
+                }
+            }),
+            // Sees the slug the title's hook set before it.
+            TextInput::new("slug").after_state_updated(|context: Context| async move {
+                let slug = context.state().get_string("slug").unwrap_or_default();
+                context.state().set("path", format!("/{slug}"));
+                Ok(())
+            }),
+            TextInput::new("path"),
             TextInput::new("locked")
                 .disabled(true)
-                .after_state_updated(panics)
-                .into(),
+                .after_state_updated(panics),
             TextInput::new("secret")
                 .hidden(true)
-                .after_state_updated(panics)
-                .into(),
+                .after_state_updated(panics),
             Select::new("owner")
-                .search_options_using(|context: Context, _: String| async move {
+                .searchable(true)
+                .options(SelectOptions::remote(|context, search| async move {
+                    if search.is_none() {
+                        return Ok(Vec::new());
+                    }
                     let path = context.state().get_string("path").unwrap_or_default();
                     // Dropped: a method only reads.
                     context.state().set("title", "changed");
                     Ok(vec![SelectOption::new("1", path)])
-                })
-                .resolve_options_using(|_, _| async { Ok(Vec::new()) })
-                .into(),
-        ]),
+                }))
+                .get_option_labels_using(|_, _| async { Ok(Vec::new()) }),
+        )),
     );
 
     // The hooks run in the order the browser sends, whichever field's address it calls.
@@ -585,34 +713,29 @@ async fn after_state_updated_runs_the_hooks_of_the_changes_it_sends_and_other_me
 
 fn addressed_app(submitted: &Submitted) -> Application {
     common::form_app(
-        submitted.form().schema([
+        submitted.form().schema((
             // A key nests keys, and a state path nests state, each on its own.
-            Component::from(
-                Section::new("Billing")
-                    .key("billing")
-                    .state_path("address")
-                    .schema([TextInput::new("city").required(true).after_state_updated(
-                        |context: Context| async move {
-                            let city = context
-                                .state()
-                                .get_string("address.city")
-                                .unwrap_or_default();
-                            context
-                                .state()
-                                .set("address.postcode", format!("{}1", &city[..1]));
-                            Ok(())
-                        },
-                    )]),
-            ),
-            Section::new("Contact")
-                .state_path("contact")
-                .schema([
-                    TextInput::new("email").required(true),
-                    TextInput::new("address.postcode").key("postcode"),
-                ])
-                .into(),
-            TextInput::new("address.postcode").into(),
-        ]),
+            Section::new("Billing")
+                .key("billing")
+                .state_path("address")
+                .schema([TextInput::new("city").required(true).after_state_updated(
+                    |context: Context| async move {
+                        let city = context
+                            .state()
+                            .get_string("address.city")
+                            .unwrap_or_default();
+                        context
+                            .state()
+                            .set("address.postcode", format!("{}1", &city[..1]));
+                        Ok(())
+                    },
+                )]),
+            Section::new("Contact").state_path("contact").schema([
+                TextInput::new("email").required(true),
+                TextInput::new("address.postcode").key("postcode"),
+            ]),
+            TextInput::new("address.postcode"),
+        )),
     )
 }
 
@@ -793,7 +916,7 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
             .visible(move |context: Context| async move {
                 Ok(context.state().get_string("plan").as_deref() == Some(plan))
             })
-            .renders_only_itself(true)
+            .partially_render_after_state_updated(true)
             .after_state_updated(move |context: Context| {
                 hooks.lock().expect("lock").push(plan);
                 context.state().set("note", plan);
@@ -804,13 +927,13 @@ async fn fields_that_share_a_state_path_act_as_the_one_that_shows() {
         submitted
             .form()
             .fill_using(|_| async { Ok(json!({ "plan": "free", "price": "0" })) })
-            .schema([
-                Component::from(Select::new("plan").options([("free", "Free"), ("paid", "Paid")])),
+            .schema((
+                Select::new("plan").options([("free", "Free"), ("paid", "Paid")]),
                 // The free plan shows its price, which the user can't change.
-                price("free_price", "free").disabled(true).into(),
-                price("paid_price", "paid").required(true).into(),
-                TextInput::new("note").into(),
-            ]),
+                price("free_price", "free").disabled(true),
+                price("paid_price", "paid").required(true),
+                TextInput::new("note"),
+            )),
     );
 
     // On the paid plan, the price the user typed is kept, and only the shown field's hook runs,
@@ -863,21 +986,19 @@ async fn a_hook_that_hides_another_field_at_its_state_path_skips_that_fields_hoo
         }
     };
     let app = common::form_app(
-        Form::new("settings").schema([
-            Component::from(TextInput::new("plan")),
+        Form::new("settings").schema((
+            TextInput::new("plan"),
             TextInput::new("price")
                 .key("first")
                 .disabled(|_| async { Ok(false) })
-                .after_state_updated(hook("first", Some("free")))
-                .into(),
+                .after_state_updated(hook("first", Some("free"))),
             TextInput::new("price")
                 .key("second")
                 .visible(|context: Context| async move {
                     Ok(context.state().get_string("plan").as_deref() == Some("paid"))
                 })
-                .after_state_updated(hook("second", None))
-                .into(),
-        ]),
+                .after_state_updated(hook("second", None)),
+        )),
     );
 
     let response = app

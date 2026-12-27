@@ -4,76 +4,36 @@ title: Overview
 
 ## Introduction
 
-A panel is a set of pages under one path, such as `/admin`, with a navigation that lists them. Create one with `Panel::new()`, passing its ID:
+A panel groups pages under one path, with branding and navigation. Register each panel as a service provider of your app:
 
 ```rust
-use filament::Panel;
-
-pub fn panel() -> Panel {
-    Panel::new("admin")
-}
-```
-
-Register each panel as a service provider of your app:
-
-```rust
-use filament::Panel;
+use filament::{Page, Panel};
 use laravel::Application;
 
 Application::configure()
     .with_providers(|providers| {
-        providers
-            .add(Panel::new("admin"))
-            .add(Panel::new("app"));
+        providers.add(
+            Panel::new("admin")
+                .brand_name("Acme Admin")
+                .pages([
+                    Page::new("dashboard"),
+                    Page::new("settings"),
+                ]),
+        );
     });
 ```
 
-A new panel is served at `/{id}`, with its ID as its brand name and one empty "Dashboard" page.
+Register the same panels for every user, and work out anything that depends on the request in [component callbacks](../forms/overview#field-callbacks).
 
-## Adding pages
+A new panel's path is `/{id}`, and it has one empty "Dashboard" page, which `pages()` replaces. Pages from [plugins](plugins) stay. The navigation lists pages in registration order unless they [set a sort](navigation#sorting-navigation-items).
 
-You may set the panel's pages using the `pages()` method:
+The panel's path redirects to the first page in the navigation. If all pages are hidden from navigation, it redirects to the first registered page.
 
-```rust
-use filament::{Page, Panel};
+To add a crate's resources and pages to some of your panels, add its [plugin](plugins) to each.
 
-Panel::new("admin")
-    .pages([
-        Page::new("dashboard")
-            .title("Dashboard"),
-        Page::new("settings")
-            .title("Settings"),
-    ])
-```
+## Changing the brand name
 
-The pages appear in the navigation in this order, and the panel's own path redirects to the first. To learn how to fill a page with content, visit the [pages documentation](pages).
-
-## Changing the path
-
-A panel is served at its ID by default. You may serve it at another path using the `path()` method:
-
-```rust
-use filament::Panel;
-
-Panel::new("app")
-    .path("/")
-```
-
-The path gets a leading `/` and loses any trailing one, so `"app/"` serves the panel at `/app`.
-
-## Calling component methods
-
-Each page has `GET` and `POST` routes at the same URL, such as `/admin/settings`. The `GET` renders the page; the `POST` calls a component method and returns JSON.
-
-The shared frontend uses `page.methodsUrl` for method requests. If you build your own integration, use this URL rather than deriving it from `window.location` or appending a suffix. It preserves the page's query string. Query selectors remain untrusted: resolve and authorize records on every request. Send form values, method arguments and changed fields in the JSON body, not the URL.
-
-The shared frontend sends `Accept: application/json`, `Content-Type: application/json` and the CSRF token without `X-Inertia`. Method requests are not Inertia visits: JSON requests carrying `X-Inertia` fail with `400`, and non-JSON bodies fail with `415`. Both routes use the panel's middleware group and additions, including any configured authentication and CSRF checks. Authentication failures use Laravel Rust's JSON response when the request accepts JSON; your middleware may reject a request before Filament checks its body.
-
-Method bodies are limited to 512 KiB, 64 nesting levels and the app's `server.max_input_vars` value count (1,000 by default), counting object members and list items recursively. Oversized bodies or value counts fail with `413`; excessive nesting fails with `400`. The 512 KiB limit belongs only to the POST route, not GET page rendering.
-
-## Setting the brand name
-
-The name shown at the top of the panel is its ID by default. You may set another using the `brand_name()` method:
+The brand name shows in the topbar and the browser tab. It defaults to `APP_NAME`. To change it, use `brand_name()`:
 
 ```rust
 use filament::Panel;
@@ -82,11 +42,22 @@ Panel::new("admin")
     .brand_name("Acme Admin")
 ```
 
+## Changing the path
+
+To change the panel's path, use `path()`. A panel may use the root path, `/`:
+
+```rust
+use filament::Panel;
+
+Panel::new("app")
+    .path("/")
+```
+
+Each panel needs its own ID and path.
+
 ## Protecting a panel
 
-Panels inherit your app's `web` middleware group, including your application's changes to it. Keep your application's Inertia middleware in this group. Filament does not install a second copy of Laravel Rust's middleware stack.
-
-Panels have no access control of their own. You may append middleware to every route of the panel using the `middleware()` method. For example, to let only logged-in users in:
+A panel uses your app's `web` middleware group, which must include your Inertia middleware. To add middleware, such as authentication, use `middleware()`:
 
 ```rust
 use filament::Panel;
@@ -96,12 +67,13 @@ Panel::new("app")
     .middleware(Authenticate)
 ```
 
-> [!WARNING]
-> The middleware protects the panel's pages and the requests their components make, not what each user may see or change inside the panel, which [authorizing users](../security/authorizing-users) explains.
+Middleware runs on every request to the panel, but it doesn't authorize the data a page shows. [Authorize that too](../security/authorizing-users).
+
+To give the panel its own login page instead, enable [authentication](authentication).
 
 ### Replacing the middleware group
 
-If a panel needs a different base stack, pass a fully configured native `MiddlewareGroup` to `middleware_group()`. For example, a panel factory can receive the group your application's bootstrap code builds:
+To use a different middleware group, pass a native `MiddlewareGroup` to `middleware_group()`, such as one your app's bootstrap code builds:
 
 ```rust
 use filament::Panel;
@@ -115,23 +87,82 @@ pub fn staff_panel(group: MiddlewareGroup) -> Panel {
 }
 ```
 
-This replaces the inherited `web` group for this panel only. Global middleware still runs, followed by your replacement group and panel additions in order. Repeated `middleware_group()` calls replace the group; repeated `middleware()` calls append additions, regardless of which setter you call first. An empty group explicitly removes the inherited group rather than restoring the default.
+The group replaces `web` for this panel only, so it needs what `web` provided: cookies, sessions, request forgery protection and your Inertia middleware. It doesn't isolate the panel's session cookie; set the cookie's name, path or domain for that.
 
-> [!WARNING]
-> You own the replacement stack, including cookie handling, sessions, request-forgery protection and your application's Inertia integration. Retain any authentication session-loading middleware your application needs, and configure panel access separately. `Authenticate` checks access; it does not replace middleware that loads the signed-in user. Reuse your application's configured middleware instances and services rather than rebuilding a second stack with different session storage. A separate group does not isolate session cookies: configure cookie names, paths and domains for your deployment if isolation is required.
+## Configuring error notifications
 
-## Using a custom theme
+When `APP_DEBUG` is off, Filament shows a notification instead of the error page when a visit, or a table or lazy-loaded content load, fails. A `419` response, such as an expired session, tells the user to reload the page. To turn error notifications off, use `error_notifications(false)`:
 
-Panels load Filament's default theme. You may load your own using the `vite_theme()` method. To learn how to write one, visit the [themes documentation](themes).
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .error_notifications(false)
+```
+
+To customize the notification's text, pass a title and body to `register_error_notification()`. An empty body shows only the title. Tables and lazy-loaded content keep their own text unless you register text for the status code:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .register_error_notification("An error occurred", "Please try again later.")
+```
+
+To register text for a specific HTTP status code, such as `404`, use `register_error_notification_for()`:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .register_error_notification("An error occurred", "Please try again later.")
+    .register_error_notification_for(
+        404,
+        "Record not found",
+        "The record you are looking for does not exist.",
+    )
+```
+
+To show nothing for a status code, such as `403`, use `hidden_error_notification()`. To keep the error page for a visit, and a table's or lazy-loaded content's own notification, use `disabled_error_notification()`:
+
+```rust
+use filament::Panel;
+
+Panel::new("admin")
+    .hidden_error_notification(403)
+    .disabled_error_notification(503)
+```
+
+### Configuring a page's error notifications
+
+A page has the same methods, which override the panel's for the same status code:
+
+```rust
+use filament::Page;
+
+Page::new("reports")
+    .register_error_notification_for(404, "Report not found", "")
+    .hidden_error_notification(403)
+```
+
+## Calling component methods
+
+Each panel page has a `GET` route that renders it and a `POST` route at the same path that runs component methods, [direct submissions](pages#submitting-a-form-directly) and [uploads](../forms/upload-policies#understanding-request-and-validation-limits). The shared frontend calls it for you.
+
+Use the supplied `methodsUrl` unchanged. On tenant and profile pages, its query string also identifies the account or tenant that opened the page.
+
+A client of your own sends JSON to the page's `methodsUrl`, with the CSRF token and without the `X-Inertia` header, and names the component by its absolute key, with its form's key as `form`. The URL keeps the page's query string, which is untrusted, so resolve and authorize records from it on every request. A request body may be up to 512 KiB, with 64 levels of nesting and as many values as the app's `server.max_input_vars`, 1,000 by default.
+
+If the form supplies an `editBaseline`, send it with each form write and [handle conflicts](../../../ui/docs/04-custom-fields.md#reviewing-concurrent-edits) before treating a response as a successful save. The baseline and the server's comparison tokens may bring the total request size up to 1 MiB.
+
+For a direct submission, post the flat field values to `methodsUrl` with the CSRF token and the `X-Filament-Form` header set to `encodeURIComponent()` of the form's absolute key.
 
 ## Checking the panel's setup
 
-When your app boots, each panel checks the setup of its pages, forms and fields, such as two fields with the same name, a form without a key, or a component with methods but no key. If anything is wrong, the app stops and lists every problem once, in definition order, each with its location:
+When your app boots, it fails on a duplicate panel ID, page slug or component key, and on any other mistake in a panel's setup, listing each with its location:
 
 ```
-panel "admin", page "settings", form "settings", field "owner": it searches the server, so it needs resolve_options_using(), which resolves and validates chosen values
+panel "admin", page "settings", form "settings", field "owner": a select must configure remote options() and get_option_labels_using() together; the label callback validates chosen values
 ```
 
-This means mistakes show when you start the app, not when a user opens the page.
-
-Components that only a `schema()` callback returns can't be checked at startup, since they depend on the form's state. Problems with them, such as two components with the same key, fail the request instead.
+Filament evaluates request-dependent component callbacks when rendering the page, so a duplicate key returned by a `schema()` callback fails its request instead.

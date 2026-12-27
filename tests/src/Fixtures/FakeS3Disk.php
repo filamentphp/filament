@@ -63,7 +63,7 @@ class FakeS3Disk
                             }
                         }
 
-                        return Create::promiseFor(new Result($contents ? ['Contents' => $contents, 'IsTruncated' => false] : ['IsTruncated' => false]));
+                        return Create::promiseFor(new Result($contents !== [] ? ['Contents' => $contents, 'IsTruncated' => false] : ['IsTruncated' => false]));
 
                     case 'HeadObject':
                     case 'GetObject':

@@ -78,15 +78,15 @@ trait CanExportRecords
     {
         parent::setUp();
 
-        $this->label(fn (ExportAction | ExportBulkAction $action): string => __('filament-actions::export.label', ['label' => $action->getPluralModelLabel()]));
+        $this->label(static fn (ExportAction | ExportBulkAction $action): string => __('filament-actions::export.label', ['label' => $action->getPluralModelLabel()]));
 
-        $this->modalHeading(fn (ExportAction | ExportBulkAction $action): string => __('filament-actions::export.modal.heading', ['label' => $action->getTitleCasePluralModelLabel()]));
+        $this->modalHeading(static fn (ExportAction | ExportBulkAction $action): string => __('filament-actions::export.modal.heading', ['label' => $action->getTitleCasePluralModelLabel()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::export.modal.actions.export.label'));
 
         $this->groupedIcon(FilamentIcon::resolve(ActionsIconAlias::EXPORT_ACTION_GROUPED) ?? Heroicon::ArrowDownTray);
 
-        $this->schema(fn (ExportAction | ExportBulkAction $action): array => [
+        $this->schema(static fn (ExportAction | ExportBulkAction $action): array => [
             ...($action->hasColumnMapping() ? [Fieldset::make(__('filament-actions::export.modal.form.columns.label'))
                 ->columns(match ($columns = $action->getColumnMappingColumns()) {
                     1 => 1,
@@ -104,7 +104,7 @@ trait CanExportRecords
                         'lg' => $columns,
                     ],
                 })
-                ->schema(function () use ($action): array {
+                ->schema(static function () use ($action): array {
                     $shouldEnableVisibleTableColumnsByDefault = $action->shouldEnableVisibleTableColumnsByDefault();
                     $visibleTableColumnNames = $shouldEnableVisibleTableColumnsByDefault ? $action->getVisibleTableColumnNames() : [];
 
@@ -117,12 +117,12 @@ trait CanExportRecords
                                 ->label(__('filament-actions::export.modal.form.columns.actions.select_all.label'))
                                 ->link()
                                 ->size(Size::Small)
-                                ->action(function (Set $set) use ($columns): void {
+                                ->action(static function (Set $set) use ($columns): void {
                                     foreach ($columns as $column) {
                                         $set("{$column->getName()}.isEnabled", true);
                                     }
                                 })
-                                ->visible(function (Get $get) use ($columns): bool {
+                                ->visible(static function (Get $get) use ($columns): bool {
                                     foreach ($columns as $column) {
                                         if (! $get("{$column->getName()}.isEnabled")) {
                                             return true;
@@ -135,12 +135,12 @@ trait CanExportRecords
                                 ->label(__('filament-actions::export.modal.form.columns.actions.deselect_all.label'))
                                 ->link()
                                 ->size(Size::Small)
-                                ->action(function (Set $set) use ($columns): void {
+                                ->action(static function (Set $set) use ($columns): void {
                                     foreach ($columns as $column) {
                                         $set("{$column->getName()}.isEnabled", false);
                                     }
                                 })
-                                ->visible(function (Get $get) use ($columns): bool {
+                                ->visible(static function (Get $get) use ($columns): bool {
                                     foreach ($columns as $column) {
                                         if ($get("{$column->getName()}.isEnabled")) {
                                             return true;
@@ -151,7 +151,7 @@ trait CanExportRecords
                                 }),
                         ])->columnSpanFull()] : []),
                         ...array_map(
-                            fn (ExportColumn $column): Flex => Flex::make([
+                            static fn (ExportColumn $column): Flex => Flex::make([
                                 Forms\Components\Checkbox::make('isEnabled')
                                     ->label(__('filament-actions::export.modal.form.columns.form.is_enabled.label', ['column' => $column->getName()]))
                                     ->hiddenLabel()
@@ -167,8 +167,8 @@ trait CanExportRecords
                                     ->hiddenLabel()
                                     ->default($column->getLabel())
                                     ->placeholder($column->getLabel())
-                                    ->disabled(fn (Get $get): bool => ! $get('isEnabled'))
-                                    ->required(fn (Get $get): bool => (bool) $get('isEnabled')),
+                                    ->disabled(static fn (Get $get): bool => ! $get('isEnabled'))
+                                    ->required(static fn (Get $get): bool => (bool) $get('isEnabled')),
                             ])
                                 ->verticallyAlignCenter()
                                 ->statePath($column->getName()),
@@ -180,7 +180,7 @@ trait CanExportRecords
             ...$action->getExporter()::getOptionsFormComponents(),
         ]);
 
-        $this->action(function (ExportAction | ExportBulkAction $action, array $data, Component $livewire): void {
+        $this->action(static function (self $action, array $data, Component $livewire): void {
             $exporter = $action->getExporter();
 
             if ($livewire instanceof HasTable) {
@@ -196,8 +196,8 @@ trait CanExportRecords
                 Arr::except($data, ['columnMap']),
             );
 
-            if ($this->modifyQueryUsing instanceof Closure) {
-                $query = $this->evaluate($this->modifyQueryUsing, [
+            if ($action->modifyQueryUsing instanceof Closure) {
+                $query = $action->evaluate($action->modifyQueryUsing, [
                     'query' => $query,
                     'options' => $options,
                 ]) ?? $query;
@@ -234,8 +234,8 @@ trait CanExportRecords
 
             if ($action->hasColumnMapping()) {
                 $columnMap = collect($exporter::getVisibleColumns())
-                    ->filter(fn (ExportColumn $column): bool => (bool) data_get($data['columnMap'], "{$column->getName()}.isEnabled", false))
-                    ->mapWithKeys(fn (ExportColumn $column): array => [
+                    ->filter(static fn (ExportColumn $column): bool => (bool) data_get($data['columnMap'], "{$column->getName()}.isEnabled", false))
+                    ->mapWithKeys(static fn (ExportColumn $column): array => [
                         $column->getName() => data_get($data['columnMap'], "{$column->getName()}.label", $column->getLabel()),
                     ])
                     ->all();
@@ -246,11 +246,11 @@ trait CanExportRecords
                 $columnMap = collect($exporter::getVisibleColumns())
                     ->when(
                         $shouldEnableVisibleTableColumnsByDefault,
-                        fn ($columns): Collection => $columns->filter(
-                            fn (ExportColumn $column): bool => in_array($column->getName(), $visibleTableColumnNames) && $column->isEnabledByDefault(),
+                        static fn ($columns): Collection => $columns->filter(
+                            static fn (ExportColumn $column): bool => in_array($column->getName(), $visibleTableColumnNames) && $column->isEnabledByDefault(),
                         ),
                     )
-                    ->mapWithKeys(fn (ExportColumn $column): array => [$column->getName() => $column->getLabel()])
+                    ->mapWithKeys(static fn (ExportColumn $column): array => [$column->getName() => $column->getLabel()])
                     ->all();
             }
 
@@ -277,7 +277,7 @@ trait CanExportRecords
             );
 
             $export->file_disk = $action->getFileDiskName() ?? $exporter->getFileDiskName();
-            $export->getConnection()->transaction(function () use ($action, $export, $exporter): void {
+            $export->getConnection()->transaction(static function () use ($action, $export, $exporter): void {
                 // Temporary save to obtain the sequence number of the export file.
                 $export->save();
 
@@ -310,9 +310,9 @@ trait CanExportRecords
                 columnMap: $columnMap,
                 options: $options,
                 formats: $formats,
+                records: $records ? $records->all() : null,
                 job: $job,
                 chunkSize: $action->getChunkSize(),
-                records: $records?->all(),
                 jobQueue: $jobQueue,
                 jobConnection: $jobConnection,
                 jobBatchName: $jobBatchName,
@@ -351,7 +351,7 @@ trait CanExportRecords
         $this->successNotificationTitle(__('filament-actions::export.notifications.started.title'));
 
         if (! $this instanceof ExportBulkAction) {
-            $this->model(fn (ExportAction $action): string => $action->getExporter()::getModel());
+            $this->model(static fn (ExportAction $action): string => $action->getExporter()::getModel());
         }
     }
 

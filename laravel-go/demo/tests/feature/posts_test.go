@@ -70,7 +70,7 @@ func TestCreatingAPostReplacesItsSubjectAndReauthorizesItOnTheNextRequest(t *tes
 func TestOnlyTheServerSelectedOwnedPostCanBeEdited(t *testing.T) {
 	client := tests.New(t)
 	user := client.Create(factories.User)
-	owned := client.Create(factories.Post.For("user", user))
+	owned := client.Create(factories.Post.For(user, "user"))
 	foreign := client.Create(factories.Post)
 	browser := client.ActingAs(&user).WithSession(map[string]any{fmt.Sprintf("post_editor.%d", user.ID): owned.ID})
 	browser.Get("/app/posts").AssertOK().AssertProp("page.schema.0.schema.0.props.state.headline", owned.Title)

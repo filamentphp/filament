@@ -30,13 +30,13 @@ class RestoreBulkAction extends BulkAction
 
         $this->label(__('filament-actions::restore.multiple.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::restore.multiple.modal.heading', ['label' => $this->getTitleCasePluralModelLabel()]));
+        $this->modalHeading(static fn (RestoreBulkAction $action): string => __('filament-actions::restore.multiple.modal.heading', ['label' => $action->getTitleCasePluralModelLabel()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::restore.multiple.modal.actions.restore.label'));
 
         $this->successNotificationTitle(__('filament-actions::restore.multiple.notifications.restored.title'));
 
-        $this->failureNotificationTitle(function (int $successCount, int $totalCount): string {
+        $this->failureNotificationTitle(static function (int $successCount, int $totalCount): string {
             if ($successCount) {
                 return trans_choice('filament-actions::restore.multiple.notifications.restored_partial.title', $successCount, [
                     'count' => Number::format($successCount),
@@ -50,7 +50,7 @@ class RestoreBulkAction extends BulkAction
             ]);
         });
 
-        $this->missingBulkAuthorizationFailureNotificationMessage(function (int $failureCount, int $totalCount): string {
+        $this->missingBulkAuthorizationFailureNotificationMessage(static function (int $failureCount, int $totalCount): string {
             return trans_choice(
                 ($failureCount === $totalCount)
                     ? 'filament-actions::restore.multiple.notifications.restored_none.missing_authorization_failure_message'
@@ -60,7 +60,7 @@ class RestoreBulkAction extends BulkAction
             );
         });
 
-        $this->missingBulkProcessingFailureNotificationMessage(function (int $failureCount, int $totalCount): string {
+        $this->missingBulkProcessingFailureNotificationMessage(static function (int $failureCount, int $totalCount): string {
             return trans_choice(
                 ($failureCount === $totalCount)
                     ? 'filament-actions::restore.multiple.notifications.restored_none.missing_processing_failure_message'
@@ -78,8 +78,8 @@ class RestoreBulkAction extends BulkAction
 
         $this->modalIcon(FilamentIcon::resolve(ActionsIconAlias::RESTORE_ACTION_MODAL) ?? Heroicon::OutlinedArrowUturnLeft);
 
-        $this->action(function (): void {
-            $this->process(static function (RestoreBulkAction $action, EloquentCollection | Collection | LazyCollection $records): void {
+        $this->action(static function (RestoreBulkAction $action): void {
+            $action->process(static function (RestoreBulkAction $action, EloquentCollection | Collection | LazyCollection $records): void {
                 if (! $action->shouldFetchSelectedRecords()) {
                     try {
                         $action->reportBulkProcessingSuccessfulRecordsCount(
@@ -121,7 +121,7 @@ class RestoreBulkAction extends BulkAction
 
         $this->deselectRecordsAfterCompletion();
 
-        $this->hidden(function (HasTable $livewire): bool {
+        $this->hidden(static function (HasTable $livewire): bool {
             $trashedFilterState = $livewire->getTableFilterState(TrashedFilter::class) ?? [];
 
             if (! array_key_exists('value', $trashedFilterState)) {

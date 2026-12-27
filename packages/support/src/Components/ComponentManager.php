@@ -47,11 +47,11 @@ class ComponentManager implements ScopedComponentManager
         }
 
         app()->singletonIf(
-            ComponentManager::class,
+            self::class,
             fn (): ComponentManager => new ComponentManager,
         );
 
-        return app(ComponentManager::class);
+        return app(self::class);
     }
 
     public static function resolveScoped(): ScopedComponentManager
@@ -169,7 +169,7 @@ class ComponentManager implements ScopedComponentManager
         $values = [];
 
         foreach ($this->methodCache[$component::class] as $method) {
-            $values[$method] = $component->$method(...);
+            $values[$method] = $component->{$method}(...);
         }
 
         return $values;

@@ -7,7 +7,6 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Schemas\Components\Concerns\HasLabel;
 use Filament\Schemas\Components\Wizard\Step;
-use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\View\SchemasIconAlias;
 use Filament\Support\Components\Attributes\Exposed;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
@@ -21,7 +20,6 @@ use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Js;
 use Illuminate\Support\Str;
-use Livewire\Component as LivewireComponent;
 
 use function Filament\Support\generate_icon_html;
 use function Filament\Support\htmlable_to_text;
@@ -77,7 +75,7 @@ class Wizard extends Component implements HasEmbeddedView
     {
         parent::setUp();
 
-        $this->key(function (Wizard $component): string {
+        $this->key(static function (Wizard $component): string {
             $statePath = $component->getStatePath();
             $label = $component->getLabel();
 
@@ -89,8 +87,8 @@ class Wizard extends Component implements HasEmbeddedView
         }, isInheritable: false);
 
         $this->registerActions([
-            fn (Wizard $component): Action => $component->getNextAction(),
-            fn (Wizard $component): Action => $component->getPreviousAction(),
+            static fn (Wizard $component): Action => $component->getNextAction(),
+            static fn (Wizard $component): Action => $component->getPreviousAction(),
         ]);
     }
 
@@ -157,7 +155,6 @@ class Wizard extends Component implements HasEmbeddedView
 
         $this->currentStepIndex($nextStepIndex);
 
-        /** @var HasSchemas&LivewireComponent $livewire */
         $livewire = $this->getLivewire();
         $livewire->dispatch('next-wizard-step', key: $this->getKey(), step: $nextStep->getKey(), currentStep: $currentStep->getKey());
     }
@@ -189,7 +186,6 @@ class Wizard extends Component implements HasEmbeddedView
 
             $this->currentStepIndex($index);
 
-            /** @var HasSchemas&LivewireComponent $livewire */
             $livewire = $this->getLivewire();
 
             $livewire->dispatch(

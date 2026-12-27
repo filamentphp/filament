@@ -4,184 +4,109 @@ title: Live updates
 
 ## Introduction
 
-Fields can react to each other as the user edits them: a select's options can follow the chosen country, a label can follow a type, and a hook can fill a slug from a title.
-
-Use an [expression](../schemas/expressions) for a setting that can follow field values in the browser without a request. Use `Live()` when changes need a server callback, dynamic schema or [hook](#running-a-hook-when-a-field-changes):
+A live field renders the form again when it changes, and runs its hooks:
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"go.laravel.com/str"
+)
 
-[]filament.Component{
-	filament.NewSelect("country").
-		Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
-		Live(true),
-	filament.NewSelect("city").
-		Options(func(ctx *filament.Context) ([]filament.SelectOption, error) {
-			switch ctx.String("country") {
-			case "gb":
-				return []filament.SelectOption{filament.NewSelectOption("london", "London")}, nil
-			case "fr":
-				return []filament.SelectOption{filament.NewSelectOption("paris", "Paris")}, nil
-			}
+forms.NewTextInput("title").
+	LiveOnBlur(true).
+	AfterStateUpdated(func(ctx *filament.Context) error {
+		ctx.Set("slug", str.Slug(ctx.String("title")))
 
-			return nil, nil
-		}),
-}
+		return nil
+	})
 ```
 
-There's no list of the fields a callback depends on: every callback runs again, since callbacks may also read the request, the database or the time.
+The `slug` field must be in the same form. Callbacks run on the server, so use [expressions](../schemas/expressions) for settings that should change without a request.
 
 ## Making a field live
 
-A field passed `true` to the `Live()` method sends its change to the server at once, runs the pending [hooks](#running-a-hook-when-a-field-changes), and renders the form again with the state after them. Text is sent once the user stops typing for 300 milliseconds, and a chosen value, such as a select's, at once.
+`Live(true)` sends text after a 300 ms pause in typing, and chosen values, such as select options, immediately. Use `LiveOnBlur(true)` to send text when the field loses focus, or `LiveDebounce(750 * time.Millisecond)` to delay text and chosen values. Either makes the field live.
 
-You may send the change when the user leaves the field instead, using the `LiveOnBlur()` method:
+`Live()` resets both options, and `Live(false)` turns live updates off.
 
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewTextInput("title").
-	LiveOnBlur()
-```
-
-Or wait for another pause in typing, which also delays a chosen value, using the `LiveDebounce()` method:
+The `Live()`, `LiveOnBlur()` and `LiveDebounce()` methods each accept a [callback](overview#field-callbacks):
 
 ```go
 import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-filament.NewTextInput("title").
-	LiveDebounce(750 * time.Millisecond)
+forms.NewTextInput("title").
+	Live(func(ctx *filament.Context) (bool, error) {
+		return ctx.String("mode") != "manual", nil
+	}).
+	LiveOnBlur(func(ctx *filament.Context) (bool, error) {
+		return ctx.String("mode") == "review", nil
+	}).
+	LiveDebounce(func(ctx *filament.Context) (time.Duration, error) {
+		if ctx.String("speed") == "slow" {
+			return 750 * time.Millisecond, nil
+		}
+
+		return 300 * time.Millisecond, nil
+	})
 ```
 
-Each `Live()`, `LiveOnBlur()` or `LiveDebounce()` call replaces the live configuration. The shortcuts enable live updates themselves, so you do not need `Live(true)` too.
+<DynamicSetting language="go" methods="Live() LiveOnBlur() LiveDebounce()" expressions="none" />
 
-The `Live()` method also takes `false`, for a field that isn't live, or a `filament.Live` value. To configure both timing options, combine them in that value:
-
-```go
-import (
-	"time"
-
-	"github.com/filamentphp/filament-laravel-go"
-)
-
-filament.NewTextInput("title").
-	Live(filament.Live{OnBlur: true, Debounce: 750 * time.Millisecond})
-```
-
-With both options, text sends immediately on blur; chosen values use the debounce, without waiting for blur. The delay is not applied after blur. A zero duration uses the field's default delay, not an immediate text request. Other delays must be at least one millisecond; negative or smaller positive durations are configuration errors.
-
-<DynamicSetting language="go" methods="Live()" expressions="none" />
-
-The callback returns a `*filament.Live`, or `nil` for a field that isn't live. The blur and debounce shortcuts take fixed configuration only.
-
-Live configuration resolves when the server renders the field, not on local edits; another request must reach the server to change it.
+They run when the server renders the field, not as the user types. A zero debounce uses the default delay.
 
 ## Running a hook when a field changes
 
+You may run a hook after a field changes using the `AfterStateUpdated()` method. If the field isn't live, the hook runs on the next live update, [writing component method](../schemas/custom-components#changing-the-forms-state-from-a-method) or submission.
+
 <DynamicSetting language="go" methods="AfterStateUpdated()" expressions="none" />
 
-You may run a hook on the server after the user changes a field using the `AfterStateUpdated()` method, such as to clear the city when the country changes. It reads and sets values through the [`Context`](overview#field-callbacks):
+Calling it again adds another hook, which runs after the earlier ones. To remove all hooks registered so far on the same component, use `ClearAfterStateUpdatedHooks()`. Passing `nil` to `AfterStateUpdated()` panics.
 
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewSelect("country").
-	Options([]filament.SelectOption{filament.NewSelectOption("fr", "France"), filament.NewSelectOption("gb", "United Kingdom")}).
-	Live(true).
-	AfterStateUpdated(func(ctx *filament.Context) error {
-		ctx.Set("city", nil)
-
-		return nil
-	})
-```
-
-Filament converts values a hook sets to the field's browser representation without running `FillUsing()` again. For example, a number set on a plain text input becomes text.
-
-Hooks are deferred. A non-live field waits for the next live update, [writing method](../schemas/custom-components#adding-methods) or submission. Read-only methods, such as select searches, receive current values without running hooks. Hooks run in the order of each field's last change, on one shared state. Undoing an edit before the request starts skips its hook.
-
-A request may run the hooks of at most 100 changed fields, `MaxHookedChanges`, counting the fields whose own hook, or that of a component around them, runs. The form resolves again after each hook, so a request that says more fields changed fails with a `422` before any hook runs.
+Hidden and disabled fields don't run their hooks. The browser can replay a change, so keep hooks free of side effects outside the form.
 
 ### Reading the value before the change
 
-You may read the field's value before the change, the value the server last saw, with `ctx.Old`, such as to keep a slug the user edited:
+You may read the field's value before the change with `ctx.Old`:
 
 ```go
 import (
-	"strings"
-
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/forms"
 )
 
-func slug(title string) string {
-	return strings.ReplaceAll(strings.ToLower(title), " ", "-")
-}
-
-filament.NewTextInput("title").
-	LiveOnBlur().
+forms.NewTextInput("email").
+	LiveOnBlur(true).
 	AfterStateUpdated(func(ctx *filament.Context) error {
-		oldTitle, _ := ctx.Old.(string)
-
-		if ctx.String("slug") == slug(oldTitle) {
-			ctx.Set("slug", slug(ctx.String("title")))
-		}
+		ctx.Set("previous_email", ctx.Old)
 
 		return nil
 	})
 ```
-
-Like the state, it comes from the browser, so use it to compare values, not to authorize anything.
-
-> [!WARNING]
-> The browser decides which changes it sends, so a hook may run again with the same values. Keep hooks to reading and setting values, and leave side effects, such as sending email, to the [submit handler](overview#submitting-a-form).
 
 ### Running a hook on a component
 
-You may run a hook after any field inside a [section](../schemas/sections), or a [custom component](../schemas/custom-components#holding-other-components), changes using its `AfterStateUpdated()` method:
-
-```go
-import "github.com/filamentphp/filament-laravel-go"
-
-filament.NewSection("Address").
-	Schema([]filament.Component{
-		filament.NewTextInput("street"),
-		filament.NewTextInput("city"),
-	}).
-	AfterStateUpdated(func(ctx *filament.Context) error {
-		ctx.Set("verified", false)
-
-		return nil
-	})
-```
-
-It runs once in a request, however many fields inside it changed, after their own hooks and before those of the components around it, so the innermost runs first. Its `ctx.Old` is `nil`.
+Forms, sections, repeaters and custom components accept `AfterStateUpdated()` too. Their hooks run once, after the hooks of the fields inside them, innermost first, so a form's hooks run last. Their old value is `nil`.
 
 ## Rendering only some components again
 
-A live change renders the whole form again by default. When only some components read the field's value, you may render only those using the `RendersOnly()` method, passing their keys:
+After a live update, Filament renders the whole form again. You may render only some components using the `PartiallyRenderComponentsAfterStateUpdated()` method, passing their [keys](../schemas/overview#setting-component-keys):
 
 ```go
-import "github.com/filamentphp/filament-laravel-go"
+import "github.com/filamentphp/filament-laravel-go/forms"
 
-[]filament.Component{
-	filament.NewSelect("unit").
-		Options([]filament.SelectOption{filament.NewSelectOption("kg", "Kilograms"), filament.NewSelectOption("lb", "Pounds")}).
-		Live(true).
-		RendersOnly([]string{"weight"}),
-	filament.NewTextInput("weight").
-		Suffix(func(ctx *filament.Context) (string, error) {
-			return ctx.String("unit"), nil
-		}),
-}
+forms.NewTextInput("title").
+	Live(true).
+	PartiallyRenderComponentsAfterStateUpdated([]string{"preview"})
 ```
 
-Keys are relative to the components around the field, as its own key is, such as `"city"` for a sibling, or `"address.city"` for a field inside a sibling section with `Key("address")`. Each leading `../` leaves one keyed component, such as a repeater item, and a leading `/` starts from the form. A section needs a [key](../schemas/sections#giving-a-section-a-key) to render again on its own.
+Keys are relative to the field's keyed container. Each leading `../` leaves one level, and a leading `/` starts from the form. To render the field itself too, use the `PartiallyRenderAfterStateUpdated()` method.
 
-When only the field's own settings read its value, you may render only the field by passing `true` to the `RendersOnlyItself()` method. It combines with `RendersOnly()`.
+<DynamicSetting language="go" methods="PartiallyRenderComponentsAfterStateUpdated() PartiallyRenderAfterStateUpdated()" expressions="server" />
 
-<DynamicSetting language="go" methods="RendersOnly() RendersOnlyItself()" expressions="server" />
-
-The server evaluates these settings after the hooks run each time the field changes. The startup check can't check the keys a callback or an expression returns, so a key that isn't a component in the form renders the whole form.
+If a key no longer exists, Filament renders the whole form.
