@@ -38,7 +38,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - Opt-in [data sources](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/08-resources/04-data-sources.md) that answer records, lists and options for views built in the browser
 - [Tables](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/09-tables/01-overview.md) with resource lists, model queries or application-supplied records, text and custom columns, [filters](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/09-tables/02-filters.md) and a [query builder](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/09-tables/03-query-builder.md)
 - [Database notifications](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups
-- [Testing pages and forms](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/11-testing/01-overview.md) with Laravel's HTTP test client
+- Testing [pages and forms](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/11-testing/01-overview.md) and [actions](https://github.com/filamentphp/filament/blob/5.x/laravel-rust/docs/11-testing/05-testing-actions.md) with Laravel's HTTP test client
 
 Model-backed sessions need a Laravel database driver such as `database-sqlite`. Model persistence, registration, profiles, tenancy, resources, table queries, presence, discussions, the collaboration center and model change observers also need Filament's `database` feature. Direct uploads to S3 need its `s3` feature.
 

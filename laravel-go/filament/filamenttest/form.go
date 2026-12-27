@@ -41,7 +41,7 @@ func (p *TestPage) FillForm[V map[string]any | func(map[string]any) map[string]a
 		current.updated = append(current.updated, name)
 		current.state[name] = value
 		if current.Props["submitDirectly"] != true && field.Props["live"] != nil && field.Props["live"] != false {
-			p.call(current, current.Key, "afterStateUpdated", nil)
+			p.call(p.mounted, current, current.Key, "afterStateUpdated", nil, write)
 			if p.Response.Status != http.StatusOK {
 				break
 			}
@@ -70,9 +70,13 @@ func (p *TestPage) SubmitForm() *TestPage {
 	p.t.Helper()
 
 	current := p.form()
+	if p.mounted != nil && current.Key == p.mounted.modal.ApplyForm {
+		return p.CallMountedAction()
+	}
+	p.redirect = ""
 	current.errors = nil
 	if current.Props["submitDirectly"] != true {
-		p.call(current, current.Key, "submit", nil)
+		p.call(p.mounted, current, current.Key, "submit", nil, write)
 
 		return p
 	}
@@ -113,7 +117,7 @@ func (p *TestPage) values(input any) map[string]any {
 	return input.(map[string]any)
 }
 
-func (p *TestPage) copyValues(values map[string]any) map[string]any {
+func (p *TestPage) copyValues(values any) map[string]any {
 	p.t.Helper()
 
 	data, err := json.Marshal(values)
@@ -176,7 +180,7 @@ func (p *TestPage) editRepeater(key, method string, position int) *TestPage {
 	} else if maximum, ok := field.Props["maxItems"].(float64); ok && len(items) >= int(maximum) {
 		p.fail("cannot add to repeater %q at its maximum of %d items", key, int(maximum))
 	}
-	p.call(current, field.Key, method, arguments)
+	p.call(p.mounted, current, field.Key, method, arguments, write)
 	if updated, _ := current.state[name].([]any); p.Response.Status == http.StatusOK && len(updated) != want {
 		p.fail("repeater %q after %s: got %d items, want %d", key, method, len(updated), want)
 	}
@@ -192,57 +196,131 @@ type snapshot struct {
 
 type result struct {
 	snapshot
-	Nodes      map[string]*node `json:"nodes"`
-	Submitted  *snapshot        `json:"submitted"`
-	Errors     map[string]any   `json:"errors"`
-	FormErrors []string         `json:"formErrors"`
+	Result        json.RawMessage  `json:"result"`
+	Notifications []map[string]any `json:"notifications"`
+	Outcome       string           `json:"outcome"`
+	RequestID     string           `json:"requestId"`
+	Message       string           `json:"message"`
+	ActionSuccess *struct {
+		RedirectURL string `json:"redirectUrl"`
+	} `json:"actionSuccess"`
+	Replacement *struct {
+		Action    string         `json:"action"`
+		Arguments map[string]any `json:"arguments"`
+	} `json:"replacement"`
+	Completion *struct {
+		Close bool `json:"close"`
+	} `json:"completion"`
+	Conflict           any              `json:"conflict"`
+	SavedWithoutReload bool             `json:"savedWithoutReload"`
+	Nodes              map[string]*node `json:"nodes"`
+	Submitted          *snapshot        `json:"submitted"`
+	Errors             map[string]any   `json:"errors"`
+	FormErrors         []string         `json:"formErrors"`
 }
 
-func (p *TestPage) call(current *form, key, method string, arguments map[string]any) {
+type callMode int
+
+const (
+	read callMode = iota
+	write
+	isolated
+)
+
+func (p *TestPage) call(mounted *mountedAction, current *form, key, method string, arguments map[string]any, mode callMode) *result {
 	p.t.Helper()
 
-	body := map[string]any{"component": key, "method": method, "arguments": arguments, "state": current.state, "updated": current.updated, "old": current.old}
-	if baseline, ok := current.Props["editBaseline"].(string); ok && baseline != "" {
-		body["editBaseline"] = baseline
+	p.redirect = ""
+	if arguments == nil {
+		arguments = map[string]any{}
 	}
-	p.Response = p.client.PostJSON(p.methodsURL, body)
-	if p.Response.Status != http.StatusOK {
-		p.failedStatus = p.Response.Status
+	body := map[string]any{"component": key, "method": method, "arguments": arguments, "state": map[string]any{}}
+	if current != nil {
+		body["state"] = current.state
+		if mode == write {
+			if len(current.updated) != 0 {
+				body["updated"], body["old"] = current.updated, current.old
+			}
+			if baseline, ok := current.Props["editBaseline"].(string); ok && baseline != "" {
+				body["editBaseline"] = baseline
+			}
+		}
+	}
 
-		return
+	var response result
+	if mounted == nil {
+		if current != nil && current.Key != key {
+			body["form"] = current.Key
+		}
+		p.Response = p.client.PostJSON(p.methodsURL, body)
+		if p.Response.Status != http.StatusOK {
+			p.failedStatus = p.Response.Status
+
+			return nil
+		}
+		response = p.Response.JSON[result]()
+		p.notifications = append(p.notifications, response.Notifications...)
+	} else {
+		owner := p.callInModal(mounted, body, mode)
+		if owner == nil || owner.interrupted() || owner.Outcome != "" {
+			return owner
+		}
+		if err := json.Unmarshal(owner.Result, &response); err != nil {
+			p.fail("decoding response for %q: %v", key, err)
+		}
 	}
-	response := p.Response.JSON[result]()
-	clear(current.old)
-	current.updated = nil
+	if response.Result == nil {
+		p.fail("no method result for %q", key)
+	}
+	if current != nil && mode == write {
+		current.apply(method, &response)
+	}
+
+	return &response
+}
+
+func (r *result) interrupted() bool {
+	return len(r.Errors) != 0 || len(r.FormErrors) != 0 || r.Conflict != nil || r.SavedWithoutReload
+}
+
+func (r *result) messages() map[string][]string {
+	errors := map[string][]string{}
+	for path, messages := range r.Errors {
+		if message, ok := messages.(string); ok {
+			errors[path] = []string{message}
+			continue
+		}
+		for _, message := range messages.([]any) {
+			errors[path] = append(errors[path], message.(string))
+		}
+	}
+	if len(r.FormErrors) != 0 {
+		errors[""] = r.FormErrors
+	}
+
+	return errors
+}
+
+func (f *form) apply(method string, response *result) {
+	clear(f.old)
+	f.updated = nil
 	if method == "submit" && (response.Submitted != nil || len(response.Errors) != 0 || len(response.FormErrors) != 0) {
-		current.errors = map[string][]string{}
-		for path, messages := range response.Errors {
-			if message, ok := messages.(string); ok {
-				current.errors[path] = []string{message}
-				continue
-			}
-			for _, message := range messages.([]any) {
-				current.errors[path] = append(current.errors[path], message.(string))
-			}
-		}
-		if len(response.FormErrors) != 0 {
-			current.errors[""] = response.FormErrors
-		}
+		f.errors = response.messages()
 	}
 	if saved := response.Submitted; saved != nil {
-		current.state, current.Schema = saved.State, saved.Schema
-		current.Props["state"], current.Props["editBaseline"] = saved.State, saved.EditBaseline
+		f.state, f.Schema = saved.State, saved.Schema
+		f.Props["state"], f.Props["editBaseline"] = saved.State, saved.EditBaseline
 
 		return
 	}
-	current.merge(response.State)
+	f.merge(response.State)
 	if response.EditBaseline != "" {
-		current.Props["editBaseline"] = response.EditBaseline
+		f.Props["editBaseline"] = response.EditBaseline
 	}
 	if response.Schema != nil {
-		current.Schema = response.Schema
+		f.Schema = response.Schema
 	} else if response.Nodes != nil {
-		replaceNodes(current.Schema, response.Nodes)
+		replaceNodes(f.Schema, response.Nodes)
 	}
 }
 

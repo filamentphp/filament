@@ -2,6 +2,8 @@
 
 The [recovery case](recovery.json) reverses an address change through a registered action. The same write changed a code tracked without values. Each host opens the preview, changes the address during review, confirms the refreshed comparison and checks that the new history entry leaves a later phone correction and the code alone.
 
+The [action testing cases](testing-actions.json) submit an archive dialog through each host's application testing helpers. The reason selects a reported outcome and the expected notification, if any.
+
 The [presence cases](presence.json) use two signed-in sessions on one page. Ada (1) and Ben (2) each keep one tab open. Every request returns only other participants and their visible focused fields. Native HTTP tests resolve each participant's own subscription before replaying the steps.
 
 The [record attributes](attributes.json) describe an order independently of any resource. Each host lists the fields in declaration order and checks their settings, accumulated rule count, inferred nullability and enum choices.

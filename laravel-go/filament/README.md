@@ -38,7 +38,7 @@ Follow the [installation guide](https://github.com/filamentphp/filament/blob/5.x
 - Opt-in [data sources](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/08-resources/04-data-sources.md) that answer records, lists and options for views built in the browser
 - [Tables](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/09-tables/01-overview.md) with resource lists, model queries or custom records, text and custom columns, [filters](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/09-tables/02-filters.md), a [query builder](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/09-tables/03-query-builder.md) and record URLs
 - [Database notifications](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/10-notifications/02-database-notifications.md) with unread counts and optional pop-ups
-- [Testing pages and forms](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/11-testing/01-overview.md) with `filamenttest.Page()` and Laravel's HTTP test client
+- [Testing pages and forms](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/11-testing/01-overview.md) and [testing actions](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/11-testing/05-testing-actions.md) with `filamenttest.Page()` and Laravel's HTTP test client
 
 See [notifications](https://github.com/filamentphp/filament/blob/5.x/laravel-go/docs/10-notifications/01-overview.md) for popup messages and action feedback.
 

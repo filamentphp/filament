@@ -209,27 +209,40 @@ func (p *TestPage) checkErrors(want bool, keys []any) *TestPage {
 	if current.errors == nil {
 		p.fail("no validation result for form %q (HTTP %d)", current.Key, p.Response.Status)
 	}
-	if len(keys) == 0 && (len(current.errors) != 0) != want {
-		p.fail("form %q errors: %v, want errors: %t", current.Key, current.errors, want)
+
+	return p.assertErrors(current, current.errors, want, keys)
+}
+
+func (p *TestPage) assertErrors(current *form, errors map[string][]string, want bool, keys []any) *TestPage {
+	p.t.Helper()
+
+	if errors == nil {
+		p.fail("no action response (HTTP %d)", p.Response.Status)
+	}
+	if len(keys) == 0 && (len(errors) != 0) != want {
+		p.fail("validation errors: got %v, want errors: %t", errors, want)
 	}
 	messages := func(key string) []string {
-		path := current.path(key)
+		path := key
+		if current != nil {
+			path = current.path(key)
+		}
 		if path == "" {
 			p.fail("invalid validation path %q", key)
 		}
 
-		return current.errors[path]
+		return errors[path]
 	}
 	for _, key := range keys {
 		switch key := key.(type) {
 		case string:
 			if (len(messages(key)) != 0) != want {
-				p.fail("validation errors for %q: got %v, want errors: %t", key, current.errors, want)
+				p.fail("validation errors for %q: got %v, want errors: %t", key, errors, want)
 			}
 		case map[string]string:
 			for path, message := range key {
 				if slices.Contains(messages(path), message) != want {
-					p.fail("validation errors for %q: got %v, want %q present: %t", path, current.errors, message, want)
+					p.fail("validation errors for %q: got %v, want %q present: %t", path, errors, message, want)
 				}
 			}
 		default:
