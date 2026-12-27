@@ -478,6 +478,7 @@ it('only exports the selected records that are individually authorized', functio
 ]);
 
 it('dispatches only the keys of the individually authorized records', function (): void {
+    config()->set('queue.default', 'database');
     Bus::fake();
     $posts = Post::factory()->count(2)->sequence(['rating' => 6], ['rating' => 4])->create();
 
@@ -492,6 +493,14 @@ it('dispatches only the keys of the individually authorized records', function (
 
         return true;
     });
+
+    app(NotificationMailbox::class)->flush();
+    $notifications = livewire(Notifications::class)
+        ->dispatch('notificationsSent')
+        ->assertCount('notifications', 1)
+        ->get('notifications');
+
+    expect(collect($notifications)->sole()->getBody())->toContain('1 row will be processed');
 });
 
 it('rejects empty column selection and authorization revoked after mounting', function (): void {

@@ -323,6 +323,10 @@ trait CanExportRecords
                 authGuard: $authGuard,
             );
 
+            // Records skipped by individual authorization would otherwise mark
+            // the action as failed, hiding the notification that it started.
+            $action->success();
+
             if (
                 ($jobConnection === 'sync')
                 || (blank($jobConnection) && (config('queue.default') === 'sync'))
