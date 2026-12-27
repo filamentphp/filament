@@ -192,7 +192,7 @@ class Schema extends ViewComponent implements HasEmbeddedView
 
     public function getLazyLoadTrigger(): LazyLoadTrigger
     {
-        return $this->evaluate($this->lazyLoadTrigger) ?? LazyLoadTrigger::InViewport;
+        return $this->evaluate($this->lazyLoadTrigger) ?? LazyLoadTrigger::OnViewportEnter;
     }
 
     public function toEmbeddedHtml(): string

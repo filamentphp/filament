@@ -4,7 +4,7 @@ namespace Filament\Schemas\Enums;
 
 enum LazyLoadTrigger
 {
-    case InViewport;
+    case OnViewportEnter;
 
     case AfterRender;
 }

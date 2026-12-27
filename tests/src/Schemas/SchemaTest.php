@@ -182,8 +182,8 @@ describe('lazy loading', function (): void {
             ->not->toContain('Loaded content');
     })->with(['lazyLoaded', 'deferLoading']);
 
-    it('returns `InViewport` from `getLazyLoadTrigger()` by default', function (): void {
-        expect(Schema::make()->getLazyLoadTrigger())->toBe(LazyLoadTrigger::InViewport);
+    it('returns `OnViewportEnter` from `getLazyLoadTrigger()` by default', function (): void {
+        expect(Schema::make()->getLazyLoadTrigger())->toBe(LazyLoadTrigger::OnViewportEnter);
     });
 
     it('can set `lazyLoadTrigger()`', function (): void {
@@ -191,7 +191,7 @@ describe('lazy loading', function (): void {
 
         expect($schema->getLazyLoadTrigger())->toBe(LazyLoadTrigger::AfterRender);
 
-        expect($schema->lazyLoadTrigger(null)->getLazyLoadTrigger())->toBe(LazyLoadTrigger::InViewport);
+        expect($schema->lazyLoadTrigger(null)->getLazyLoadTrigger())->toBe(LazyLoadTrigger::OnViewportEnter);
     });
 
     it('can set `lazyLoadTrigger()` using a `Closure`', function (): void {
