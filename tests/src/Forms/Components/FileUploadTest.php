@@ -15,8 +15,10 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Fixtures\Models\UserWithJsonAccessor;
 use Filament\Tests\TestCase;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
@@ -308,6 +310,195 @@ describe('validation', function (): void {
             ->call('save')
             ->assertHasFormErrors(['avatar']);
     });
+});
+
+describe('moving files to the record directory', function (): void {
+    it('stores files uploaded on create in the directory resolved without a record by default', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class)
+            ->fillForm(['status' => UploadedFile::fake()->image('image.png')])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        expect(User::find($component->get('recordKey'))->status)->toBe('attachments/image.png')
+            ->and(Storage::disk('local')->exists('attachments/image.png'))->toBeTrue();
+    });
+
+    it('moves files uploaded on create to the record directory when using `moveFilesToRecordDirectory()`', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true])
+            ->fillForm(['status' => UploadedFile::fake()->image('image.png')])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $record = User::find($component->get('recordKey'));
+
+        expect($record->status)->toBe("attachments/{$record->getKey()}/image.png")
+            ->and(Storage::disk('local')->exists("attachments/{$record->getKey()}/image.png"))->toBeTrue()
+            ->and(Storage::disk('local')->exists('attachments/image.png'))->toBeFalse();
+    });
+
+    it('leaves the record pointing to the existing file when the file cannot be moved', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true, 'shouldFailToMoveFiles' => true])
+            ->fillForm(['status' => UploadedFile::fake()->image('image.png')])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $record = User::find($component->get('recordKey'));
+
+        expect($record->status)->toBe('attachments/image.png')
+            ->and(Storage::disk('local')->exists('attachments/image.png'))->toBeTrue();
+    });
+
+    it('leaves the record pointing to the existing file when a model event cancels the save', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true])
+            ->fillForm(['status' => UploadedFile::fake()->image('image.png')]);
+
+        User::updating(static fn (): bool => false);
+
+        $component->call('create');
+
+        $record = User::find($component->get('recordKey'));
+
+        expect($record->status)->toBe('attachments/image.png')
+            ->and(Storage::disk('local')->exists('attachments/image.png'))->toBeTrue();
+    });
+
+    it('moves multiple files with the same name to the record directory without replacing either', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true, 'layout' => 'multiple'])
+            ->fillForm(['json' => [
+                UploadedFile::fake()->createWithContent('image.png', 'first'),
+                UploadedFile::fake()->createWithContent('image.png', 'second'),
+            ]])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $record = User::find($component->get('recordKey'));
+
+        expect($record->json)->toBe(["attachments/{$record->getKey()}/image.png", "attachments/{$record->getKey()}/image-1.png"])
+            ->and(array_map(static fn (string $path): string => Storage::disk('local')->get($path), $record->json))->toBe(['first', 'second']);
+    });
+
+    it('does not replace a file with the same name that is already stored in the directory resolved without a record', function (): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('attachments/image.png', 'original');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true])
+            ->fillForm(['status' => UploadedFile::fake()->createWithContent('image.png', 'new')])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $record = User::find($component->get('recordKey'));
+
+        expect(Storage::disk('local')->get('attachments/image.png'))->toBe('original')
+            ->and(Storage::disk('local')->get($record->status))->toBe('new');
+    });
+
+    it('leaves files where they are stored when the record does not reference them', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true, 'shouldChangeStoredPath' => true])
+            ->fillForm(['status' => UploadedFile::fake()->image('image.png')])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        expect(User::find($component->get('recordKey'))->status)->toBe('local:attachments/image.png')
+            ->and(Storage::disk('local')->exists('attachments/image.png'))->toBeTrue();
+    });
+
+    it('keeps the paths of files in a repeater that stores its items as JSON', function (): void {
+        Storage::fake('local');
+
+        // The upload is named like a column of the record, but its state is stored inside the `json` column.
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true, 'layout' => 'json-repeater'])
+            ->fillForm(['json' => [['status' => [UploadedFile::fake()->image('image.png')]]]])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $record = User::find($component->get('recordKey'));
+
+        expect(Arr::first($record->json)['status'])->toBe('attachments/image.png')
+            ->and($record->status)->toBe('active')
+            ->and(Storage::disk('local')->exists('attachments/image.png'))->toBeTrue();
+    });
+
+    it('moves files to the directory of records created by a layout component using `relationship()`', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentCreatingRecordWithFileUpload::class, ['shouldMoveFilesToRecordDirectory' => true, 'layout' => 'singular-relationship'])
+            ->fillForm(['profile' => ['bio' => [UploadedFile::fake()->image('image.png')]]])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $profile = User::find($component->get('recordKey'))->profile;
+
+        expect($profile->bio)->toBe("attachments/{$profile->getKey()}/image.png")
+            ->and(Storage::disk('local')->exists($profile->bio))->toBeTrue();
+    });
+});
+
+describe('preventing file overwriting', function (): void {
+    it('overwrites an existing file with the same preserved name by default', function (): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('attachments/image.png', 'original');
+
+        $component = livewire(TestComponentWithPreservedFilenamesUpload::class)
+            ->fillForm(['attachments' => [UploadedFile::fake()->image('image.png')]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect(array_values($component->get('savedState')['attachments']))->toBe(['attachments/image.png'])
+            ->and(Storage::disk('local')->get('attachments/image.png'))->not->toBe('original');
+    });
+
+    it('stores the file under a numbered name when using `preventFileOverwriting()`', function (): void {
+        Storage::fake('local');
+        Storage::disk('local')->put('attachments/image.png', 'original');
+        Storage::disk('local')->put('attachments/image-1.png', 'original');
+
+        $component = livewire(TestComponentWithPreservedFilenamesUpload::class, ['shouldPreventFileOverwriting' => true])
+            ->fillForm(['attachments' => [UploadedFile::fake()->image('image.png')]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect(array_values($component->get('savedState')['attachments']))->toBe(['attachments/image-2.png'])
+            ->and(Storage::disk('local')->get('attachments/image.png'))->toBe('original')
+            ->and(Storage::disk('local')->get('attachments/image-1.png'))->toBe('original')
+            ->and(Storage::disk('local')->exists('attachments/image-2.png'))->toBeTrue();
+    });
+
+    it('stores files with the same name in the same request under different names when using `preventFileOverwriting()`', function (): void {
+        Storage::fake('local');
+
+        $component = livewire(TestComponentWithPreservedFilenamesUpload::class, ['shouldPreventFileOverwriting' => true])
+            ->fillForm(['attachments' => [
+                UploadedFile::fake()->image('image.png'),
+                UploadedFile::fake()->image('image.png'),
+            ]])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        expect(array_values($component->get('savedState')['attachments']))->toBe(['attachments/image.png', 'attachments/image-1.png']);
+    });
+
+    it('numbers the path returned by `getAvailableFilePath()` when a file exists there', function (string $path, string $expectedPath): void {
+        Storage::fake('local');
+        Storage::disk('local')->put($path, 'original');
+
+        expect(FileUpload::make('attachment')->disk('local')->getAvailableFilePath($path))->toBe($expectedPath);
+    })->with([
+        'without directory' => ['report.pdf', 'report-1.pdf'],
+        'without extension' => ['attachments/README', 'attachments/README-1'],
+        'with multiple dots' => ['attachments/report.final.pdf', 'attachments/report.final-1.pdf'],
+    ]);
 });
 
 describe('preventing existing file path tampering', function (): void {
@@ -3977,3 +4168,90 @@ describe('`saveUploadedFiles()` reordering', function (): void {
         expect($field->getRawState()['new-file-key'])->toBeString()->toStartWith('uploads/');
     });
 });
+
+class TestComponentWithPreservedFilenamesUpload extends Livewire
+{
+    public bool $shouldPreventFileOverwriting = false;
+
+    /**
+     * @var array<string, mixed>
+     */
+    public array $savedState = [];
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                FileUpload::make('attachments')
+                    ->disk('local')
+                    ->directory('attachments')
+                    ->multiple()
+                    ->preserveFilenames()
+                    ->preventFileOverwriting($this->shouldPreventFileOverwriting),
+            ])
+            ->statePath('data');
+    }
+
+    public function save(): void
+    {
+        $this->savedState = $this->form->getState();
+    }
+}
+
+class TestComponentCreatingRecordWithFileUpload extends Livewire
+{
+    public bool $shouldMoveFilesToRecordDirectory = false;
+
+    public bool $shouldFailToMoveFiles = false;
+
+    public bool $shouldChangeStoredPath = false;
+
+    public string $layout = 'single';
+
+    public ?int $recordKey = null;
+
+    public function form(Schema $form): Schema
+    {
+        $makeUpload = fn (string $name): FileUpload => FileUpload::make($name)
+            ->disk('local')
+            ->directory(static fn (?Model $record): string => filled($record) ? "attachments/{$record->getKey()}" : 'attachments')
+            ->preserveFilenames()
+            ->moveFilesToRecordDirectory($this->shouldMoveFilesToRecordDirectory);
+
+        return $form
+            ->components(match ($this->layout) {
+                'single' => [$makeUpload('status')],
+                'multiple' => [$makeUpload('json')->multiple()],
+                'json-repeater' => [Repeater::make('json')->schema([$makeUpload('status')])],
+                'singular-relationship' => [Group::make([$makeUpload('bio')])->relationship('profile')],
+            })
+            ->model(User::class)
+            ->statePath('data');
+    }
+
+    public function create(): void
+    {
+        if ($this->shouldFailToMoveFiles) {
+            $disk = Storage::disk('local');
+
+            Storage::set('local', new class($disk->getDriver(), $disk->getAdapter(), $disk->getConfig()) extends FilesystemAdapter
+            {
+                public function move($from, $to): bool
+                {
+                    return false;
+                }
+            });
+        }
+
+        $data = $this->form->getState();
+
+        if ($this->shouldChangeStoredPath) {
+            $data['status'] = "local:{$data['status']}";
+        }
+
+        $record = User::factory()->create(['status' => 'active', ...$data]);
+        $this->recordKey = $record->getKey();
+
+        $this->form->model($record)->saveRelationships();
+    }
+}
