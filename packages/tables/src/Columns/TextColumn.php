@@ -21,6 +21,7 @@ use Filament\Support\Facades\FilamentColor;
 use Filament\Support\View\ComponentAttributeBag as FilamentComponentAttributeBag;
 use Filament\Support\View\Components\BadgeComponent;
 use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Table;
 use Filament\Tables\View\Components\Columns\TextColumnComponent\ItemComponent;
 use Filament\Tables\View\Components\Columns\TextColumnComponent\ItemComponent\IconComponent;
 use Illuminate\Contracts\Support\Htmlable;
@@ -89,7 +90,12 @@ class TextColumn extends Column implements HasEmbeddedView
 
     public function rowIndex(bool $isFromZero = false): static
     {
-        $this->state(static function (HasTable $livewire, stdClass $rowLoop) use ($isFromZero): string {
+        $this->state(static function (HasTable $livewire, stdClass $rowLoop, Table $table) use ($isFromZero): string {
+            // In a columns layout, `$rowLoop` is the loop of the layout components, and its parent is the loop of the rows.
+            if ($table->hasColumnsLayout() && ! $table->getContent()) {
+                $rowLoop = $rowLoop->parent ?? $rowLoop;
+            }
+
             $rowIndex = $rowLoop->{$isFromZero ? 'index' : 'iteration'};
 
             $recordsPerPage = $livewire->getTableRecordsPerPage();
