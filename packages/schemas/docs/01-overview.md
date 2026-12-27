@@ -301,8 +301,8 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
-use Filament\Schemas\Enums\LazyLoadTrigger;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\LazyLoadTrigger;
 
 Action::make('editSettings')
     ->schema([

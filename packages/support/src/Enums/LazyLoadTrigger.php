@@ -1,6 +1,6 @@
 <?php
 
-namespace Filament\Schemas\Enums;
+namespace Filament\Support\Enums;
 
 enum LazyLoadTrigger
 {
