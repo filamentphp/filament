@@ -10,8 +10,9 @@ use filament::persistence::ModelPersistence;
 use filament::schemas::Section;
 use filament::{Context, Page, Panel, Schema, Subject};
 use laravel::db::{self, Builder};
-use laravel::model::{BelongsTo, BelongsToMany, HasMany, model};
+use laravel::model::{BelongsTo, BelongsToMany, HasMany, join_row, model};
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use serde_json::Value;
 
 use common::{METHODS, PAGE, Submission};
@@ -49,6 +50,14 @@ struct Post {
     author: BelongsTo<Option<User>>,
     #[belongs_to_many]
     tags: BelongsToMany<Tag>,
+    #[belongs_to_many(filter = Tag::active.eq(true))]
+    active_tags: BelongsToMany<Tag, Assignment>,
+}
+
+#[join_row(table = "post_tag")]
+struct Assignment {
+    role: String,
+    updated_at: Timestamp,
 }
 
 #[model(table = "post_tag")]
@@ -455,6 +464,39 @@ fn edit_app(form: Form) -> Application {
     common::configure([Panel::new("admin").pages([Page::new("settings").content([form])])])
         .with_migrations(migrations())
         .create()
+}
+
+#[laravel::test]
+async fn saving_pivot_data_uses_the_relationships_timestamps() {
+    let tags = Select::new("tags")
+        .relationship(Post::active_tags, Tag::name)
+        .authorize_option_using(|_, record: Tag| async move { Ok(record.allowed) })
+        .pivot_data(json!({"role":"editor"}));
+    let app = edit_app(Form::new("settings").schema([tags]));
+    app.scope(async || {
+        seed().await.unwrap();
+        let post = Post::create().author_id(1).await.unwrap();
+        Link::create()
+            .post_id(post.id)
+            .tag_id(1)
+            .role("reader")
+            .await
+            .unwrap();
+        app.post(METHODS)
+            .json(common::submit(json!({"tags":["1", "2"]})))
+            .await
+            .assert_submitted();
+        assert_eq!(links().await, json!([[1, "editor"], [2, "editor"]]));
+        assert_eq!(
+            Link::query()
+                .filter(db::col("updated_at").is_not_null())
+                .count()
+                .await
+                .unwrap(),
+            2
+        );
+    })
+    .await;
 }
 
 #[laravel::test]

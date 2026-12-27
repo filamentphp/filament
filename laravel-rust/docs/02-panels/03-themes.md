@@ -19,6 +19,8 @@ In a panel, the function loads the panel's theme, your entry point and Filament'
 
 `filament_vite()` replaces your root view's `vite_react_refresh()` and `vite()` calls. It supports React Refresh in development and Laravel Rust's production manifest, CSP nonces and integrity hashes.
 
+If you set `ASSET_URL`, use the same URL at build time and at runtime. Publish `public/build` to `/build` on the CDN and keep the manifest on your application server. The CDN must allow cross-origin requests from your application.
+
 Keep `{{ inertia }}` in the body and your application's `createPageResolver()` setup. The [shared page resolver](../../../ui/docs/02-pages-and-schemas.md) loads a fresh document when a visit enters or leaves a panel, so their styles don't accumulate.
 
 ## Using a custom theme

@@ -10,5 +10,5 @@ include = ["src/**", "database/**", "ui/**", "build.rs", "Cargo.toml"]
 
 [dependencies]
 filament-laravel = { path = "../../../filament", features = ["database"] }
-laravel-rust = { version = "0.6", default-features = false, features = ["database"] }
+laravel-rust = { version = "0.7", default-features = false, features = ["database"] }
 serde_json = "1"
