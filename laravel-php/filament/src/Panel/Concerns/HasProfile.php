@@ -234,6 +234,7 @@ trait HasProfile
     public function renderProfile(Request $request): Response
     {
         $page = $this->getProfilePage() ?? abort(404);
+        $page->getAccessAuthorizationResponse()->authorize();
 
         return $this->renderPage(
             $request,
@@ -248,6 +249,7 @@ trait HasProfile
     {
         $url = PageContinuation::url($request);
         $page = $this->getProfilePage() ?? abort(404);
+        $page->getAccessAuthorizationResponse()->authorize();
 
         if ($response = app(MethodController::class)->handle($request, $page, 'form')) {
             return $response;

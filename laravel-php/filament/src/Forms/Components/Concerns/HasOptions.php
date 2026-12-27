@@ -5,7 +5,8 @@ namespace Filament\Forms\Components\Concerns;
 use BackedEnum;
 use Closure;
 use Filament\Context;
-use Filament\Contracts\HasLabel;
+use Filament\Contracts\HasDescription;
+use Filament\EnumPresentation;
 use Filament\Expression;
 use Filament\Forms\SelectOption;
 use Filament\Html;
@@ -232,6 +233,8 @@ trait HasOptions
     /** @return SelectOptionData */
     protected function normalizeOption(int | string $value, mixed $option): array
     {
+        $case = $option instanceof SelectOption ? $option->getValue() : $option;
+
         if ($option instanceof SelectOption) {
             $option = $option->jsonSerialize();
         } elseif ($option instanceof stdClass) {
@@ -241,7 +244,7 @@ trait HasOptions
         } elseif ($option instanceof UnitEnum) {
             $option = [
                 'value' => static::getEnumCaseValue($option),
-                'label' => ($option instanceof HasLabel ? $option->getLabel() : null) ?? $option->name,
+                'label' => EnumPresentation::label($option),
             ];
         }
 
@@ -254,8 +257,14 @@ trait HasOptions
         }
 
         $label = $this->normalizeOptionText($option['label'] ?? null);
+        $description = $case instanceof HasDescription ? $case->getDescription() : null;
 
-        return ['value' => $option['value'], 'label' => $label, ...(($option['disabled'] ?? false) ? ['disabled' => true] : [])];
+        return [
+            'value' => $option['value'],
+            'label' => $label,
+            ...(filled($description) ? ['description' => $this->normalizeOptionText($description)] : []),
+            ...(($option['disabled'] ?? false) ? ['disabled' => true] : []),
+        ];
     }
 
     /** @return string | array{html: string, plain: string} */

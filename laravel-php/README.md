@@ -15,7 +15,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Authentication](docs/02-panels/05-authentication.md) with customizable login, registration, profile, password reset and email verification pages
 - [Tenancy](docs/02-panels/06-tenancy.md) with membership checks and tenant-scoped model queries
 - [Plugins](docs/02-panels/07-plugins.md) that bundle a package's resources, pages and components for the panels that enable them
-- [Schemas](docs/03-schemas/01-overview.md) with [sections](docs/03-schemas/03-sections.md), [empty states](docs/03-schemas/07-empty-states.md), [callouts](docs/03-schemas/09-callouts.md), [text, icons, images and lists](docs/03-schemas/04-primes.md), [custom components](docs/03-schemas/05-custom-components.md) and [expressions](docs/03-schemas/06-expressions.md)
+- [Schemas](docs/03-schemas/01-overview.md) with [sections](docs/03-schemas/03-sections.md), [tabs](docs/03-schemas/04-tabs.md), [empty states](docs/03-schemas/07-empty-states.md), [callouts](docs/03-schemas/09-callouts.md), [text, icons, images and lists](docs/03-schemas/04-primes.md), [custom components](docs/03-schemas/05-custom-components.md) and [expressions](docs/03-schemas/06-expressions.md)
 - [Forms](docs/04-forms/01-overview.md) with [text inputs](docs/04-forms/02-text-input.md), [textareas](docs/04-forms/15-textarea.md), [checkboxes](docs/04-forms/01-overview.md#adding-a-checkbox), [toggles](docs/04-forms/03-toggle.md), [radio groups](docs/04-forms/03-radio.md), [selects](docs/04-forms/03-select.md), [repeaters](docs/04-forms/04-repeater.md), [key-value fields](docs/04-forms/04-key-value.md), [file uploads](docs/04-forms/10-file-upload.md), [custom fields](docs/04-forms/06-custom-fields.md) and [live updates](docs/04-forms/05-live-updates.md)
 - [Subjects](docs/04-forms/07-subjects.md) and [Eloquent persistence](docs/04-forms/08-persistence.md) for records, owned relationships and links to existing records
 - [Real-time updates](docs/03-schemas/07-realtime.md) for read-only components and protected edit forms bound to models or explicitly keyed subjects
@@ -26,9 +26,9 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - [Presence](docs/03-schemas/09-presence.md) for participants on a page or record and the fields they have in focus
 - [Discussions](docs/03-schemas/10-discussions.md) for conversations on pages and records
 - [Collaboration center](docs/03-schemas/11-collaboration-center.md) for joined and followed discussions, unread messages and mentions
-- [Record history](docs/03-schemas/11-record-history.md) for committed changes to selected model attributes
+- [Record history](docs/03-schemas/11-record-history.md) for tracking changes and optionally restoring retained previous values through a shared action
 - [Infolists](docs/05-infolists/01-overview.md) with text entries, [key-value entries](docs/05-infolists/05-key-value-entry.md) and [repeatable entries](docs/05-infolists/03-repeatable-entry.md)
-- [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md), [action groups](docs/06-actions/03-grouping-actions.md), a [create action](docs/06-actions/04-create.md) and a [delete action](docs/06-actions/07-delete.md)
+- [Actions](docs/06-actions/01-overview.md), [modals](docs/06-actions/02-modals.md), [action groups](docs/06-actions/03-grouping-actions.md), and prebuilt [create](docs/06-actions/04-create.md), [edit](docs/06-actions/05-edit.md) and [delete](docs/06-actions/07-delete.md) actions
 - [Shared actions](docs/06-actions/01-overview.md#sharing-an-action-across-interfaces) on panels and resources, callable from a schema or without a page
 - [Bulk actions](docs/06-actions/01-overview.md#running-an-action-on-selected-records) for selected resource records with a separate transaction and result for each key
 - [Approvals](docs/06-actions/09-approvals.md) that bind a reviewer's decision to one execution of a shared action, including bulk actions, actions without a record, changes the reviewer edits and applies, and standalone decisions
@@ -38,7 +38,7 @@ Follow the [installation guide](docs/01-introduction/02-installation.md) to add 
 - Opt-in [data sources](docs/08-resources/04-data-sources.md) that answer records, lists and options for views built in the browser
 - [Tables](docs/09-tables/01-overview.md) with resource lists, Eloquent queries or application records, text and custom columns, [filters](docs/09-tables/02-filters.md), a [query builder](docs/09-tables/03-query-builder.md) and record links
 - [Database notifications](docs/10-notifications/02-database-notifications.md) with an unread count and optional pop-ups
-- [Testing pages and forms](docs/11-testing/01-overview.md) with Laravel HTTP tests
+- Testing [pages and forms](docs/11-testing/01-overview.md) and [actions](docs/11-testing/05-testing-actions.md) with Laravel HTTP tests
 
 See [notifications](docs/10-notifications/01-overview.md) for popup messages and action feedback.
 

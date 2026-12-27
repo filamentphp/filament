@@ -61,6 +61,8 @@ class Resource
 
     protected ?Closure $authorizeRecordUsing = null;
 
+    protected ?Closure $authorizeEditUsing = null;
+
     protected ?Closure $authorizeDeleteUsing = null;
 
     protected ?Closure $readIdentifierUsing = null;
@@ -241,6 +243,38 @@ class Resource
         $this->getViewAuthorizationResponse($record)->authorize();
     }
 
+    public function authorizeEditUsing(Closure $callback): static
+    {
+        $this->authorizeEditUsing = $callback;
+
+        return $this;
+    }
+
+    public function getEditAuthorizationResponse(Model $record): Response
+    {
+        return $this->authorizationResponse('update', $this->authorizeEditUsing, $record);
+    }
+
+    final public function canEdit(Model $record): bool
+    {
+        return $this->getEditAuthorizationResponse($record)->allowed();
+    }
+
+    final public function authorizeEdit(Model $record): void
+    {
+        $this->getEditAuthorizationResponse($record)->authorize();
+    }
+
+    /** @internal */
+    public function canReadFormAttribute(Model $record, string $name): bool
+    {
+        if (! $this->hasDeclaredAttributes()) {
+            return $this->visibleAttributes($record, [$name => Attribute::make($name)]) !== [];
+        }
+
+        return isset($this->viewableAttributes($this->readableDisplayAttributes($record, [$name]), $record)[$name]);
+    }
+
     public function getDeleteAuthorizationResponse(Model $record): Response
     {
         return $this->authorizationResponse('delete', $this->authorizeDeleteUsing, $record);
@@ -305,11 +339,12 @@ class Resource
 
     /**
      * @param  list<string> | null  $only
+     * @param  array<string, true>  $declared
      * @return array<string, Attribute>
      */
-    protected function getReadableAttributes(Model $model, ?array $only): array
+    protected function getReadableAttributes(Model $model, ?array $only, array &$declared = []): array
     {
-        $attributes = $this->readableDisplayAttributes($model, $only);
+        $attributes = $this->readableDisplayAttributes($model, $only, $declared);
         $columns = $this->usesTableDefaults ? $this->getTableDefinition()->getColumns() : null;
 
         return array_filter($attributes, static fn (string $name): bool => ! str_contains($name, '.') && ! (isset($columns[$name]) && $columns[$name]->hasAggregate()), ARRAY_FILTER_USE_KEY);
@@ -317,12 +352,12 @@ class Resource
 
     /**
      * @param  list<string> | null  $only
+     * @param  array<string, true>  $declared
      * @return array<string, Attribute>
      */
-    private function readableDisplayAttributes(Model $model, ?array $only): array
+    private function readableDisplayAttributes(Model $model, ?array $only, array &$declared = []): array
     {
         $readable = [];
-        $seen = [];
 
         foreach ($this->getAttributes() as $definition) {
             $allowed = (! $definition instanceof AttributeGroup) || $this->allowsRead($definition);
@@ -330,11 +365,11 @@ class Resource
             foreach ($definition instanceof AttributeGroup ? $definition->getAttributes() : [$definition] as $attribute) {
                 $name = $attribute->getName();
 
-                if (($name === '') || isset($seen[$name])) {
+                if (($name === '') || isset($declared[$name])) {
                     throw new LogicException("Invalid or duplicate resource attribute [{$name}].");
                 }
 
-                $seen[$name] = true;
+                $declared[$name] = true;
 
                 if ($allowed && (($only === null) || in_array($name, $only, true)) && $this->allowsRead($attribute)) {
                     $readable[$name] = $attribute;
@@ -523,11 +558,12 @@ class Resource
     /**
      * @param  array<string, Attribute>  $requested
      * @param  array<string, mixed>  $aggregates
+     * @param  array<string, true>  $declared
      * @return array<string, Attribute>
      *
      * @internal
      */
-    public function readableTableAttributes(Model $model, Table $table, array $requested, array $aggregates): array
+    public function readableTableAttributes(Model $model, Table $table, array $requested, array $aggregates, array &$declared): array
     {
         foreach ($table->getColumns() ?? [] as $name => $column) {
             if ($column->hasAggregate() && ! isset($aggregates[$name])) {
@@ -539,7 +575,7 @@ class Resource
             return $this->visibleAttributes($model, $requested);
         }
 
-        return array_intersect_key($requested, $this->readableDisplayAttributes($model, array_keys($requested)));
+        return array_intersect_key($requested, $this->readableDisplayAttributes($model, array_keys($requested), $declared));
     }
 
     public function configureTable(Table $table): Table
@@ -627,14 +663,20 @@ class Resource
      *
      * @internal
      */
-    public function scopedQuery(?RecordList $list = null, PaginationMode $mode = PaginationMode::Default): Builder
+    public function scopedQuery(?RecordList $list = null, PaginationMode $mode = PaginationMode::Default, ?Closure $modifyQueryUsing = null): Builder
     {
         $source = $this->getEloquentQuery();
         $ownership = $this->prepareTenantQuery($source);
         $query = $this->modelQuery($source, $mode);
         $ownership?->scope($query);
 
-        foreach ([...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])] as $modify) {
+        $modifiers = [...$this->queryModifiers, ...($list?->resolveQueryModifiers() ?? [])];
+
+        if ($modifyQueryUsing !== null) {
+            $modifiers[] = $modifyQueryUsing;
+        }
+
+        foreach ($modifiers as $modify) {
             // @phpstan-ignore filament.directQuery (Isolate each modifier so it can only restrict the scoped query.)
             $scope = $query->getModel()->newModelQuery();
 
@@ -764,11 +806,11 @@ class Resource
     /**
      * @internal
      *
-     * @return list<string>
+     * @return array<string, Attribute>
      */
-    public function getReadableAttributeNames(Model $record): array
+    public function getHistoryAttributes(Model $record): array
     {
-        return array_keys($this->getReadableAttributes($record, null));
+        return $this->viewableAttributes($this->getReadableAttributes($record, null), $record);
     }
 
     /**
@@ -856,14 +898,15 @@ class Resource
     /**
      * @param  array<string, mixed>  $filters
      * @param  array<string, Attribute> | null  $attributes
+     * @param  array<string, true>  $declared
      * @return array{Builder<Model>, ListSelection}
      */
-    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, Api | DataSource | null $reads = null, ?array $attributes = null, bool $forOptions = false): array
+    private function listQuery(?string $list, array $filters, ?string $sort = null, string $direction = 'asc', int $page = 1, ?int $perPage = null, Api | DataSource | null $reads = null, ?array $attributes = null, array $declared = [], bool $forOptions = false): array
     {
         $this->authorizeViewAny();
 
         $previous = $this->readingTable;
-        $this->readingTable = $this->usesTableDefaults ? $this->getTableDefinition() : null;
+        $table = $this->readingTable = $this->usesTableDefaults ? $this->getTableDefinition() : null;
 
         try {
             $resolved = $this->resolveList($list);
@@ -873,7 +916,7 @@ class Resource
             $query = $this->scopedQuery($definition, $mode);
 
             if ($attributes === null) {
-                $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly());
+                $attributes = $this->getReadableAttributes($query->getModel(), $definition->getSourceOnly(), $declared);
             } elseif ($resolved->hasExplicitOnly()) {
                 // A data source ignores the selection a list infers from the table.
                 $attributes = array_intersect_key($attributes, array_flip($resolved->getOnly() ?? array_keys($attributes)));
@@ -882,6 +925,6 @@ class Resource
             $this->readingTable = $previous;
         }
 
-        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $reads?->getOnly(), model: $query->getModel(), fromApi: $reads instanceof Api)];
+        return [$query, $definition->select($attributes, $filters, $sort, $direction, $page, $perPage, $reads?->getOnly(), table: $table, model: $query->getModel(), fromApi: $reads instanceof Api, declared: $declared)];
     }
 }

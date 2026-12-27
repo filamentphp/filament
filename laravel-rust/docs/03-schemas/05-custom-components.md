@@ -177,6 +177,8 @@ Arguments that don't fit the type fail with a `422`. Each field is required unle
 
 A reading method may run alongside the form's other requests, so it only reads the form's state.
 
+To return props from a method such as `getBadge` for a [lazy-loaded tab badge](tabs#lazy-loading-tab-badges), build them with `Props::prop()` and return `Ok(props.into_prepared())`. The result includes the resolved `props` and any `expressions` the browser can follow.
+
 Filament reserves `filament:authorizeRealtime`, `filament:refreshSubject`, `filament:authorizeForm` and `filament:refreshForm` for [real-time updates](realtime) and [refreshing a form](../actions/overview#refreshing-a-form). It reserves `filament:presence` for [presence](presence), `filament:refresh` for [polling](polling) and `filament:load` for [lazy loading](overview#lazy-loading-a-read-only-component).
 
 ### Changing the form's state from a method
@@ -200,3 +202,36 @@ A writing method runs after the hooks of the user's pending changes and renders 
 
 > [!WARNING]
 > The arguments and the form's state come from the browser unvalidated, so validate them and authorize the user from the request, as [authorizing users](../security/authorizing-users) explains.
+
+### Using a dropdown to update a field
+
+You may use Filament's [dropdown and loading indicator](../../../ui/docs/13-shared-controls.md#opening-a-dropdown-from-a-custom-component) in a custom renderer. For example, add this component to a form with a `team` field. Its `assign` method accepts either of the two teams offered by the menu:
+
+```rust
+use filament::schemas::CustomComponent;
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+enum Team {
+    Finance,
+    Support,
+}
+
+#[derive(Deserialize)]
+struct AssignTeam {
+    team: Team,
+}
+
+CustomComponent::new("assign-team", ())
+    .key("assignment")
+    .write_method("assign", |context, arguments: AssignTeam| async move {
+        context.set("team", match arguments.team {
+            Team::Finance => "Finance",
+            Team::Support => "Support",
+        });
+
+        Ok(())
+    })
+```
+
+You may also use the same controls on [your own application pages](../../../ui/docs/13-shared-controls.md#paginating-an-application-page) without a schema.

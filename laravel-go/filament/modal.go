@@ -33,7 +33,7 @@ type modalSettings struct {
 	schema                                   Prop[*Schema]
 	hasActionForm                            bool
 	persistsForm                             bool
-	createAction                             *Action
+	saveAction                               *Action
 	fillUsing                                func(*Context) (any, error)
 	footer                                   *Schema
 	extraFooterActions                       []ActionGroupItem

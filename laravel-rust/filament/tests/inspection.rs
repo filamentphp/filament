@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use filament::actions::{Action, Approval, ApprovalContext, DeleteAction, ResultContext};
 use filament::forms::{Select, TextInput};
 use filament::history::Tracking;
+use filament::resources::pages::{ListRecords, ListTab};
 use filament::resources::{Api, Attribute, AttributeGroup, DataSource, RecordList, Resource};
 use filament::schemas::Section;
 use filament::tables::TextColumn;
@@ -148,6 +149,13 @@ fn staff(rate_limit: u32, rename_api: bool) -> Panel {
             ])
             .table(|table| table.columns([TextColumn::new("name")]))
             .lists([("active", RecordList::new().only(["name"]))])
+            .pages([(
+                "index",
+                ListRecords::route("/").tabs([
+                    ("all", ListTab::new()),
+                    ("active", ListTab::new().list("active").badge()),
+                ]),
+            )])
             .read_identifier_using(|project: &Project| project.name.clone())
             .authorize_delete_using(|_: &User, _: &Project| true)
             .api(|api: Api<User>| api.lists(["active"]))
@@ -245,6 +253,75 @@ async fn shows_which_interfaces_expose_each_read_and_action_without_reading_or_w
             assert!(fact(&inspection, "resources.projects.actions.archive.approvalPanels").is_none());
             assert_eq!(*queries.lock().unwrap(), Vec::<String>::new());
             assert_eq!(db::table("projects").count().await?, 1);
+            Ok::<_, laravel::Error>(())
+        })
+        .await
+        .unwrap();
+}
+
+#[laravel::test]
+async fn page_access_limits_resolved_placements_independently_of_navigation() {
+    let rename = Action::new("rename").handler(rename_project);
+    let projects = Arc::new(
+        Resource::<Project, User>::new(Project::query)
+            .table(|table| table.columns([TextColumn::new("name")]))
+            .actions([&rename])
+            .pages([(
+                "view",
+                Page::route("/{record}").authorize_access(Access::deny_as_not_found()),
+            )]),
+    );
+    let panel = Panel::new("staff")
+        .resources([Arc::clone(&projects)])
+        .pages([
+            Page::new("reports")
+                .register_navigation(false)
+                .content([projects.get_table()]),
+            Page::new("private")
+                .authorize_access(|context: Context| async move {
+                    let user = context
+                        .request()
+                        .user::<User>()
+                        .await?
+                        .expect("resolved inspection only");
+                    Ok(Access::from(user.manager))
+                })
+                .navigation_badge(|_: Context| async {
+                    panic!("inspection should not render navigation")
+                })
+                .content((projects.get_table(), rename.for_subject(&projects).unwrap())),
+            Page::new("dynamic")
+                .authorize_access(Access::deny_with_status(403))
+                .content([
+                    Section::new("Details").schema(|_: Context| async { Ok(Schema::default()) })
+                ]),
+        ]);
+    app(panel.clone())
+        .scope(async || {
+            let inspection = panel.inspect().await?;
+            assert_facts(json!({
+                "interfaces.ui.pageAccess.reports": {"state":"none"},
+                "interfaces.ui.pageAccess.private": {"state":"dynamic", "source":"authorize_access() callback"},
+                "interfaces.ui.pageAccess.dynamic": {"state":"fixed", "value":false},
+                "resources.projects.reads.list.ui.pages.state": "unknown",
+                "resources.projects.reads.record.ui.pages": ["projects/{record}"],
+            }).as_object().unwrap(), &inspection);
+
+            let inspection = panel.inspect().as_user(&User::default()).await?;
+            assert_facts(json!({
+                "interfaces.ui.pageAccess.private.resolved": false,
+                "resources.projects.reads.list.ui.pages": ["reports"],
+                "resources.projects.reads.record.ui": null,
+                "resources.projects.actions.rename.ui": null,
+            }).as_object().unwrap(), &inspection);
+
+            let manager = User { manager: true, ..User::default() };
+            let inspection = panel.inspect().as_user(&manager).await?;
+            assert_facts(json!({
+                "interfaces.ui.pageAccess.private.resolved": true,
+                "resources.projects.reads.list.ui.pages": ["reports", "private"],
+                "resources.projects.actions.rename.ui.pages": ["private"],
+            }).as_object().unwrap(), &inspection);
             Ok::<_, laravel::Error>(())
         })
         .await

@@ -8,9 +8,14 @@ import (
 	"github.com/acme/billing"
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/schemas"
 	"github.com/filamentphp/filament-laravel-go/tables"
+	"go.laravel.com/auth"
+	"go.laravel.com/db"
 	"go.laravel.com/model"
+	"go.laravel.com/validation"
+	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
 
 	"app/filament/admin/pages"
@@ -22,6 +27,7 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 
 	return filament.NewPanel("admin").
 		BrandName("Admin").
+		SidebarCollapsibleOnDesktop(true).
 		DatabaseNotifications(true).
 		Login[models.User]().
 		CanAccessPanel(func(user *models.User) bool { return user.IsAdmin }).
@@ -31,7 +37,11 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 			page.Email.HelperText("Demo: admin@example.com / password")
 		}).
 		ViteTheme("resources/css/filament/admin/theme.css").
-		NavigationGroups(filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth)).
+		NavigationGroups(
+			filament.NewNavigationGroup("Components").Icon(filament.HeroiconOutlinedRectangleStack).Collapsed(true),
+			filament.NewNavigationGroup("Forms").Icon(filament.HeroiconOutlinedPencilSquare).Collapsed(true),
+			filament.NewNavigationGroup("Settings").Icon(filament.HeroiconOutlinedCog6Tooth),
+		).
 		Middleware(web.MiddlewareFunc(withProjectSelection)).
 		Resources(projectResource, productResource).
 		Plugin(billing.New().Currency("GBP")).
@@ -40,19 +50,19 @@ func Panel(documents *filament.Upload, projectsPage *filament.Page, projectResou
 				NavigationIcon(filament.HeroiconOutlinedHome).
 				ActiveNavigationIcon(filament.HeroiconHome).
 				Subheading("Your workspace at a glance."),
-			pages.Sections(),
-			pages.Callouts(),
-			pages.EmptyStates(),
-			pages.Icons(),
-			pages.Contact(),
-			pages.Publishing(),
-			pages.Teams(),
-			pages.Discussions(),
-			pages.CollaborationCenter(),
-			pages.Products(productResource),
-			projectsPage,
-			pages.Tables(projectResource),
-			pages.FileUploads(documents),
+			pages.Teams().NavigationIcon(filament.HeroiconOutlinedUsers),
+			projectsPage.NavigationIcon(filament.HeroiconOutlinedFolder),
+			pages.Discussions().NavigationIcon(filament.HeroiconOutlinedChatBubbleLeftRight),
+			pages.CollaborationCenter().NavigationIcon(filament.HeroiconOutlinedInbox),
+			pages.Products(productResource).NavigationIcon(filament.HeroiconOutlinedShoppingBag),
+			pages.Sections().NavigationGroup("Components"),
+			pages.Callouts().NavigationGroup("Components"),
+			pages.EmptyStates().NavigationGroup("Components"),
+			pages.Icons().NavigationGroup("Components"),
+			pages.Tables(projectResource).NavigationGroup("Components"),
+			pages.Contact().NavigationGroup("Forms"),
+			pages.Publishing().NavigationGroup("Forms"),
+			pages.FileUploads(documents).NavigationGroup("Forms"),
 			pages.Site().NavigationGroup("Settings"),
 			pages.Billing().NavigationGroup("Settings"),
 			pages.Settings().NavigationGroup("Settings").NavigationLabel("Preferences"),
@@ -76,6 +86,9 @@ func ProjectResource() *filament.Resource[models.Project] {
 			selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)
 			return query.WhereEq("owner", selection.owner)
 		}).
+		Actions(actions.NewAction("rename").
+			Schema([]filament.Component{forms.NewTextInput("name").Required(true).MaxLength(100)}).
+			Handler(renameProject)).
 		Table(tables.NewTable().
 			Columns(
 				tables.NewTextColumn("name").Sortable(true),
@@ -100,4 +113,24 @@ func ProjectResource() *filament.Resource[models.Project] {
 				return query.WhereEq("id", selection.id)
 			}),
 		})
+}
+
+type projectRename struct {
+	Name string `json:"name"`
+}
+
+func renameProject(ctx context.Context, project *models.Project, input projectRename) (*models.Project, error) {
+	selection, _ := ctx.Value(projectSelectionKey{}).(projectSelection)
+	if err := auth.Allow(project.OrganizationID == nil && project.Owner == selection.owner); err != nil {
+		return nil, err
+	}
+	failed, err := validation.Validate(ctx, &input, rule.Field(&input.Name, rule.Required, rule.Max(100)))
+	if err != nil {
+		return nil, err
+	}
+	if len(failed) > 0 {
+		return nil, &web.InputError{Fields: failed}
+	}
+
+	return project, model.Update(ctx, project, db.Values{"name": input.Name})
 }

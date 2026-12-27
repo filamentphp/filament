@@ -103,22 +103,30 @@ class ComponentOrigin
             if ($request->hasSession()) {
                 $origin->setLaravelSession($request->session());
             }
+        } catch (HttpExceptionInterface $exception) {
+            self::throwUnlessInaccessible($exception);
 
-            // Laravel resolves `#[RouteParameter]` through the container's request.
-            $previous = request();
-            $previousResolver = $previous->getUserResolver();
+            return null;
+        }
+
+        // Laravel resolves `#[RouteParameter]` through the container's request.
+        $previous = request();
+        $previousResolver = $previous->getUserResolver();
+
+        try {
+            app()->instance('request', $origin);
+            $origin->setUserResolver($request->getUserResolver());
+
+            if ($tenant instanceof Model) {
+                $route->setParameter('tenant', $tenant);
+                $origin->attributes->set('filament.tenant', $tenant);
+                $origin->attributes->set('filament.pageUrl', PageContinuation::url($origin, $tenant));
+            }
+
+            // Only a native denial makes a page inaccessible. Policy failures must propagate.
+            $page = $panel->getPage($data['page']);
 
             try {
-                app()->instance('request', $origin);
-                $origin->setUserResolver($request->getUserResolver());
-
-                if ($tenant instanceof Model) {
-                    $route->setParameter('tenant', $tenant);
-                    $origin->attributes->set('filament.tenant', $tenant);
-                    $origin->attributes->set('filament.pageUrl', PageContinuation::url($origin, $tenant));
-                }
-
-                $page = $panel->getPage($data['page']);
                 $context = app(Context::class, ['request' => $origin]);
                 $pageContext = $context;
                 $state = $context->state;
@@ -159,16 +167,18 @@ class ComponentOrigin
                 };
 
                 return $resolve($entry->context($context, $state), $entry->component, $page, $heading);
-            } finally {
-                app()->instance('request', $previous);
-                $previous->setUserResolver($previousResolver);
-            }
-        } catch (AuthorizationException | ModelNotFoundException | ValidationException) {
-            return null;
-        } catch (HttpExceptionInterface $exception) {
-            self::throwUnlessInaccessible($exception);
+            } catch (ModelNotFoundException | ValidationException) {
+                return null;
+            } catch (HttpExceptionInterface $exception) {
+                self::throwUnlessInaccessible($exception);
 
+                return null;
+            }
+        } catch (AuthorizationException) {
             return null;
+        } finally {
+            app()->instance('request', $previous);
+            $previous->setUserResolver($previousResolver);
         }
     }
 

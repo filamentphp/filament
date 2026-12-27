@@ -1006,6 +1006,10 @@ class Tree
             if ($deferred || $component->isLazyLoaded($here)) {
                 $node['lazyLoaded'] = ['target' => 'component'];
 
+                if (! $deferred && ($key = $component->getKey()) !== null && str_contains($key, '.')) {
+                    $node['lazyLoaded']['relativeKey'] = $key;
+                }
+
                 if ($deferred) {
                     $node['lazyLoaded']['entry'] = $component->getEntryLabelProps($here);
                     $node += $entry->schemaLayoutProps;

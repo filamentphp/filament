@@ -117,7 +117,9 @@ function registerFixture(): void
                     ResourceAttribute::make('organization.name')->readable(false),
                 ])
                 ->recordTitleAttribute('name')
-                ->list(RecordList::make()->paginated([2, 5]))
+                ->list(RecordList::make()
+                    ->sort('budget', query: static fn (Builder $query) => $query->orderBy('budget'))
+                    ->paginated([2, 5]))
                 ->lists(['statuses' => RecordList::make()->only(['status'])])
                 ->dataSource(static fn (DataSource $source) => $source->lists(['statuses'])->only(['name', 'status', 'budget', 'organization.name'])),
             Resource::make(Project::class)->slug('catalog'),
@@ -131,13 +133,14 @@ function registerFixture(): void
         ->recordTitleAttribute('name')
         ->list(RecordList::make()
             ->filters([SelectFilter::make('region')->options(['europe' => 'Europe', 'asia' => 'Asia', 'americas' => 'Americas'])])
+            ->sort('region_then_name')
             ->defaultSort('name')
             ->paginated([2, 5]))
         ->records(static fn (array $filters, ?string $sortColumn, string $sortDirection, ?string $search, ?array $keys): array => collect($countries)
             ->filter(static fn (array $country, string $key): bool => (($filters['region'] ?? $country['region']) === $country['region'])
                 && (($search === null) || str_contains(mb_strtolower($country['name']), mb_strtolower($search)))
                 && (($keys === null) || in_array($key, $keys, true)))
-            ->sortBy($sortColumn ?? 'name', descending: $sortDirection === 'desc')
+            ->sortBy($sortColumn === 'region_then_name' ? [['region', $sortDirection], ['name', $sortDirection]] : ($sortColumn ?? 'name'), descending: $sortDirection === 'desc')
             ->all())
         ->register();
 }

@@ -44,6 +44,8 @@ type ModelPersistence[T any] struct {
 	associations  []persistedAssociation
 	related       []persistedRelation[T]
 	create        func(*Context, *T, db.Values) error
+	update        func(*Context, *T) error
+	editResource  *Resource[T]
 	save          func(*Context) (*T, error)
 	beforeCommit  func(*Context, *T) error
 	afterSave     func(*Context) error
@@ -532,7 +534,7 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 		return p.authorizeRecord(recordContext(rootPersistenceContext(ctx), saved), PersistenceOperationRead)
 	}
 
-	return &persistentForm{
+	form := &persistentForm{
 		subject:       NewSubject[T](),
 		check:         p.check,
 		authorizeRead: authorizeRead,
@@ -541,11 +543,18 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 		},
 		lock: func(ctx *Context) error {
 			record := ctx.subjectInstance().(*T)
-			query, err := ctx.NewQuery[T]()
-			if err != nil {
-				return err
+			key := model.Keys([]T{*record})[0]
+			var fresh T
+			var err error
+			if p.editResource != nil {
+				fresh, err = p.editResource.findModel(ctx, key, true)
+			} else {
+				query, queryError := ctx.NewQuery[T]()
+				if queryError != nil {
+					return queryError
+				}
+				fresh, err = query.LockForUpdate().Find(ctx, key)
 			}
-			fresh, err := query.LockForUpdate().Find(ctx, model.Keys([]T{*record})[0])
 			if err != nil {
 				return err
 			}
@@ -624,6 +633,14 @@ func (p *ModelPersistence[T]) form() *persistentForm {
 			return nil
 		},
 	}
+	if p.editResource != nil {
+		form.canRead = p.editResource.canReadFormAttribute
+		form.load = func(ctx *Context) (map[string]any, error) {
+			return p.load(rootPersistenceContext(ctx), ctx.subjectInstance().(*T))
+		}
+	}
+
+	return form
 }
 
 // panelSave attributes the writes of a form save to the panel's signed-in user. An application's change takes precedence.
@@ -758,17 +775,8 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 			return nil, err
 		}
 		if edit := editing(ctx); edit != nil && record != nil {
-			base := strings.Join(ctx.where.container, ".")
-			for _, path := range edit.changedChildren {
-				if base != "" && !strings.HasPrefix(path, base+".") {
-					continue
-				}
-				relative := strings.TrimPrefix(path, base+".")
-				before, existed := getPath(values, relative)
-				after, present := getPath(data, relative)
-				if existed != present || !sameEditSelectors(before, after, "_record") || !sameEditSelectors(after, before, "_record") {
-					return nil, errEditStructure
-				}
+			if err := edit.checkMutation(strings.Join(ctx.where.container, "."), values, data); err != nil {
+				return nil, err
 			}
 		}
 		values = NewFormState(data)
@@ -877,7 +885,7 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 					}
 				}
 				updates[attribute.column] = destination.Elem().Interface()
-				if record == nil {
+				if record == nil || p.update != nil {
 					field.Value(reflect.ValueOf(&target).Elem()).Set(destination.Elem())
 				}
 			}
@@ -909,6 +917,11 @@ func (p *ModelPersistence[T]) write(parent *Context, record *T, values *FormStat
 				maps.Copy(updates, ownership.ownedValues(&target))
 			}
 			err = create(ctx, &target, updates)
+		} else if p.update != nil {
+			err = p.update(ctx, &target)
+			if err == nil && persistenceKey(&target) != persistenceKey(record) {
+				return nil, ErrActionFailed
+			}
 		} else {
 			// tenantquery:allow model.Update: authorizeRecord locks the scoped row and ownership is checked again after model hooks.
 			err = model.Update(ctx, &target, updates)
@@ -1172,6 +1185,8 @@ type persistentForm struct {
 	identity      func(*Context) (string, error)
 	lock          func(*Context) error
 	read          func(*Context) error
+	canRead       func(*Context, string) (bool, error)
+	load          func(*Context) (map[string]any, error)
 	save          func(*Context, []Component, bool) error
 }
 
@@ -1677,7 +1692,16 @@ func persistenceContainer(path string) []string {
 	return strings.Split(path, ".")
 }
 
-func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *FormState) (any, bool, error) {
+func (f *fieldSettings) persistenceColumn(association *Association) string {
+	if association != nil {
+		// A select may use a different state path than its foreign key.
+		return association.ForeignKey
+	}
+
+	return cmp.Or(f.attribute, f.name)
+}
+
+func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *FormState, persistence *persistentForm) (any, bool, error) {
 	here := t.contextFor(ctx, index, state)
 	entry := &t.entries[index]
 	field := entry.field
@@ -1712,13 +1736,22 @@ func (t *tree) persistenceFieldValue(ctx context.Context, index int, state *Form
 	if record == nil {
 		return nil, false, nil
 	}
-	if association := associationOf(field.Field); association != nil {
+	association := associationOf(field.Field)
+	column := field.persistenceColumn(association)
+	if persistence != nil && persistence.canRead != nil && column != "" {
+		root := newContext(ctx, state)
+		if entry.owner == root.subject {
+			if allowed, err := persistence.canRead(root, column); err != nil || !allowed {
+				return nil, false, err
+			}
+		}
+	}
+	if association != nil {
 		here.subject = entry.owner
-		value, err := association.load(here)
+		value, err := association.load(here, t.editRelativePath(index))
 
 		return value, true, err
 	}
-	column := cmp.Or(field.attribute, field.name)
 	for _, attribute := range db.Fields(entry.owner.subjectType) {
 		if attribute.Column == column {
 			value, err := normalize(attribute.Value(reflect.ValueOf(record).Elem()).Interface())
@@ -1837,14 +1870,25 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 				settings := field.base()
 				path = join(container, settings.name)
 				relationship = settings.relationship
-				if association := associationOf(field); association != nil {
+				association := associationOf(field)
+				column := settings.persistenceColumn(association)
+				if p.editResource != nil && relationship == nil && column != "" {
+					allowed, err := p.editResource.canReadFormAttribute(ctx, column)
+					if err != nil {
+						return err
+					}
+					if !allowed {
+						continue
+					}
+				}
+				if association != nil {
 					absolute := join(base, path)
 					here := at(scoped, where{container: levels, path: absolute, entryScope: scoped.where.entryScope}, state)
 					if source != nil {
 						here = source
 					}
 					if loading && record != nil {
-						value, err := association.load(recordContext(here, record))
+						value, err := association.load(recordContext(here, record), path)
 						if err != nil {
 							return err
 						}
@@ -1856,7 +1900,7 @@ func (p *ModelPersistence[T]) configured(ctx *Context, record *T, values *FormSt
 						local.associations = append(local.associations, persistedAssociation{association, path, here})
 					}
 				} else if relationship == nil {
-					attribute := persistenceAttribute{path: path, column: cmp.Or(settings.attribute, settings.name)}
+					attribute := persistenceAttribute{path: path, column: column}
 					if p.deleting || p.reconstruct {
 						fieldContainer := base
 						if container != "" {

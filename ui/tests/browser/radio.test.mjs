@@ -122,9 +122,10 @@ test('`Radio` cards wrap by column, announce errors and let the whole option sel
 })
 
 test('changing `Radio` options clears a removed choice before submission', async (context) => {
-    const settings = form('1', {})
+    const settings = form('1', { descriptions: {} })
     settings.props.state.restricted = false
     const [status] = settings.schema
+    status.props.options[2].description = 'Visible to everyone'
     status.expressions = {
         options: {
             if: [
@@ -144,7 +145,9 @@ test('changing `Radio` options clears a removed choice before submission', async
         requests.push(request)
         return { result: null }
     })
-    await expect(page.getByRole('radio', { name: 'Published' })).toBeChecked()
+    await expect(
+        page.getByRole('radio', { name: 'Published Visible to everyone' }),
+    ).toBeChecked()
     await page.getByRole('checkbox').click()
     await expect(page.getByRole('radio')).toHaveCount(0)
     await page.getByRole('button', { name: 'Save' }).click()

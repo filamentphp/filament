@@ -35,14 +35,22 @@ func NewSelectFilter(name string) *SelectFilter {
 
 // NewSelectFilterFromAttribute filters the case's attribute, keeps the case,
 // and permits the options set by [filament.Attribute.Options] when they're a
-// fixed list. Options callbacks and expressions need a form, so they aren't
-// copied.
+// fixed list. Otherwise a model field can supply its own Options method.
+// Options callbacks and expressions need a form, so they aren't copied.
 func NewSelectFilterFromAttribute(attributeCase filament.HasAttribute) *SelectFilter {
 	attribute := attributeCase.Attribute()
 	filter := NewSelectFilter(attribute.Name())
 	filter.attributeCase = attributeCase
 	if options, ok := fields.AttributeOptions(attribute).([]forms.SelectOption); ok {
 		filter.Options(options)
+	} else {
+		filter.Options(func(ctx context.Context) ([]forms.SelectOption, error) {
+			if infer, ok := ctx.Value(fields.FilterOptions{}).(func(*filament.Attribute) []forms.SelectOption); ok {
+				return infer(attribute), nil
+			}
+
+			return nil, nil
+		})
 	}
 
 	return filter

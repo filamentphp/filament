@@ -2,6 +2,7 @@
 
 namespace Filament\Resources;
 
+use Closure;
 use Filament\Context;
 use Filament\Resources\Filters\BaseFilter;
 use Filament\Tables\Enums\PaginationMode;
@@ -19,6 +20,9 @@ use LogicException;
 /** @internal */
 class ListSelection
 {
+    /** @var non-empty-list<string> | Closure | null */
+    public array | Closure | null $sortQuery = null;
+
     /** @var array<string, array<string, true>> */
     public array $columnInputs = [];
 
@@ -93,7 +97,8 @@ class ListSelection
         $this->cursorScope = hash('sha256', serialize([
             $source, request()->route('filamentPanel'), app(Context::class, ['request' => request()])->getTenantIdentity(),
             $user === null ? null : [$user::class, $user->getAuthIdentifier()],
-            $this->sort, $this->direction, $this->perPage, $filters,
+            is_array($this->sortQuery) ? [$this->sort, $this->sortQuery[0]] : $this->sort,
+            $this->direction, $this->perPage, $filters,
         ]));
 
         if ($cursor === null) {

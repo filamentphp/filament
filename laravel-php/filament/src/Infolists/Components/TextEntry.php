@@ -8,6 +8,7 @@ use Closure;
 use DateTimeInterface;
 use Filament\Color;
 use Filament\Context;
+use Filament\EnumPresentation;
 use Filament\Expression;
 use Filament\FontFamily;
 use Filament\FontWeight;
@@ -61,11 +62,11 @@ class TextEntry extends Entry
 
     protected bool | Expression | Closure $isProse = false;
 
-    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
-    protected string | BackedEnum | Expression | Closure | null $color = null;
+    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | false | null) | false | null */
+    protected string | BackedEnum | Expression | Closure | false | null $color = null;
 
-    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
-    protected string | BackedEnum | Expression | Closure | null $icon = null;
+    /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | false | null) | false | null */
+    protected string | BackedEnum | Expression | Closure | false | null $icon = null;
 
     /** @var string | BackedEnum | Expression<string | BackedEnum | null> | Closure(mixed ...): (string | BackedEnum | null) | null */
     protected string | BackedEnum | Expression | Closure | null $iconColor = null;
@@ -109,7 +110,8 @@ class TextEntry extends Entry
 
     public function supportsLocalItems(bool $fromState): bool
     {
-        return static::class === self::class && ($fromState || $this->hasState) && ! $this->hasLazyLoadedStateConfiguration() && $this->hasFixedItemSettings() && $this->canDisplayStateInBrowser();
+        return static::class === self::class && ($fromState || $this->hasState) && ! $this->hasLazyLoadedStateConfiguration() && $this->hasFixedItemSettings() && $this->canDisplayStateInBrowser()
+            && ($this->attributeCase === null || ($this->hasState && ! $this->state instanceof Expression));
     }
 
     public function getType(): string
@@ -365,16 +367,16 @@ class TextEntry extends Entry
         return $this;
     }
 
-    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $color */
-    public function color(string | BackedEnum | Expression | Closure | null $color): static
+    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null $color */
+    public function color(string | BackedEnum | Expression | Closure | false | null $color): static
     {
         $this->color = $color;
 
         return $this;
     }
 
-    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | null $icon */
-    public function icon(string | BackedEnum | Expression | Closure | null $icon): static
+    /** @param string | BackedEnum | Expression<string | BackedEnum | null> | Closure | false | null $icon */
+    public function icon(string | BackedEnum | Expression | Closure | false | null $icon): static
     {
         $this->icon = $icon;
 
@@ -598,7 +600,7 @@ class TextEntry extends Entry
 
     protected function canDisplayStateInBrowser(): bool
     {
-        return ($this->formatStateUsing === null) && ($this->separator === null)
+        return ! $this->default instanceof UnitEnum && ($this->formatStateUsing === null) && ($this->separator === null)
             && ($this->characterLimit === null) && ($this->wordLimit === null)
             && ($this->prefix === null) && ($this->suffix === null) && ($this->copyableState === null);
     }
@@ -606,6 +608,24 @@ class TextEntry extends Entry
     protected function getValueProps(Context $context, mixed $state, array $parameters): array
     {
         $isList = is_array($state);
+        $cases = EnumPresentation::cases($this->attributeCase?->getAttribute()->getOptions($context->getSubjectType()));
+        $case = EnumPresentation::resolve($state, $cases);
+
+        if ($case !== null || $cases !== []) {
+            $context->setEntryStateExpression(null);
+        }
+
+        $color = $this->color;
+        $icon = $this->icon;
+
+        if ($case !== null && $color instanceof Expression) {
+            $color = $color->mapResults(static fn (mixed $value): ?string => EnumPresentation::color($value, $case, 'text entry'));
+        }
+
+        if ($case !== null && $icon instanceof Expression) {
+            $icon = $icon->mapResults(static fn (mixed $value): ?string => EnumPresentation::icon($value, $case));
+        }
+
         $isBadge = $this->evaluateBoolean($this->isBadge, $context, 'badge', $parameters);
         $isListWithLineBreaks = $this->evaluateBoolean($this->isListWithLineBreaks, $context, 'listWithLineBreaks', $parameters);
         $isBulleted = $this->evaluateBoolean($this->isBulleted, $context, 'bulleted', $parameters);
@@ -637,8 +657,8 @@ class TextEntry extends Entry
                 'url' => null,
                 'openUrlInNewTab' => $this->evaluateBoolean($this->shouldOpenUrlInNewTab, $context, 'openUrlInNewTab', $parameters),
             ] : parent::getValueProps($context, $state, $parameters)),
-            'color' => $isList ? null : $this->resolveColor($this->color, $context, 'color', $parameters),
-            'icon' => $isList ? null : $this->resolveIcon($context, 'icon', $parameters),
+            'color' => $isList ? null : EnumPresentation::color($context->prop('color', $color, $this, $parameters), $case, 'text entry'),
+            'icon' => $isList ? null : EnumPresentation::icon($context->prop('icon', $icon, $this, $parameters), $case),
             'iconColor' => $isList ? null : $this->resolveColor($this->iconColor, $context, 'iconColor', $parameters),
             'iconPosition' => $this->resolveOption($this->iconPosition, $context, 'iconPosition', $parameters, array_column(IconPosition::cases(), 'value'), 'icon position') ?? 'before',
             'badge' => $isBadge,
@@ -666,11 +686,11 @@ class TextEntry extends Entry
 
         $props['items'] = match (true) {
             $state === null => null,
-            $isList => array_map(fn (mixed $item): array => $this->getItem($context, $item, $isHtml || $isMarkdown), $state),
-            ($this->canDisplayStateInBrowser() && is_scalar($state)) => null,
+            $isList => array_map(fn (mixed $item): array => $this->getItem($context, $item, $isHtml || $isMarkdown, EnumPresentation::resolve($item, $cases)), $state),
+            ($case === null && $this->canDisplayStateInBrowser() && is_scalar($state)) => null,
             // A single value takes its color, icon, link and tooltip from the entry's props, which follow their expressions.
             default => [[
-                ...$this->formatItem($context, $state, $isHtml || $isMarkdown),
+                ...$this->formatItem($context, $state, $isHtml || $isMarkdown, $case),
                 'color' => null,
                 'icon' => null,
                 'iconColor' => null,
@@ -698,15 +718,15 @@ class TextEntry extends Entry
     }
 
     /** @return array<string, mixed> */
-    protected function getItem(Context $context, mixed $item, bool $isHtml): array
+    protected function getItem(Context $context, mixed $item, bool $isHtml, ?UnitEnum $case): array
     {
         $parameters = ['state' => $item];
         $context = $context->inside('');
 
         return [
-            ...$this->formatItem($context, $item, $isHtml),
-            'color' => $this->resolveColor($this->color, $context, null, $parameters),
-            'icon' => $this->resolveIcon($context, null, $parameters),
+            ...$this->formatItem($context, $item, $isHtml, $case),
+            'color' => EnumPresentation::color($this->evaluate($this->color, $context, $parameters), $case, 'text entry'),
+            'icon' => EnumPresentation::icon($this->evaluate($this->icon, $context, $parameters), $case),
             'iconColor' => $this->resolveColor($this->iconColor, $context, null, $parameters),
             'url' => $this->resolveText($this->url, $context, $parameters),
             'tooltip' => $this->resolveText($this->tooltip, $context, $parameters),
@@ -714,11 +734,11 @@ class TextEntry extends Entry
     }
 
     /** @return array{prefix: ?string, text: string | array{html: string, plain: string}, suffix: ?string, copyableState: ?string} */
-    protected function formatItem(Context $context, mixed $item, bool $isHtml): array
+    protected function formatItem(Context $context, mixed $item, bool $isHtml, ?UnitEnum $case): array
     {
         $parameters = ['state' => $item];
         $context = $context->inside('');
-        $text = $this->formatStateUsing === null ? $item : $this->evaluate($this->formatStateUsing, $context, $parameters);
+        $text = $this->formatStateUsing === null ? ($case ?? $item) : $this->evaluate($this->formatStateUsing, $context, $parameters);
         $text = $text instanceof Htmlable ? Html::content($text) : $this->stringify($text);
 
         if (! $isHtml && is_string($text)) {
@@ -744,8 +764,7 @@ class TextEntry extends Entry
         return match (true) {
             $value === null => '',
             is_bool($value) => $value ? 'true' : 'false',
-            $value instanceof BackedEnum => (string) $value->value,
-            $value instanceof UnitEnum => $value->name,
+            $value instanceof UnitEnum => EnumPresentation::label($value),
             $value instanceof DateTimeInterface => $value->format('Y-m-d H:i:s'),
             is_scalar($value) || $value instanceof Stringable => (string) $value,
             default => throw new LogicException('A formatted entry value must be a string, number, boolean, enum, date or null.'),
@@ -770,19 +789,6 @@ class TextEntry extends Entry
         $color = $prop === null ? $this->evaluate($setting, $context, $parameters) : $context->prop($prop, $setting, $this, $parameters);
 
         return $color === null ? null : Color::resolveName($color, 'text entry');
-    }
-
-    /** @param array<string, mixed> $parameters */
-    protected function resolveIcon(Context $context, ?string $prop, array $parameters): ?string
-    {
-        $icon = $prop === null ? $this->evaluate($this->icon, $context, $parameters) : $context->prop($prop, $this->icon, $this, $parameters);
-        $icon = $icon instanceof BackedEnum ? $icon->value : $icon;
-
-        if (($icon !== null) && (! is_string($icon))) {
-            throw new LogicException('An icon must be a string or a string-backed enum.');
-        }
-
-        return $icon;
     }
 
     /**

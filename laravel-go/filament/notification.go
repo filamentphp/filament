@@ -113,6 +113,9 @@ func (n *Notification) Persistent(persistent bool) *Notification {
 	return n
 }
 
+// IsPersistent reports whether the popup stays open until dismissed.
+func (n *Notification) IsPersistent() bool { return n.message.Persistent }
+
 // MarshalJSON encodes only the reusable content, without popup state.
 func (n *Notification) MarshalJSON() ([]byte, error) {
 	if err := n.validate(); err != nil {

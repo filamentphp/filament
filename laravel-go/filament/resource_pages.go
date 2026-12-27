@@ -2,6 +2,7 @@ package filament
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"maps"
 	"reflect"
@@ -9,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"go.laravel.com/model"
 	"go.laravel.com/str"
 )
 
@@ -28,6 +30,50 @@ func NewListRecords(path string) *Page {
 	page.listRecords = true
 
 	return page
+}
+
+type listTabs struct {
+	tabs             []*ListTab
+	defaultActiveTab string
+}
+
+// Tabs replaces the tabs above the list page's resource table, in display order.
+func (p *Page) Tabs(tabs ...*ListTab) *Page {
+	p.requireListRecords()
+	seen := map[string]bool{}
+	for _, tab := range tabs {
+		if tab == nil || strings.TrimSpace(tab.key) == "" || seen[tab.key] {
+			panic("filament: list tabs need unique, non-empty keys")
+		}
+		seen[tab.key] = true
+	}
+	p.tabs = slices.Clone(tabs)
+
+	return p
+}
+
+// DefaultActiveTab selects a tab by key when the URL doesn't specify one.
+func (p *Page) DefaultActiveTab(key string) *Page {
+	p.requireListRecords()
+	p.defaultActiveTab = key
+
+	return p
+}
+
+// WithoutDefaultActiveTab restores the first tab as the default.
+func (p *Page) WithoutDefaultActiveTab() *Page {
+	return p.DefaultActiveTab("")
+}
+
+// GetTable returns the resource table with this page's tabs for use in [Page.Content].
+func (p *Page) GetTable[T any](resource *Resource[T]) *Table {
+	p.requireListRecords()
+	table, err := resource.listPageTable(p.listTabs)
+	if err != nil {
+		panic(err)
+	}
+
+	return table
 }
 
 // ResourcePage returns the resource and registered page name, or nil and "" outside a resource page.
@@ -120,6 +166,12 @@ func (r *Resource[T]) RegisterNavigation(condition bool) *Resource[T] {
 	return r
 }
 
+func (p *Page) requireListRecords() {
+	if !p.listRecords {
+		panic("filament: list tabs and the resource table require a NewListRecords page")
+	}
+}
+
 func (r *Resource[T]) singularLabel() string {
 	return cmp.Or(r.modelLabel, strings.ReplaceAll(str.Kebab(reflect.TypeFor[T]().Name()), "-", " "))
 }
@@ -155,7 +207,11 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 		if page.listRecords {
 			page.title = cmp.Or(page.title, plural)
 			if page.content == nil {
-				page.content = NewSchema(r.GetTable())
+				table, err := r.listPageTable(page.listTabs)
+				if err != nil {
+					return nil, err
+				}
+				page.content = NewSchema(table)
 			}
 		} else {
 			page.title = cmp.Or(page.title, str.Headline(name))
@@ -176,6 +232,34 @@ func (r *Resource[T]) resourcePages() ([]*Page, error) {
 	}
 
 	return pages, nil
+}
+
+func (r *Resource[T]) listPageTable(settings listTabs) (*Table, error) {
+	if len(settings.tabs) == 0 {
+		return r.GetTable(), nil
+	}
+	settings.defaultActiveTab = cmp.Or(settings.defaultActiveTab, settings.tabs[0].key)
+	var active *ListTab
+	for _, tab := range settings.tabs {
+		if r.listDefinition(tab.list) == nil {
+			return nil, fmt.Errorf("filament: tab %q names an unknown list %q on resource %q", tab.key, tab.list, r.slug)
+		}
+		if _, ok := tab.modify.(func(context.Context, *model.Builder[T]) *model.Builder[T]); tab.modify != nil && !ok {
+			return nil, fmt.Errorf("filament: query for tab %q must use the resource model for %q", tab.key, r.slug)
+		}
+		if tab.key == settings.defaultActiveTab {
+			active = tab
+		}
+	}
+	if active == nil {
+		return nil, fmt.Errorf("filament: unknown default tab %q on resource %q", settings.defaultActiveTab, r.slug)
+	}
+	table := r.GetTableForList(active.list)
+	table.listTabs = settings
+	// Only keep page overrides here. The selected list supplies the defaults at read time.
+	table.defaults = RecordList{}
+
+	return table, nil
 }
 
 func resourceRouteName(panel, slug, name string) string {

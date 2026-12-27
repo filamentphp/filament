@@ -12,6 +12,7 @@ use Filament\Http\PageController;
 use Filament\Http\SchemaController;
 use Filament\Http\SetUpPanel;
 use Filament\Navigation\NavigationGroup;
+use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Panel\Concerns\CanBeInspected;
 use Filament\Panel\Concerns\HasAuth;
@@ -21,8 +22,10 @@ use Filament\Panel\Concerns\HasNotifications;
 use Filament\Panel\Concerns\HasPlugins;
 use Filament\Panel\Concerns\HasProfile;
 use Filament\Panel\Concerns\HasResourceApi;
+use Filament\Panel\Concerns\HasSidebar;
 use Filament\Panel\Concerns\HasTenancy;
 use Filament\Panel\Concerns\HasTenantMenu;
+use Filament\Panel\Concerns\HasTopNavigation;
 use Filament\Resources\Pages\Page as ResourcePage;
 use Filament\Resources\Resource;
 use Illuminate\Database\Eloquent\Model;
@@ -46,8 +49,10 @@ class Panel
     use HasPlugins;
     use HasProfile;
     use HasResourceApi;
+    use HasSidebar;
     use HasTenancy;
     use HasTenantMenu;
+    use HasTopNavigation;
 
     protected string $path;
 
@@ -74,6 +79,9 @@ class Panel
 
     /** @var array<string | int, NavigationGroup | string> */
     protected array $navigationGroups = [];
+
+    /** @var list<NavigationItem> */
+    protected array $navigationItems = [];
 
     public function __construct(
         protected string $id,
@@ -419,13 +427,24 @@ class Panel
 
     public function getHomeUrl(): ?string
     {
-        return $this->pages === [] && ! $this->hasTenantRegistration() && ! $this->hasTenantProfile() ? null : $this->currentPath();
+        return $this->pages === [] && $this->getNavigationItems() === [] && ! $this->hasTenantRegistration() && ! $this->hasTenantProfile() ? null : $this->currentPath();
     }
 
     protected function redirectToFirstPage(Request $request): HttpResponse
     {
-        $first = $this->getNavigation()[0]['pages'][0]
-            ?? array_find($this->pages, static fn (Page $page): bool => ! ($page instanceof ResourcePage) || ($page->getName() === 'index' && $page->getResource()->canViewAny()))
+        $first = null;
+
+        foreach ($this->getNavigation() as $group) {
+            foreach ($group['items'] as $item) {
+                foreach ([$item, ...$item->getChildItems()] as $entry) {
+                    if (($first = $entry->getPage()) !== null) {
+                        break 3;
+                    }
+                }
+            }
+        }
+
+        $first ??= array_find($this->pages, static fn (Page $page): bool => (! ($page instanceof ResourcePage) || ($page->getName() === 'index' && $page->getResource()->canViewAny())) && $page->canAccess())
             ?? ($this->getTenantProfilePage()?->canView() ? $this->getTenantProfilePage() : null)
             ?? abort(403);
         $tenant = $request->attributes->get('filament.tenant');
@@ -564,6 +583,8 @@ class Panel
                     $page->getResource()->authorizeViewAny();
                 }
 
+                $page->getAccessAuthorizationResponse()->authorize();
+
                 return $page;
             }
         }
@@ -601,26 +622,99 @@ class Panel
         return $this->navigationGroups;
     }
 
-    /**
-     * The groups of pages in the navigation, ungrouped pages first, as Classic orders them.
-     *
-     * @return list<array{label: ?string, icon: string | BackedEnum | null, pages: non-empty-list<Page>}>
-     */
-    public function getNavigation(): array
+    /** @param list<NavigationItem> $items */
+    public function navigationItems(array $items): static
     {
-        $pages = array_values(array_filter($this->pages, static fn (Page $page): bool => $page->shouldRegisterNavigation() && (! ($page instanceof ResourcePage) || $page->getResource()->canViewAny())));
-        // Pages without a sort count as -1, and equal sorts keep their registration order.
-        usort($pages, static fn (Page $first, Page $second): int => ($first->getNavigationSort() ?? -1) <=> ($second->getNavigationSort() ?? -1));
+        array_push($this->navigationItems, ...$items);
+
+        return $this;
+    }
+
+    /** @return list<NavigationItem> */
+    public function getNavigationItems(): array
+    {
+        return $this->navigationItems;
+    }
+
+    /** @return list<array{key: ?string, label: ?string, icon: string | BackedEnum | null, group: ?NavigationGroup, items: list<NavigationItem>}> */
+    public function getNavigation(?Page $current = null): array
+    {
+        $items = [];
+
+        foreach ($this->getNavigationItems() as $item) {
+            if ($item->isVisible()) {
+                $items[] = $item->resolve();
+            }
+        }
+
+        foreach ($this->pages as $page) {
+            if (! $page->shouldRegisterNavigation() || ($page instanceof ResourcePage && ! $page->getResource()->canViewAny()) || ! $page->canAccess()) {
+                continue;
+            }
+
+            $items[] = NavigationItem::fromPage($page, $this->url($page), $current);
+        }
+
+        $bySort = static fn (NavigationItem $first, NavigationItem $second): int => $first->getSort() <=> $second->getSort();
+        usort($items, $bySort);
 
         $registered = $this->getNavigationGroups();
         $groups = [];
+        $children = [];
 
-        foreach ($pages as $page) {
-            $group = $page->getNavigationGroup();
+        foreach ($items as $item) {
+            $group = $item->getGroup();
+            $identifier = $group instanceof UnitEnum ? $group::class . '::' . $group->name : $group;
             // Prefixed keys stay strings, so numeric labels aren't renumbered.
-            $key = 'group:' . ($group instanceof UnitEnum ? $group::class . '::' . $group->name : ($group ?? ''));
-            $groups[$key] ??= $this->resolveNavigationGroup($group, $registered);
-            $groups[$key]['pages'][] = $page;
+            $key = 'group:' . $identifier;
+            $groups[$key] ??= ['key' => $identifier, ...$this->resolveNavigationGroup($group, $registered)];
+
+            if (($parent = $item->getParentItem()) !== null) {
+                $children[$key][] = [$parent, $item];
+            } else {
+                $groups[$key]['items'][] = $item;
+            }
+        }
+
+        foreach ($groups as $key => $group) {
+            $parents = [];
+            $nested = [];
+
+            foreach ($group['items'] as $index => $item) {
+                $parents[$item->getKey()] ??= $index;
+                $parents[$item->getLabel()] ??= $index;
+
+                if (($page = $item->getPage()) !== null) {
+                    $parents[$page::class] ??= $index;
+                }
+
+                $nested[$index] = [];
+
+                foreach ($item->getChildItems() as $child) {
+                    if ($child->isVisible() && filled(($resolved = $child->resolve())->getUrl())) {
+                        $nested[$index][] = $resolved->childItems([]);
+                    }
+                }
+            }
+
+            foreach ($children[$key] ?? [] as [$parent, $child]) {
+                if (isset($parents[$parent]) && filled($child->getUrl())) {
+                    $nested[$parents[$parent]][] = $child->childItems([]);
+                }
+            }
+
+            $groups[$key]['items'] = [];
+
+            foreach ($group['items'] as $index => $item) {
+                if ($nested[$index] !== [] || filled($item->getUrl())) {
+                    usort($nested[$index], $bySort);
+                    $groups[$key]['items'][] = $item->childItems($nested[$index]);
+                }
+            }
+
+            if ($groups[$key]['items'] === []) {
+                unset($groups[$key]);
+            }
         }
 
         $groups = array_values($groups);
@@ -628,20 +722,22 @@ class Panel
         usort($groups, static fn (array $first, array $second): int => $first['sort'] <=> $second['sort']);
 
         return array_map(static fn (array $group): array => [
+            'key' => $group['key'],
             'label' => $group['label'],
             'icon' => $group['icon'],
-            'pages' => $group['pages'],
+            'group' => $group['group'],
+            'items' => $group['items'],
         ], $groups);
     }
 
     /**
      * @param  array<string | int, NavigationGroup | string>  $registered
-     * @return array{label: ?string, icon: string | BackedEnum | null, sort: int, pages: list<Page>}
+     * @return array{label: ?string, icon: string | BackedEnum | null, group: ?NavigationGroup, sort: int, items: list<NavigationItem>}
      */
     protected function resolveNavigationGroup(string | UnitEnum | null $group, array $registered): array
     {
         if ($group === null) {
-            return ['label' => null, 'icon' => null, 'sort' => -1, 'pages' => []];
+            return ['label' => null, 'icon' => null, 'group' => null, 'sort' => -1, 'items' => []];
         }
 
         $name = $group instanceof UnitEnum ? $group->name : $group;
@@ -659,8 +755,9 @@ class Panel
             $position++;
         }
 
-        $fallback = $group instanceof UnitEnum ? NavigationGroup::fromEnum($group) : NavigationGroup::make($name);
-        $resolved = $match instanceof NavigationGroup ? $match : $fallback;
+        $resolved = $match instanceof NavigationGroup ? $match : (
+            $group instanceof UnitEnum ? NavigationGroup::fromEnum($group) : NavigationGroup::make($name)
+        );
 
         if ($group instanceof UnitEnum) {
             // Like Classic, enum groups follow the order of their cases.
@@ -672,32 +769,27 @@ class Panel
         return [
             'label' => $resolved->getLabel() ?? $name,
             'icon' => $resolved->getIcon(),
+            'group' => $resolved,
             'sort' => (int) $sort,
-            'pages' => [],
+            'items' => [],
         ];
     }
 
     /** @return array<string, mixed> */
     public function getProps(?Page $current, bool $showActions = true): array
     {
-        $navigation = $current === null ? [] : array_map(fn (array $group): array => [
+        $showNavigation = $current !== null && ! $current->isSimple();
+        $navigation = $current === null ? [] : array_map(static fn (array $group): array => [
+            ...($group['key'] === $group['label'] ? [] : ['key' => $group['key']]),
             ...($group['label'] === null ? [] : ['label' => $group['label']]),
             ...($group['icon'] === null ? [] : ['icon' => static::serializeIcon($group['icon'])]),
-            'items' => array_map(function (Page $page) use ($current): array {
-                $active = $page === $current || ($page instanceof ResourcePage && $current instanceof ResourcePage && $page->getResource() === $current->getResource());
-                $icon = $active ? $page->getActiveNavigationIcon() : $page->getNavigationIcon();
-
-                return [
-                    'label' => $page->getNavigationLabel(),
-                    'url' => $this->url($page),
-                    ...($icon === null ? [] : ['icon' => static::serializeIcon($icon)]),
-                    'active' => $active,
-                ];
-            }, $group['pages']),
-        ], $this->getNavigation());
+            ...($showNavigation && $group['group']?->isCollapsible() === false ? ['collapsible' => false] : []),
+            ...($showNavigation && $group['group']?->isCollapsed() ? ['collapsed' => true] : []),
+            'items' => array_map(static fn (NavigationItem $item): array => $item->getProps(), $group['items']),
+        ], $this->getNavigation($current));
 
         $actions = $showActions ? array_values(array_filter([
-            $current === null || $current instanceof Auth\Pages\EditProfile ? null : $this->profileAction,
+            $current === null || $current instanceof Auth\Pages\EditProfile || ! $this->getProfilePage()?->canAccess() ? null : $this->profileAction,
             $this->logoutAction,
         ])) : [];
 
@@ -707,6 +799,9 @@ class Panel
             'brandName' => $this->getBrandName(),
             ...$this->tenantMenuProps($current),
             ...($actions === [] ? [] : ['actions' => Schema::render($actions, app(Context::class))]),
+            ...($showNavigation && $this->hasTopNavigation() ? ['topNavigation' => true] : []),
+            ...($showNavigation && $this->isSidebarCollapsibleOnDesktop() ? ['sidebarCollapsibleOnDesktop' => true] : []),
+            ...($showNavigation && $this->isSidebarFullyCollapsibleOnDesktop() ? ['sidebarFullyCollapsibleOnDesktop' => true] : []),
             'navigation' => $navigation,
         ];
     }

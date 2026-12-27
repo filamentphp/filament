@@ -73,8 +73,37 @@ impl InspectedPanel {
             )));
         }
 
+        let context = inspector.context();
+        let mut page_access = Map::new();
+        let mut pages = Vec::new();
         let mut placements = Placements::default();
         for page in &settings.pages {
+            let (fact, allowed) = match &page.access_authorization {
+                None => (none(), None),
+                Some(decision) => {
+                    if let Some(access) = decision.value() {
+                        (fixed(access.allowed()), Some(access.allowed()))
+                    } else {
+                        let allowed = match &context {
+                            Some(context) => decision
+                                .resolve(context)
+                                .await
+                                .ok()
+                                .map(|access| access.allowed()),
+                            None => None,
+                        };
+                        (
+                            dynamic("authorize_access() callback", allowed.map(Value::Bool)),
+                            allowed,
+                        )
+                    }
+                }
+            };
+            page_access.insert(page.slug().to_owned(), fact);
+            if context.is_some() && allowed == Some(false) {
+                continue;
+            }
+            pages.push(page);
             placements.find(&page.schema.components, page.slug());
         }
         // Embedded schemas place components outside any page.
@@ -91,8 +120,7 @@ impl InspectedPanel {
             let exposure = ResourceExposure {
                 placements: &placements,
                 routes: &routes,
-                record_pages: settings
-                    .pages
+                record_pages: pages
                     .iter()
                     .filter(|page| {
                         page.resource
@@ -121,7 +149,7 @@ impl InspectedPanel {
         facts.insert("panel".to_owned(), json!(settings.id));
         facts.insert(
             "interfaces".to_owned(),
-            Value::Object(self.interface_facts(inspector, &routes)),
+            Value::Object(self.interface_facts(inspector, &routes, page_access)),
         );
         if !resources.is_empty() {
             facts.insert("resources".to_owned(), Value::Object(resources));
@@ -133,7 +161,12 @@ impl InspectedPanel {
     }
 
     /// The path, authentication and access of the panel's UI and, when it has one, its API.
-    fn interface_facts(&self, inspector: &Inspector, routes: &Routes) -> Map<String, Value> {
+    fn interface_facts(
+        &self,
+        inspector: &Inspector,
+        routes: &Routes,
+        page_access: Map<String, Value>,
+    ) -> Map<String, Value> {
         let settings = &self.settings;
         let (access, verification) = match &self.accounts {
             Some(accounts) => accounts.facts(inspector),
@@ -150,6 +183,7 @@ impl InspectedPanel {
             },
         );
         ui.insert("access".to_owned(), access.clone());
+        ui.insert("pageAccess".to_owned(), Value::Object(page_access));
         if let Some(verification) = &verification {
             ui.insert("emailVerification".to_owned(), verification.clone());
         }
@@ -254,8 +288,7 @@ impl Placements {
                         self.actions
                             .push((definition.as_ptr().addr(), page.to_owned()));
                     }
-                    if let Some(read) = &node.resource_read {
-                        let (slug, list) = read.as_ref();
+                    for (slug, list) in node.resource_reads.iter() {
                         self.reads
                             .push((slug.clone(), list.clone(), page.to_owned()));
                     }

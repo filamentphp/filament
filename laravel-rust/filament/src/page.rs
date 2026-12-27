@@ -11,6 +11,7 @@ use crate::actions::ActionGroupItem;
 use crate::context::ActionStop;
 use crate::error_notifications::{ErrorNotification, ErrorNotifications};
 use crate::forms::BoxFuture;
+use crate::navigation::{Badge, BadgeSetting, setting};
 use crate::panel::MethodRequest;
 use crate::props::Prop;
 #[cfg(feature = "database")]
@@ -21,7 +22,7 @@ use crate::schemas::{
     Component, Dispatch, Flex, Inner, InvalidArguments, MethodMode, Node, SchemaLayout,
 };
 use crate::tree::{self, Mode, Tree};
-use crate::{Context, Schema};
+use crate::{Color, Context, Schema};
 
 pub(crate) type AuthorizePage = for<'a> fn(&'a Context, &'a str) -> BoxFuture<'a, Access>;
 
@@ -34,15 +35,9 @@ pub(crate) struct ResourcePage {
 
 /// A page of a panel, served at the panel's path followed by its slug, such as `/admin/settings`.
 #[derive(Clone, Debug)]
-#[cfg_attr(
-    feature = "database",
-    expect(
-        clippy::struct_excessive_bools,
-        reason = "content, layout, login handling and navigation are independent"
-    )
-)]
 pub struct Page {
     slug: String,
+    pub(crate) access_authorization: Option<Prop<Access>>,
     pub(crate) resource: Option<ResourcePage>,
     #[cfg(feature = "database")]
     pub(crate) route_kind: Option<Kind>,
@@ -51,7 +46,7 @@ pub struct Page {
     header: Option<Box<Schema>>,
     header_actions: Vec<Component>,
     header_key: Option<&'static str>,
-    is_simple: bool,
+    pub(crate) is_simple: bool,
     pub(crate) is_login: bool,
     title: Option<String>,
     heading: Option<String>,
@@ -61,7 +56,9 @@ pub struct Page {
     active_navigation_icon: Option<String>,
     navigation_sort: Option<i32>,
     navigation_group: Option<String>,
-    registers_navigation: bool,
+    pub(crate) navigation_parent_item: Prop<String>,
+    pub(crate) navigation_badge: Badge,
+    pub(crate) registers_navigation: Prop<bool>,
     pub(crate) schema: Schema,
     pub(crate) error_notifications: ErrorNotifications,
 }
@@ -73,6 +70,7 @@ impl Page {
     pub fn new(slug: impl Into<String>) -> Self {
         Self {
             slug: slug.into(),
+            access_authorization: None,
             resource: None,
             #[cfg(feature = "database")]
             route_kind: None,
@@ -91,7 +89,9 @@ impl Page {
             active_navigation_icon: None,
             navigation_sort: None,
             navigation_group: None,
-            registers_navigation: true,
+            navigation_parent_item: "".into(),
+            navigation_badge: Badge::default(),
+            registers_navigation: true.into(),
             schema: Schema::default(),
             error_notifications: ErrorNotifications::default(),
         }
@@ -103,9 +103,51 @@ impl Page {
     pub fn simple(slug: impl Into<String>) -> Self {
         Self {
             is_simple: true,
-            registers_navigation: false,
+            registers_navigation: false.into(),
             ..Self::new(slug)
         }
+    }
+
+    /// Restricts visits, component requests and navigation, in addition to resource access.
+    #[must_use]
+    pub fn authorize_access(mut self, decision: impl Into<Prop<Access>>) -> Self {
+        self.access_authorization = Some(decision.into());
+        self
+    }
+
+    /// Removes the page's own restriction without changing resource access.
+    #[must_use]
+    pub fn without_authorize_access(mut self) -> Self {
+        self.access_authorization = None;
+        self
+    }
+
+    /// Returns the full decision, including any denial message or HTTP status.
+    ///
+    /// # Errors
+    /// Returns a failure to evaluate the resource or page authorization.
+    pub async fn access_authorization_response(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Access> {
+        if let Some(resource) = &self.resource {
+            let access = (resource.authorize)(context, &resource.slug).await?;
+            if !access.allowed() {
+                return Ok(access);
+            }
+        }
+        match &self.access_authorization {
+            Some(decision) => decision.resolve(context).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the current user can visit this page, independently of navigation visibility.
+    ///
+    /// # Errors
+    /// Returns a failure to evaluate the resource or page authorization.
+    pub async fn can_access(&self, context: &Context) -> laravel::Result<bool> {
+        Ok(self.access_authorization_response(context).await?.allowed())
     }
 
     /// Sets the page's title, which is also its heading and navigation label unless they're set.
@@ -250,11 +292,67 @@ impl Page {
         self
     }
 
+    /// Nests the page under the given key, label or page slug in the same group.
+    #[must_use]
+    pub fn navigation_parent_item(mut self, parent: impl Into<Prop<String>>) -> Self {
+        self.navigation_parent_item = setting(parent);
+        self
+    }
+
+    /// Restores the page as a top-level item.
+    #[must_use]
+    pub fn without_navigation_parent_item(mut self) -> Self {
+        self.navigation_parent_item = "".into();
+        self
+    }
+
+    /// Shows text beside the page's link. Blank text hides the badge.
+    #[must_use]
+    pub fn navigation_badge(mut self, badge: impl Into<Prop<String>>) -> Self {
+        self.navigation_badge.text = Some(setting(badge));
+        self
+    }
+
+    /// Removes the page's badge.
+    #[must_use]
+    pub fn without_navigation_badge(mut self) -> Self {
+        self.navigation_badge.text = None;
+        self
+    }
+
+    /// Sets the color of the page's badge.
+    #[must_use]
+    pub fn navigation_badge_color(mut self, color: impl Into<Prop<Color>>) -> Self {
+        self.navigation_badge.color = Some(color.into_setting());
+        self
+    }
+
+    /// Restores the default badge color.
+    #[must_use]
+    pub fn without_navigation_badge_color(mut self) -> Self {
+        self.navigation_badge.color = None;
+        self
+    }
+
+    /// Sets the tooltip on the page's badge.
+    #[must_use]
+    pub fn navigation_badge_tooltip(mut self, tooltip: impl Into<Prop<String>>) -> Self {
+        self.navigation_badge.tooltip = Some(tooltip.into_setting());
+        self
+    }
+
+    /// Removes the page's badge tooltip.
+    #[must_use]
+    pub fn without_navigation_badge_tooltip(mut self) -> Self {
+        self.navigation_badge.tooltip = None;
+        self
+    }
+
     /// Whether the page appears in the panel's navigation. Only simple pages are left out by
     /// default. A page left out is still served at its URL.
     #[must_use]
-    pub fn register_navigation(mut self, condition: bool) -> Self {
-        self.registers_navigation = condition;
+    pub fn register_navigation(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.registers_navigation = setting(condition);
         self
     }
 
@@ -300,13 +398,6 @@ impl Page {
         Arc::new(self)
     }
 
-    pub(crate) async fn access(&self, context: &Context) -> laravel::Result<Access> {
-        match &self.resource {
-            Some(resource) => (resource.authorize)(context, &resource.slug).await,
-            None => Ok(Access::allow()),
-        }
-    }
-
     #[cfg(feature = "database")]
     pub(crate) fn on_resource(
         mut self,
@@ -318,7 +409,9 @@ impl Page {
             .trim_end_matches('/')
             .clone_into(&mut self.slug);
         self.title.get_or_insert(title);
-        self.registers_navigation &= resource.name == "index" && defaults.registers_navigation;
+        if resource.name != "index" || defaults.registers_navigation.value() == Some(&false) {
+            self.registers_navigation = false.into();
+        }
         self.navigation_label
             .get_or_insert_with(|| defaults.navigation_label_text());
         if self.navigation_icon.is_none() {
@@ -362,10 +455,6 @@ impl Page {
 
     pub(crate) fn navigation_group_label(&self) -> Option<&str> {
         self.navigation_group.as_deref()
-    }
-
-    pub(crate) fn registers_navigation(&self) -> bool {
-        self.registers_navigation
     }
 
     pub(crate) async fn tree(&self, context: &Context) -> laravel::Result<Tree> {

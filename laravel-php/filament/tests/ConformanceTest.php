@@ -9,6 +9,9 @@ use Filament\Breakpoint;
 use Filament\Collaboration\Discussion;
 use Filament\Color;
 use Filament\Context;
+use Filament\Contracts\HasColor;
+use Filament\Contracts\HasDescription;
+use Filament\Contracts\HasIcon;
 use Filament\Contracts\HasLabel;
 use Filament\Contracts\Plugin;
 use Filament\Expression;
@@ -44,11 +47,13 @@ use Filament\Infolists\Components\KeyValueEntry;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Navigation\NavigationGroup;
+use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -67,6 +72,8 @@ use Filament\Schemas\Components\Inbox;
 use Filament\Schemas\Components\InboxItem;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Timeline;
 use Filament\Schemas\Components\UnorderedList;
@@ -85,6 +92,7 @@ use Filament\Tables\Table;
 use Filament\TextSize;
 use Filament\Upload;
 use Filament\Width;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Auth\User;
 use Illuminate\Http\UploadedFile;
@@ -157,6 +165,32 @@ it('passes the shared HTTP contract', function (string $name): void {
     config(['auth.providers.users.model' => User::class]);
     ConformanceFixture::panel()->register();
     ConformanceFixture::navigationPanel()->register();
+    Panel::make('sidebar')->brandName('Shop')->errorNotifications(false)
+        ->sidebarCollapsibleOnDesktop(static fn (Context $context): bool => $context->request->query('layout') === 'icons')
+        ->sidebarFullyCollapsibleOnDesktop(static fn (Context $context): bool => $context->request->query('layout') === 'full')
+        ->collapsibleNavigationGroups(false)
+        ->navigationGroups([
+            NavigationGroup::make('Sales')->collapsible()->collapsible(null),
+            NavigationGroup::make('Settings')->collapsed(),
+        ])
+        ->pages([
+            Page::make('orders')->navigationGroup('Sales'),
+            Page::make('billing')->navigationGroup('Settings'),
+            SimplePage::make('welcome'),
+        ])
+        ->register();
+    Panel::make('top')->brandName('Support')->errorNotifications(false)->topNavigation()->register();
+    Panel::make('shop')->errorNotifications(false)->pages([
+        Page::make('archive')->registerNavigation(false),
+        Page::make('orders')->navigationGroup('Sales')->navigationParentItem('manage')->navigationBadge(static fn (): int => 0)->navigationBadgeColor('warning')->navigationBadgeTooltip('Outstanding orders'),
+        Page::make('returns')->navigationGroup('Sales')->navigationSort(4),
+        Page::make('orphan')->navigationGroup('Other')->navigationParentItem('manage'),
+    ])->navigationItems([
+        NavigationItem::make('Help')->url('https://example.org/help', shouldOpenInNewTab: true)->icon('heroicon-o-question-mark-circle')->extraAttributes(['data-track' => 'help']),
+        NavigationItem::make('Manage')->key('manage')->group('Sales')->childItems([NavigationItem::make('Export')->url('/export')->sort(2)]),
+        NavigationItem::make('Support')->url('/support')->group('Sales')->sort(5)->badge('New', 'success'),
+        NavigationItem::make('Hidden')->url('/hidden')->group('Empty')->hidden(),
+    ])->register();
     Schema::make('directory')->inputs(['team' => ['required', 'in:north,south']])->components([
         Form::make('filters')->submitAction(false)->schema([
             TextInput::make('country'),
@@ -334,6 +368,7 @@ class ConformancePlugin implements Plugin
             Page::make('revenue')->content([
                 Text::make(static fn (): string => 'Revenue in ' . ConformancePlugin::get()->getCurrency()),
             ]),
+            Page::make('private')->authorizeAccess(Response::deny())->content([Form::make('details')->schema([TextInput::make('name')])]),
         ]);
     }
 
@@ -603,6 +638,21 @@ class ConformanceFixture
             Page::make('history')->content([
                 Timeline::make()->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))
                     ->sources([History::record('posts')->authorizeUsing(static fn (): bool => ! request()->hasHeader('X-Hide-History'))]),
+            ]),
+            Page::make('enum-presentation')->content([
+                Table::make()->key('orders')
+                    ->columns([TextColumn::make('status')->badge(), TextColumn::make('history')])
+                    ->filters([SelectFilter::make('status')->options(ShippingStatus::class)])
+                    ->records(static fn (array $filters): array => array_filter([
+                        'first' => ['status' => ShippingStatus::AwaitingPickup, 'history' => [ShippingStatus::AwaitingPickup]],
+                        'second' => ['status' => ShippingStatus::Shipped, 'history' => ShippingStatus::cases()],
+                    ], static fn (array $order): bool => ! isset($filters['status']) || $order['status']->value === $filters['status'])),
+                TextEntry::make('status')->state(ShippingStatus::Shipped)->badge(),
+                TextEntry::make('history')->state(ShippingStatus::cases()),
+                Form::make('edit')->schema([
+                    Radio::make('delivery')->options(ShippingStatus::class),
+                    Select::make('status')->options(ShippingStatus::class),
+                ]),
             ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')
@@ -1012,6 +1062,7 @@ class ConformanceFixture
             ]),
             static::fieldBasesPage(),
             static::fieldsetsPage(),
+            static::tabsPage(),
             static::fieldWrapperPage(),
             static::entryWrapperPage(),
         ]);
@@ -1079,6 +1130,30 @@ class ConformanceFixture
                     Text::make('Note')->id('note')->extraAttributes(['data-text' => 'note']),
                     UnorderedList::make()->id('removed')->id(null)->extraAttributes(['data-list' => 'terms'])->schema([Text::make('Terms')]),
                 ]),
+        ]);
+    }
+
+    protected static function tabsPage(): Page
+    {
+        return Page::make('tabs')->content([
+            Form::make('edit')->schema([
+                Tabs::make('Settings')->id('account-settings')->persistTab()->persistTabInQueryString('settings')
+                    ->activeTab(2)->vertical()->scrollable(false)->contained(false)->activateTabOnFocus()
+                    ->tabs([
+                        Tab::make('Profile')->columns(2)->icon('heroicon-o-user')->iconPosition('after')->badge(0)
+                            ->id('profile-panel')->extraAttributes(['id' => 'profile-header'])
+                            ->schema([TextInput::make('name')->default('Ada')]),
+                        Tab::make('Billing')->key('billing')
+                            ->badge(static fn (Context $context): string => $context->getString('name'))
+                            ->badgeColor(static fn (string $badge): string => $badge === 'Grace' ? 'success' : 'warning')
+                            ->badgeIcon('heroicon-o-check')->badgeIconPosition('after')
+                            ->badgeTooltip(Expression::when(Expression::state('name')->is('Grace'), 'Account owner', 'Member'))
+                            ->lazyLoadedBadge()
+                            ->schema(Schema::make()->components([TextInput::make('email')->required()])->lazyLoaded()),
+                        Tab::make('Stats')->key('project.stats')->lazyLoaded(),
+                        Tab::make('Secret')->hidden()->badge('Private')->lazyLoadedBadge(),
+                    ]),
+            ]),
         ]);
     }
 
@@ -3305,6 +3380,32 @@ class ConformanceChecklist extends Field
     public function getItemProps(Context $context): array
     {
         return ['done' => $context->getString('entry') === 'done'];
+    }
+}
+
+enum ShippingStatus: string implements HasColor, HasDescription, HasIcon, HasLabel
+{
+    case AwaitingPickup = 'pending';
+    case Shipped = 'sent';
+
+    public function getLabel(): ?string
+    {
+        return $this === self::Shipped ? 'Shipped' : null;
+    }
+
+    public function getColor(): ?string
+    {
+        return $this === self::Shipped ? 'success' : null;
+    }
+
+    public function getIcon(): ?string
+    {
+        return $this === self::Shipped ? 'heroicon-truck' : null;
+    }
+
+    public function getDescription(): string
+    {
+        return $this === self::Shipped ? 'On its way to the customer.' : 'Ready for the carrier to collect.';
     }
 }
 

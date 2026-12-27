@@ -224,7 +224,7 @@ impl<User> Accounts<User> {
             .get_or_init(|| (self.build_pages)(self, panel))
     }
 
-    pub(super) fn profile_action(&self, panel: &Settings) -> Option<Schema> {
+    pub(super) fn profile_action(&self, panel: &Settings) -> Option<(Arc<Page>, Schema)> {
         let page = self
             .pages(panel)
             .iter()
@@ -236,7 +236,7 @@ impl<User> Accounts<User> {
         if let Some(configure) = &self.profile_action {
             action = configure(action);
         }
-        Some(Schema::new([action.url_only()]))
+        Some((Arc::clone(page), Schema::new([action.url_only()])))
     }
 
     pub(super) fn actions(&self, panel: &Settings) -> Schema {
@@ -358,7 +358,7 @@ impl<User: Authenticatable> PanelAuth<User> {
             let link = request.query::<ResetLink>().await?;
             request.extensions_mut().insert(link);
         }
-        let context = Context::new(request, Arc::clone(&self.panel));
+        let context = Context::for_page(request, Arc::clone(&self.panel), page).await?;
         let props = page.props(self.panel.url(page), &context).await?;
         self.panel
             .render_page(&context, props, None, slug == PROMPT)
@@ -376,7 +376,7 @@ impl<User: Authenticatable> PanelAuth<User> {
             accounts: Arc::clone(&self.accounts),
             parts,
         });
-        let context = Context::new(request, Arc::clone(&self.panel));
+        let context = Context::for_page(request, Arc::clone(&self.panel), page).await?;
         let request = context.request();
         match dispatch(page, &context, Host::Page(Some("form"))).await {
             Ok(Some(response)) => return Ok(response),

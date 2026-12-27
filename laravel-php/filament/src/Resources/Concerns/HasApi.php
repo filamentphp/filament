@@ -109,9 +109,10 @@ trait HasApi
     {
         return $this->withoutTableDefaults(function () use ($model, $api, $name): ListSelection {
             $list = $api->applyToList($this->resolveList($name), $name);
-            $attributes = $this->getReadableAttributes($model, $list->getSourceOnly());
+            $declared = [];
+            $attributes = $this->getReadableAttributes($model, $list->getSourceOnly(), $declared);
 
-            return $list->select($attributes, [], null, 'asc', 1, null, $api->getOnly(), describe: true, model: $model);
+            return $list->select($attributes, [], null, 'asc', 1, null, $api->getOnly(), describe: true, model: $model, declared: $declared);
         });
     }
 

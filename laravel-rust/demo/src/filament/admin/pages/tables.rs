@@ -64,6 +64,7 @@ pub fn page(projects: &Resource<Project, Session>) -> Page {
             .filters(
                 [SelectFilter::new("status").options([("open", "Open"), ("closed", "Closed")])],
             )
+            .sort("team_then_name")
             .default_sort("name")
             .paginated([5, 10, 25])
             .default_pagination_page_option(5)
@@ -110,7 +111,11 @@ async fn load_projects(
                 .is_none_or(|value| value == status)
         })
         .collect::<Vec<_>>();
-    projects.sort_by_key(|(key, name, ..)| (*name, *key));
+    if options.sort.as_deref() == Some("team_then_name") {
+        projects.sort_by_key(|(key, name, _, team)| (*team, *name, *key));
+    } else {
+        projects.sort_by_key(|(key, name, ..)| (*name, *key));
+    }
     if matches!(options.direction, Direction::Desc) {
         projects.reverse();
     }

@@ -19,7 +19,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::{AttributeName, IntoItems, Rule, invalid_selection};
-use crate::forms::{Select, TextInput};
+use crate::forms::{Select, SelectOption, TextInput};
 use crate::props::Prop;
 use crate::schemas::Component;
 use crate::{Attribute, Attributes};
@@ -27,7 +27,7 @@ pub use filter::Filter;
 pub use indicator::Indicator;
 pub use query_builder::QueryBuilder;
 
-type Options = Arc<[(String, Value, String)]>;
+type Options = Arc<[SelectOption]>;
 type OptionRule<A> = Arc<Rule<A, laravel::Result<Options>>>;
 #[cfg(feature = "database")]
 type Bind = fn(&Value) -> laravel::Result<Expr>;
@@ -204,14 +204,16 @@ impl<A> TextFilter<A> {
                 let allowed = (limit.0)(access)?;
                 // Compare wire keys, but bind the source value (e.g. 7 rather than "7").
                 let mut values = BTreeMap::new();
-                for (key, value, _) in allowed.iter() {
-                    values.entry(key).or_insert(value);
+                for option in allowed.iter() {
+                    values.entry(option.value()).or_insert(option.key());
                 }
                 options = options
                     .iter()
-                    .filter_map(|(key, _, label)| {
-                        let &value = values.get(key)?;
-                        Some((key.clone(), value.clone(), label.clone()))
+                    .filter_map(|option| {
+                        let &key = values.get(option.value())?;
+                        let mut option = option.clone();
+                        option.key.clone_from(key);
+                        Some(option)
                     })
                     .collect();
             }
@@ -225,12 +227,7 @@ impl<A> TextFilter<A> {
         Ok(if let Some(options) = self.options(access)? {
             Select::new(name)
                 .placeholder("All")
-                .options(
-                    options
-                        .iter()
-                        .map(|(key, _, label)| (key.clone(), label.clone()))
-                        .collect::<Vec<_>>(),
-                )
+                .options(options.to_vec())
                 .into()
         } else {
             TextInput::new(name).into()
@@ -249,8 +246,8 @@ impl<A> TextFilter<A> {
             let key = option_key(value).ok_or_else(invalid)?;
             return options
                 .iter()
-                .find(|(candidate, _, _)| candidate == &key)
-                .map(|(_, option, _)| if bind_option { option } else { value })
+                .find(|option| option.value() == key)
+                .map(|option| if bind_option { option.key() } else { value })
                 .ok_or_else(invalid);
         }
         match value {
@@ -334,6 +331,41 @@ impl<A> Clone for TextFilter<A> {
     }
 }
 
+/// A key and label or one of an enum's variants for [`SelectFilter::options`].
+pub trait IntoFilterOption {
+    #[doc(hidden)]
+    fn into_filter_option(self) -> laravel::Result<SelectOption>;
+}
+
+impl<K: Into<Value>, L: Into<String>> IntoFilterOption for (K, L) {
+    fn into_filter_option(self) -> laravel::Result<SelectOption> {
+        let key = self.0.into();
+        if option_key(&key).is_none() {
+            return Err(laravel::Error::msg(
+                "select filter keys must be strings or integers",
+            ));
+        }
+        Ok(SelectOption::new(key, self.1.into()))
+    }
+}
+
+impl<T: laravel::Enum + Clone + Into<SelectOption>> IntoFilterOption for &T {
+    fn into_filter_option(self) -> laravel::Result<SelectOption> {
+        self.clone().into().into_filter_option()
+    }
+}
+
+impl IntoFilterOption for SelectOption {
+    fn into_filter_option(self) -> laravel::Result<SelectOption> {
+        if option_key(self.key()).is_none() {
+            return Err(laravel::Error::msg(
+                "select filter keys must be strings or integers",
+            ));
+        }
+        Ok(self)
+    }
+}
+
 /// An equality filter restricted to the string or integer keys of its options.
 #[derive(Debug)]
 pub struct SelectFilter<A>(pub(crate) TextFilter<A>);
@@ -368,7 +400,7 @@ impl<A> SelectFilter<A> {
             .into_iter()
             .flatten()
             .filter(|option| !option.is_disabled())
-            .map(|option| (option.key().clone(), option.label().to_owned()))
+            .cloned()
             .collect();
         let mut filter = Self::new(attribute.filter_attribute()).options(options);
         filter.0.attribute_case = Some(Arc::new(attribute));
@@ -407,22 +439,15 @@ impl<A> SelectFilter<A> {
     ///
     /// Panics if a fixed key isn't a string or integer.
     #[must_use]
-    pub fn options<I, K, L, Kind>(mut self, options: impl IntoItems<A, I, Kind>) -> Self
+    pub fn options<I, Kind>(mut self, options: impl IntoItems<A, I, Kind>) -> Self
     where
-        I: IntoIterator<Item = (K, L)>,
-        K: Into<Value>,
-        L: Into<String>,
+        I: IntoIterator<Item: IntoFilterOption>,
     {
         self.0.options = Some(Arc::new(options.collect_using(|options| {
             options
                 .into_iter()
-                .map(|(key, label)| {
-                    let value = key.into();
-                    let key = option_key(&value).ok_or_else(|| {
-                        laravel::Error::msg("select filter keys must be strings or integers")
-                    })?;
-                    Ok((key, value, label.into()))
-                })
+                .map(IntoFilterOption::into_filter_option)
+                .filter(|option| !option.as_ref().is_ok_and(SelectOption::is_disabled))
                 .collect::<laravel::Result<_>>()
         })));
         self

@@ -438,6 +438,20 @@ class EditSnapshot
         return self::hash(json_encode($value, JSON_THROW_ON_ERROR));
     }
 
+    /**
+     * @internal
+     *
+     * @return 'draft' | 'saved' | null
+     */
+    public static function mergeField(mixed $original, mixed $draft, mixed $saved, bool $sameAttribute = true, bool $hasResolution = false): ?string
+    {
+        return match (true) {
+            ! $hasResolution && $sameAttribute && $original === $saved => 'draft',
+            (! $hasResolution && $draft === $original) || $draft === $saved => 'saved',
+            default => null,
+        };
+    }
+
     public function capture(Context $context, FormState $state, Tree $tree): void
     {
         // Defaults and transformed values can reveal a section after the initial model mapping.
@@ -1255,13 +1269,15 @@ class EditSnapshot
                 return $structure;
             }
 
-            if ($resolution === null && $before === $now && $stored === ($original['attributes'][$path] ?? null)) {
+            $merge = self::mergeField($before, $mine, $now, $stored === ($original['attributes'][$path] ?? null), $resolution !== null);
+
+            if ($merge === 'draft') {
                 continue;
             }
 
             $value = $fresh->get($current->path);
 
-            if (($resolution === null && $mine === $before) || $mine === $now) {
+            if ($merge === 'saved') {
                 $this->preserved[$entry->path] = true;
                 $draft->set($entry->path, $value);
 

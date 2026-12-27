@@ -374,6 +374,31 @@ The confirmation field uses `submitted(false)`, so the handler receives only the
 
 If you replace a field, include the validation rules it needs. Filament uses the form schema to validate the fields before applying [field transformations](../forms/overview#changing-a-fields-submitted-value).
 
+### Restricting access to an account page
+
+Use [`authorize_access()`](navigation#authorizing-access-to-a-page) to restrict an account page. Filament checks access on every visit and submission, and hides the profile action when the user can't open the profile.
+
+```rust
+use filament::{Context, Panel};
+use laravel::auth::Access;
+
+use crate::models::User;
+
+fn restrict_profile(panel: Panel<User>) -> Panel<User> {
+    panel.profile_page(|page| {
+        page.authorize_access(|context: Context| async move {
+            let user = context.request().user::<User>().await?;
+
+            Ok(Access::from(user.is_some_and(|user| user.editor)))
+        })
+    })
+}
+```
+
+Use `without_authorize_access()` to remove the restriction without changing the panel's authentication requirements.
+
+<DynamicSetting language="rust" methods="authorize_access()" expressions="none" />
+
 ### Customizing the submit action
 
 Use `form_content_component()` to [customize the submit action](../forms/overview#customizing-the-submit-action) while keeping the login fields, validation and authentication handler:

@@ -7,6 +7,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
+use Filament\Support\Enums\LazyLoadTrigger;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
@@ -180,6 +181,25 @@ describe('lazy loading', function (): void {
             ->toContain('wire:partial="schema.form"')
             ->not->toContain('Loaded content');
     })->with(['lazyLoaded', 'deferLoading']);
+
+    it('returns `OnViewportEnter` from `getLazyLoadTrigger()` by default', function (): void {
+        expect(Schema::make()->getLazyLoadTrigger())->toBe(LazyLoadTrigger::OnViewportEnter);
+    });
+
+    it('can set `lazyLoadTrigger()`', function (): void {
+        $schema = Schema::make()->lazyLoadTrigger(LazyLoadTrigger::AfterRender);
+
+        expect($schema->getLazyLoadTrigger())->toBe(LazyLoadTrigger::AfterRender);
+
+        expect($schema->lazyLoadTrigger(null)->getLazyLoadTrigger())->toBe(LazyLoadTrigger::OnViewportEnter);
+    });
+
+    it('can set `lazyLoadTrigger()` using a `Closure`', function (): void {
+        $schema = Schema::make(Livewire::make())
+            ->lazyLoadTrigger(static fn (): LazyLoadTrigger => LazyLoadTrigger::AfterRender);
+
+        expect($schema->getLazyLoadTrigger())->toBe(LazyLoadTrigger::AfterRender);
+    });
 
     it('renders custom loading content without rendering the lazy schema and can reset it', function (string $contentType): void {
         $schema = Schema::make(Livewire::make())

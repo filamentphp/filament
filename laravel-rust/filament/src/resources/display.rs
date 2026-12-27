@@ -13,8 +13,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::{
-    AttributeName, ListLayers, Record, Resource, Rule, SelectedField, attribute_value, project,
-    request_extension_access, request_user_access,
+    AttributeName, Attributes, ListLayers, Record, RecordList, Resource, Rule, SelectedField,
+    attribute_value, project, request_extension_access, request_user_access,
 };
 use crate::forms::BoxFuture;
 use crate::infolists::{DisplaySubject, ReadDisplay};
@@ -320,10 +320,13 @@ impl Aggregate {
 pub(crate) struct DisplaySource<'a, M: Model, A> {
     pub(super) resource: &'a Resource<M, A>,
     pub(super) only: Option<&'a [AttributeName]>,
+    pub(crate) named: Option<&'a RecordList<A>>,
+    pub(crate) tab: Option<(&'a str, Option<&'a str>)>,
 }
 
 pub(crate) struct DisplayPlan<'a, M: Model> {
     context: &'a Context,
+    pub(super) declared: BTreeSet<&'static str>,
     pub(crate) visible: BTreeSet<&'static str>,
     pub(crate) inputs: BTreeMap<&'static str, Vec<AttributeName>>,
     pub(super) private: Vec<SelectedField<M>>,
@@ -346,6 +349,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         let resource = registered.as_ref().map(|source| source.resource);
         let mut plan = Self {
             context,
+            declared: BTreeSet::new(),
             visible: BTreeSet::new(),
             inputs: BTreeMap::new(),
             private: Vec::new(),
@@ -387,20 +391,24 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
             requested.retain(|name, _| aggregates.contains_key(name) || !table.has_aggregate(name));
         }
         let names: Vec<_> = requested.into_values().collect();
-        let names = match resource.and_then(|resource| resource.attributes.as_ref()) {
-            Some(attributes) => attributes
-                .names::<M>(access, Some(&names))?
-                .into_iter()
-                .map(|(name, case)| {
-                    if let Some(case) = case
-                        && name.name.contains('.')
+        let names = if let Some(attributes) =
+            resource.and_then(|resource| resource.attributes.as_ref())
+        {
+            let mut readable = Vec::new();
+            plan.declared =
+                Attributes::readable::<M>(Some(attributes), access, Some(&names), |attribute| {
+                    let field = attribute.field;
+                    if let Some(case) = &attribute.case
+                        && field.name.contains('.')
                     {
-                        plan.cases.insert(name.name, case);
+                        plan.cases.insert(field.name, Arc::clone(case));
                     }
-                    name
-                })
-                .collect(),
-            None => names,
+                    readable.push(field);
+                    Ok(())
+                })?;
+            readable
+        } else {
+            names
         };
         if let Some(resource) = resource
             && names
@@ -453,6 +461,7 @@ impl<'a, M: Model + Serialize> DisplayPlan<'a, M> {
         };
         let mut plan = Self {
             context,
+            declared: BTreeSet::new(),
             visible,
             inputs: BTreeMap::new(),
             private: Vec::new(),
@@ -573,7 +582,7 @@ impl<M: Model, A> Resource<M, A> {
             .map_or_else(|| Relationships(BTreeMap::new()), |rule| (rule.0)(access))
     }
 
-    pub(super) async fn find_viewable(
+    pub(crate) async fn find_viewable(
         &self,
         access: &A,
         key: M::Key,

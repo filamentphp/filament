@@ -227,6 +227,9 @@ func (t *TenantFormPage[T]) screen(panel *Panel, registration bool) *tenantScree
 		if _, ok := panel.auth.currentUser(ctx).(HasTenants[T]); !ok {
 			return auth.DenyAsNotFound()
 		}
+		if err := t.page.AccessAuthorization(ctx); err != nil {
+			return err
+		}
 		policy := panel.tenancy.createPolicy
 		if !registration {
 			policy = panel.tenancy.updatePolicy

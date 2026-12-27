@@ -269,7 +269,7 @@ Section::make('Customer details')
 
 The lazy schema initially renders a loading indicator. When the loading indicator enters the viewport, only that schema is rendered in a new request. If the schema contains a validation error before it has loaded, it is loaded automatically so the validation error can be revealed.
 
-If a lazy schema is inside a concealed component, such as a collapsed section or an inactive tab, it will not load until its parent is revealed and it enters the viewport. Once a schema has loaded, it remains loaded for the lifetime of the Livewire component.
+With the default viewport trigger, a lazy schema inside a collapsed section or an inactive tab loads when it becomes visible and enters the viewport. Once a schema has loaded, it remains loaded for the lifetime of the Livewire component.
 
 Every lazy schema needs a unique key. In this example, the child schema inherits the `customerDetails` key from the section. You can instead call `key()` on the child schema itself. If multiple child schemas of the same component are lazy, such as a section's content and footer schemas, you must call `key()` on each additional schema so that they do not inherit the same key. If you lazy load the schema for a repeater item or builder block, each item schema automatically receives a unique key from its state path:
 
@@ -291,6 +291,46 @@ Repeater::make('members')
 ```
 
 You may also pass a boolean or function to `lazyLoaded()` to control it conditionally.
+
+### Loading a child schema after rendering
+
+By default, a lazy schema loads when it enters the viewport. To load it as soon as its loading indicator has been rendered, even if it is not visible, pass `LazyLoadTrigger::AfterRender` to `lazyLoadTrigger()`. For example, you can load the second tab of an action modal while the user fills in the first tab:
+
+```php
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Schema;
+use Filament\Support\Enums\LazyLoadTrigger;
+
+Action::make('editSettings')
+    ->schema([
+        Tabs::make('Settings')
+            ->key('settingsTabs')
+            ->tabs([
+                Tab::make('Profile')
+                    ->schema([
+                        TextInput::make('name'),
+                    ]),
+                Tab::make('Notifications')
+                    ->key('notificationsTab')
+                    ->schema(
+                        Schema::make()
+                            ->components([
+                                TextInput::make('notification_email')
+                                    ->email(),
+                            ])
+                            ->lazyLoaded()
+                            ->lazyLoadTrigger(LazyLoadTrigger::AfterRender),
+                    ),
+            ]),
+    ])
+```
+
+If the user selects the second tab before it has loaded, they see the loading indicator until it finishes. You may also pass a function to `lazyLoadTrigger()` to choose the trigger dynamically.
+
+Each schema that loads this way sends a Livewire request, even if the user never reveals it. Schemas rendered at the same time, such as the items of a repeater, are loaded together in one request, so the rendering cost is only moved until after the page has been displayed. While the request is in progress, other requests from the Livewire component, such as submitting the form, wait for it to finish.
 
 ### Customizing the loading placeholder
 

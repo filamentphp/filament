@@ -62,6 +62,8 @@ type approvalSnapshot struct {
 	Input          map[string]any `json:"input"`
 	ReadIdentifier *string        `json:"readIdentifier"`
 	Original       map[string]any `json:"original,omitempty"`
+	RecoveryOf     string         `json:"recoveryOf,omitempty"`
+	Fingerprint    string         `json:"fingerprint,omitempty"`
 }
 
 type approvalRound struct {
@@ -355,9 +357,6 @@ func (b *boundApproval) checkRound(ctx context.Context, id string, snapshot *app
 }
 
 func (r approvalRounds) reserve(ctx context.Context, id string) error {
-	if db.InTransaction(ctx) {
-		return errors.New("filament: start approved actions outside a transaction")
-	}
 	requester, err := approvalParticipant(ctx)
 	if err != nil {
 		return err
@@ -596,6 +595,10 @@ func (r *approvedRun) reserve(ctx context.Context) error {
 		return nil
 	}
 	// An external effect can survive a rollback. Reserve the round before the write transaction.
+	if db.InTransaction(ctx) {
+		return errors.New("filament: start approved actions outside a transaction")
+	}
+
 	return r.approval.rounds.reserve(ctx, r.id)
 }
 

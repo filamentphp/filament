@@ -511,7 +511,7 @@ it('formats enums, dates and collections on the server and passes each raw item 
         ->and(array_column($props['items'], 'color'))->toBe([null, 'warning', null])
         ->and(array_column($props['items'], 'tooltip'))->toBe([null, null, 'Raw plain'])
         ->and($received[1])->toBe(EntryTestStatus::Draft)
-        ->and(TextEntry::make('status')->state(EntryTestStatus::Draft)->getProps($context)['items'][0]['text'])->toBe('draft');
+        ->and(TextEntry::make('status')->state(EntryTestStatus::Draft)->getProps($context)['items'][0]['text'])->toBe('Draft');
 });
 
 it('summarizes only loaded orders and leaves the Eloquent subject untouched', function (): void {

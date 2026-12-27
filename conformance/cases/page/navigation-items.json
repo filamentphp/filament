@@ -1,0 +1,117 @@
+{
+    "description": "Custom links share groups and ordering with pages. A child is current, zero is a badge, unlisted pages remain reachable and plugin pages enforce access on every request.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/shop/orders",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "panel": {
+                            "$etc": true,
+                            "navigation": [
+                                {
+                                    "items": [
+                                        {
+                                            "label": "Help",
+                                            "key": "Help",
+                                            "custom": true,
+                                            "active": false,
+                                            "url": "https://example.org/help",
+                                            "openUrlInNewTab": true,
+                                            "icon": "heroicon-o-question-mark-circle",
+                                            "extraAttributes": {
+                                                "data-track": "help"
+                                            }
+                                        }
+                                    ]
+                                },
+                                {
+                                    "label": "Sales",
+                                    "items": [
+                                        {
+                                            "label": "Manage",
+                                            "key": "manage",
+                                            "custom": true,
+                                            "active": false,
+                                            "childItems": [
+                                                {
+                                                    "label": "Orders",
+                                                    "active": true,
+                                                    "url": "/shop/orders",
+                                                    "badge": "0",
+                                                    "badgeColor": "warning",
+                                                    "badgeTooltip": "Outstanding orders"
+                                                },
+                                                {
+                                                    "label": "Export",
+                                                    "key": "Export",
+                                                    "custom": true,
+                                                    "active": false,
+                                                    "url": "/export"
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "label": "Returns",
+                                            "active": false,
+                                            "url": "/shop/returns"
+                                        },
+                                        {
+                                            "label": "Support",
+                                            "key": "Support",
+                                            "custom": true,
+                                            "active": false,
+                                            "url": "/support",
+                                            "badge": "New",
+                                            "badgeColor": "success"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "GET",
+                "path": "/shop/archive",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": { "status": 200 }
+        },
+        {
+            "request": { "method": "GET", "path": "/plugins/private" },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/plugins/private",
+                "json": {
+                    "component": "details",
+                    "method": "submit",
+                    "state": { "name": "New" }
+                }
+            },
+            "response": { "status": 403 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/plugins/private",
+                "headers": { "X-Filament-Form": "details" },
+                "fields": { "name": "New" }
+            },
+            "response": { "status": 403 }
+        }
+    ]
+}

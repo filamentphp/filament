@@ -29,6 +29,18 @@
     },
     "cases": [
         {
+            "path": "/_data/countries",
+            "json": { "sort": "region_then_name", "direction": "desc", "attributes": ["name"] },
+            "status": 200,
+            "response": {
+                "records": [
+                    { "key": "it", "attributes": { "name": "Italy" } },
+                    { "key": "fr", "attributes": { "name": "France" } }
+                ],
+                "page": 1, "perPage": 2, "total": 4
+            }
+        },
+        {
             "path": "/admin/_data/projects",
             "json": { "list": "simple", "attributes": ["name"], "page": 2 },
             "status": 200,

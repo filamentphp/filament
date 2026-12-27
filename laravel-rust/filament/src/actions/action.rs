@@ -37,7 +37,7 @@ use crate::context::{ActionState, ActionStop, UNCOMMITTED};
 use crate::expression::Operand;
 use crate::forms::Form;
 #[cfg(feature = "database")]
-use crate::forms::{InputDescription, describe_input};
+use crate::forms::{CallbackFuture, InputDescription, describe_input};
 use crate::notifications::Notification;
 use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::{
@@ -371,14 +371,12 @@ async fn render_feedback(
 
 #[cfg(feature = "database")]
 impl Fill {
-    fn apply_to_create(self, form: &mut Form, modal: Option<&mut crate::schemas::Modal>) {
-        let persistence = form.persistence.as_mut().expect("create mapping");
-        match self {
-            Self::Server(loader) => {
-                let fill = loader.fill_using.expect("action form loader");
-                persistence.load = Arc::new(move |context, _| fill(context));
-            }
-            Self::Browser(mut bindings) => {
+    fn apply_to_form(fill: Option<Self>, form: &mut Form, modal: Option<&mut Modal>) {
+        let persistence = form.persistence.as_mut().expect("action mapping");
+        let fill = match fill {
+            None => None,
+            Some(Self::Server(loader)) => Some(loader.fill_using.expect("action form loader")),
+            Some(Self::Browser(mut bindings)) => {
                 if let Some(modal) = modal {
                     // Owner expressions read the live browser draft, even for eager dialogs.
                     // Fixed values remain server defaults, including for hidden fields and resets.
@@ -391,15 +389,50 @@ impl Fill {
                         modal.surface.fill.insert(form.key.clone(), expressions);
                     }
                 }
-                persistence.load = Arc::new(move |context, _| {
+                let fill = move |context: Context| -> CallbackFuture<Value> {
                     let mut values = Map::new();
                     for (path, operand) in &bindings {
                         crate::forms::set_path(&mut values, path, operand.0.evaluate(&context));
                     }
                     Box::pin(async move { Ok(Value::Object(values)) })
-                });
+                };
+                Some(Arc::new(fill)
+                    as Arc<
+                        dyn Fn(Context) -> CallbackFuture<Value> + Send + Sync,
+                    >)
             }
+        };
+        let mutate = form
+            .action
+            .as_ref()
+            .and_then(|action| action.mutate_record.clone());
+        if fill.is_none() && mutate.is_none() {
+            return;
         }
+        // An override replaces the draft, not the storage evidence for a protected edit.
+        let load = form
+            .protects_against_conflicts
+            .then(|| Arc::clone(&persistence.load));
+        persistence.load = Arc::new(move |context, schema| {
+            let load = load.clone();
+            let fill = fill.clone();
+            let mutate = mutate.clone();
+            Box::pin(async move {
+                let data = match load {
+                    Some(load) => load(context.clone(), schema).await?,
+                    None => Value::Null,
+                };
+                if let Some(fill) = fill {
+                    return fill(context).await;
+                }
+                let Value::Object(data) = data else {
+                    unreachable!("edit loads mapped data")
+                };
+                mutate.expect("configured mutation")(context, data)
+                    .await
+                    .map(Value::Object)
+            })
+        });
     }
 }
 
@@ -420,6 +453,7 @@ pub(crate) enum HandlerKind {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ResourceAbility {
     Create,
+    Edit,
     Delete,
 }
 
@@ -702,6 +736,26 @@ impl Action {
         }
     }
 
+    #[cfg(feature = "database")]
+    pub(crate) async fn can_run_directly<A: 'static, M: Model>(
+        &self,
+        user: &A,
+        record: &M,
+    ) -> laravel::Result<bool> {
+        match self.approval::<A, M>()? {
+            Some(required) => {
+                required
+                    .direct(
+                        user,
+                        Some(record),
+                        Some(&M::META.key.get(record).to_string()),
+                    )
+                    .await
+            }
+            None => Ok(true),
+        }
+    }
+
     pub(super) fn placement(&self) -> Self {
         #[cfg(not(feature = "database"))]
         return self.clone();
@@ -795,7 +849,7 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
-    pub(super) async fn allows_review<M: Model>(
+    pub(crate) async fn allows_review<M: Model>(
         &self,
         context: &Context,
         record: &M,
@@ -930,7 +984,7 @@ impl Action {
     pub(super) fn with_submit_form(mut self, mut form: Form, another: Option<Self>) -> Self {
         // Start the placement with the definition's defaults so an explicit removal
         // is distinct from leaving the placement unchanged.
-        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
+        let action = Arc::make_mut(form.action.as_mut().expect("bound action form"));
         match action.notification.take() {
             Some(notification) => self.feedback.insert("successNotification", notification),
             None => self.feedback.remove("successNotification"),
@@ -941,10 +995,8 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
-    pub(super) fn fill_create_form(&self, form: &mut Form) {
-        if let Some(fill) = self.fill.clone() {
-            fill.apply_to_create(form, None);
-        }
+    pub(super) fn fill_action_form(&self, form: &mut Form) {
+        Fill::apply_to_form(self.fill.clone(), form, None);
     }
 
     /// Sets public defaults sent back by the browser. Never trust their values.
@@ -1596,24 +1648,28 @@ impl Action {
     }
 
     #[cfg(feature = "database")]
-    fn configure_create_form(
+    fn configure_save_form(
         &mut self,
         mut form: Form,
         another: Option<Self>,
     ) -> Result<(), &'static str> {
         let Some(Operation::Call(method, Call::Shared(_))) = self.operation.take() else {
-            return Err("a bound create action requires its registered handler");
+            return Err("a bound form action requires its registered handler");
         };
         // Persistence writes before the modal handoff, so wrapping the handoff would
         // run a halting hook after commit. Hooks belong to the registered transaction.
         if self.lifecycle.before.is_some() || self.lifecycle.after.is_some() {
-            return Err("configure before() and after() on CreateAction before registration");
+            return Err(if form.protects_against_conflicts {
+                "configure before() and after() on EditAction before registration"
+            } else {
+                "configure before() and after() on CreateAction before registration"
+            });
         }
         if self.lifecycle.validate_parent || self.lifecycle.transaction {
-            return Err("a create action owns its validation and database transaction");
+            return Err("a form action owns its validation and database transaction");
         }
         if self.requires_confirmation.is_some() {
-            return Err("a create action always opens its form, so it cannot require confirmation");
+            return Err("a form action always opens its form, so it cannot require confirmation");
         }
         let modal = self.component.surfaces.modal();
         if self.schema.is_some()
@@ -1621,18 +1677,27 @@ impl Action {
             || modal.surface.apply.is_some()
             || !modal.surface.fill.is_empty()
         {
-            return Err("configure the form, fill and handler on CreateAction before registration");
+            return Err(if form.protects_against_conflicts {
+                "configure the form, fill and handler on EditAction before registration"
+            } else {
+                "configure the form, fill and handler on CreateAction before registration"
+            });
         }
-        if let Some(fill) = self.fill.take() {
-            fill.apply_to_create(&mut form, Some(modal));
-        }
-        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
+        Fill::apply_to_form(self.fill.take(), &mut form, Some(modal));
+        let action = Arc::make_mut(form.action.as_mut().expect("bound action form"));
         action.limit = self.lifecycle.limit.take();
         action.notification = self.feedback.remove("successNotification");
         action.redirect = self.settings.success_redirect_url.take();
         modal.surface.apply = Some(("form".to_owned(), method));
+        let label = if form.protects_against_conflicts {
+            // The draft and baseline must come from the record at open, not page render.
+            modal.surface.lazy = Some(true);
+            "Save changes"
+        } else {
+            "Create"
+        };
         modal.surface.schema = Prop::fixed(Schema::new([form.submit_action(false)]));
-        modal.with_submit_defaults("Create", another);
+        modal.with_submit_defaults(label, another);
         Ok(())
     }
 
@@ -1641,7 +1706,7 @@ impl Action {
         #[cfg(feature = "database")]
         if let Some(bound) = self.submit_form.take() {
             let (form, another) = *bound;
-            return self.configure_create_form(form, another);
+            return self.configure_save_form(form, another);
         }
         self.configure_call();
         if let Some(schema) = self.schema.take() {

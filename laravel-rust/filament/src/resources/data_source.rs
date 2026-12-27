@@ -197,6 +197,7 @@ impl DataSource {
         };
         // A list can't use a value the caller may not view without a record. Its own `only()`
         // narrows the rest, including the title that labels options.
+        let declared = offered.iter().map(|(name, ..)| *name).collect();
         let mut viewable = Vec::with_capacity(offered.len());
         for case in offered {
             if layers.selects(case.0)
@@ -238,6 +239,11 @@ impl DataSource {
             .iter()
             .map(|(name, sortable, _)| (*name, *sortable))
             .collect();
+        let mode = if request.has_options {
+            PaginationMode::Simple
+        } else {
+            layers.pagination_mode(context)
+        };
         let selection = layers
             .select(
                 context,
@@ -245,9 +251,11 @@ impl DataSource {
                 &sortable,
                 only,
                 DataListRequest {
+                    declared: &declared,
                     filters: &request.filters,
                     sort: request.sort.as_deref(),
                     direction: request.direction,
+                    mode,
                     page: request.page,
                     per_page: request.per_page,
                 },
@@ -255,11 +263,6 @@ impl DataSource {
             .await?;
         let attributes = request.select_attributes(&selection.attributes)?;
         let per_page = selection.per_page;
-        let mode = if request.has_options {
-            PaginationMode::Simple
-        } else {
-            layers.pagination_mode(context)
-        };
         let mut list = ListOptions {
             filters: selection.filters,
             sort: selection.sort,
@@ -432,6 +435,7 @@ pub(super) struct Exposure<M: Model, A> {
 }
 
 struct DataFields<A> {
+    declared: BTreeSet<&'static str>,
     cases: Vec<Attribute<A>>,
     paths: Vec<&'static str>,
     related_cases: BTreeMap<&'static str, Arc<crate::Attribute>>,
@@ -457,6 +461,7 @@ impl<M: Model, A> Resource<M, A> {
     /// Data reads offer only declared cases. Manual declarations also restrict related paths.
     fn readable_data(&self, access: &A, paths: &[&'static str]) -> laravel::Result<DataFields<A>> {
         let mut fields = DataFields {
+            declared: BTreeSet::new(),
             cases: Vec::new(),
             paths: paths.to_vec(),
             related_cases: BTreeMap::new(),
@@ -465,7 +470,7 @@ impl<M: Model, A> Resource<M, A> {
             return Ok(fields);
         };
         let mut related = Vec::new();
-        Attributes::readable::<M>(Some(attributes), access, None, |attribute| {
+        fields.declared = Attributes::readable::<M>(Some(attributes), access, None, |attribute| {
             let name = attribute.field.name;
             if name.contains('.') {
                 related.push(name);
@@ -607,6 +612,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
             .filter(|name| name.contains('.'))
             .collect();
         let DataFields {
+            declared,
             cases,
             paths: readable_paths,
             related_cases,
@@ -689,6 +695,7 @@ impl<M: Model + Serialize, A: Send + Sync + 'static> Resource<M, A> {
                 .with_context(context, false)
                 .narrowed_by(&source.reads)
                 .for_data(DataSelection {
+                    declared: &declared,
                     attributes: &readable,
                     keys,
                     title,

@@ -22,7 +22,7 @@ use stdClass;
  * @internal
  *
  * @phpstan-type Round object{id: string, origin: ?string, target: ?string, requester: string, snapshot: string, decision: ?string, explanation: ?string, reviewer: ?string, decided_at: ?string, requested_at: string, outcome: ?string, superseded_at: ?string}
- * @phpstan-type Snapshot array{target: ?string, targets: list<array{string, ?string}> | null, input: array<array-key, mixed>, readIdentifier: ?string, original?: array<string, mixed>, reviewed?: array<string, mixed>}
+ * @phpstan-type Snapshot array{target: ?string, targets: list<array{string, ?string}> | null, input: array<array-key, mixed>, readIdentifier: ?string, original?: array<string, mixed>, reviewed?: array<string, mixed>, recoveryOf?: string, fingerprint?: string}
  */
 class ApprovalRounds
 {
@@ -128,8 +128,12 @@ class ApprovalRounds
         return self::identity($participant)[2];
     }
 
-    /** @return array{string, string, string} */
-    private static function identity(string $participant): array
+    /**
+     * @internal
+     *
+     * @return array{string, string, string}
+     */
+    public static function identity(string $participant): array
     {
         $identity = json_decode($participant, true, flags: JSON_THROW_ON_ERROR);
 

@@ -45,8 +45,9 @@ type Check = Arc<dyn Fn() -> laravel::Result<()> + Send + Sync>;
 type AfterWrite = Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<()> + Send + Sync>;
 type MutateData =
     Arc<dyn Fn(Context, Map<String, Value>) -> CallbackFuture<Map<String, Value>> + Send + Sync>;
-pub(crate) type MutateCreate<M> =
-    Arc<dyn Fn(Context, CreateData<M>) -> CallbackFuture<CreateData<M>> + Send + Sync>;
+type MutateAction<M> =
+    Arc<dyn Fn(Context, SaveData<M>) -> CallbackFuture<SaveData<M>> + Send + Sync>;
+type LockQuery<M> = Arc<dyn Fn(Context) -> CallbackFuture<Builder<M>> + Send + Sync>;
 type ModifyQuery<M> = Arc<dyn Fn(Builder<M>) -> Builder<M> + Send + Sync>;
 type ModifyRecords<M> = Arc<dyn Fn(Vec<M>) -> Vec<M> + Send + Sync>;
 
@@ -216,13 +217,13 @@ pub enum Operation {
     Delete,
 }
 
-/// Validated form values and typed model attributes added by a create action.
-pub struct CreateData<M: Model> {
+/// Validated form values and typed model attributes added by a create or edit action.
+pub struct SaveData<M: Model> {
     values: Map<String, Value>,
     attributes: Vec<Arc<dyn Attribute<M>>>,
 }
 
-impl<M: Model> CreateData<M> {
+impl<M: Model> SaveData<M> {
     /// Adds a server-controlled column, including one not present in the form.
     ///
     /// # Errors
@@ -243,7 +244,7 @@ impl<M: Model> CreateData<M> {
     }
 }
 
-impl<M: Model> std::ops::Deref for CreateData<M> {
+impl<M: Model> std::ops::Deref for SaveData<M> {
     type Target = Map<String, Value>;
 
     fn deref(&self) -> &Self::Target {
@@ -251,15 +252,15 @@ impl<M: Model> std::ops::Deref for CreateData<M> {
     }
 }
 
-impl<M: Model> std::ops::DerefMut for CreateData<M> {
+impl<M: Model> std::ops::DerefMut for SaveData<M> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.values
     }
 }
 
-impl<M: Model> fmt::Debug for CreateData<M> {
+impl<M: Model> fmt::Debug for SaveData<M> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.debug_struct("CreateData").finish_non_exhaustive()
+        formatter.debug_struct("SaveData").finish_non_exhaustive()
     }
 }
 
@@ -273,10 +274,12 @@ pub struct ModelPersistence<M: Model> {
     attributes: Vec<Arc<dyn Attribute<M>>>,
     associations: Vec<Link<M>>,
     related: Vec<Related<M>>,
-    save: Option<Save<M>>,
+    pub(crate) save: Option<Save<M>>,
+    pub(crate) lock_query: Option<LockQuery<M>>,
     before_commit: Option<AfterSave>,
     pub(crate) create: Option<Create<M>>,
-    pub(crate) mutate_create: Option<MutateCreate<M>>,
+    pub(crate) mutate_action: Option<MutateAction<M>>,
+    pub(crate) before_write: Option<AfterSave>,
     pub(crate) after_write: Option<AfterRootWrite<M>>,
     after_save: Option<AfterSave>,
     after_create: Option<AfterWrite>,
@@ -313,7 +316,9 @@ impl<M: Model> ModelPersistence<M> {
             save: None,
             create: None,
             before_commit: None,
-            mutate_create: None,
+            lock_query: None,
+            mutate_action: None,
+            before_write: None,
             after_write: None,
             after_save: None,
             after_create: None,
@@ -1095,8 +1100,11 @@ impl<M: Model> ModelPersistence<M> {
 
     async fn lock(&self, context: Context) -> laravel::Result<()> {
         let record = context.subject::<M>()?.expect("edit subject");
-        let fresh = context
-            .new_query::<M>()?
+        let query = match &self.lock_query {
+            Some(query) => query(context.clone()).await?,
+            None => context.new_query::<M>()?,
+        };
+        let fresh = query
             .lock_for_update()
             .find_or_fail(M::META.key.get(&record).clone())
             .await?;
@@ -1455,55 +1463,53 @@ impl<M: Model> ModelPersistence<M> {
                 authorize_record::<M>(mapping.authorize.as_ref(), context.clone(), operation)
                     .await?;
             let mut mapping = (*mapping).clone();
-            let (values, context) = if let Some(mutate) = &mapping.mutate_create
-                && matches!(operation, Operation::Create)
-            {
-                let data = mutate(
-                    context,
-                    CreateData {
-                        values,
-                        attributes: Vec::new(),
-                    },
-                )
-                .await?;
-                mapping.attributes.extend(data.attributes);
-                let context = mapping.record_context(&parent.with_state(data.values.clone()), None);
-                (data.values, context)
-            } else {
-                (values, context)
-            };
             let mutate = match operation {
                 Operation::Create => &mapping.mutate_data_before_create,
                 _ => &mapping.mutate_data_before_save,
             };
-            let (values, context) = match mutate {
-                Some(mutate) => {
-                    let mut checked = Vec::new();
-                    if let (Some(edit), Some(plan)) = (&context.edit, mapping.plans.first()) {
-                        let container = plan.container.join(".");
-                        for entry in &plan.entries {
-                            if entry.relationship.is_some()
-                                && edit.changed_relationship(&join(&container, &entry.path))
-                            {
-                                checked.push((
-                                    &entry.path,
-                                    get_path(&values, &entry.path).map(EditSnapshot::selectors),
-                                ));
-                            }
+            let (values, context) = if mapping.mutate_action.is_some() || mutate.is_some() {
+                let mut checked = Vec::new();
+                if let (Some(edit), Some(plan)) = (&context.edit, mapping.plans.first()) {
+                    let container = plan.container.join(".");
+                    for entry in &plan.entries {
+                        if entry.relationship.is_some()
+                            && edit.changed_relationship(&join(&container, &entry.path))
+                        {
+                            checked.push((
+                                &entry.path,
+                                get_path(&values, &entry.path).map(EditSnapshot::selectors),
+                            ));
                         }
                     }
-                    let values = mutate(context, values).await?;
-                    for (path, selectors) in checked {
-                        if get_path(&values, path).map(EditSnapshot::selectors) != selectors {
-                            return Err(StructureConflict.into());
-                        }
-                    }
-                    let context =
-                        mapping.record_context(&parent.with_state(values.clone()), record.clone());
-                    (values, context)
                 }
-                None => (values, context),
+                let values = if let Some(mutate) = &mapping.mutate_action {
+                    let data = mutate(
+                        context,
+                        SaveData {
+                            values,
+                            attributes: Vec::new(),
+                        },
+                    )
+                    .await?;
+                    mapping.attributes.extend(data.attributes);
+                    data.values
+                } else {
+                    mutate.as_ref().expect("configured mutation")(context, values).await?
+                };
+                for (path, selectors) in checked {
+                    if get_path(&values, path).map(EditSnapshot::selectors) != selectors {
+                        return Err(StructureConflict.into());
+                    }
+                }
+                let context =
+                    mapping.record_context(&parent.with_state(values.clone()), record.clone());
+                (values, context)
+            } else {
+                (values, context)
             };
+            if let Some(before) = &mapping.before_write {
+                before(context.clone()).await?;
+            }
 
             let schema_context = if mapping.plans.is_empty() {
                 let source = mapping
@@ -1969,6 +1975,11 @@ impl<M: Model> ModelPersistence<M> {
 
         let mut mapping = self.clone();
         for entry in plan.entries {
+            if let Some(attribute) = &entry.attribute
+                && !context.allows_form_column(attribute.name())
+            {
+                continue;
+            }
             if let Some((relationship, schema, children)) = entry.relationship {
                 let factory = relationship
                     .factory
@@ -2675,6 +2686,10 @@ impl ColumnBinding {
 
     pub(crate) fn name(&self) -> &'static str {
         self.2
+    }
+
+    pub(crate) fn belongs_to<M: Model>(&self) -> bool {
+        self.0.is::<AttributeFactory<M>>()
     }
 
     pub(crate) fn read(&self, context: &Context) -> laravel::Result<Option<Value>> {

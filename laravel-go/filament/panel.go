@@ -57,6 +57,7 @@ type Panel struct {
 	simpleProfilePage        bool
 	profilePage              func(*ProfilePage)
 	profileAction            func(*Action)
+	profileActionPage        *Page
 	emailChangeVerification  *Prop[bool]
 	emailChangePrefix        string
 	emailChangeSlug          string
@@ -83,21 +84,28 @@ type Panel struct {
 	resources                map[string]ResourceReader
 	apis                     []resourceAPI
 	dataSources              []resourceDataSource
-	groups                   []*NavigationGroup
+
+	groups                           []*NavigationGroup
+	navigationItems                  []*NavigationItem
+	topNavigation                    Prop[bool]
+	sidebarCollapsibleOnDesktop      Prop[bool]
+	sidebarFullyCollapsibleOnDesktop Prop[bool]
+	collapsibleNavigationGroups      Prop[bool]
 }
 
 // NewPanel returns a panel served at /{id}, with the app's name as its brand
 // name and one empty "Dashboard" page.
 func NewPanel(id string) *Panel {
 	return &Panel{
-		id:                      id,
-		path:                    normalizePath(id),
-		panelPages:              []*Page{NewPage("dashboard")},
-		simpleProfilePage:       true,
-		emailChangeVerification: new(fixed(false)),
-		emailChangePrefix:       "email-change-verification",
-		emailChangeSlug:         "verify",
-		revealablePasswords:     fixed(true),
+		id:                          id,
+		path:                        normalizePath(id),
+		panelPages:                  []*Page{NewPage("dashboard")},
+		simpleProfilePage:           true,
+		emailChangeVerification:     new(fixed(false)),
+		emailChangePrefix:           "email-change-verification",
+		emailChangeSlug:             "verify",
+		revealablePasswords:         fixed(true),
+		collapsibleNavigationGroups: fixed(true),
 	}
 }
 
@@ -202,6 +210,34 @@ func (p *Panel) WithoutModifyOpenAPIUsing() *Panel {
 	return p
 }
 
+// TopNavigation displays navigation in the topbar instead of the sidebar on desktop.
+func (p *Panel) TopNavigation[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.topNavigation = NewProp[bool](condition)
+
+	return p
+}
+
+// SidebarCollapsibleOnDesktop lets users collapse the desktop sidebar to icons.
+func (p *Panel) SidebarCollapsibleOnDesktop[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.sidebarCollapsibleOnDesktop = NewProp[bool](condition)
+
+	return p
+}
+
+// SidebarFullyCollapsibleOnDesktop lets users hide the entire desktop sidebar.
+func (p *Panel) SidebarFullyCollapsibleOnDesktop[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.sidebarFullyCollapsibleOnDesktop = NewProp[bool](condition)
+
+	return p
+}
+
+// CollapsibleNavigationGroups sets whether users can collapse sidebar groups by default.
+func (p *Panel) CollapsibleNavigationGroups[V bool | func(*Context) (bool, error)](condition V) *Panel {
+	p.collapsibleNavigationGroups = NewProp[bool](condition)
+
+	return p
+}
+
 // NavigationGroups registers groups of the panel's navigation, after those
 // of earlier calls. Registered groups follow the ungrouped pages in this
 // order, with their labels and icons, and other groups follow them in the
@@ -212,9 +248,17 @@ func (p *Panel) NavigationGroups(groups ...*NavigationGroup) *Panel {
 	return p
 }
 
+// NavigationItems adds custom links and parents alongside page items.
+// Custom items come first when their sort matches a page's.
+func (p *Panel) NavigationItems(items ...*NavigationItem) *Panel {
+	p.navigationItems = append(p.navigationItems, items...)
+
+	return p
+}
+
 // Pages replaces the panel's pages. They appear in the navigation in this
 // order unless [Page.NavigationSort] changes it, and the panel's own path
-// redirects to the first. Inside a [Plugin]'s Register, it replaces that
+// redirects to the first accessible page. Inside a [Plugin]'s Register, it replaces that
 // plugin's pages instead, which follow the panel's own.
 func (p *Panel) Pages(pages ...*Page) *Panel {
 	if p.registeringPlugin != nil {
@@ -305,6 +349,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	for _, screen := range screens {
 		if screen.name == "profile" {
 			profileScreen = screen
+			p.profileActionPage = screen.page
 			profile := NewAction("profile").Label(screen.page.displayTitle()).Color(ColorGray).URL(p.ProfileURL())
 			if p.profileAction != nil {
 				p.profileAction(profile)
@@ -361,7 +406,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 				p.auth.registerProfileRoutes(route, profileScreen, uploadLimits[profileScreen.page])
 			}
 		}
-		if len(p.pages) == 0 && !p.HasTenantRegistration() && !p.HasTenantProfile() {
+		if len(p.pages) == 0 && len(p.navigationItems) == 0 && !p.HasTenantRegistration() && !p.HasTenantProfile() {
 			route, path := p.tenantGroup(route, p.path)
 			p.schemaRoutes(route, path, routes)
 			p.dataRoutes(route, path, routes)
@@ -383,16 +428,7 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 		for _, page := range p.pages {
 			url := pageURL(path, page)
 			pageName := p.pageRouteName(page)
-			pageRoute := route
-			if page.resource != nil {
-				pageRoute = route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
-					if err := page.resource.AuthorizeViewAny(p.withMemo(r, page)); err != nil {
-						return web.Fail(err)
-					}
-
-					return next(r)
-				}))
-			}
+			pageRoute := p.pageRoutes(route, page)
 
 			// Inertia renders the root view with the request this middleware
 			// passes on, so filamentVite reads the panel's assets from it.
@@ -438,6 +474,20 @@ func (p *Panel) Register(app *laravel.Registrar) error {
 	}
 
 	return nil
+}
+
+func (p *Panel) pageRoutes(route *routing.Router, page *Page) *routing.Router {
+	if page.resource == nil && page.authorizeAccess == nil && page.fixedAccess == nil {
+		return route
+	}
+
+	return route.Middleware(web.MiddlewareFunc(func(r *web.Request, next web.Next) *web.Response {
+		if err := page.authorize(p.withMemo(r, page)); err != nil {
+			return web.Fail(err)
+		}
+
+		return next(r)
+	}))
 }
 
 // Panel actions have no component method route to handle operations or open surfaces.
@@ -560,21 +610,12 @@ type panelProps struct {
 	BrandName             string                     `json:"brandName"`
 	Notifications         notificationSettings       `json:"notifications,omitzero"`
 	DatabaseNotifications *databaseNotificationProps `json:"databaseNotifications,omitempty"`
-	Navigation            []navigationGroup          `json:"navigation"`
 	Actions               []wireNode                 `json:"actions,omitempty"`
-}
 
-type navigationGroup struct {
-	Label string           `json:"label,omitempty"`
-	Icon  string           `json:"icon,omitempty"`
-	Items []navigationItem `json:"items"`
-}
-
-type navigationItem struct {
-	Label  string `json:"label"`
-	URL    string `json:"url"`
-	Icon   string `json:"icon,omitempty"`
-	Active bool   `json:"active"`
+	TopNavigation                    bool              `json:"topNavigation,omitzero"`
+	SidebarCollapsibleOnDesktop      bool              `json:"sidebarCollapsibleOnDesktop,omitzero"`
+	SidebarFullyCollapsibleOnDesktop bool              `json:"sidebarFullyCollapsibleOnDesktop,omitzero"`
+	Navigation                       []navigationGroup `json:"navigation"`
 }
 
 type pageView struct {
@@ -606,11 +647,34 @@ func (p *Panel) renderPage(r *web.Request, page *Page, view pageView) *web.Respo
 		if err != nil {
 			return web.Fail(err)
 		}
+		if !view.current.simple {
+			panel.TopNavigation, err = p.topNavigation.resolve(ctx, nil)
+			if err != nil {
+				return web.Fail(err)
+			}
+			panel.SidebarCollapsibleOnDesktop, err = p.sidebarCollapsibleOnDesktop.resolve(ctx, nil)
+			if err != nil {
+				return web.Fail(err)
+			}
+			panel.SidebarFullyCollapsibleOnDesktop, err = p.sidebarFullyCollapsibleOnDesktop.resolve(ctx, nil)
+			if err != nil {
+				return web.Fail(err)
+			}
+		}
 		if tenant, ok := ctx.Value(tenantKey{}).(*identifiedTenant); ok && tenant.panel == p {
 			panel.TenantMenu, err = p.tenancy.menuProps(newContext(ctx, nil), view.current, tenant)
 			if err != nil {
 				return web.Fail(err)
 			}
+		}
+	}
+	if view.actions == p.actions && p.profileActionPage != nil {
+		allowed, err := p.profileActionPage.CanAccess(ctx)
+		if err != nil {
+			return web.Fail(err)
+		}
+		if !allowed {
+			view.actions = p.logoutOnly
 		}
 	}
 	if view.actions != nil {
@@ -658,16 +722,13 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	var destination string
-	if len(navigation) > 0 {
-		destination = navigation[0].Items[0].URL
-	} else {
-		// Only hidden pages can be accessible but absent from navigation.
+	destination := firstPageURL(navigation)
+	if destination == "" {
 		for _, page := range p.pages {
-			if !page.hiddenFromNavigation {
+			if page.resource != nil && page.name != "index" {
 				continue
 			}
-			allowed, err := page.canNavigate(ctx)
+			allowed, err := resourceAllowed(page.authorize(ctx))
 			if err != nil {
 				return web.Fail(err)
 			}
@@ -694,79 +755,6 @@ func (p *Panel) redirectToFirstPage(r *web.Request) *web.Response {
 	}
 
 	return web.Redirect(destination)
-}
-
-func (p *Page) canNavigate(ctx context.Context) (bool, error) {
-	if p.resource == nil {
-		return true, nil
-	}
-	if p.name != "index" {
-		return false, nil
-	}
-
-	return p.resource.CanViewAny(ctx)
-}
-
-// navigation returns the panel's navigation with current active. Pages
-// without a sort count as -1, and equal sorts keep their order in [Panel.Pages].
-func (p *Panel) navigation(ctx context.Context, current *Page) ([]navigationGroup, error) {
-	path := p.requestPath(ctx)
-	pages := slices.DeleteFunc(slices.Clone(p.pages), func(page *Page) bool { return page.hiddenFromNavigation })
-	slices.SortStableFunc(pages, func(first, second *Page) int { return cmp.Compare(first.navigationSort, second.navigationSort) })
-
-	// Ungrouped pages come first, then the registered groups in their order,
-	// then the others in the order of their first page.
-	navigation := []navigationGroup{{}}
-	sorts := []int{-1}
-	for _, page := range pages {
-		allowed, err := page.canNavigate(ctx)
-		if err != nil {
-			return nil, err
-		}
-		if !allowed {
-			continue
-		}
-		active := page == current || page.resource != nil && current != nil && page.resource == current.resource
-		icon := page.navigationIcon
-		if active {
-			icon = cmp.Or(page.activeNavigationIcon, icon)
-		}
-
-		index := slices.IndexFunc(navigation, func(group navigationGroup) bool { return group.Label == page.navigationGroup })
-		if index < 0 {
-			position := slices.IndexFunc(p.groups, func(group *NavigationGroup) bool { return group.label == page.navigationGroup })
-			group := navigationGroup{Label: page.navigationGroup}
-			if position < 0 {
-				position = len(p.groups)
-			} else {
-				group.Icon = p.groups[position].icon
-			}
-
-			index = len(navigation)
-			navigation = append(navigation, group)
-			sorts = append(sorts, position)
-		}
-		navigation[index].Items = append(navigation[index].Items, navigationItem{
-			Label:  cmp.Or(page.navigationLabel, page.displayTitle()),
-			URL:    pageURL(path, page),
-			Icon:   icon,
-			Active: active,
-		})
-	}
-	order := make([]int, len(navigation))
-	for index := range order {
-		order[index] = index
-	}
-	slices.SortStableFunc(order, func(first, second int) int { return cmp.Compare(sorts[first], sorts[second]) })
-
-	sorted := make([]navigationGroup, 0, len(navigation))
-	for _, index := range order {
-		if len(navigation[index].Items) > 0 {
-			sorted = append(sorted, navigation[index])
-		}
-	}
-
-	return sorted, nil
 }
 
 type panelThemeKey struct{}

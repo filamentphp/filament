@@ -25,6 +25,32 @@
         "/staff/projects/11/history",
         "/staff/_schemas/resources/projects"
     ],
+    "tabs": [
+        {
+            "path": "/app/north/projects/filtered",
+            "activeTab": "recent",
+            "records": ["13"],
+            "badges": { "all": "2", "recent": "1" },
+            "switchTo": "first-two",
+            "switchedRecords": ["11"]
+        },
+        {
+            "path": "/app/south/projects/filtered?tab=first-two",
+            "activeTab": "first-two",
+            "records": ["12"],
+            "badges": { "all": "1", "recent": "0" },
+            "switchTo": "recent",
+            "switchedRecords": []
+        },
+        {
+            "path": "/app/north/catalogue/filtered?tab=all",
+            "activeTab": "all",
+            "records": ["11", "12", "13"],
+            "badges": { "all": "3", "recent": "1" },
+            "switchTo": "first-two",
+            "switchedRecords": ["12", "11"]
+        }
+    ],
     "tables": [
         {
             "path": "/app/north/projects",

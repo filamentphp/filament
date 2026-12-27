@@ -46,6 +46,8 @@ class BillingPlugin implements Plugin
 
 Registering a plugin keeps the panel's own resources and pages. Inside `register()`, `pages()` sets the plugin's pages, and the panel's own `pages()` call doesn't remove them. The navigation lists the panel's pages first, then each plugin's in the order you added them, unless the pages [set a sort](navigation#sorting-navigation-items).
 
+Use the same [page access checks](navigation#authorizing-access-to-a-page) on plugin pages as on the panel's own pages.
+
 ## Adding a plugin to a panel
 
 Pass an instance of the plugin class to `plugin()` on each panel that should use it:

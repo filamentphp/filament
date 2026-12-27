@@ -1,6 +1,7 @@
 package filament_test
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -300,6 +301,66 @@ func TestRegisteredNavigationGroupsComeFirstWithTheirIcons(t *testing.T) {
 			{"label": "Audit", "items": []map[string]any{{"label": "Logs", "url": "/admin/logs", "active": false}}},
 		})
 	client.WithoutRedirects().Get("/admin").AssertRedirect("/admin/help")
+}
+
+func TestNavigationSettingsResolvePerRequestAndRespectGroupOverrides(t *testing.T) {
+	top := func(ctx *filament.Context) (bool, error) { return ctx.Request().URL.Query().Has("top"), nil }
+	client := newClient(t, filament.NewPanel("admin").
+		TopNavigation(true).TopNavigation(top).
+		SidebarCollapsibleOnDesktop(top).SidebarCollapsibleOnDesktop(false).
+		CollapsibleNavigationGroups(func(ctx *filament.Context) (bool, error) { return ctx.Request().URL.Query().Has("groups"), nil }).
+		NavigationGroups(
+			filament.NewNavigationGroup("Shop").Collapsible(true).Collapsed(false),
+			filament.NewNavigationGroup("Settings").Collapsed(top),
+			filament.NewNavigationGroup("Reports").Collapsed(true).Collapsible(top),
+		).
+		Pages(
+			filament.NewPage("dashboard"),
+			filament.NewPage("orders").NavigationGroup("Shop"),
+			filament.NewPage("billing").NavigationGroup("Settings"),
+			filament.NewPage("revenue").NavigationGroup("Reports"),
+			filament.NewPage("posts").NavigationGroup("Blog"),
+		))
+
+	client.Get("/admin/dashboard?top").AssertOK().
+		AssertProp("panel.topNavigation", true).
+		AssertPropMissing("panel.sidebarCollapsibleOnDesktop").
+		AssertPropMissing("panel.navigation.0.collapsible").
+		AssertProp("panel.navigation.2.collapsed", true).
+		AssertPropMissing("panel.navigation.2.collapsible").
+		AssertPropMissing("panel.navigation.3.collapsible").
+		AssertProp("panel.navigation.4.collapsible", false)
+	client.Get("/admin/dashboard?groups").AssertOK().
+		AssertPropMissing("panel.topNavigation").
+		AssertProp("panel.navigation.1.collapsible", false).
+		AssertPropMissing("panel.navigation.1.collapsed").
+		AssertProp("panel.navigation.2.collapsible", false).
+		AssertPropMissing("panel.navigation.2.collapsed").
+		AssertProp("panel.navigation.3.collapsed", true).
+		AssertProp("panel.navigation.3.collapsible", false).
+		AssertPropMissing("panel.navigation.4.collapsible")
+}
+
+func TestNavigationCallbackErrorsOnlyFailPagesThatRenderThoseSettings(t *testing.T) {
+	failure := errors.New("navigation preferences unavailable")
+	fail := func(*filament.Context) (bool, error) { return false, failure }
+	client := newClient(t,
+		loginPanel("staff").CanAccessPanel(true).TopNavigation(fail),
+		filament.NewPanel("admin").TopNavigation(fail).
+			SidebarCollapsibleOnDesktop(fail).SidebarFullyCollapsibleOnDesktop(fail).
+			CollapsibleNavigationGroups(fail).
+			NavigationGroups(filament.NewNavigationGroup("Shop").Collapsed(fail).WithoutCollapsible()).
+			Pages(
+				filament.NewPage("orders").NavigationGroup("Shop"),
+				filament.NewSimplePage("welcome").RegisterNavigation(true).NavigationGroup("Shop"),
+			),
+	).WithoutRedirects()
+
+	client.Get("/staff/login").AssertOK().AssertPropMissing("panel.topNavigation")
+	client.ActingAs(&panelUser{Membership: "staff"}).Get("/staff/dashboard").AssertInternalServerError().AssertError(failure)
+	client.Get("/admin").AssertRedirect("/admin/orders")
+	client.Get("/admin/welcome").AssertOK().AssertProp("panel.navigation.0.items.1.active", true)
+	client.Get("/admin/orders").AssertInternalServerError().AssertError(failure)
 }
 
 func TestANewPanelHasADashboard(t *testing.T) {

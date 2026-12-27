@@ -36,6 +36,7 @@ type resourceAbility int
 
 const (
 	abilityCreate resourceAbility = iota + 1
+	abilityEdit
 	abilityDelete
 )
 
@@ -254,7 +255,27 @@ func (r *Resource[T]) bindResourceAction(template *Action, policy func(context.C
 		action.subject = NewSubject[T]()
 		action.subject.resolverType = reflect.TypeFor[T]()
 		action.subject.resolve = func(ctx *Context) (any, error) {
-			if r.pageRecordKey(ctx) == "" || auth.ID(ctx) == "" {
+			if auth.ID(ctx) == "" {
+				return nil, nil
+			}
+			if action.ability == abilityEdit {
+				if allowed, err := r.CanViewAny(ctx); err != nil || !allowed {
+					return nil, err
+				}
+				if ctx.subject != nil {
+					key, err := r.actionSubjectKey(ctx)
+					if err != nil {
+						return nil, nil
+					}
+					record, err := r.findModel(ctx, key, false)
+					if db.IsNotFound(err) {
+						return nil, nil
+					}
+
+					return &record, err
+				}
+			}
+			if r.pageRecordKey(ctx) == "" {
 				return nil, nil
 			}
 			query, err := r.query(ctx, nil, nil, PaginationModeDefault)

@@ -26,9 +26,11 @@ import {
 import { FormContext } from './form'
 import { Icon } from './icon'
 import { DeferredEntryContext, EntryLayout } from './infolists/entry'
+import { LoadingIndicator } from './loading-indicator'
 import { MethodError } from './method-error'
 import { independentRead, nextRefreshSequence } from './poll'
 import { denied } from './realtime'
+import { PanelActiveContext } from './schema-panel'
 
 type VisibleNode = Exclude<SchemaComponent, { hidden: true }>
 
@@ -244,9 +246,13 @@ export function LazyContent({
     latest.current = { method, replace, form, errorNotifications }
     const [failure, setFailure] = useState<VisibleNode>()
     const failed = failure === definition
-    const invalid = loading.fields?.some((name) =>
+    const active = useContext(PanelActiveContext)
+    const errors = loading.fields?.filter((name) =>
         Object.hasOwn(form?.errors ?? {}, name),
     )
+    const invalid = !!errors?.length
+    const deferredError =
+        invalid && !failed && !loaded ? JSON.stringify(errors) : undefined
     const group = 'group' in loading ? loading.group : undefined
     const entry = 'entry' in loading ? loading.entry : undefined
 
@@ -266,11 +272,12 @@ export function LazyContent({
             )
         }
         function follow() {
+            // Dotted keys can share a prefix. Only the matching timeline can reveal its panel.
             if (linked()) request()
         }
         function request() {
             if (!member.waiting || controller.signal.aborted) return
-            if (group === undefined) void load([member])
+            if (group === undefined || !active) void load([member], group)
             else loadGroup(groups, group)
         }
         const member: Member = {
@@ -286,20 +293,22 @@ export function LazyContent({
             },
             restart() {
                 member.waiting = true
-                if (invalid || linked()) request()
-                else observer.observe(target)
+                if ((active && invalid) || linked()) request()
+                else if (active) observer.observe(target)
             },
             fail: () => setFailure(definition),
         }
         const leave =
-            group === undefined ? null : join(groups.members, group, member)
-        if (invalid) {
+            group === undefined || !active
+                ? null
+                : join(groups.members, group, member)
+        if (active && invalid) {
             target.dispatchEvent(
                 new CustomEvent('filament:reveal', { bubbles: true }),
             )
             request()
         } else {
-            observer.observe(target)
+            if (active) observer.observe(target)
             follow()
             window.addEventListener('hashchange', follow)
         }
@@ -309,7 +318,7 @@ export function LazyContent({
             controller.abort()
             leave?.()
         }
-    }, [component, definition, failed, invalid, group, groups, loaded])
+    }, [active, component, definition, failed, invalid, group, groups, loaded])
 
     // Retrying any failed member of a group retries the others that failed with it.
     useEffect(() => {
@@ -341,15 +350,22 @@ export function LazyContent({
         />
     ) : undefined
 
+    const indicator = placeholder ? (
+        <div role="status">
+            <span className="fi-sr-only">Loading...</span>
+            {placeholder}
+        </div>
+    ) : (
+        <LoadingIndicator label="Loading..." />
+    )
+
     if (entry) {
         return (
             <div
                 ref={element}
                 tabIndex={loaded ? undefined : -1}
                 aria-busy={loaded ? undefined : !failed}
-                data-fi-deferred-error={
-                    invalid && !failed && !loaded ? '' : undefined
-                }
+                data-fi-deferred-error={deferredError}
             >
                 <EntryLayout
                     {...(loaded
@@ -379,14 +395,8 @@ export function LazyContent({
                                 </Button>
                             </span>
                         ) : (
-                            <div
-                                className="fi-lazy-loaded-state-loading"
-                                role="status"
-                            >
-                                <span className="fi-sr-only">Loading…</span>
-                                {placeholder ?? (
-                                    <span aria-hidden="true">Loading…</span>
-                                )}
+                            <div className="fi-lazy-loaded-state-loading">
+                                {indicator}
                             </div>
                         )
                     }
@@ -403,7 +413,7 @@ export function LazyContent({
             className="fi-sc fi-sc-loading"
             tabIndex={-1}
             aria-busy={!failed}
-            data-fi-deferred-error={invalid && !failed ? '' : undefined}
+            data-fi-deferred-error={deferredError}
         >
             {failed ? (
                 <div className="fi-sc-loading-error">
@@ -417,10 +427,7 @@ export function LazyContent({
                     </Button>
                 </div>
             ) : (
-                <div className="fi-sc-loading-indicator" role="status">
-                    <span className="fi-sr-only">Loading…</span>
-                    {placeholder ?? <span aria-hidden="true">Loading…</span>}
-                </div>
+                <div className="fi-sc-loading-indicator">{indicator}</div>
             )}
         </div>
     )

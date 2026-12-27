@@ -1,7 +1,10 @@
 use std::any::type_name;
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 
 use laravel::auth::Authenticatable;
 use laravel::http::Request;
+use laravel::str::Ulid;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -35,12 +38,16 @@ impl Actor {
             Ok(Value::Number(id)) if id.is_i64() || id.is_u64() => id.to_string(),
             _ => return None,
         };
-        Some(Self {
+        Some(Self::user_id::<U>(name))
+    }
+
+    pub(super) fn user_id<U>(name: String) -> Self {
+        Self {
             kind: "user",
             name,
             guard: Some("web".to_owned()),
             user_type: Some(type_name::<U>()),
-        })
+        }
     }
 
     /// Identifies a user authenticated by another guard.
@@ -48,6 +55,12 @@ impl Actor {
     pub fn guard(mut self, guard: impl Into<String>) -> Self {
         self.guard = Some(guard.into());
         self
+    }
+
+    pub(super) fn signed_in(request: &Request) -> Option<Self> {
+        request
+            .extension::<SignedIn>()
+            .map(|SignedIn(actor)| actor.clone())
     }
 
     /// Identifies an automated process by a nonblank name.
@@ -89,6 +102,14 @@ pub(crate) fn identify(request: &mut Request, user: &impl Authenticatable) {
     }
 }
 
+#[derive(Clone, Debug)]
+pub(super) struct RecoveryEntry {
+    pub id: Ulid,
+    pub occurred_at: String,
+    pub subject: String,
+    pub reports: Arc<AtomicUsize>,
+}
+
 /// Attribution shared by writes within one operation.
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -100,6 +121,8 @@ pub struct Change {
     performed_by: Option<Actor>,
     group: Option<String>,
     reason: Option<String>,
+    #[serde(skip)]
+    pub(super) recovery: Option<RecoveryEntry>,
 }
 
 impl Change {
@@ -118,6 +141,7 @@ impl Change {
             performed_by: None,
             group: None,
             reason: None,
+            recovery: None,
         }
     }
 
@@ -126,6 +150,18 @@ impl Change {
     pub fn requested_by(mut self, user: &impl Authenticatable) -> Self {
         self.requested_by = Some(Actor::user(user));
         self
+    }
+
+    pub(super) fn recovery(
+        actor: Actor,
+        requester: Option<Actor>,
+        id: &str,
+        entry: RecoveryEntry,
+    ) -> Self {
+        let mut change = Self::new("recovery").performed_by(actor).group(id);
+        change.requested_by = requester;
+        change.recovery = Some(entry);
+        change
     }
 
     /// Records a non-default guard for the requester.
@@ -171,9 +207,7 @@ impl Change {
             return callback().await;
         }
         let mut change = Self::new("panel");
-        change.performed_by = request
-            .extension::<SignedIn>()
-            .map(|SignedIn(actor)| actor.clone());
+        change.performed_by = Actor::signed_in(request);
         change.run(callback).await
     }
 

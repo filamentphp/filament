@@ -1,0 +1,370 @@
+use std::collections::BTreeSet;
+use std::fmt;
+use std::future::Future;
+use std::marker::PhantomData;
+use std::sync::Arc;
+
+use laravel::rate_limit::{self, Limit};
+use serde_json::{Map, Value};
+
+use super::action::Feedback;
+use crate::Context;
+use crate::forms::{CallbackFuture, FieldName, FormState, get_path};
+use crate::notifications::{Notification, Status};
+use crate::props::{Prop, non_empty};
+use crate::tree::Tree;
+
+pub(super) type Data = Map<String, Value>;
+type Hook = Arc<dyn Fn(Context) -> CallbackFuture<()> + Send + Sync>;
+type Transform = Arc<dyn Fn(Context, Data) -> CallbackFuture<Data> + Send + Sync>;
+
+type Columns = Arc<dyn Fn(Context) -> CallbackFuture<BTreeSet<&'static str>> + Send + Sync>;
+
+/// Field paths or a callback that returns the next draft's retained values.
+pub struct PreservedData<Kind>(pub(super) Preserve, PhantomData<fn() -> Kind>);
+
+impl<Kind> fmt::Debug for PreservedData<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PreservedData")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<I, T> From<I> for PreservedData<(T,)>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<FieldName>,
+{
+    fn from(paths: I) -> Self {
+        Self(
+            Preserve::Paths(paths.into_iter().map(|path| path.into().name).collect()),
+            PhantomData,
+        )
+    }
+}
+
+impl<F, Fut> From<F> for PreservedData<(F, Fut)>
+where
+    F: Fn(Context, Data) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<Data>> + Send + 'static,
+{
+    fn from(callback: F) -> Self {
+        Self(
+            Preserve::Using(Arc::new(move |context, data| {
+                Box::pin(callback(context, data))
+            })),
+            PhantomData,
+        )
+    }
+}
+
+#[derive(Clone)]
+pub(super) enum Preserve {
+    Paths(Vec<String>),
+    Using(Transform),
+}
+
+#[derive(Clone)]
+pub(crate) struct ActionForm {
+    pub(crate) columns: Option<Columns>,
+    pub(super) mutate_record: Option<Transform>,
+    pub(crate) failure: &'static str,
+    pub(crate) before_fill: Option<Hook>,
+    pub(crate) after_fill: Option<Hook>,
+    pub(crate) before_validate: Option<Hook>,
+    pub(crate) after_validate: Option<Hook>,
+    pub(super) limit: Option<(Prop<String>, Limit)>,
+    pub(super) another: Prop<bool>,
+    pub(super) preserve: Preserve,
+    pub(super) notification: Option<Feedback>,
+    pub(super) redirect: Option<Prop<String>>,
+}
+
+impl ActionForm {
+    pub(super) fn new(title: &'static str, failure: &'static str, another: bool) -> Self {
+        Self {
+            columns: None,
+            mutate_record: None,
+            failure,
+            before_fill: None,
+            after_fill: None,
+            before_validate: None,
+            after_validate: None,
+            limit: None,
+            another: another.into(),
+            preserve: Preserve::Paths(Vec::new()),
+            notification: Some(Feedback::Title(title.into())),
+            redirect: None,
+        }
+    }
+
+    pub(crate) async fn authorize_submit(&self, context: &Context) -> laravel::Result<()> {
+        if context.arguments().get("another") == Some(&Value::Bool(true))
+            && !self.another.resolve(context).await?
+        {
+            return Err(laravel::abort(403));
+        }
+        if let Some((key, limit)) = &self.limit {
+            rate_limit::attempt(&key.resolve(context).await?, *limit).await??;
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn success(
+        &self,
+        context: Context,
+        source: &Context,
+        draft: Option<(&Tree, &FormState)>,
+    ) -> laravel::Result<Value> {
+        let mut success = Data::new();
+        let notification = match &self.notification {
+            Some(Feedback::Title(title)) => non_empty(title.resolve(&context).await?)
+                .map(|title| Notification::new().title(title)),
+            Some(Feedback::Message(notification)) => Some(notification.resolve(&context).await?),
+            None => None,
+        };
+        if let Some((tree, state)) = draft
+            && context.arguments().get("another") == Some(&Value::Bool(true))
+        {
+            // A listed field keeps its submitted value, and a listed repeater keeps its rows.
+            let (values, listed) = match &self.preserve {
+                Preserve::Paths(paths) if paths.is_empty() => (None, None),
+                Preserve::Paths(paths) => (Some((*state.snapshot()).clone()), Some(paths)),
+                Preserve::Using(preserve) => (
+                    Some(preserve(context, (*state.snapshot()).clone()).await?),
+                    None,
+                ),
+            };
+            if let Some(values) = values {
+                let mut retained = Data::new();
+                let source = source.sharing(state);
+                for (index, field, path) in tree.fields() {
+                    if listed.is_some_and(|roots| {
+                        !roots.iter().any(|root| {
+                            path == root
+                                || path
+                                    .strip_prefix(root.as_str())
+                                    .is_some_and(|rest| rest.starts_with('.'))
+                        })
+                    }) {
+                        continue;
+                    }
+                    if let Some(value) = get_path(&values, path)
+                        && !tree.hidden_disabled(index, &source, state).await?.0
+                        && field.can_preserve_value(&tree.at(&source, index)).await?
+                    {
+                        retained.insert(path.to_owned(), field.flat(value.clone()));
+                    }
+                }
+                success.insert("preserve".to_owned(), Value::Object(retained));
+            }
+        } else if let Some(url) = &self.redirect
+            && let Some(url) = non_empty(url.resolve(&context).await?)
+        {
+            success.insert("redirectUrl".to_owned(), url.into());
+        }
+        if let Some(notification) = notification {
+            notification
+                .or_status(Status::Success)
+                .send(source.request())?;
+        }
+        Ok(Value::Object(success))
+    }
+}
+
+macro_rules! hook {
+    ($name:ident, $field:ident, $doc:literal) => {
+        #[doc = $doc]
+        #[must_use]
+        pub fn $name<F, Fut>(mut self, callback: F) -> Self
+        where
+            F: Fn(Context) -> Fut + Send + Sync + 'static,
+            Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+        {
+            Arc::make_mut(&mut self.action);
+            self.form.$field = Some(Arc::new(move |context| Box::pin(callback(context))));
+            self
+        }
+    };
+}
+
+// Every setter keeps the registered definition immutable: changing a clone
+// creates a new definition, including when only its form changes.
+macro_rules! save_action_methods {
+    ($data:ident) => {
+        /// Changes the registered action name.
+        #[must_use]
+        pub fn key(mut self, key: impl Into<String>) -> Self {
+            self.action = Arc::new((*self.action).clone().key(key));
+            self
+        }
+
+        /// Replaces the inferred trigger label.
+        #[must_use]
+        pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.label = Some(label.into());
+            self
+        }
+
+        /// Configures the dialog or slide-over.
+        #[must_use]
+        pub fn modal(mut self, modal: impl ModalConfiguration) -> Self {
+            self.action = Arc::new((*self.action).clone().modal(modal));
+            self
+        }
+
+        /// Overrides the resource's schema for this action.
+        #[must_use]
+        pub fn schema(mut self, schema: impl Into<Schema>) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.schema = Some(schema.into());
+            self
+        }
+
+        /// Restores the resource's form schema.
+        #[must_use]
+        pub fn without_schema(mut self) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.schema = None;
+            self
+        }
+
+        /// Supplies the initial data before field defaults are applied.
+        #[must_use]
+        pub fn fill_form<Kind>(mut self, fill: impl Into<FormFill<Kind>>) -> Self {
+            self.action = Arc::new((*self.action).clone().fill_form(fill));
+            self
+        }
+
+        /// Removes the initial form fill without changing the action schema.
+        #[must_use]
+        pub fn without_fill_form(mut self) -> Self {
+            self.action = Arc::new((*self.action).clone().without_fill_form());
+            self
+        }
+
+        hook!(
+            before_form_filled,
+            before_fill,
+            "Runs before filling the form."
+        );
+        hook!(
+            after_form_filled,
+            after_fill,
+            "Runs after filling the form."
+        );
+        hook!(
+            before_form_validated,
+            before_validate,
+            "Runs before validating the draft."
+        );
+        hook!(
+            after_form_validated,
+            after_validate,
+            "Runs once validation succeeds."
+        );
+
+        /// Changes submitted data before the write.
+        #[must_use]
+        pub fn mutate_data_using<F, Fut>(mut self, mutate: F) -> Self
+        where
+            F: Fn(Context, $data<M>) -> Fut + Send + Sync + 'static,
+            Fut: Future<Output = laravel::Result<$data<M>>> + Send + 'static,
+        {
+            Arc::make_mut(&mut self.action);
+            self.mapping.mutate_action = Some(Arc::new(move |context, data| {
+                Box::pin(mutate(context, data))
+            }));
+            self
+        }
+
+        /// Runs after data mutation, before the write.
+        #[must_use]
+        pub fn before<F, Fut>(mut self, callback: F) -> Self
+        where
+            F: Fn(Context) -> Fut + Send + Sync + 'static,
+            Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+        {
+            Arc::make_mut(&mut self.action);
+            self.mapping.before_write = Some(Arc::new(move |context| Box::pin(callback(context))));
+            self
+        }
+
+        /// Runs after saving the model and its relationships, before commit.
+        /// Reporting `context.failure()` rolls back the write.
+        #[must_use]
+        pub fn after<F, Fut>(mut self, callback: F) -> Self
+        where
+            F: Fn(Context, M) -> Fut + Send + Sync + 'static,
+            Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+        {
+            Arc::make_mut(&mut self.action);
+            self.mapping.after_write = Some(Arc::new(move |mut context: Context, model| {
+                let state = Arc::clone(context.action.get_or_insert_with(Arc::default));
+                let after = callback(context, model);
+                Box::pin(async move {
+                    after.await?;
+                    // Like an error, reported feedback rolls back the write.
+                    if let Some(stop) = lock(&state).feedback.take() {
+                        return Err(ActionStop::Failure(stop.feedback().1.to_owned()).into());
+                    }
+                    Ok(())
+                })
+            }));
+            self
+        }
+
+        /// Sends this popup after commit, evaluated with the saved model.
+        #[must_use]
+        pub fn success_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.form.notification = Some(Feedback::Message(notification.into()));
+            self
+        }
+
+        /// Sets the notification title, evaluated with the saved model.
+        #[must_use]
+        pub fn success_notification_title(mut self, title: impl Into<Prop<String>>) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.form.notification = Some(Feedback::Title(title.into()));
+            self
+        }
+
+        /// Suppresses the success notification.
+        #[must_use]
+        pub fn without_success_notification_title(mut self) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.form.notification = None;
+            self
+        }
+
+        /// Redirects after a successful non-repeating submission.
+        #[must_use]
+        pub fn success_redirect_url(mut self, url: impl Into<Prop<String>>) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.form.redirect = Some(url.into());
+            self
+        }
+
+        /// Stays on the current page after saving.
+        #[must_use]
+        pub fn without_success_redirect_url(mut self) -> Self {
+            Arc::make_mut(&mut self.action);
+            self.form.redirect = None;
+            self
+        }
+
+        fn form(&self, key: &str, schema: Schema, mapping: ModelPersistence<M>) -> Form {
+            let mut form = Form::new(key)
+                .schema(self.schema.clone().unwrap_or(schema))
+                .without_success_notification()
+                .persistence(mapping);
+            form.action = Some(Arc::new(self.form.clone()));
+            form
+        }
+    };
+}
+
+pub(super) use {hook, save_action_methods};

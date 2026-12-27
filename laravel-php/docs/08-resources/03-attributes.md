@@ -100,9 +100,11 @@ SelectFilter::fromAttribute(OrderAttribute::Status);
 
 Fields get the attribute's label and rules. Selects and radios use the attribute's options or infer enum choices from the bound subject's type. Callbacks run for each request, as they do when you pass them to the component yourself.
 
+For [enum attributes](enums), text entries and columns use each case's label, color and icon. Select filters can infer labels and descriptions from the model's enum cast.
+
 Columns and entries get the attribute's label, and columns are sortable when the attribute is `sortable()`. A sorting callback isn't copied, so call `sortable()` on the column instead.
 
-Text filters get only the case's name, and select filters also get its options when they're an enum class, text labels or `SelectOption` objects, leaving out disabled options. Options callbacks and expressions aren't copied, so call `options()` on the filter instead.
+Text filters get only the case's name. Select filters also inherit an enum class or a fixed list of enum cases, text labels or `SelectOption` objects, leaving out disabled options. Options callbacks and expressions aren't copied, so call `options()` on the filter instead.
 
 A [named condition](../tables/filters) isn't one attribute, so `Filter` has no `fromAttribute()`. `make()` never reads an attribute, even one with the same name.
 

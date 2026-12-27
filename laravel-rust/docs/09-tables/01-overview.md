@@ -148,7 +148,47 @@ The resource's table settings also define its [filters, sorting](../resources/ov
 
 Users can open **Filters** and choose **Apply filters** to update the table. They can remove an applied filter from the toolbar or choose **Reset** to return to the default filters.
 
-`sortable(true)` makes the column sortable in the table. For `paginate()` and the API, explicitly declared attributes decide sorting instead. Use `sortable(false)` on the column to hide sorting in the table.
+`sortable(true)` makes the column sortable in the table. Use `sortable(false)` on the column to hide sorting in the table.
+
+### Customizing how a column sorts
+
+Pass an array to `sortable()` to sort by several model fields in order:
+
+```rust
+use filament::tables::TextColumn;
+
+use crate::models::{Project, User};
+
+TextColumn::<User>::new(Project::status)
+    .sortable([Project::status, Project::name])
+```
+
+You may also pass field names such as `["status", "name"]`. To mix names and typed columns or use columns of different types, pass a tuple such as `(Project::status, "budget")`.
+
+Use `sortable_query()` to customize the order. To make it conditional, call `sortable()` with a condition first:
+
+```rust
+use filament::tables::TextColumn;
+use laravel::db::Builder;
+
+use crate::models::{Project, User};
+
+TextColumn::<User>::new(Project::status)
+    .sortable(|user: &User| user.editor)
+    .sortable_query(|_, query: Builder<Project>, direction| {
+        query
+            .order_by(Project::status.expr().order(direction))
+            .order_by(Project::name)
+    })
+```
+
+Calling `sortable()` again replaces the previous fields or query.
+
+To reuse an ordering, define a [named sort](../resources/overview#defining-a-named-sort) with `sort_query()` on the resource list or the table. A matching column uses it unless you give the column its own sort fields or query. If no column matches, users can choose it from **Sort by**.
+
+Use `.default_sort("status_then_name").default_sort_direction(Direction::Desc)` on the table to apply that ordering until the user selects another sort.
+
+With cursor pagination, you may map a column to one stored model field, such as `sortable([Project::name])`. For multiple fields, custom queries or named sorts, use counted or simple pagination instead.
 
 ### Using simple pagination
 
@@ -301,6 +341,26 @@ Use `without_empty_state()` to remove a customization and restore the default.
 
 ## Formatting a column
 
+Use `badge(true)` to display each value as a badge. Use `color()` and `icon()` to style the text with or without a badge:
+
+```rust
+use filament::{Color, Heroicon};
+use filament::tables::TextColumn;
+
+fn carrier<A>() -> TextColumn<A> {
+    TextColumn::new("carrier")
+        .badge(true)
+        .color(Color::Info)
+        .icon(Heroicon::Truck)
+}
+```
+
+<DynamicSetting language="rust" methods="badge() color() icon()" expressions="server" />
+
+Callbacks read the original value with `context.column_state()`. For a list, `badge()` receives the whole list, while `color()`, `icon()` and `format_state_using()` run for each item.
+
+Use `TextColumn::from_attribute(OrderAttribute::Status)` to display an [enum's label, color and icon](../resources/enums#displaying-enum-values). Use `without_color()` or `without_icon()` to hide the enum's color or icon.
+
 By default, a `TextColumn` bound to a model column of type `Timestamp` or `Option<Timestamp>` displays the date and time in UTC, such as `2026-04-03 12:09:51`. A column bound by name or a `format_state_using()` callback receives the original serialized value.
 
 Use `format_state_using()` to change the displayed value without changing the underlying attribute, sort order or filters:
@@ -319,7 +379,7 @@ fn status<A>() -> TextColumn<A> {
 
 ## Calculating column state
 
-Use `state()` to replace the binding with a fixed value or a callback on the projected record. Return a string, number, boolean or `null`:
+Use `state()` to replace the binding with a fixed value or a callback on the projected record. Return a string, number, boolean, `null` or a list of values:
 
 ```rust
 use filament::Context;
@@ -462,6 +522,8 @@ Table::new()
 ```
 
 The callback receives `Context` and `filament::tables::ListOptions`. Restrict the records to the current caller on every request and apply `filters`, `sort` and `direction` before paginating.
+
+For example, `.sort("status_then_name")` passes `status_then_name` in `options.sort` when selected. Filament doesn't run sort queries for `records()`.
 
 With `paginated([10, 25])`, use `page` and `per_page` to load the requested page. Return `laravel::pagination::Paginator::new(rows, total, options.per_page, options.page)` with the count of all matching records.
 

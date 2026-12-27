@@ -42,11 +42,11 @@ func CaptureComponentOrigin(ctx *Context) *ComponentOrigin {
 // current viewer. The source must still authorize the target.
 func (o ComponentOrigin) Resolve(ctx *Context, resolve func(*Context, Component, func(bool) (string, error)) error) error {
 	origin, err := o.bind(ctx, memoOf(ctx).panel)
-	if origin != nil {
-		err = resolve(origin.ctx, origin.component, origin.title)
+	if err != nil || origin == nil {
+		return err
 	}
 
-	return originError(err)
+	return originError(resolve(origin.ctx, origin.component, origin.title))
 }
 
 func originError(err error) error {
@@ -102,11 +102,15 @@ func (o ComponentOrigin) bind(ctx context.Context, panel *Panel) (*boundComponen
 	}
 	origin.SetRoute(web.Route{Name: o.Page, URI: pageURL(pattern, page), Domain: current.Route().Domain, Fields: current.Route().Fields, Methods: []string{http.MethodGet, http.MethodHead}})
 	ctx = panel.withMemo(origin, page)
-	if page.resource != nil {
-		if err := page.resource.AuthorizeViewAny(ctx); err != nil {
-			return nil, err
-		}
+	if allowed, err := resourceAllowed(page.authorize(ctx)); err != nil || !allowed {
+		return nil, err
 	}
+	bound, err := o.bindComponent(ctx, page)
+
+	return bound, originError(err)
+}
+
+func (o ComponentOrigin) bindComponent(ctx context.Context, page *Page) (*boundComponentOrigin, error) {
 	state := NewFormState(nil)
 	tree, err := page.tree(ctx, state)
 	if err != nil {

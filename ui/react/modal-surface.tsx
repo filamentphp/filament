@@ -105,6 +105,7 @@ export function ModalSurface({
             }}
             onOpenChange={onOpenChange}
             {...props}
+            heading={content?.heading ?? props.heading}
             width={width}
             alignment={props.alignment ?? (centered ? 'center' : 'start')}
             closeButton={props.closeButton ?? true}

@@ -45,6 +45,8 @@ To select **Normal** by default, use `default(0)`. A default of `false` selects 
 
 ## Setting option descriptions
 
+When you [use an enum for options](../resources/enums#using-an-enum-for-options), Filament shows each variant's description. A nonempty `descriptions()` map replaces all the enum's descriptions.
+
 Use `descriptions()` to show supporting text below each label. Use the same keys as in `options()`:
 
 ```rust

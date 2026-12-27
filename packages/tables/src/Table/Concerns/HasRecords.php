@@ -307,6 +307,7 @@ trait HasRecords
         $livewire = $this->getLivewire();
         $viewFactory = app('view');
         $records = $this->getRecords();
+        $isGroupSummaryInHeader = $this->isRenderGroupSummariesInHeader();
 
         ob_start(); ?>
         <div
@@ -355,39 +356,15 @@ trait HasRecords
                 ?>
 
                 <?php if ((string) $recordGroupTitle !== (string) $previousRecordGroupTitle) { ?>
-                    <?php if ((! $this->isReordering()) && filled($previousRecordGroupTitle) && $this->hasRenderSummary()) { ?>
-                        <div
-                            <?php $groupSummaryKey = $livewire->getId() . '.table.groups.' . md5(json_encode([$this->getGrouping()->getId(), $previousRecordGroupKey])) . '.summary'; ?>
-                            <?php $this->setRenderKey($groupSummaryKey); ?>
-                            wire:key="<?= e($groupSummaryKey); ?>"
-                            role="listitem"
-                            class="fi-ta-group-summary"
-                        >
-                            <table
-                                class="<?= Arr::toCssClasses([
-                                    'fi-ta-table',
-                                    'fi-ta-table-stacked-on-mobile' => $this->isStackedOnMobile(),
-                                    'fi-ta-table-reordering' => $this->isReordering(),
-                                ]); ?>"
-                            >
-                                <tbody>
-                                    <?php $groupScopedAllTableSummaryQuery = $this->getGrouping()->scopeQuery($livewire->getAllTableSummaryQuery(), $previousRecord); ?>
-
-                                    <?= $this->generateSummaryRowHtml(
-                                        columns: $this->getVisibleColumns(),
-                                        heading: __('filament-tables::table.summary.subheadings.group', ['group' => $previousRecordGroupTitle, 'label' => $this->getPluralModelLabel()]),
-                                        query: $groupScopedAllTableSummaryQuery,
-                                        selectedState: $this->getRenderGroupedSummarySelectedState()[$previousRecordGroupKey] ?? [],
-                                        extraHeadingColumn: true,
-                                        placeholderColumns: false,
-                                        attributes: new ComponentAttributeBag([]),
-                                    ); ?>
-                                </tbody>
-                            </table>
-                        </div>
+                    <?php if ((! $this->isReordering()) && (! $isGroupSummaryInHeader) && filled($previousRecordGroupTitle) && $this->hasRenderSummary()) { ?>
+                        <?= $this->generateGridGroupSummaryHtml($previousRecord, $previousRecordGroupTitle, $previousRecordGroupKey); ?>
                     <?php } ?>
 
                     <?= $this->generateGridGroupHeaderHtml($record, $recordGroupTitle, $isRecordGroupCollapsible, $recordGroupKey); ?>
+
+                    <?php if ($isGroupSummaryInHeader) { ?>
+                        <?= $this->generateGridGroupSummaryHtml($record, $recordGroupTitle, $recordGroupKey); ?>
+                    <?php } ?>
                 <?php } ?>
 
                 <?= $this->generateGridRecordHtml(
@@ -410,36 +387,48 @@ trait HasRecords
                 $previousRecord = $record;
             } $loop = $viewFactory->getLastLoop(); ?>
 
-            <?php if ((! $this->isReordering()) && filled($previousRecordGroupTitle) && $this->hasRenderSummary() && $livewire->shouldRenderTrailingGroupedTableSummary($previousRecord)) { ?>
-                <div
-                    <?php $groupSummaryKey = $livewire->getId() . '.table.groups.' . md5(json_encode([$this->getGrouping()->getId(), $previousRecordGroupKey])) . '.summary'; ?>
-                    <?php $this->setRenderKey($groupSummaryKey); ?>
-                    wire:key="<?= e($groupSummaryKey); ?>"
-                    role="listitem"
-                    class="fi-ta-group-summary"
-                >
-                    <table
-                        class="<?= Arr::toCssClasses([
-                            'fi-ta-table',
-                            'fi-ta-table-stacked-on-mobile' => $this->isStackedOnMobile(),
-                        ]); ?>"
-                    >
-                        <tbody>
-                            <?php $groupScopedAllTableSummaryQuery = $this->getGrouping()->scopeQuery($livewire->getAllTableSummaryQuery(), $previousRecord); ?>
-
-                            <?= $this->generateSummaryRowHtml(
-                                columns: $this->getVisibleColumns(),
-                                heading: __('filament-tables::table.summary.subheadings.group', ['group' => $previousRecordGroupTitle, 'label' => $this->getPluralModelLabel()]),
-                                query: $groupScopedAllTableSummaryQuery,
-                                selectedState: $this->getRenderGroupedSummarySelectedState()[$previousRecordGroupKey] ?? [],
-                                extraHeadingColumn: true,
-                                placeholderColumns: false,
-                                attributes: new ComponentAttributeBag([]),
-                            ); ?>
-                        </tbody>
-                    </table>
-                </div>
+            <?php if ((! $this->isReordering()) && (! $isGroupSummaryInHeader) && filled($previousRecordGroupTitle) && $this->hasRenderSummary() && $livewire->shouldRenderTrailingGroupedTableSummary($previousRecord)) { ?>
+                <?= $this->generateGridGroupSummaryHtml($previousRecord, $previousRecordGroupTitle, $previousRecordGroupKey); ?>
             <?php } ?>
+        </div>
+        <?php return ob_get_clean();
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
+     * @param  Model | array<string, mixed>  $record
+     */
+    protected function generateGridGroupSummaryHtml(Model | array $record, string | Htmlable | null $recordGroupTitle, ?string $recordGroupKey): string
+    {
+        $livewire = $this->getLivewire();
+
+        ob_start(); ?>
+        <div
+            <?php $groupSummaryKey = $livewire->getId() . '.table.groups.' . md5(json_encode([$this->getGrouping()->getId(), $recordGroupKey])) . '.summary'; ?>
+            <?php $this->setRenderKey($groupSummaryKey); ?>
+            wire:key="<?= e($groupSummaryKey); ?>"
+            role="listitem"
+            class="fi-ta-group-summary"
+        >
+            <table
+                class="<?= Arr::toCssClasses([
+                    'fi-ta-table',
+                    'fi-ta-table-stacked-on-mobile' => $this->isStackedOnMobile(),
+                ]); ?>"
+            >
+                <tbody>
+                    <?= $this->generateSummaryRowHtml(
+                        columns: $this->getVisibleColumns(),
+                        heading: __('filament-tables::table.summary.subheadings.group', ['group' => $recordGroupTitle, 'label' => $this->getPluralModelLabel()]),
+                        query: $this->getGrouping()->scopeQuery($livewire->getAllTableSummaryQuery(), $record),
+                        selectedState: $this->getRenderGroupedSummarySelectedState()[$recordGroupKey] ?? [],
+                        extraHeadingColumn: true,
+                        placeholderColumns: false,
+                        attributes: new ComponentAttributeBag([]),
+                    ); ?>
+                </tbody>
+            </table>
         </div>
         <?php return ob_get_clean();
     }
@@ -660,6 +649,7 @@ trait HasRecords
         $group = $this->getGrouping();
         $isGroupsOnly = $this->isGroupsOnly() && $group;
         $isGroupCollapsible = $group?->isCollapsible() ?? false;
+        $isGroupSummaryInHeader = $this->isRenderGroupSummariesInHeader();
         $morphMarkerStartHtml = $this->generateMorphMarkerHtml();
         $morphMarkerEndHtml = $this->generateMorphMarkerHtml(isEnd: true);
 
@@ -701,7 +691,7 @@ trait HasRecords
                     ?>
 
                     <?php if ((string) $recordGroupTitle !== (string) $previousRecordGroupTitle) { ?>
-                        <?php if ((! $isReordering) && filled($previousRecordGroupTitle) && $this->hasRenderSummary()) {
+                        <?php if ((! $isReordering) && (! $isGroupSummaryInHeader) && filled($previousRecordGroupTitle) && $this->hasRenderSummary()) {
                             $groupColumn = $group->getColumn();
                             $groupScopedAllTableSummaryQuery = $group->scopeQuery($livewire->getAllTableSummaryQuery(), $previousRecord);
                             $groupSummaryKey = $livewire->getId() . '.table.groups.' . md5(json_encode([$group->getId(), $previousRecordGroupKey])) . '.summary';
@@ -759,7 +749,7 @@ trait HasRecords
                     $previousRecordGroupTitle = $recordGroupTitle;
                 } $loop = $viewFactory->getLastLoop(); ?>
 
-                <?php if ((! $isReordering) && filled($previousRecordGroupTitle) && $this->hasRenderSummary() && $livewire->shouldRenderTrailingGroupedTableSummary($previousRecord)) {
+                <?php if ((! $isReordering) && (! $isGroupSummaryInHeader) && filled($previousRecordGroupTitle) && $this->hasRenderSummary() && $livewire->shouldRenderTrailingGroupedTableSummary($previousRecord)) {
                     $groupColumn = $group->getColumn();
                     $groupScopedAllTableSummaryQuery = $group->scopeQuery($livewire->getAllTableSummaryQuery(), $previousRecord);
                     $groupSummaryKey = $livewire->getId() . '.table.groups.' . md5(json_encode([$group->getId(), $previousRecordGroupKey])) . '.summary';

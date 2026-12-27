@@ -28,6 +28,8 @@ use Filament\Schemas\Components\Icon;
 use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Modal;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\UnorderedList;
 use Filament\Schemas\Contracts\HasDisplayItems;
@@ -471,6 +473,62 @@ it('requires a key or a fixed heading to persist whether a section is collapsed'
     Schema::validate([Section::make('Billing')->collapsible()->persistCollapsed()]);
     Schema::validate([Section::make(Expression::when(Expression::state('draft')->isFilled(), then: 'Draft', otherwise: 'Billing'))->key('billing')->collapsible()->persistCollapsed()]);
     Schema::validate([Section::make()->persistCollapsed()->persistCollapsed(false)]);
+});
+
+it('preserves relative tab keys when nested and resolves dynamic labels and badges', function (): void {
+    expect(static fn () => Schema::validate([Tab::make(static fn (): string => 'Home')]))
+        ->toThrow(LogicException::class, 'A tab needs a key() or a fixed label.');
+
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->content([
+            Section::make('Contact')->key('contact')->schema([
+                Tabs::make()->persistTabInQueryString()->persistTabInQueryString(null)->tabs(static fn (): array => [
+                    Tab::make(static fn (): string => 'Home')->key('home.address')
+                        ->badge(0)->badgeTooltip(static fn (string $badge): string => "{$badge} residents"),
+                    Tab::make('Work')->statePath('work.address')->badge(1)->badge(null),
+                ]),
+            ]),
+        ]),
+    ])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])
+        ->assertOk()
+        ->assertJsonMissingPath('props.page.schema.0.schema.0.props.tabQueryStringKey')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.key', 'contact.home.address')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.tabKey', 'home.address')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.0.props.badgeTooltip', '0 residents')
+        ->assertJsonPath('props.page.schema.0.schema.0.schema.1.props.tabKey', 'work::work.address::tab')
+        ->assertJsonMissingPath('props.page.schema.0.schema.0.schema.1.props.badge');
+});
+
+it('isolates tab configuration callbacks from eager and lazy badge reads', function (): void {
+    $badge = static fn (Context $context): string => $context->getString('name');
+    Panel::make('admin')->pages([
+        Page::make('dashboard')->content([
+            Form::make('edit')->schema([
+                TextInput::make('name')->default('Ada'),
+                Tabs::make()->tabs([
+                    Tab::make('Profile')->id(static function (Context $context): string {
+                        $context->set('name', 'changed');
+
+                        return 'profile';
+                    })->badge($badge),
+                    Tab::make('Billing')->key('billing')->lazyLoadedBadge(static function (Context $context): bool {
+                        $context->set('name', 'changed');
+
+                        return true;
+                    })->badge($badge),
+                ]),
+            ]),
+        ]),
+    ])->register();
+
+    $this->get('/admin/dashboard', ['X-Inertia' => 'true'])
+        ->assertOk()
+        ->assertJsonPath('props.page.schema.0.schema.1.schema.0.props.badge', 'Ada');
+    $this->postJson('/admin/dashboard', ['component' => 'edit.billing', 'form' => 'edit', 'method' => 'getBadge', 'state' => ['name' => 'Grace']])
+        ->assertOk()
+        ->assertJsonPath('result.props.badge', 'Grace');
 });
 
 it('infers a section key from a fixed heading only when the section needs one', function (): void {

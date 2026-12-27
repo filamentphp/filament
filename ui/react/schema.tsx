@@ -19,6 +19,7 @@ import type {
     ExtraAttributes,
     FormValue,
     ModalSurfaceDefinition,
+    PreparedProps,
     SchemaComponent,
     SchemaComponentProps,
     SchemaLayout,
@@ -72,6 +73,7 @@ import { KeyValueField, KeyValueInputField } from './key-value'
 import { RepeaterField, RepeaterItem } from './repeater'
 import { RuleBuilder } from './rule-builder'
 import { SchemaIcon } from './schema-icon'
+import { SchemaTabs } from './schema-tabs'
 import { Presence, PresenceScope } from './presence'
 import { componentProps, fieldNames, renderKeys } from './schema-values'
 import { Section } from './section'
@@ -125,6 +127,26 @@ export const builtInRenderers: {
             props: SchemaComponentProps['fieldset'],
             { children }: ComponentRendererContext,
         ) => <Fieldset {...props}>{children}</Fieldset>,
+        { layoutOnly: true },
+    ),
+    tabs: Object.assign(
+        ((props, { schema, layout, slots, children }) =>
+            schema.some((child) => !child.key && loading in child) ? (
+                children
+            ) : (
+                <SchemaTabs
+                    {...props}
+                    schema={schema}
+                    layout={layout}
+                    slots={slots}
+                />
+            )) satisfies ComponentRenderer<SchemaComponentProps['tabs']>,
+        { layoutOnly: true },
+    ),
+    tab: Object.assign(
+        ((_props, { children }) => children) satisfies ComponentRenderer<
+            SchemaComponentProps['tab']
+        >,
         { layoutOnly: true },
     ),
     section: Object.assign(
@@ -459,6 +481,7 @@ const targets = [
     'extraInputAttributes',
     'extraEntryWrapperAttributes',
     'extraDropdownAttributes',
+    'extraPanelAttributes',
 ] as const
 
 export function ItemIds({
@@ -492,6 +515,17 @@ export function ItemIds({
     }, [schema, parent, suffix])
 
     return <IdScope.Provider value={ids}>{children}</IdScope.Provider>
+}
+
+/** Resolves a child's expressions and repeated IDs in its layout's scope. */
+export function useSchemaProps() {
+    const ids = useContext(IdScope)
+    const values = useFieldState()?.shownValues ?? noValues
+    return <Child extends PreparedProps<object>>(child: Child) =>
+        scopeIds(
+            child.expressions ? componentProps(child, values) : child.props,
+            ids,
+        ) as Child['props']
 }
 
 function scopeIds(props: object, ids: Map<string, string>) {
@@ -1057,7 +1091,7 @@ function SchemaContent({
     const form = useFieldState()
     const values = form?.shownValues ?? noValues
     const isVisible = useSchemaVisibility()
-    const ids = useContext(IdScope)
+    const resolveProps = useSchemaProps()
     const scope = useContext(OperationScopeContext)
     const anchors = useContext(RefreshAnchorsContext)
     const Root = list ?? 'div'
@@ -1151,10 +1185,6 @@ function SchemaContent({
                     <p role="status">This content is no longer available.</p>,
                 )
 
-            const props = component.expressions
-                ? componentProps(component, values)
-                : component.props
-
             const slots: Record<string, ReactNode> = Object.create(null)
             for (const { name, schema } of namedSlots) {
                 const [child] = schema
@@ -1177,7 +1207,7 @@ function SchemaContent({
                 slots,
                 surfaces: component.surfaces,
             }
-            const scopedProps = scopeIds(props, ids)
+            const scopedProps = resolveProps(component)
             const output = render(scopedProps, context)
             const keep = (component as Node)[deferred]
             const content = keep ? keep(context, scopedProps, output) : output
@@ -1248,16 +1278,13 @@ function SchemaContent({
                             definitions={node.surfaces ?? noSurfaces}
                             anchor={anchor}
                         >
-                            {render?.(
-                                scopeIds(componentProps(node, values), ids),
-                                {
-                                    children: null,
-                                    schema: [],
-                                    key: node.key ?? '',
-                                    slots: {},
-                                    surfaces: node.surfaces,
-                                },
-                            )}
+                            {render?.(resolveProps(node), {
+                                children: null,
+                                schema: [],
+                                key: node.key ?? '',
+                                slots: {},
+                                surfaces: node.surfaces,
+                            })}
                         </SurfaceOwner>
                     </OperationScopeContext.Provider>
                 )

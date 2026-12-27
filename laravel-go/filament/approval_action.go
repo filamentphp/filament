@@ -6,6 +6,7 @@ import (
 	"errors"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 
 	"github.com/filamentphp/filament-laravel-go/internal/keys"
@@ -291,6 +292,16 @@ func (h *recordHandler[T, Input, Result]) approvalMethods(resource *Resource[T])
 	methods := &approvalMethods{
 		bound:  approval,
 		target: resource.actionSubjectKey,
+		apply: func(ctx *Context, record any, data map[string]any) (any, error) {
+			method := NewWriteMethod(func(ctx *Context, input Input) (any, error) {
+				typed := record.(*T)
+				key := resource.key.Value(reflect.ValueOf(typed).Elem()).Interface()
+
+				return pageHandlerResult(h.binding(resource).invoke(ctx.Context, key, "", func(ctx context.Context) (Result, error) { return h.invoke(ctx, typed, input) }))
+			})
+
+			return method.call(ctx, data)
+		},
 		request: NewMethod(func(ctx *Context, input Input) (any, error) {
 			key, err := resource.actionSubjectKey(ctx)
 			if err != nil {

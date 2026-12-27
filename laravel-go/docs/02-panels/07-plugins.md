@@ -34,6 +34,8 @@ func (p *Plugin) Register(panel *filament.Panel) {
 
 Registering a plugin keeps the panel's own resources and pages. Inside `Register()`, `Pages()` sets the plugin's pages, and the panel's own `Pages()` call doesn't remove them. The navigation lists the panel's pages first, then each plugin's in the order you added them, unless the pages [set a sort](navigation#sorting-navigation-items).
 
+Use the same [page access checks](navigation#authorizing-access-to-a-page) on plugin pages as on the panel's own pages.
+
 ## Adding a plugin to a panel
 
 Pass the plugin to `Plugin()` on each panel that should use it:

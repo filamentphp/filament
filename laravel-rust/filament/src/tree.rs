@@ -207,6 +207,26 @@ impl Entry {
             }
             None => inherited,
         };
+        // For a scoped action, an explicitly bound model supplies only the key.
+        if let Inner::Node(node) = &*component.0
+            && let Some(subject) = node
+                .action
+                .as_ref()
+                .and_then(|action| action.scoped_subject.as_ref())
+            && (setting.is_none() || self.subject.is_some())
+        {
+            let context = context
+                .at(&self.container)
+                .with_state(values.snapshot())
+                .with_subject(self.subject.take());
+            self.subject = subject
+                .context(
+                    &context,
+                    &format!("{}/{}/{own_key}/record", self.keys.join("."), self.location),
+                )
+                .await?
+                .subject;
+        }
         Ok(())
     }
 
@@ -1886,6 +1906,11 @@ impl Tree {
             ),
         };
         let mut loading = json!({"target": name});
+        if matches!(target, LazyTarget::Component)
+            && let Some(key) = node.get_key().filter(|key| key.contains('.'))
+        {
+            loading["relativeKey"] = json!(key);
+        }
         if let Some(placeholder) = placeholder
             && let Some(html) = placeholder.resolve_in(at, state).await?
         {

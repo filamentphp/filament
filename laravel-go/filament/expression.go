@@ -71,7 +71,18 @@ func (e *Expression[T]) mapResults(convert func(any) (any, error)) error {
 	return nil
 }
 
+func (p Prop[T]) expression() any {
+	if p.expr == nil {
+		return nil
+	}
+
+	return Expression[T]{p.expr}
+}
+
 func init() {
+	fields.PropExpression = func(setting any) any {
+		return setting.(interface{ expression() any }).expression()
+	}
 	fields.MapExpressionResults = func(expression any, convert func(any) (any, error)) error {
 		return expression.(interface {
 			mapResults(func(any) (any, error)) error
@@ -210,10 +221,20 @@ func expressionNodes[T any](expressions []Expression[T]) []*expressionNode {
 	return result
 }
 
+// Keep option results until their labels can use the request's locale.
+// Comparison operands and switch keys always go through literal instead.
+func resultLiteral(value any) *expressionNode {
+	if options, ok := value.([]SelectOption); ok {
+		return &expressionNode{op: "value", value: cloneSelectOptions(options)}
+	}
+
+	return literal(value)
+}
+
 // When returns then while expression holds, and otherwise when it doesn't,
 // such as a label that follows a checkbox.
 func When[T any](expression Expression[bool], then, otherwise T) Expression[T] {
-	return operation[T]("if", expression.node, literal(then), literal(otherwise))
+	return operation[T]("if", expression.node, resultLiteral(then), resultLiteral(otherwise))
 }
 
 // SwitchCase is one case of a [Switch], made with [Case].
@@ -240,9 +261,9 @@ func Case[T any](when any, then T) SwitchCase[T] { return SwitchCase[T]{when: wh
 //		filament.Case("phone", forms.InputTypeTel),
 //	)
 func Switch[T any](subject Operand, otherwise T, cases ...SwitchCase[T]) Expression[T] {
-	node := &expressionNode{op: "switch", args: []*expressionNode{subject.node, literal(otherwise)}}
+	node := &expressionNode{op: "switch", args: []*expressionNode{subject.node, resultLiteral(otherwise)}}
 	for _, entry := range cases {
-		node.cases = append(node.cases, expressionCase{when: literal(entry.when).value, then: literal(entry.then)})
+		node.cases = append(node.cases, expressionCase{when: literal(entry.when).value, then: resultLiteral(entry.then)})
 	}
 
 	return Expression[T]{node}
@@ -356,6 +377,10 @@ func (n *expressionNode) evaluate(ctx *Context) any {
 
 		return jsonValue(ctx.State.Get(path))
 	case "value":
+		if options, ok := n.value.([]SelectOption); ok {
+			// Expressions still return the browser's string keys, not typed constants.
+			return decodedJSON(resolveSelectOptions(ctx, options))
+		}
 		return n.value
 	case "eq":
 		return sameJSON(n.args[0].evaluate(ctx), n.args[1].evaluate(ctx))

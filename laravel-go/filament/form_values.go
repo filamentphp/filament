@@ -146,7 +146,7 @@ func (f *formSettings) fillMissing(ctx context.Context, key string, values *Form
 				// A dynamic schema can reveal a field after the initial fill.
 				// An existing owner's attribute, even null, precedes the default.
 				if !ok && entry.owner != nil && (convert || entry.itemSchema() == nil || entry.field.relationship != nil) {
-					value, ok, err = resolved.persistenceFieldValue(ctx, index, values)
+					value, ok, err = resolved.persistenceFieldValue(ctx, index, values, f.persistence)
 					if err != nil {
 						return nil, err
 					}
@@ -387,7 +387,7 @@ func collect(resolved *tree, from *FormState, except string) *FormState {
 func (f *formSettings) initialState(ctx context.Context, key string) (*FormState, error) {
 	var source fieldSource
 	var loaded map[relatedKey]any
-	if f.persistence != nil && f.createAction == nil {
+	if f.persistence != nil && (f.saveAction == nil || f.saveAction.create == nil) {
 		if err := f.persistence.read(newContext(ctx, nil)); err != nil {
 			return nil, err
 		}
@@ -398,7 +398,8 @@ func (f *formSettings) initialState(ctx context.Context, key string) (*FormState
 			bound.Context = context.WithValue(bound.Context, editFillKey{}, loaded)
 		}
 		ctx = bound
-	} else {
+	}
+	if f.persistence == nil || f.saveAction != nil {
 		filled, err := f.filledValues(ctx, key)
 		if err != nil {
 			return nil, err
@@ -1084,10 +1085,18 @@ func flat(ctx context.Context, resolved *tree, state *FormState) (map[string]any
 // numbers as `json.Number`, so large IDs keep their digits.
 func (f *formSettings) filledValues(ctx context.Context, key string) (map[string]any, error) {
 	fillUsing := f.fillUsing
-	if f.createAction != nil {
-		fillUsing = f.createAction.fillUsing
+	if f.saveAction != nil {
+		fillUsing = f.saveAction.fillUsing
+		override := f.saveAction.fill != nil || fillUsing != nil
+		if f.persistence.load != nil && (override || f.saveAction.save.mutateRecord != nil) {
+			// An override replaces the draft, not the evidence for conflict checks.
+			values, err := f.persistence.load(newContext(ctx, nil))
+			if err != nil || !override {
+				return values, err
+			}
+		}
 		if fillUsing == nil {
-			return f.createAction.fill, nil
+			return f.saveAction.fill, nil
 		}
 	}
 	if fillUsing == nil {

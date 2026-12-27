@@ -149,6 +149,211 @@ test('cursor navigation follows the server and starts over on a new sort', async
     expect(requests.every((selection) => !('page' in selection))).toBe(true)
 })
 
+test('list tabs clear the old cursor and paginate within the selected tab', async (context) => {
+    const { page: _page, total: _total, ...base } = table.props
+    const props = {
+        ...base,
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'recent', label: 'Recent' },
+        ],
+        previousCursor: null,
+        nextCursor: 'forward',
+    }
+    const requests = []
+    const page = await schemaPage(
+        context,
+        [{ ...table, props: { ...props, cursor: 'old' } }],
+        ({ arguments: selection }) => {
+            requests.push(selection)
+            return { result: { ...props, activeTab: selection.tab } }
+        },
+    )
+    const recent = page.getByRole('button', { name: 'Recent' })
+    await recent.click()
+    await expect(recent).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Next' }).click()
+    await expect.poll(() => requests.length).toBe(2)
+    expect(requests.map(({ tab, cursor }) => [tab, cursor])).toEqual([
+        ['recent', undefined],
+        ['recent', 'forward'],
+    ])
+})
+
+test('list tabs switch by keyboard before badges load and keep the applied selection', async (context) => {
+    const props = {
+        ...table.props,
+        page: 2,
+        appliedFilters: { name: 'Oak' },
+        sort: 'name',
+        direction: 'desc',
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            {
+                key: 'active',
+                label: 'Active',
+                hasBadge: true,
+                extraAttributes: { value: 'other' },
+            },
+        ],
+    }
+    const requests = []
+    const badges = Promise.withResolvers()
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        async (request) => {
+            if (request.method === 'getTabBadges') {
+                await badges.promise
+                return { result: { active: '0' } }
+            }
+            requests.push(request.arguments)
+            return {
+                result: {
+                    ...props,
+                    activeTab: 'active',
+                    page: 1,
+                    records: [],
+                    total: 0,
+                },
+            }
+        },
+    )
+    const group = page.getByRole('group', { name: 'Filter records' })
+    const all = group.getByRole('button', { name: 'All' })
+    const active = group.getByRole('button', { name: 'Active' })
+    await all.press('ArrowRight')
+    await expect(active).toBeFocused()
+    await expect(all).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.press('Enter')
+    await expect(active).toHaveAttribute('aria-pressed', 'true')
+    await expect(active).toBeFocused()
+    await expect(page).toHaveURL('http://filament.test/?tab=active')
+    expect(requests).toEqual([
+        {
+            tab: 'active',
+            page: 1,
+            perPage: 1,
+            filters: { name: 'Oak' },
+            sort: 'name',
+            direction: 'desc',
+        },
+    ])
+    badges.resolve()
+    await expect(active).toHaveAccessibleName('Active 0')
+    await expect(all).toHaveAccessibleName('All')
+    await checkAccessibility(page)
+})
+
+test('list tabs restore the linked records when history contains the initial table', async (context) => {
+    const props = {
+        ...table.props,
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'recent', label: 'Recent' },
+        ],
+    }
+    const page = await schemaPage(
+        context,
+        [{ ...table, props }],
+        ({ arguments: selection }) => ({
+            result: {
+                ...props,
+                activeTab: selection.tab,
+                records: [record('7', 'Elm', 'open')],
+            },
+        }),
+        (page) =>
+            page.addInitScript(() =>
+                history.replaceState(null, '', '?tab=recent#list'),
+            ),
+    )
+    await expect(page.getByRole('button', { name: 'Recent' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+    )
+    await expect(page.getByRole('cell', { name: 'Elm' })).toBeVisible()
+    await expect(page).toHaveURL('http://filament.test/?tab=recent#list')
+})
+
+test('list tabs drop only settings the destination list rejects', async (context) => {
+    const props = {
+        ...table.props,
+        activeTab: 'all',
+        tabs: [
+            { key: 'all', label: 'All' },
+            { key: 'active', label: 'Active' },
+            { key: 'recent', label: 'Recent' },
+        ],
+        appliedFilters: { name: 'Oak', cost: { until: 200 } },
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        sort: 'lastActivity',
+        direction: 'desc',
+    }
+    const page = await schemaPage(context, [{ ...table, props }], () => {
+        throw new Error('No tab requests expected on mount')
+    })
+    const requests = []
+    await page.route('http://filament.test/', (route) => {
+        const selection = route.request().postDataJSON().arguments
+        requests.push(selection)
+        if (selection.tab === 'active')
+            return route.fulfill({
+                json: { result: { ...props, activeTab: 'active' } },
+            })
+        const field = selection.sort
+            ? 'sort'
+            : selection.filters.cost
+              ? 'filters.cost.until'
+              : null
+        if (field)
+            return route.fulfill({
+                status: 422,
+                json: {
+                    errors: { [`arguments.${field}`]: ['Invalid selection'] },
+                },
+            })
+        return route.fulfill({
+            json: {
+                result: {
+                    ...props,
+                    sort: null,
+                    direction: 'asc',
+                    sorts: undefined,
+                    appliedFilters: selection.filters,
+                    activeTab: 'recent',
+                },
+            },
+        })
+    })
+    const sort = page.getByRole('combobox', { name: 'Sort by' })
+    await page.getByRole('button', { name: 'Active' }).click()
+    await expect(page).toHaveURL('http://filament.test/?tab=active')
+    await expect(sort).toHaveText('Last activity')
+    await expect(
+        page.getByRole('combobox', { name: 'Sort direction' }),
+    ).toHaveText('Descending')
+    await page.getByRole('button', { name: 'Recent' }).click()
+    await expect(page).toHaveURL('http://filament.test/?tab=recent')
+    await expect(sort).toHaveCount(0)
+    expect(requests).toHaveLength(4)
+    for (const request of requests.slice(0, 2)) {
+        expect(request.sort).toBe('lastActivity')
+        expect(request.direction).toBe('desc')
+    }
+    expect(requests.at(-1)).toEqual({
+        tab: 'recent',
+        page: 1,
+        perPage: 1,
+        filters: { name: 'Oak' },
+        sort: null,
+        direction: 'asc',
+    })
+})
+
 test('two embedded tables with the same key and URL page independently', async (context) => {
     const props = { nodes: [table], url: '/_schemas/resources/projects' }
     const page = await schemaPage(context, [
@@ -219,6 +424,62 @@ test('an initially empty table accepts a replacement component without adding an
         'All caught up',
     )
     await expect(page.getByRole('heading', { name: 'No tasks' })).toHaveCount(2)
+})
+
+test('a described status shows its label in the filter and sends only its value', async (context) => {
+    const orders = structuredClone(table)
+    const { props } = orders
+    props.hasRecordUrl = false
+    props.records[0].cells[0] = {
+        type: 'text-column',
+        props: {
+            state: null,
+            items: [
+                { state: null },
+                { state: 0 },
+                { state: '' },
+                { state: false },
+            ],
+        },
+    }
+    props.records[0].cells[1] = {
+        type: 'text-column',
+        props: {
+            state: null,
+            badge: true,
+            items: [
+                { state: 'Packed' },
+                { state: 'Shipped', color: 'success', icon: 'heroicon-truck' },
+            ],
+        },
+    }
+    props.filters[0].props.options = [
+        { value: 'sent', label: 'Shipped', description: 'On its way to the customer.' },
+    ]
+    const page = await schemaPage(context, [orders], (request) => {
+        expect(request.arguments.filters).toEqual({ status: 'sent' })
+        return {
+            result: { ...props, appliedFilters: request.arguments.filters },
+        }
+    })
+    await expect(
+        page.getByRole('cell', { name: '0, false', exact: true }),
+    ).toBeVisible()
+    const badges = page.getByRole('cell').locator('.fi-badge')
+    await expect(badges).toHaveText(['Packed', 'Shipped'])
+    await expect(badges.last().locator('svg')).toBeVisible()
+    await page.getByRole('button', { name: 'Filters' }).click()
+    await page.getByRole('combobox', { name: 'Status' }).press('Enter')
+    await page
+        .getByRole('option', { name: 'Shipped On its way to the customer.' })
+        .click()
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(
+        page.getByRole('button', {
+            name: 'Remove filter Status: Shipped',
+            exact: true,
+        }),
+    ).toBeVisible()
 })
 
 test('table filters use local fields, apply explicitly and stay out of the enclosing form', async (context) => {
@@ -860,6 +1121,7 @@ test('sorting, pagination and opening a record use the displayed selection, not 
     })
     const sort = page.getByRole('button', { name: 'Name', exact: true })
     const heading = page.getByRole('columnheader', { name: 'Name' })
+    await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveCount(0)
     await expect(
         page
             .getByRole('cell', { name: 'Open', exact: true })
@@ -920,6 +1182,98 @@ test('sorting, pagination and opening a record use the displayed selection, not 
         method: 'openRecord',
         state: {},
     })
+})
+
+test('named sorts share the displayed order with column headers and reset the page without clearing filters', async (context) => {
+    const calls = []
+    const props = {
+        ...table.props,
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        appliedFilters: { status: 'open' },
+        page: 2,
+    }
+    const page = await schemaPage(context, [{ ...table, props }], (request) => {
+        calls.push(request.arguments)
+        const { page, sort, direction } = request.arguments
+        return { result: { ...props, page, sort, direction } }
+    })
+    const sort = page.getByRole('combobox', { name: 'Sort by' })
+    const direction = page.getByRole('combobox', { name: 'Sort direction' })
+    const heading = page.getByRole('columnheader', { name: 'Name' })
+    await expect(sort).toHaveText('Default')
+    await expect(direction).toHaveCount(0)
+    await sort.press('Enter')
+    const options = page.getByRole('listbox').getByRole('option')
+    await expect(options).toHaveCount(3)
+    await expect(options.first()).toHaveAccessibleName('Default')
+    await expect(options.nth(1)).toHaveAccessibleName('Last activity')
+    await expect(options.last()).toHaveAccessibleName('Name')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    await expect(sort).toHaveText('Last activity')
+    await expect(direction).toHaveText('Ascending')
+    await expect(heading).not.toHaveAttribute('aria-sort')
+    await direction.click()
+    await page.getByRole('option', { name: 'Descending' }).click()
+    await expect(direction).toHaveText('Descending')
+    await checkAccessibility(page)
+
+    await sort.click()
+    await page.getByRole('option', { name: 'Name' }).click()
+    await expect(heading).toHaveAttribute('aria-sort', 'descending')
+    await heading.getByRole('button').click()
+    await expect(sort).toHaveText('Default')
+    await heading.getByRole('button').click()
+    await expect(sort).toHaveText('Name')
+    await expect(direction).toHaveText('Ascending')
+    await sort.click()
+    await page.getByRole('option', { name: 'Default' }).click()
+    await expect(direction).toHaveCount(0)
+    await expect(heading).not.toHaveAttribute('aria-sort')
+
+    const selection = {
+        filters: { status: 'open' },
+        page: 1,
+        perPage: 1,
+        sort: null,
+        direction: 'asc',
+    }
+    expect(calls).toEqual([
+        { ...selection, sort: 'lastActivity' },
+        { ...selection, sort: 'lastActivity', direction: 'desc' },
+        { ...selection, sort: 'name', direction: 'desc' },
+        selection,
+        { ...selection, sort: 'name' },
+        selection,
+    ])
+})
+
+test('a table without filters shows its initial named sort without submitting it with the form', async (context) => {
+    const props = {
+        ...table.props,
+        filters: [],
+        sorts: [{ name: 'lastActivity', label: 'Last activity' }],
+        sort: 'lastActivity',
+        direction: 'desc',
+    }
+    const page = await schemaPage(context, [
+        {
+            type: 'form',
+            key: 'settings',
+            props: { state: {} },
+            schema: [{ ...table, key: 'settings.projects', props }],
+        },
+    ])
+    await expect(page.getByRole('combobox', { name: 'Sort by' })).toHaveText(
+        'Last activity',
+    )
+    await expect(
+        page.getByRole('combobox', { name: 'Sort direction' }),
+    ).toHaveText('Descending')
+    await expect(page.getByRole('button', { name: 'Filters' })).toHaveCount(0)
+    expect(
+        await page.locator('form').evaluate((form) => [...new FormData(form)]),
+    ).toEqual([])
 })
 
 test('a closed filter drops a draft choice that the next page no longer offers', async (context) => {

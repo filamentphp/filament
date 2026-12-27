@@ -1,20 +1,11 @@
 import { Button as ButtonRoot } from '@ui-sdk/react/button'
 import {
-    Pagination,
-    PaginationEllipsis,
-    PaginationItem,
-    PaginationLink,
-    PaginationList,
-    PaginationNext,
-    PaginationPrevious,
-} from '@ui-sdk/react/pagination'
-import {
     Popover,
     PopoverContent,
     PopoverTitle,
     PopoverTrigger,
 } from '@ui-sdk/react/popover'
-import { useContext, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useContext, useLayoutEffect, useRef, useState } from 'react'
 
 import type {
     FieldProps,
@@ -27,6 +18,7 @@ import type {
 import { ownValue } from '../core/object'
 import { Badge } from './badge'
 import { Button } from './button'
+import { useComponentColor } from './colors'
 import { useComponentMethod } from './component-methods'
 import {
     ErrorNotificationsContext,
@@ -39,6 +31,7 @@ import { isSafeUrl } from './infolists/entry'
 import { withAttributes } from './input-attributes'
 import { LocalFields } from './local-fields'
 import { MethodError } from './method-error'
+import { Pagination } from './pagination'
 import { denied } from './realtime'
 import {
     RefuseRefreshContext,
@@ -47,22 +40,63 @@ import {
     useSchemaVisibility,
 } from './schema'
 import { fieldNames, shownValues } from './schema-values'
-import { flattenOptions, plainLabel, Select } from './select'
+import { flattenOptions, plainLabel, Select, toSingle } from './select'
+import { ListTabs } from './tabs'
+import { textColors } from './text'
 
-export function TextColumn({ state }: TextColumnProps) {
+export function TextColumn({
+    state,
+    items,
+    badge,
+    color,
+    icon,
+}: TextColumnProps) {
+    const reference = useComponentColor(badge ? null : color, textColors)
+
+    if (items) {
+        return (
+            <span
+                className={
+                    badge ? 'fi-ta-text fi-ta-text-has-badges' : 'fi-ta-text'
+                }
+            >
+                {items
+                    .filter(({ state }) => state !== null && state !== '')
+                    .map((item, index) => (
+                        <Fragment key={index}>
+                            {!badge && index > 0 && ', '}
+                            <TextColumn {...item} badge={badge} />
+                        </Fragment>
+                    ))}
+            </span>
+        )
+    }
+
+    if (state === null || state === '') return null
+
+    const content = (
+        <>
+            {icon && <Icon name={icon} className="fi-icon-before" size="sm" />}
+            <span dir="auto">{String(state)}</span>
+        </>
+    )
+
     return (
-        <span className="fi-ta-text fi-ta-text-item" dir="auto">
-            {state === null ? null : String(state)}
+        <span ref={reference} className="fi-ta-text fi-ta-text-item">
+            {badge ? (
+                <Badge color={color ?? 'primary'}>{content}</Badge>
+            ) : (
+                content
+            )}
         </span>
     )
 }
 
 type Filters = Record<string, FormValue>
-type Selection = Pick<
-    TableProps,
-    'cursor' | 'perPage' | 'sort' | 'direction'
-> & {
+type Selection = Pick<TableProps, 'cursor' | 'sort' | 'direction'> & {
     page?: number
+    perPage?: number
+    tab?: string
     /** Omitted filters ask the server for the table's defaults. */
     filters?: Filters
 }
@@ -220,7 +254,7 @@ function TableFilters({
     badges.sort((a, b) => order.indexOf(a.filter) - order.indexOf(b.filter))
 
     return (
-        <div className="fi-ta-header-toolbar">
+        <>
             {badges.length > 0 && (
                 <div className="fi-ta-filter-indicators">
                     {badges.map(
@@ -303,186 +337,68 @@ function TableFilters({
                     </div>
                 </PopoverContent>
             </Popover>
-        </div>
+        </>
     )
 }
 
-function TablePagination({
-    componentKey,
+function TableSorting({
     table,
     loading,
     load,
 }: {
-    componentKey: string
     table: TableProps
     loading: boolean
     load: (change: Partial<Selection>) => void
 }) {
-    const { perPage, paginationPageOptions, records } = table
-    const label = `Pagination for ${componentKey}`
-    const navigation = useRef<HTMLElement>(null)
-    const focused = useRef<HTMLElement | null>(null)
-
-    useLayoutEffect(() => {
-        // At either end of the list the button that loaded the page disappears.
-        if (focused.current && !focused.current.isConnected) {
-            focused.current = null
-            if (document.activeElement === document.body) {
-                navigation.current?.querySelector('button')?.focus()
-            }
-        }
-    }, [table])
-
-    const size = paginationPageOptions.length > 1 && (
-        <div className="fi-pagination-records-per-page-select-ctn">
-            <Select
-                label="Per page"
-                name="perPage"
-                wrapper={{ hiddenLabel: true }}
-                prefix="Per page"
-                extraInputAttributes={{ form: '' }}
-                selectablePlaceholder={false}
-                disabled={loading}
-                options={paginationPageOptions.map((size) => ({
-                    label: String(size),
-                    value: String(size),
-                }))}
-                value={String(perPage)}
-                onValueChange={(value) => load({ perPage: Number(value) })}
-            />
-        </div>
-    )
-
-    if (!('total' in table)) {
-        const previous =
-            'page' in table
-                ? table.page > 1 && { page: table.page - 1 }
-                : table.previousCursor && { cursor: table.previousCursor }
-        const next =
-            'page' in table
-                ? table.hasMore && { page: table.page + 1 }
-                : table.nextCursor && { cursor: table.nextCursor }
-
-        if (!previous && !next && !size) return null
-
-        return (
-            <nav
-                ref={navigation}
-                className="fi-pagination fi-simple"
-                aria-label={label}
-                onFocus={(event) => (focused.current = event.target)}
-                onBlur={() => (focused.current = null)}
-            >
-                {previous && (
-                    <Button
-                        color="gray"
-                        className="fi-pagination-previous-btn"
-                        disabled={loading}
-                        focusableWhenDisabled
-                        onClick={() => load(previous)}
-                    >
-                        <Icon
-                            alias="pagination.previous-button"
-                            size="sm"
-                            fallback="‹"
-                        />
-                        Previous
-                    </Button>
-                )}
-                {size}
-                {next && (
-                    <Button
-                        color="gray"
-                        className="fi-pagination-next-btn"
-                        disabled={loading}
-                        focusableWhenDisabled
-                        onClick={() => load(next)}
-                    >
-                        Next
-                        <Icon
-                            alias="pagination.next-button"
-                            size="sm"
-                            fallback="›"
-                        />
-                    </Button>
-                )}
-            </nav>
-        )
+    const { sorts = [], columns, sort, direction } = table
+    const choices = [...sorts, ...columns.filter((column) => column.sortable)]
+    const selectProps = {
+        wrapper: { hiddenLabel: true },
+        extraInputAttributes: { form: '' },
+        native: false,
+        selectablePlaceholder: false,
+        disabled: loading,
     }
 
-    const { page, total } = table
-    const offset = (page - 1) * perPage
-    // Keep Previous available when records disappeared since the last request.
-    const pageCount = Math.max(page, Math.ceil(total / perPage))
-
     return (
-        <Pagination
-            className="fi-pagination"
-            aria-label={label}
-            page={page}
-            pageCount={pageCount}
-            disabled={loading}
-            onPageChange={(page) => load({ page })}
-        >
-            <span className="fi-pagination-overview" role="status">
-                {records.length > 0 &&
-                    `Showing ${offset + 1} to ${offset + records.length} of `}
-                {total} {total === 1 ? 'result' : 'results'}
-            </span>
-            {size}
-            {pageCount > 1 && (
-                <PaginationList className="fi-pagination-items">
-                    {({ items }) => (
-                        <>
-                            <PaginationItem className="fi-pagination-item">
-                                <PaginationPrevious
-                                    className="fi-pagination-item-btn"
-                                    aria-label="Previous"
-                                >
-                                    <Icon
-                                        alias="pagination.previous-button"
-                                        size="sm"
-                                        fallback="‹"
-                                    />
-                                </PaginationPrevious>
-                            </PaginationItem>
-                            <PaginationItem className="fi-pagination-page-count">
-                                <bdi dir="ltr">
-                                    {page} / {pageCount}
-                                </bdi>
-                            </PaginationItem>
-                            {items.map((item) => (
-                                <PaginationItem
-                                    key={item}
-                                    className="fi-pagination-item"
-                                >
-                                    {typeof item === 'number' ? (
-                                        <PaginationLink
-                                            className="fi-pagination-item-btn"
-                                            page={item}
-                                        />
-                                    ) : (
-                                        <PaginationEllipsis />
-                                    )}
-                                </PaginationItem>
-                            ))}
-                            <PaginationItem className="fi-pagination-item">
-                                <PaginationNext
-                                    className="fi-pagination-item-btn"
-                                    aria-label="Next"
-                                >
-                                    <Icon
-                                        alias="pagination.next-button"
-                                        size="sm"
-                                        fallback="›"
-                                    />
-                                </PaginationNext>
-                            </PaginationItem>
-                        </>
-                    )}
-                </PaginationList>
+        <div className="fi-ta-sorting-settings">
+            <Select
+                {...selectProps}
+                label="Sort by"
+                name="sort"
+                prefix="Sort by"
+                options={[
+                    { value: '', label: 'Default' },
+                    ...choices.map(({ name, label }) => ({
+                        value: name,
+                        label,
+                    })),
+                ]}
+                value={sort ?? ''}
+                onValueChange={(value) => {
+                    const next = toSingle(value) || null
+                    load({
+                        sort: next,
+                        direction: sort && next ? direction : 'asc',
+                    })
+                }}
+            />
+            {sort !== null && (
+                <Select
+                    {...selectProps}
+                    label="Sort direction"
+                    name="direction"
+                    options={[
+                        { value: 'asc', label: 'Ascending' },
+                        { value: 'desc', label: 'Descending' },
+                    ]}
+                    value={direction}
+                    onValueChange={(value) =>
+                        load({ direction: value === 'desc' ? 'desc' : 'asc' })
+                    }
+                />
             )}
-        </Pagination>
+        </div>
     )
 }
 
@@ -546,6 +462,24 @@ export function Table({
         setStale(undefined)
         setStatus('')
 
+        // Inertia can restore the original records under a URL changed by a tab switch.
+        if (!selection && initial.tabs) {
+            const tab = new URLSearchParams(window.location.search).get('tab')
+            if (
+                tab &&
+                tab !== initial.activeTab &&
+                initial.tabs.some((item) => item.key === tab)
+            ) {
+                void requestRecords({
+                    tab,
+                    page: 1,
+                    sort: null,
+                    direction: 'asc',
+                })
+                return
+            }
+        }
+
         if (
             selection &&
             (Object.keys(selection.filters ?? emptyFilters).length ||
@@ -553,6 +487,7 @@ export function Table({
                 selection.page !==
                     ('page' in initial ? initial.page : undefined) ||
                 selection.cursor !== initial.cursor ||
+                selection.tab !== initial.activeTab ||
                 selection.perPage !== initial.perPage ||
                 selection.sort !== initial.sort ||
                 selection.direction !== initial.direction)
@@ -565,7 +500,15 @@ export function Table({
 
     const { cursor, perPage, sort, direction, columns, records } = table
     const page = 'page' in table ? table.page : undefined
-    const selection = { filters, sort, direction, page, cursor, perPage }
+    const selection = {
+        filters,
+        sort,
+        direction,
+        page,
+        cursor,
+        perPage,
+        tab: table.activeTab,
+    }
 
     function showInitial() {
         wanted.current = null
@@ -600,20 +543,57 @@ export function Table({
             )
         setFilterErrors(undefined)
 
+        const switching =
+            key === undefined && next.tab !== table.activeTab && !reloading
+
+        async function readPage() {
+            if (key !== undefined)
+                return read('openRecord', { ...next, key }, signal)
+            const readSignal = refreshing.current
+                ? AbortSignal.any([signal, AbortSignal.timeout(15000)])
+                : signal
+
+            // A named list can restrict the selections offered by the previous tab.
+            while (true) {
+                try {
+                    return await read('getRecords', next, readSignal)
+                } catch (error) {
+                    if (
+                        !switching ||
+                        !(error instanceof MethodError) ||
+                        error.status !== 422
+                    )
+                        throw error
+                    const previous = next
+                    for (const field of Object.keys(error.errors ?? {})) {
+                        if (field === 'arguments.sort' && next.sort !== null) {
+                            next = { ...next, sort: null, direction: 'asc' }
+                        } else if (
+                            field === 'arguments.perPage' &&
+                            next.perPage !== undefined
+                        ) {
+                            next = { ...next, perPage: undefined }
+                        } else if (field.startsWith('arguments.filters.')) {
+                            const path = field.slice(
+                                'arguments.filters.'.length,
+                            )
+                            const name = Object.keys(next.filters ?? {}).find(
+                                (key) =>
+                                    key === path || path.startsWith(`${key}.`),
+                            )
+                            if (!name) continue
+                            const filters = { ...next.filters }
+                            delete filters[name]
+                            next = { ...next, filters }
+                        }
+                    }
+                    if (previous === next) throw error
+                }
+            }
+        }
+
         try {
-            const response =
-                key === undefined
-                    ? await read(
-                          'getRecords',
-                          next,
-                          refreshing.current
-                              ? AbortSignal.any([
-                                    signal,
-                                    AbortSignal.timeout(15000),
-                                ])
-                              : signal,
-                      )
-                    : await read('openRecord', { ...next, key }, signal)
+            const response = await readPage()
             if (signal.aborted) return
             const { result } = response
             rejected = Boolean(
@@ -623,6 +603,14 @@ export function Table({
 
             if (key === undefined) {
                 const page = result as TableProps
+                if (
+                    page.activeTab !== undefined &&
+                    page.activeTab !== table.activeTab
+                ) {
+                    const url = new URL(window.location.href)
+                    url.searchParams.set('tab', page.activeTab)
+                    window.history.replaceState(window.history.state, '', url)
+                }
                 slot = page.emptyState?.[0]
                 const applied =
                     page.appliedFilters ?? next.filters ?? emptyFilters
@@ -631,12 +619,14 @@ export function Table({
                         ...next,
                         page: 'page' in page ? page.page : undefined,
                         cursor: page.cursor,
+                        perPage: page.perPage,
                         filters: applied,
                     }
                 setStale(undefined)
                 setLoaded(page)
                 setFilters(applied)
-                if (!next.filters) setFilterResets((count) => count + 1)
+                if (!next.filters || switching)
+                    setFilterResets((count) => count + 1)
             } else {
                 if (typeof result !== 'string' || !isSafeUrl(result))
                     throw new Error()
@@ -707,10 +697,8 @@ export function Table({
 
     function load(change: Partial<Selection>) {
         void requestRecords({
-            filters,
-            sort,
-            direction,
-            perPage,
+            ...selection,
+            cursor: undefined,
             page: page === undefined ? undefined : 1,
             ...change,
         })
@@ -795,28 +783,50 @@ export function Table({
 
     const retryRead =
         retry ?? (stale && (() => requestRecords(stale, undefined, true)))
+    const hasFilters = table.filters.length > 0 || !!table.filterForms
+    const hasSorts = !!table.sorts?.length
 
     return (
         <div
             {...withAttributes(initial.extraAttributes, { className: 'fi-ta' })}
         >
+            {table.tabs && table.activeTab !== undefined && (
+                <ListTabs
+                    componentKey={componentKey}
+                    tabs={table.tabs}
+                    activeTab={table.activeTab}
+                    loading={loading}
+                    select={(tab) => load({ tab })}
+                />
+            )}
             <div className="fi-ta-ctn">
                 {retryRead && <RefreshNotice retry={retryRead} />}
-                {(table.filters.length > 0 || table.filterForms) && (
-                    <TableFilters
-                        key={componentKey}
-                        componentKey={componentKey}
-                        schema={table.filters}
-                        forms={table.filterForms}
-                        drafts={table.filterDrafts}
-                        indicators={table.filterIndicators}
-                        errors={filterErrors}
-                        applied={filters}
-                        resetVersion={filterResets}
-                        loading={loading}
-                        apply={(filters) => load({ filters })}
-                        reset={() => load({ filters: undefined })}
-                    />
+                {(hasSorts || hasFilters) && (
+                    <div className="fi-ta-header-toolbar">
+                        {hasSorts && (
+                            <TableSorting
+                                table={table}
+                                loading={loading}
+                                load={load}
+                            />
+                        )}
+                        {hasFilters && (
+                            <TableFilters
+                                key={componentKey}
+                                componentKey={componentKey}
+                                schema={table.filters}
+                                forms={table.filterForms}
+                                drafts={table.filterDrafts}
+                                indicators={table.filterIndicators}
+                                errors={filterErrors}
+                                applied={filters}
+                                resetVersion={filterResets}
+                                loading={loading}
+                                apply={(filters) => load({ filters })}
+                                reset={() => load({ filters: undefined })}
+                            />
+                        )}
+                    </div>
                 )}
                 <div className="fi-ta-table-loading-ctn" role="status">
                     {status && <span className="fi-sr-only">{status}</span>}
@@ -840,11 +850,23 @@ export function Table({
                     )}
                 {table.paginationPageOptions.length > 0 &&
                     (records.length > 0 || (page ?? 1) > 1 || cursor) && (
-                        <TablePagination
-                            componentKey={componentKey}
-                            table={table}
+                        <Pagination
+                            {...('page' in table
+                                ? {
+                                      ...table,
+                                      count: records.length,
+                                      onPageChange: (page: number) =>
+                                          load({ page }),
+                                  }
+                                : {
+                                      ...table,
+                                      onCursorChange: (cursor: string) =>
+                                          load({ cursor }),
+                                  })}
+                            label={`Pagination for ${componentKey}`}
+                            pageOptions={table.paginationPageOptions}
+                            onPerPageChange={(perPage) => load({ perPage })}
                             loading={loading}
-                            load={load}
                         />
                     )}
             </div>

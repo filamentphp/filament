@@ -181,6 +181,39 @@ it('applies an enabled condition on the table and API without widening the resou
     ])->assertOk()->assertJsonPath('result.total', 2)->assertJsonPath('result.filters.0.props.label', 'Featured only');
 });
 
+it('shares a named sort with its column and the API without publishing table sorts', function (): void {
+    $calls = 0;
+    $projects = Resource::make(ApiProject::class)->slug('projects')
+        ->modifyQueryUsing(static fn (Builder $query) => $query->where('organization_id', 7))
+        ->attributes([Attribute::make('name')->sortable()->searchable()])
+        ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('priority')->state('Normal')])
+            ->sort('internal', query: static fn (Builder $query) => $query->orderBy('status')))
+        ->list(RecordList::make()
+            ->sort('priority', query: static function (Builder $query, string $direction, GenericUser $user) use (&$calls): Builder {
+                $calls++;
+                expect($user->id)->toBe(1);
+
+                return $query->orderByRaw('case when budget > ? then 1 else 0 end ' . $direction, [50]);
+            })
+            ->defaultSort('priority', 'desc'))
+        ->api();
+    Panel::make('staff')->openApi()->resources([$projects])->pages([Page::make('overview')->content([$projects->getTable()])])->register();
+    $this->actingAs(new GenericUser(['id' => 1]));
+
+    $parameters = $this->get('/api/staff/openapi.json')->assertOk()->json('paths./api/staff/projects.get.parameters');
+    $schema = collect($parameters)->firstWhere('name', 'sort')['schema'];
+    expect($schema['enum'])->toEqualCanonicalizing(['priority', '-priority', 'name', '-name'])
+        ->and($schema['default'])->toBe('-priority')->and($calls)->toBe(0);
+    $this->get('/api/staff/projects?sort=internal')->assertBadRequest();
+    $this->get('/api/staff/projects?searchTerm=Oak')->assertOk()->assertJsonPath('data.*.id', ['8', '1', '5']);
+    $this->get('/api/staff/projects?sort=priority')->assertOk()->assertJsonPath('data.*.id', ['3', '4', '5', '6', '1', '8']);
+    $this->postJson('/staff/overview', ['component' => 'projects', 'method' => 'getRecords', 'arguments' => ['sort' => 'priority']])
+        ->assertOk()->assertJsonPath('result.columns.1.sortable', true)
+        ->assertJsonPath('result.sorts', [['name' => 'internal', 'label' => 'Internal']])
+        ->assertJsonPath('result.records.*.key', ['3', '4', '5', '6', '1', '8']);
+    expect($calls)->toBe(3);
+});
+
 function registerProjectApis(): void
 {
     config(['auth.guards.api' => ['driver' => 'projects']]);
@@ -241,6 +274,9 @@ function registerProjectApis(): void
             ->modifyQueryUsing(static fn (Builder $query, Request $request) => $query->where('organization_id', $request->attributes->get('organization')))
             ->attributes(ApiProjectAttribute::class)
             ->table(Table::make()->columns([TextColumn::make('name'), TextColumn::make('budget')])->defaultSort('budget', 'desc')->paginated([10]))
+            ->list(RecordList::make()->sort('status_then_name', query: static fn (Builder $query, string $direction) => $query
+                ->orderBy('status', $direction)
+                ->orderBy('name', $direction)))
             ->lists([
                 'active' => RecordList::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('active', true))->paginated([2, 5]),
                 'summary' => RecordList::make(),

@@ -269,7 +269,11 @@ it('links to a nested record discussion and drops it when its owner or record di
             Timeline::make()->sources([$this->discussion])->hidden(static fn (Get $get): bool => $get('visibility') === 'private'),
             $visibility,
         ]);
-    $projects = Resource::make(Project::class)->pages(['activity' => ResourcePage::route('/{record}/activity')->content([$owner])]);
+    $access = Response::allow();
+    $activity = ResourcePage::route('/{record}/activity')->content([$owner])->authorizeAccess(static function () use (&$access): Response {
+        return $access ?? abort(422);
+    });
+    $projects = Resource::make(Project::class)->pages(['activity' => $activity]);
     Panel::make('admin')->canAccessPanel(static fn (Member $user): bool => (bool) $user->staff)
         ->resources([$projects])->pages([Page::make('center')->content([CollaborationCenter::make()])])->register();
     $path = '/admin/projects/42/activity';
@@ -300,6 +304,13 @@ it('links to a nested record discussion and drops it when its owner or record di
     $center('following')->assertJsonPath('result.items', [])->assertJsonPath('result.counts.unread', 0);
     $visibility->default('shared');
     $center('following')->assertJsonPath('result.counts.unread', 26);
+    $access = Response::denyWithStatus(451);
+    $center('following')->assertJsonPath('result.items', [])->assertJsonPath('result.counts.unread', 0);
+    $access = null;
+    $this->postJson('/admin/center', [
+        'component' => 'collaborationCenter', 'method' => 'getDiscussions', 'arguments' => ['tab' => 'following', 'page' => 1],
+    ])->assertUnprocessable();
+    $access = Response::allow();
     $owner->hidden();
     $center('following')->assertJsonPath('result.items', [])->assertJsonPath('result.counts.unread', 0);
     $owner->hidden(false);

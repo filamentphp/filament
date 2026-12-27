@@ -78,8 +78,8 @@ type formSettings struct {
 	subject                 subjectSetting
 	subjectKey              *Prop[string]
 	persistence             *persistentForm
-	createAction            *Action
-	createRecord            func(any)
+	saveAction              *Action
+	savedRecord             func(any)
 	protectAgainstConflicts bool
 	realtime                Prop[bool]
 	hidden                  Prop[bool]
@@ -625,8 +625,8 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	}
 	ctx = bound
 
-	if f.createAction != nil && f.createAction.create.beforeFill != nil {
-		if err := f.createAction.create.beforeFill(newContext(ctx, nil)); err != nil {
+	if f.saveAction != nil && f.saveAction.save.beforeFill != nil {
+		if err := f.saveAction.save.beforeFill(newContext(ctx, nil)); err != nil {
 			return wireNode{}, err
 		}
 	}
@@ -642,8 +642,8 @@ func (f *formSettings) render(ctx context.Context, key string, fill map[string]a
 	if err != nil {
 		return wireNode{}, err
 	}
-	if f.createAction != nil && f.createAction.create.afterFill != nil {
-		if err := f.createAction.create.afterFill(at(ctx, whereOf(ctx), state)); err != nil {
+	if f.saveAction != nil && f.saveAction.save.afterFill != nil {
+		if err := f.saveAction.save.afterFill(at(ctx, whereOf(ctx), state)); err != nil {
 			return wireNode{}, err
 		}
 	}
@@ -766,8 +766,8 @@ func changedValue(sent, held any) bool {
 // With only, it collects just the fields under one item's path, and skips
 // their rules unless only.validate is set.
 func (f *formSettings) handleSubmit(ctx context.Context, key string, state, values *FormState, request *methodRequest, surface *surfaceCall, response *methodResponse, only *itemScope) (*submissionErrors, error) {
-	if f.createAction != nil && f.createAction.create.beforeValidate != nil && (response != nil || f.submitDirectly) && only == nil {
-		if err := f.createAction.create.beforeValidate(at(ctx, whereOf(ctx), state)); err != nil {
+	if f.saveAction != nil && f.saveAction.save.beforeValidate != nil && (response != nil || f.submitDirectly) && only == nil {
+		if err := f.saveAction.save.beforeValidate(at(ctx, whereOf(ctx), state)); err != nil {
 			if response == nil {
 				return nil, err
 			}
@@ -1180,8 +1180,8 @@ func (f *formSettings) handleSubmit(ctx context.Context, key string, state, valu
 	writing.where.tree = resolved
 	// The values already have their submitted shape.
 	writing.collections = nil
-	if f.createAction != nil {
-		err = f.submitCreate(writing, state, declared, request, response)
+	if f.saveAction != nil {
+		err = f.submitSave(writing, state, declared, request, response)
 		if response != nil {
 			if request.saved {
 				request.applied = surface != nil && surface.applying
@@ -2183,6 +2183,13 @@ func (f *formSettings) overMaxItemsForProcessing(ctx context.Context, key string
 }
 
 func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, original *editProof, surface *surfaceCall, response *methodResponse) (*submittedForm, error) {
+	if surface != nil {
+		response.Completion = &completion{Close: !surface.modal.keepOpen && (surface.modal.applyForm == "" || surface.applying)}
+		// The edit can itself remove access. A closing editor needs no new draft.
+		if response.Completion.Close && f.saveAction != nil && f.saveAction.create == nil {
+			return &submittedForm{State: map[string]any{}, Schema: []wireNode{}}, nil
+		}
+	}
 	// An editor kept open also needs a fresh baseline for its next save.
 	if surface == nil || f.persistence != nil || f.protectAgainstConflicts {
 		if f.protectAgainstConflicts && f.persistence == nil && ctx.subject.revision == 0 {
@@ -2201,9 +2208,6 @@ func (f *formSettings) reload(ctx *Context, key string, reloaded *FormState, ori
 		if err != nil {
 			return nil, err
 		}
-	}
-	if surface != nil {
-		response.Completion = &completion{Close: !surface.modal.keepOpen && (surface.modal.applyForm == "" || surface.applying)}
 	}
 
 	reloadedTree, err := f.tree(ctx, key, reloaded)

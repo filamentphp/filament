@@ -47,6 +47,9 @@ export interface Panel {
     actions?: SchemaComponent[]
     /** Absent without tenancy or when the panel hides the menu. */
     tenantMenu?: TenantMenuProps
+    topNavigation?: boolean
+    sidebarCollapsibleOnDesktop?: boolean
+    sidebarFullyCollapsibleOnDesktop?: boolean
     /** Ungrouped pages first, then each group in the order of its first page. */
     navigation: NavigationGroup[]
 }
@@ -67,19 +70,33 @@ export interface TenantMenuProps {
 
 /** Pages in the panel's navigation that share a group, or have none. */
 export interface NavigationGroup {
+    /** Stable identifier when it differs from the displayed label. */
+    key?: string
     /** Absent for pages without a group. */
     label?: string
     icon?: string
+    /** Labelled groups are collapsible by default. */
+    collapsible?: boolean
+    collapsed?: boolean
     items: NavigationItem[]
 }
 
-/** A link in the panel's navigation. */
+/** A link or a parent in the panel's navigation. */
 export interface NavigationItem {
     label: string
-    url: string
+    key?: string
+    url?: string
+    custom?: boolean
+    openUrlInNewTab?: boolean
     /** The page's active icon when it's active, otherwise its icon. */
     icon?: string
+    /** Only this item, not its children. */
     active: boolean
+    badge?: string
+    badgeColor?: Color
+    badgeTooltip?: string
+    extraAttributes?: ExtraAttributes
+    childItems?: NavigationItem[]
 }
 
 /** Authorized metadata returned by an upload endpoint, never a storage path. */
@@ -295,6 +312,8 @@ export interface SchemaComponentProps {
     center: CenterProps
     flex: FlexProps
     fieldset: FieldsetProps
+    tabs: TabsProps
+    tab: TabProps
     section: SectionProps
     inbox: InboxProps
     'inbox-item': InboxItemProps
@@ -363,6 +382,8 @@ export type PollingInterval = number
 
 export interface LazyLoading {
     target: 'component' | 'schema'
+    /** A deferred component's key when it contains dots and can't be inferred from the last segment. */
+    relativeKey?: string
     placeholder?: string
     fields?: string[]
 }
@@ -514,6 +535,7 @@ export interface LazySchemaComponent extends CustomSchemaComponent {
     props: Record<string, never>
     lazyLoaded: {
         target: 'component'
+        relativeKey?: string
         placeholder?: string
         /** For an entry, the label it keeps while its state loads. */
         entry?: LazyLoadedEntry
@@ -628,6 +650,43 @@ export interface FieldsetProps {
     hiddenLabel?: boolean
     /** Marks the legend as required without changing child validation. */
     markedAsRequired?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+/** A group of keyed panels, with one visible at a time. */
+export interface TabsProps {
+    label: TextContent | null
+    hiddenLabel?: boolean
+    /** One-based initial position. Defaults to the first available tab. */
+    activeTab?: number
+    tabQueryStringKey?: string | null
+    persistTab?: boolean
+    vertical?: boolean
+    contained?: boolean
+    /** When false, a menu holds the tabs that don't fit. */
+    scrollable?: boolean
+    activateTabOnFocus?: boolean
+    extraAttributes?: ExtraAttributes
+}
+
+export interface TabBadgeProps {
+    badge?: string | number | null
+    badgeColor?: Color | null
+    badgeIcon?: string | null
+    badgeIconPosition?: 'before' | 'after' | null
+    badgeTooltip?: string | null
+}
+
+export interface TabProps extends TabBadgeProps {
+    label: TextContent | null
+    /** Relative key when it contains dots and can't be inferred from the last segment. */
+    tabKey?: string
+    extraPanelAttributes?: ExtraAttributes
+    hiddenLabel?: boolean
+    icon?: string | null
+    iconPosition?: 'before' | 'after' | null
+    /** Read the badge using `getBadge` when the group comes into view. */
+    lazyLoadedBadge?: boolean
     extraAttributes?: ExtraAttributes
 }
 
@@ -766,6 +825,8 @@ export interface ModalProps {
 
 /** Separately mounted content. Explicit forms own any editable state. */
 export interface SurfaceContent {
+    /** Server-resolved heading at the time the modal opens. */
+    heading?: string
     schema: SchemaComponent[]
     schemaLayout?: SchemaLayout
     /** Opening-time browser-value overlays, by exact local form key and field state path. */
@@ -1086,6 +1147,16 @@ export interface TableColumn {
 /** One page of a `table`, also returned by its `getRecords` method. */
 export type TableProps = Pagination & {
     extraAttributes?: ExtraAttributes
+    activeTab?: string
+    tabs?: {
+        key: string
+        label: string
+        icon?: string | null
+        iconPosition?: 'before' | 'after'
+        extraAttributes?: ExtraAttributes
+        /** `getTabBadges` returns the requested counts as display text keyed by tab. */
+        hasBadge?: boolean
+    }[]
     columns: { name: string; label: string; sortable: boolean }[]
     /** Each record keeps its exact key and one cell per column, in column order. */
     records: { key: string; cells: SchemaComponent[] }[]
@@ -1100,7 +1171,9 @@ export type TableProps = Pagination & {
         removeField: string | null
         color: string | null
     }[]
-    /** The requested column, or `null` to use the server's default order. */
+    /** Additional sort choices that have no matching column. */
+    sorts?: { name: string; label: string }[]
+    /** The requested column or named sort, or `null` to use the server's default order. */
     sort: string | null
     direction: 'asc' | 'desc'
     /** The position used to reload the current cursor page. */
@@ -1113,8 +1186,15 @@ export type TableProps = Pagination & {
     hasRecordUrl: boolean
 }
 
-export interface TextColumnProps {
+export interface TextColumnProps extends TextColumnItem {
+    items?: TextColumnItem[]
+    badge?: boolean
+}
+
+export interface TextColumnItem {
     state: string | number | boolean | null
+    color?: string
+    icon?: string
 }
 
 export interface InboxProps {
@@ -1236,12 +1316,14 @@ export interface TimelineProps {
 }
 
 /**
- * An approval request's `data` in a `Timeline` source of type `approvals`.
- * The `filament:approval-requested` notification refreshes this source after submission.
+ * An approval request's `data` in an `approvals` or `history` timeline source.
+ * The `filament:approval-requested` notification refreshes the `approvals` source.
  */
 export interface ApprovalTimelineEntryData {
     /** The label of the action that needs approval. */
     action: string
+    /** For recovery requests, the original entry's ID in the same `history` source. */
+    recoveryOf?: string
     /** `null` when the requester no longer exists. */
     requester: string | null
     status: 'pending' | 'approved' | 'rejected' | 'changesRequested'
@@ -1277,15 +1359,29 @@ export interface ApprovalTimelineEntryData {
         | null
     /** Reject or request changes, or approve if the requester runs the action. */
     canDecide: boolean
-    /** Open the `applyApproval` surface to approve and apply changes. */
+    /** Approve and apply changes in the `applyApproval` surface or the recovery dialog. */
     canApply?: boolean
-    /** Run the approved request with the source's `run` method, after confirmation. */
+    /** Run the approved request after confirmation, using `recover` for recovery requests. */
     canRun: boolean
     /** The action's confirmation, when the requester can run it. */
     confirmation?: Pick<
         ModalProps,
         'heading' | 'description' | 'submitActionLabel' | 'cancelActionLabel'
     > & { color?: string | null }
+}
+
+/** The retained values a viewer may restore, checked again on confirmation. */
+export interface HistoryRecoveryPreview {
+    token: string
+    /** Omitted for a direct restore. */
+    approval?: 'request' | 'run' | 'apply'
+    fields: {
+        name: string
+        label: string
+        current: FormValue
+        previous: FormValue
+        conflict: boolean
+    }[]
 }
 
 /** The `props` that every field sends, whatever its type. */
@@ -1555,6 +1651,7 @@ export interface RadioFieldProps extends FieldProps {
 export interface SelectOption {
     value: string
     label: TextContent
+    description?: TextContent
     disabled?: boolean
 }
 

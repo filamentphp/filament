@@ -136,7 +136,36 @@ Users can open **Filters** and choose **Apply filters** to update the table. The
 
 When the table or its surrounding layout refreshes, Filament keeps the current page, page size, sort, applied filters and unfinished filter edits. If the current page disappears, Filament loads the last remaining page, or the first page when there's no total. If the server rejects the table settings, Filament restores the initial settings.
 
-`sortable()` makes the column sortable in the table. When you declare resource attributes, their `sortable()` settings decide sorting for `paginate()` and the API. Use `sortable(false)` on the column to hide sorting in the table.
+`sortable()` makes the column sortable in the table. Use `sortable(false)` on the column to hide sorting in the table.
+
+### Customizing how a column sorts
+
+Pass an array to `sortable()` to sort by several database columns in order:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('status')
+    ->sortable(['status', 'name']);
+```
+
+You may also pass a query to `sortable()`:
+
+```php
+use Filament\Tables\Columns\TextColumn;
+use Illuminate\Database\Eloquent\Builder;
+
+TextColumn::make('status')
+    ->sortable(query: static fn (Builder $query, string $direction) => $query
+        ->orderBy('status', $direction)
+        ->orderBy('name'));
+```
+
+To reuse an ordering, define a [named sort](../resources/overview#defining-a-named-sort) on the resource list or the table. A matching column uses it unless you give the column its own sort fields or query. If no column matches, users can choose it from **Sort by**.
+
+Use `defaultSort('status_then_name', 'desc')` on the table to apply that ordering until the user selects another sort.
+
+With cursor pagination, you may map a column to one stored model field, such as `sortable(['name'])`. For multiple fields, custom queries or named sorts, use counted or simple pagination instead.
 
 ### Using simple pagination
 
@@ -270,6 +299,22 @@ Use `emptyState(null)` to remove a customization and restore the resource or tab
 
 ## Formatting a column
 
+Use `badge()` to display each value as a badge. Use `color()` and `icon()` to style the text with or without a badge:
+
+```php
+use Filament\Heroicon;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('carrier')
+    ->badge()
+    ->color('info')
+    ->icon(Heroicon::Truck);
+```
+
+<DynamicSetting language="php" methods="badge() color() icon()" expressions="server" />
+
+For a list, `badge()` receives the whole list as `$state`, while `color()`, `icon()` and `formatStateUsing()` receive each item. An [enum](../resources/enums#displaying-enum-values) supplies its own label, color and icon unless you override them. Use `color(false)` or `icon(false)` to hide the enum's color or icon.
+
 By default, `TextColumn` displays `DateTimeInterface` values, including Carbon dates, in the `Y-m-d H:i:s` format. A `formatStateUsing()` callback receives the original date object.
 
 `formatStateUsing()` changes the displayed value without changing the underlying attribute, filters or sort order:
@@ -388,7 +433,9 @@ Table::make()
     ]);
 ```
 
-If you enable filtering or sorting, apply `$filters`, `$sortColumn` and `$sortDirection` in the callback. For a paginated table, use `$page` and `$recordsPerPage` and return a `LengthAwarePaginator` with the keyed rows and total number of matches:
+If you enable filtering or sorting, apply `$filters`, `$sortColumn` and `$sortDirection` in the callback. For example, `->sort('status_then_name')` passes `status_then_name` as `$sortColumn` when selected. Filament doesn't run sort queries for `records()`.
+
+For a paginated table, use `$page` and `$recordsPerPage` and return a `LengthAwarePaginator` with the keyed rows and total number of matches:
 
 ```php
 use Filament\Tables\Columns\TextColumn;

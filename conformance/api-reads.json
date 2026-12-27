@@ -102,6 +102,24 @@
         }
     },
     {
+        "path": "/api/staff/catalog?sort=-status_then_name&page[number]=2&page[size]=3&fields[catalog]=name",
+        "status": 200,
+        "json": {
+            "data": [
+                { "type": "catalog", "id": "3", "attributes": { "name": "Elm" } },
+                { "type": "catalog", "id": "6", "attributes": { "name": "Ash" } },
+                { "type": "catalog", "id": "4", "attributes": { "name": "Fir" } }
+            ],
+            "meta": { "page": 2, "perPage": 3, "total": 6 }
+        }
+    },
+    {
+        "path": "/api/staff/catalog/lists/active?sort=status_then_name",
+        "caller": "member",
+        "status": 400,
+        "field": "sort"
+    },
+    {
         "path": "/api/staff/catalog?filter[status]=closed",
         "status": 400,
         "field": "filter[status]"

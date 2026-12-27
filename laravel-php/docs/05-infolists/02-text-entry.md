@@ -86,6 +86,8 @@ You may add other things to the badge, like an [icon](#adding-an-icon).
 
 <DynamicSetting language="php" methods="badge()" expressions="browser" />
 
+When the state is an [enum](../resources/enums#displaying-enum-values) or a list of cases, the entry uses each case's label, color and icon. Set `color()` or `icon()` to override it, or pass `false` to hide it.
+
 ## Formatting
 
 Use `formatStateUsing()` to change the displayed text without changing the entry's state. The callback receives the state and returns the text:

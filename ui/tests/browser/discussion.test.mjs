@@ -95,6 +95,70 @@ test('a message link loads only the matching collapsed lazy section and reveals 
     ).toBeFocused()
 })
 
+test('discussion links reveal only the matching inactive lazy panel', async (context) => {
+    const sources = [discussion()]
+    const requests = []
+    const panel = (key) => ({
+        type: 'tab',
+        key,
+        props: { label: key, tabKey: key },
+    })
+    const page = await schemaPage(
+        context,
+        [
+            {
+                type: 'tabs',
+                props: { label: 'Workspace' },
+                schema: [
+                    panel('home'),
+                    ...['project.stats', 'project', 'projects', 'tasks'].map(
+                        (key) => ({
+                            ...panel(key),
+                            lazyLoaded: { target: 'schema' },
+                        }),
+                    ),
+                ],
+            },
+        ],
+        ({ component, method }) => {
+            if (method === 'getTimeline') return { result: { sources } }
+            requests.push(component)
+            return {
+                result: {
+                    ...panel(component),
+                    schema: [
+                        {
+                            type: 'timeline',
+                            key: `${component}.updates`,
+                            props: { sources },
+                        },
+                    ],
+                },
+            }
+        },
+        (page) =>
+            page.addInitScript(() =>
+                history.replaceState(
+                    {},
+                    '',
+                    '#timeline=project.stats.updates&source=team&entry=7',
+                ),
+            ),
+    )
+    const message = page.getByRole('listitem').filter({ hasText: 'Ready?' })
+    await expect(message).toBeFocused()
+    await expect(page.getByRole('tabpanel')).toHaveAccessibleName(
+        'project.stats',
+    )
+    await page.goto(
+        'http://filament.test/#timeline=tasks.updates&source=team&entry=7',
+    )
+    await expect(page.getByRole('tabpanel')).toHaveAccessibleName('tasks')
+    await expect(message).toBeFocused()
+    expect(requests).toContain('project.stats')
+    expect(requests).not.toContain('projects')
+})
+
 test('a disabled timeline allows reading and copying links but no discussion writes', async (context) => {
     const source = discussion()
     source.entries[0].data.replyTo = '3'

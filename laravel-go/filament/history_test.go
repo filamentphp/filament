@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/actions"
 	"github.com/filamentphp/filament-laravel-go/forms"
 	"github.com/filamentphp/filament-laravel-go/history"
 	"github.com/filamentphp/filament-laravel-go/schemas"
@@ -177,20 +178,34 @@ func TestHistoryOrdersTiesAcrossBatchesAndPagesAndRechecksAccessOnFocus(t *testi
 }
 
 func TestHistoryScopesTheSameSubjectToTheCurrentTenantAndViewer(t *testing.T) {
-	projects := filament.NewResource[tenantProject]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
-	shared := filament.NewResource[tenantProject]().Slug("shared").ScopeToTenant(false).Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")})
+	var updates int
+	update := actions.NewAction("update").Schema([]filament.Component{forms.NewTextInput("name")}).
+		Handler(func(ctx context.Context, project *tenantProject, input db.Values) (*tenantProject, error) {
+			updates++
+
+			return project, model.Update(ctx, project, input)
+		})
+	projects := filament.NewResource[tenantProject]().Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).Actions(update)
+	shared := filament.NewResource[tenantProject]().Slug("shared").ScopeToTenant(false).Attributes([]filament.ResourceAttribute{filament.NewAttribute("name")}).Actions(update)
 	subject := filament.NewSubject[tenantProject]().ResolveUsing(func(*filament.Context) (*tenantProject, error) { return &tenantProject{ID: 12}, nil })
 	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").Resources(projects, shared).
 		Pages(filament.NewPage("projects").Content([]filament.Component{
-			schemas.NewTimeline().Subject(subject).Sources([]filament.TimelineSource{history.Record(projects)}),
-			schemas.NewTimeline().Key("shared").Subject(subject).Sources([]filament.TimelineSource{history.Record(shared)}),
+			schemas.NewTimeline().Subject(subject).Sources([]filament.TimelineSource{history.Record(projects).RecoveryAction("update")}),
+			schemas.NewTimeline().Key("shared").Subject(subject).Sources([]filament.TimelineSource{history.Record(shared).RecoveryAction("update")}),
 		}))
 	client := newClient(t, history.New().Observe(history.NewTracking[tenantProject]().Fields("name")), panel)
 	cases := seedTenants(t, client)
+	for _, project := range cases.Projects {
+		project["name"] = "Original"
+	}
 	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
 		t.Fatal(err)
 	}
-	if err := history.ReportChange(client.Context(), &tenantProject{ID: 12}, nil, db.Values{"name": "South"}); err != nil {
+	project, err := model.Query[tenantProject]().LockForUpdate().Find(client.Context(), 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.Update(client.Context(), &project, db.Values{"name": "South"}); err != nil {
 		t.Fatal(err)
 	}
 	reader := client.ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
@@ -200,6 +215,36 @@ func TestHistoryScopesTheSameSubjectToTheCurrentTenantAndViewer(t *testing.T) {
 	const path = "page.schema.1.props.sources.0.props.scope"
 	if south.Prop[string](path) == north.Prop[string](path) || south.Prop[string](path) == other.Prop[string](path) {
 		t.Fatal("shared history reused the same scope across tenants or viewers")
+	}
+	const source = "page.schema.0.props.sources.0."
+	arguments := map[string]any{"id": south.Prop[string](source + "entries.0.id"), "scope": south.Prop[string](source + "props.scope")}
+	northMethods, southMethods := north.Prop[string]("page.methodsUrl"), south.Prop[string]("page.methodsUrl")
+	preview := reader.PostJSON(southMethods, call("timeline", "history:previewRecovery", arguments, nil)).AssertOK().JSON[struct {
+		Result struct {
+			Token string `json:"token"`
+		} `json:"result"`
+	}]()
+	if preview.Result.Token == "" {
+		t.Fatal("the recovery preview did not return a token")
+	}
+	reader.PostJSON(northMethods, call("timeline", "history:previewRecovery", arguments, nil)).AssertNotFound()
+	arguments["token"], arguments["restore"] = preview.Result.Token, []string{"name"}
+	reader.PostJSON(northMethods, call("timeline", "history:recover", arguments, nil)).AssertNotFound()
+	reader.PostJSON(northMethods, call("shared", "history:recover", arguments, nil)).AssertNotFound()
+	reader.PostJSON(northMethods, call("shared", "history:previewRecovery", map[string]any{
+		"id": arguments["id"], "scope": north.Prop[string](path),
+	}, nil)).AssertOK().AssertJSONPath("result.fields.0.previous", "Original")
+	client.AssertDatabaseHas("tenant_projects", db.Values{"id": 12, "name": "South"}).AssertDatabaseCount("filament_history", 1)
+	if updates != 0 {
+		t.Fatalf("got %d registered updates before authorized recovery, want 0", updates)
+	}
+	reader.PostJSON(southMethods, call("timeline", "history:recover", arguments, nil)).AssertOK().AssertJSONPath("result", nil)
+	client.AssertDatabaseCount("tenant_projects", len(cases.Projects)).AssertDatabaseCount("filament_history", 2)
+	for _, project := range cases.Projects {
+		client.AssertDatabaseHas("tenant_projects", project)
+	}
+	if updates != 1 {
+		t.Fatalf("got %d registered updates after authorized recovery, want 1", updates)
 	}
 }
 

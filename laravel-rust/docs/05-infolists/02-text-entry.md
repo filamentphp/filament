@@ -12,6 +12,8 @@ use filament::infolists::TextEntry;
 TextEntry::new("title")
 ```
 
+Use `TextEntry::from_attribute(OrderAttribute::Status)` to display an [enum's label, color and icon](../resources/enums#displaying-enum-values). `without_color()` and `without_icon()` suppress the enum's settings.
+
 ## Customizing the color
 
 You may set a color for the text:

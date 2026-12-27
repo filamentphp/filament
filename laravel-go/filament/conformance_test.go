@@ -742,6 +742,7 @@ func conformanceFixture() *filament.Panel {
 		fillCallbackErrorsConformancePage(),
 		schemaLayoutConformancePage(),
 		fieldsetsConformancePage(),
+		tabsConformancePage(),
 		flexLayoutConformancePage(),
 		dynamicItemsConformancePage(),
 		sectionSlotsConformancePage(),
@@ -756,6 +757,7 @@ func conformanceFixture() *filament.Panel {
 		keyValueEntriesConformancePage(),
 		keyValueConformancePage(),
 		tablesConformancePage(),
+		enumPresentationConformancePage(),
 		liveTasksConformancePage(),
 		formSettingsConformancePage(),
 		filament.NewPage("protected-defaults").Content([]filament.Component{
@@ -3681,6 +3683,24 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 				).Columns(2))
 			})
 			panel := conformanceFixture()
+			sidebar := filament.NewPanel("sidebar").BrandName("Shop").ErrorNotifications(false).
+				SidebarCollapsibleOnDesktop(func(ctx *filament.Context) (bool, error) {
+					return ctx.Request().URL.Query().Get("layout") == "icons", nil
+				}).
+				SidebarFullyCollapsibleOnDesktop(func(ctx *filament.Context) (bool, error) {
+					return ctx.Request().URL.Query().Get("layout") == "full", nil
+				}).
+				CollapsibleNavigationGroups(false).
+				NavigationGroups(
+					filament.NewNavigationGroup("Sales").Collapsible(true).WithoutCollapsible(),
+					filament.NewNavigationGroup("Settings").Collapsed(true),
+				).
+				Pages(
+					filament.NewPage("orders").NavigationGroup("Sales"),
+					filament.NewPage("billing").NavigationGroup("Settings"),
+					filament.NewSimplePage("welcome"),
+				)
+			top := filament.NewPanel("top").BrandName("Support").ErrorNotifications(false).TopNavigation(true)
 			updates := realtime.New().ScopeUsing(func(*filament.Context) (string, error) { return "reader", nil })
 			changes := history.New()
 			plugins := filament.NewPanel("plugins").Plugin(newConformancePlugin().Currency("GBP")).Pages(filament.NewPage("overview"))
@@ -3691,7 +3711,7 @@ func TestEveryConformanceCasePasses(t *testing.T) {
 			} else {
 				updates.Observe[persistedArticle]()
 			}
-			client := newApp(t, true, panel, navigationConformancePanel(), staff, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
+			client := newApp(t, true, panel, navigationConformancePanel(), sidebar, top, shopConformancePanel(), staff, projects, plugins, updates, changes, conformanceRoutes{}).WithoutRedirects()
 			if isHistory {
 				if err := seedHistory(client.Context()); err != nil {
 					t.Fatal(err)
@@ -4063,7 +4083,28 @@ func (p *conformancePlugin) Register(panel *filament.Panel) {
 
 			return "Revenue in " + plugin.currency, nil
 		}),
+	)), filament.NewPage("private").AuthorizeAccess(auth.Allow(false)).Content(filament.NewSchema(
+		forms.NewForm("details").Schema(filament.NewSchema(forms.NewTextInput("name"))),
 	)))
+}
+
+func shopConformancePanel() *filament.Panel {
+	return filament.NewPanel("shop").ErrorNotifications(false).Pages(
+		filament.NewPage("archive").RegisterNavigation(false),
+		filament.NewPage("orders").NavigationGroup("Sales").NavigationParentItem("manage").
+			NavigationBadge(func(*filament.Context) (int, error) { return 0, nil }).
+			NavigationBadgeColor(filament.ColorWarning).NavigationBadgeTooltip("Outstanding orders"),
+		filament.NewPage("returns").NavigationGroup("Sales").NavigationSort(4),
+		filament.NewPage("orphan").NavigationGroup("Other").NavigationParentItem("manage"),
+	).NavigationItems(
+		filament.NewNavigationItem("Help").URL("https://example.org/help").OpenURLInNewTab(true).
+			Icon(filament.HeroiconOutlinedQuestionMarkCircle).ExtraAttributes(map[string]string{"data-track": "help"}),
+		filament.NewNavigationItem("Manage").Key("manage").Group("Sales").ChildItems(
+			filament.NewNavigationItem("Export").URL("/export").Sort(2),
+		),
+		filament.NewNavigationItem("Support").URL("/support").Group("Sales").Sort(5).Badge("New").BadgeColor(filament.ColorSuccess),
+		filament.NewNavigationItem("Hidden").URL("/hidden").Group("Empty").Hidden(true),
+	)
 }
 
 func navigationConformancePanel() *filament.Panel {

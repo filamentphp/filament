@@ -3,7 +3,6 @@ import {
     MenuContent,
     MenuGroup,
     MenuGroupLabel,
-    MenuItem,
     MenuTrigger,
 } from '@ui-sdk/react/menu'
 import {
@@ -22,6 +21,7 @@ import type { FormValue, RuleBuilderProps } from '../core/contract'
 import { validationMessages } from '../core/object'
 import { Button } from './button'
 import { useField } from './component-methods'
+import { DropdownItem } from './dropdown'
 import { FieldWrapper } from './field-wrapper'
 import { useFieldState } from './form'
 import { Icon } from './icon'
@@ -80,19 +80,15 @@ function ConstraintPicker({
     const disabled = builder.disabled || full || !groups.size
     const items = (constraints: Constraint[]) =>
         constraints.map((constraint) => (
-            <MenuItem
+            <DropdownItem
                 key={constraint.name}
-                label={constraint.label}
-                value={constraint.name}
-                className="fi-action-group-item"
-                render={<Button variant="outlined" color="gray" />}
-                onSelect={() =>
+                icon={constraint.icon}
+                onClick={() =>
                     add(condition(constraint, constraint.operators[0]))
                 }
             >
-                {constraint.icon && <Icon name={constraint.icon} size="sm" />}
                 {constraint.label}
-            </MenuItem>
+            </DropdownItem>
         ))
 
     return (

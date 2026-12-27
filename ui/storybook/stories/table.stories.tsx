@@ -19,6 +19,7 @@ import {
     select,
     slot,
     text,
+    textEntry,
     textInput,
 } from './support/schema'
 import { methodsUrl, type Server } from './support/server'
@@ -129,22 +130,23 @@ interface Selection {
 
 /** One page of projects, filtered, sorted and paginated as a backend would. */
 function page(selection: Selection, source = projects) {
-    const { status, name } = selection.filters
+    const { status, name } = selection.filters ?? {}
     const matching = source.filter(
         (project) =>
             (!status || project.status === status) &&
             (typeof name !== 'string' ||
                 project.name.toLowerCase().includes(name.toLowerCase())),
     )
-    const sort = selection.sort as keyof Project | null
+    const sort = selection.sort as keyof Project | 'statusThenName' | null
     if (sort) {
+        const value = (project: Project) =>
+            sort === 'statusThenName'
+                ? `${project.status} ${project.name}`
+                : project[sort]
         matching.sort((first, second) => {
-            const order =
-                first[sort] < second[sort]
-                    ? -1
-                    : first[sort] > second[sort]
-                      ? 1
-                      : 0
+            const left = value(first)
+            const right = value(second)
+            const order = left < right ? -1 : left > right ? 1 : 0
             return selection.direction === 'desc' ? -order : order
         })
     }
@@ -203,6 +205,96 @@ type Story = StoryObj<typeof meta>
 /** Sorting, filters and pagination request pages from the story's in-memory server. */
 export const Default: Story = {}
 
+const orderStatuses = [
+    {
+        value: 'pending',
+        label: 'Awaiting pickup',
+        description: 'Ready for the carrier to collect.',
+    },
+    {
+        value: 'sent',
+        label: 'Shipped',
+        description: 'On its way to the customer.',
+        color: 'success',
+        icon: 'heroicon-truck',
+    },
+]
+
+function orders(status?: FormValue): TableProps {
+    const records = orderStatuses
+        .map(({ value, label, color, icon }, index) => ({
+            key: value,
+            cells: [
+                component('text-column', { state: `#104${index + 1}` }),
+                component('text-column', {
+                    state: label,
+                    color,
+                    icon,
+                    badge: true,
+                }),
+                component('text-column', {
+                    state: null,
+                    items: orderStatuses
+                        .slice(0, index + 1)
+                        .map(({ label, color, icon }) => ({
+                            state: label,
+                            color,
+                            icon,
+                        })),
+                }),
+            ],
+        }))
+        .filter(({ key }) => !status || key === status)
+
+    return {
+        ...firstPage,
+        columns: ['Order', 'Status', 'History'].map((label) => ({
+            name: label.toLowerCase(),
+            label,
+            sortable: false,
+        })),
+        records,
+        filters: [
+            select('status', 'Status', {
+                options: orderStatuses,
+                placeholder: 'All',
+            }),
+        ],
+        paginationPageOptions: [],
+        hasRecordUrl: false,
+        total: records.length,
+    }
+}
+
+export const OrderStatuses: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: orders((selection as unknown as Selection).filters.status),
+        })) satisfies Server,
+    },
+    render: () => {
+        const { label, color, icon } = orderStatuses[1]
+
+        return (
+            <SchemaStory
+                wide
+                schema={[
+                    section({ heading: 'Orders' }, [
+                        component('table', orders(), { key: 'orders' }),
+                    ]),
+                    section({ heading: 'Order #1042' }, [
+                        textEntry('Status', label, {
+                            color,
+                            icon,
+                            badge: true,
+                        }),
+                    ]),
+                ]}
+            />
+        )
+    },
+}
+
 function uncounted(
     selection: Selection & { cursor?: string },
     cursorMode: boolean,
@@ -245,6 +337,76 @@ function paginationStory(cursor: boolean): Story {
 
 export const SimplePagination = paginationStory(false)
 export const CursorPagination = paginationStory(true)
+
+const tabs = [
+    { key: 'all', label: 'All projects', icon: 'heroicon-folder' },
+    ...statuses.map((key) => ({
+        key,
+        label: key[0].toUpperCase() + key.slice(1),
+        hasBadge: true,
+    })),
+]
+
+function tabPage(selection: Selection, activeTab: string) {
+    return {
+        ...page(
+            selection,
+            projects.filter(
+                (project) =>
+                    activeTab === 'all' || project.status === activeTab,
+            ),
+        ),
+        activeTab,
+        tabs,
+    }
+}
+
+export const ListTabs: Story = {
+    parameters: {
+        server: (({ method, arguments: selection }) => ({
+            result:
+                method === 'getTabBadges'
+                    ? Object.fromEntries(
+                          statuses.map((status) => [
+                              status,
+                              String(
+                                  projects.filter(
+                                      (project) => project.status === status,
+                                  ).length,
+                              ),
+                          ]),
+                      )
+                    : tabPage(
+                          selection as unknown as Selection,
+                          String(selection.tab),
+                      ),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory wide schema={[table(tabPage(firstPage, 'all'))]} />
+    ),
+}
+
+function namedSortsPage(selection: Selection): TableProps {
+    return {
+        ...page(selection),
+        sorts: [{ name: 'statusThenName', label: 'Status then name' }],
+    }
+}
+
+export const NamedSorts: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: namedSortsPage(selection as unknown as Selection),
+        })) satisfies Server,
+    },
+    render: () => (
+        <SchemaStory
+            wide
+            schema={[table(namedSortsPage({ ...firstPage, perPage: 5 }))]}
+        />
+    ),
+}
 
 function embeddedPage(selection: Selection) {
     const result = page(selection)

@@ -1078,6 +1078,11 @@ impl FieldBase {
 
     #[cfg(feature = "database")]
     pub(crate) async fn read_attribute(&self, context: &Context) -> laravel::Result<Option<Value>> {
+        if let Some(attribute) = &self.attribute
+            && !context.allows_form_column(attribute.name())
+        {
+            return Ok(None);
+        }
         if let Some(association) = &self.association {
             return association.read(context).await;
         }

@@ -25,7 +25,7 @@ Each pair is an option's value and label. For [option groups](#grouping-options)
 
 ## Enabling the JavaScript select
 
-By default, a single select uses the browser's native control. Use `Native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection and HTML option labels enable it automatically.
+By default, a single select uses the browser's native control. Use `Native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection, HTML option labels and option descriptions enable it automatically.
 
 ```go
 import "github.com/filamentphp/filament-laravel-go/forms"
@@ -305,7 +305,7 @@ A multi-select is searchable by default. Use `Searchable(false)` to show the opt
 
 The browser holds each option's value as text. After validation, the form submits the chosen option's own value. Validation rules, and callbacks and expressions that read the field before submission, see the text, such as `"2"`.
 
-To use a named type's constants as options, give the type a `Label()` method and pass its values to `forms.SelectOptions()`:
+Pass a named type's constants to `forms.SelectOptions()` to use its [enum labels and descriptions](../resources/enums#using-an-enum-for-options):
 
 ```go
 import (

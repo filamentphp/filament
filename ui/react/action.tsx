@@ -36,7 +36,7 @@ import {
     redirectWithNotifications,
     sendNotification,
 } from './notification-queue'
-import { useActionGroup } from './action-group'
+import { useActionGroup } from './dropdown'
 import { recovered, writeAction } from './action-receipt'
 import { ActionStatus, notifyAccepted } from './action-status'
 import { actionAttributes, actionTrigger, withBadge } from './action-trigger'
@@ -876,9 +876,9 @@ export function Action({
         'data-fi-surface-close': close ? '' : undefined,
     }
 
-    const wrap = (control: ReactElement, link: boolean) => {
+    const wrap = (control: ReactElement) => {
         if (group)
-            return withTooltip(group.wrap(control, link), tooltip, {
+            return withTooltip(group.wrap(control), tooltip, {
                 container: group.tooltips,
             })
         return withTooltip(control, scope.tooltip ?? tooltip)
@@ -900,7 +900,7 @@ export function Action({
             </Control>
         )
 
-        return wrap(scope.toolbar ? <ToolbarLink render={link} /> : link, true)
+        return wrap(scope.toolbar ? <ToolbarLink render={link} /> : link)
     }
 
     const trigger = (
@@ -931,7 +931,6 @@ export function Action({
                 ) : (
                     trigger
                 ),
-                false,
             )}
             {status}
         </>

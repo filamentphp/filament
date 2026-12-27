@@ -52,7 +52,10 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 	for _, source := range []string{"fixed", "contextual"} {
 		t.Run(source, func(t *testing.T) {
 			table := tables.NewTable().
-				Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("status"), tables.NewTextColumn("organization_id")).
+				Columns(tables.NewTextColumn("name").Sortable(true), tables.NewTextColumn("status").Sortable([]string{"status", "budget"}), tables.NewTextColumn("organization_id")).
+				SortQuery("status_then_name", func(_ context.Context, query *model.Builder[project], direction db.Direction) *model.Builder[project] {
+					return query.OrderByDirection("status", direction).OrderByDirection("name", direction)
+				}).
 				Filters([]filament.ListFilter{
 					filters.NewTextFilter("status"),
 					filters.NewFilter("activeOnly").Label("Active only").Toggle().BaseQuery[project](func(_ context.Context, query *model.Builder[project]) *model.Builder[project] {
@@ -115,6 +118,11 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 				}
 				response.AssertOK().AssertJSONCount("result.columns", 2).
 					AssertJSONCount("result.records", len(test.Keys))
+				if test.Mode == filament.PaginationModeCursor {
+					response.AssertJSONMissingPath("result.sorts").AssertJSONPath("result.columns.1.sortable", false)
+				} else {
+					response.AssertJSONPath("result.sorts", []map[string]string{{"name": "status_then_name", "label": "Status then name"}})
+				}
 				switch test.Mode {
 				case filament.PaginationModeSimple:
 					response.AssertJSONMissingPath("result.total").AssertJSONPath("result.hasMore", test.HasMore)
@@ -150,6 +158,43 @@ func TestTableQueriesFilterSortAndPageEligibleModelsWithoutChangingTheBuilder(t 
 			client.PostJSON(methodsURL, open).AssertNotFound()
 		})
 	}
+}
+
+func TestTableRecordsReceiveTheEffectiveNamedOrderWithoutRunningModelQueries(t *testing.T) {
+	byName := func(context.Context, *model.Builder[project], db.Direction) *model.Builder[project] {
+		panic("a records provider must handle the sort itself")
+	}
+	allowed := false
+	table := tables.NewTable().Columns(
+		tables.NewTextColumn("name").SortableQuery(byName),
+		tables.NewTextColumn("status").SortableQuery(byName).Sortable(false),
+		tables.NewTextColumn("summary").State("Normal").Sortable(func(context.Context) (bool, error) { return allowed, nil }),
+	).Sort("urgentFirst").Sort("status").Sort("summary").DefaultSort("urgentFirst").DefaultSortDirection(db.Desc).
+		Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+			return []filament.Record{{Key: 1, Attributes: map[string]any{"name": options.Sort + ":" + options.Direction}}}, nil
+		})
+	client := newPage(t, table)
+	for _, test := range []struct {
+		arguments map[string]any
+		order     string
+	}{
+		{nil, "urgentFirst:desc"},
+		{map[string]any{"sort": "urgentFirst"}, "urgentFirst:asc"},
+		{map[string]any{"sort": "name", "direction": "desc"}, "name:desc"},
+	} {
+		client.PostJSON(methodsURL, call("table", "getRecords", test.arguments, nil)).AssertOK().
+			AssertJSONPath("result.sorts", []map[string]string{{"name": "urgentFirst", "label": "Urgent first"}}).
+			AssertJSONPath("result.columns.1.sortable", false).AssertJSONPath("result.columns.2.sortable", false).
+			AssertJSONPath("result.records.0.cells.0.props.state", test.order)
+	}
+	for _, name := range []string{"status", "summary"} {
+		client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"sort": name}, nil)).AssertStatus(422)
+	}
+	allowed = true
+	client.PostJSON(methodsURL, call("table", "getRecords", map[string]any{"sort": "summary"}, nil)).AssertOK().
+		AssertJSONPath("result.columns.2.sortable", true).AssertJSONPath("result.records.0.cells.0.props.state", "summary:asc")
+	table.WithoutDefaultSort()
+	client.PostJSON(methodsURL, call("table", "getRecords", nil, nil)).AssertOK().AssertJSONPath("result.records.0.cells.0.props.state", ":asc")
 }
 
 func TestTableQueriesKeepTheSourceConnectionAndFilterEveryBranchBeforePagination(t *testing.T) {

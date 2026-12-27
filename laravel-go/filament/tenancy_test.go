@@ -1409,6 +1409,72 @@ func TestTenantResourceTablesAndDataSourcesScopeRecordsUnlessTheResourceOptsOut(
 	}
 }
 
+func TestColumnSortsReceiveTheFilteredTenantQueryAndCannotReplaceIt(t *testing.T) {
+	var seen []int64
+	var widen func(*model.Builder[tenantProject]) *model.Builder[tenantProject]
+	bySponsor := func(ctx context.Context, query *model.Builder[tenantProject], direction db.Direction) *model.Builder[tenantProject] {
+		var err error
+		seen, err = query.OrderBy("id").Pluck[int64](ctx, "id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if widen != nil {
+			query = widen(query)
+		}
+
+		return query.OrderByDirection("sponsor_id", direction)
+	}
+	table := tables.NewTable().Columns(tables.NewTextColumn("sponsor_id").SortableQuery(bySponsor)).
+		Filters([]filament.ListFilter{filters.NewTextFilter("sponsor_id")}).DefaultSort("sponsor_id").DefaultSortDirection(db.Desc)
+	projects := filament.NewResource[tenantProject]().Slug("projects").Table(table)
+	shared := filament.NewResource[tenantProject]().Slug("catalogue").ScopeToTenant(false).Table(table)
+	panel := filament.NewPanel("app").CanAccessPanel[tenantMember](true).Tenant[organization]().TenantSlugAttribute("slug").
+		Resources(projects, shared).Pages(filament.NewPage("projects").Content([]filament.Component{projects.GetTable(), shared.GetTable()}))
+	client := newClient(t, panel).ActingAs(&tenantMember{ID: 7, Memberships: []int64{1, 2}})
+	cases := seedTenants(t, client)
+	if err := db.Table("tenant_projects").Insert(client.Context(), cases.Projects...); err != nil {
+		t.Fatal(err)
+	}
+	for _, visit := range cases.Visits {
+		if visit.Status != 200 {
+			continue
+		}
+		methods := client.Get(visit.Path).AssertOK().Prop[string]("page.methodsUrl")
+		ordered := slices.Clone(visit.Projects)
+		slices.Reverse(ordered)
+		for _, test := range []struct {
+			component string
+			matches   []int64
+			ordered   []int64
+		}{
+			{"projects", visit.Projects, ordered},
+			{"catalogue", []int64{11, 12, 13}, []int64{13, 11, 12}},
+		} {
+			seen = nil
+			response := client.PostJSON(methods, call(test.component, "getRecords", nil, nil)).AssertOK().
+				AssertJSONMissingPath("result.sorts").AssertJSONPath("result.total", len(test.matches))
+			if !slices.Equal(seen, test.matches) {
+				t.Fatalf("got %v in the sort query, want %v", seen, test.matches)
+			}
+			for index, key := range test.ordered {
+				response.AssertJSONPath(fmt.Sprintf("result.records.%d.key", index), fmt.Sprint(key))
+			}
+		}
+		filtered := call("catalogue", "getRecords", map[string]any{"filters": map[string]string{"sponsor_id": "2"}}, nil)
+		client.PostJSON(methods, filtered).AssertOK().AssertJSONPath("result.total", 1).AssertJSONPath("result.records.0.key", "11")
+		if !slices.Equal(seen, []int64{11}) {
+			t.Fatalf("got %v in the filtered sort query, want [11]", seen)
+		}
+		widen = func(query *model.Builder[tenantProject]) *model.Builder[tenantProject] {
+			return query.OrWhere("id", ">", 0)
+		}
+		client.PostJSON(methods, filtered).AssertInternalServerError()
+		widen = func(*model.Builder[tenantProject]) *model.Builder[tenantProject] { return model.Query[tenantProject]() }
+		client.PostJSON(methods, call("projects", "getRecords", nil, nil)).AssertInternalServerError()
+		widen = nil
+	}
+}
+
 func TestTenantAndResourceRestrictionsStayOutsideFilterBaseQueryAndQuery(t *testing.T) {
 	// A new builder drops every condition on the one the callback receives.
 	escape := func(_ context.Context, _ *model.Builder[tenantProject]) *model.Builder[tenantProject] {

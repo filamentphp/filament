@@ -1,5 +1,8 @@
+mod recovery;
+
 use std::collections::BTreeMap;
 use std::fmt;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use laravel::OrAbort;
@@ -22,12 +25,15 @@ use crate::notifications::Notification;
 use crate::panel::tenancy::Verified;
 use crate::resources::Resource;
 use crate::schemas::{Method, Modal, Schema, TimelineEntry, TimelinePage, TimelineSource};
+pub(crate) use recovery::{RecoveryApprovals, RecoveryFields, RecoveryRound};
 
 const PAGE_SIZE: usize = 20;
 
 type Arguments = Map<String, Value>;
 type Found<A, M> = (Arc<Action>, Arc<Required<A, M>>, Row);
 type Subject<A, M> = (A, Arc<M>, String, String);
+pub(super) type ParticipantName =
+    for<'a> fn(&'a Context, &'a str) -> Pin<Box<dyn Future<Output = Option<String>> + Send + 'a>>;
 
 /// Shows a record's approval requests in a timeline, where reviewers decide them and requesters
 /// run them.
@@ -112,27 +118,60 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
         let Some((user, record, key, target)) = self.subject(context).await? else {
             return Ok(None);
         };
+        let timeline = ApprovalTimeline {
+            context,
+            user: &user,
+            record: &*record,
+            resource: &*self.resource,
+            recovery: None,
+        };
+        let mut page = timeline
+            .page(self.actions(), &target, cursor, focus)
+            .await?;
+        let scope = digest((
+            &context.panel.id,
+            Verified::current().map(|tenant| tenant.identity.clone()),
+            &self.resource.slug,
+            &key,
+            user.auth_id(),
+        ))?;
+        page.props.insert("scope".to_owned(), Value::from(scope));
+        Ok(Some(page))
+    }
+}
+
+struct ApprovalTimeline<'a, M: Model, A> {
+    context: &'a Context,
+    user: &'a A,
+    record: &'a M,
+    resource: &'a Resource<M, A>,
+    recovery: Option<&'a RecoveryFields>,
+}
+
+impl<M: Model, A: Sync + 'static> ApprovalTimeline<'_, M, A> {
+    fn review(&self, required: &Required<A, M>) -> Review<'_, A, M> {
+        let mut review = required.review(self.resource);
+        review.recovery = self.recovery.is_some();
+        review
+    }
+
+    async fn page<'a>(
+        &self,
+        actions: impl IntoIterator<Item = (&'a Arc<Action>, Arc<Required<A, M>>)>,
+        target: &str,
+        cursor: Option<&str>,
+        focus: Option<&str>,
+    ) -> laravel::Result<TimelinePage> {
         let before = cursor.map(decode_cursor).transpose()?;
         let mut rows: Vec<Found<A, M>> = Vec::new();
-        for (action, required) in self.actions() {
-            let review = required.review(&*self.resource);
+        for (action, required) in actions {
+            let review = self.review(&required);
             let found = match focus {
-                None => {
-                    visible_rounds(
-                        &review,
-                        &user,
-                        &record,
-                        &target,
-                        &context.panel.id,
-                        before.clone(),
-                    )
-                    .await?
-                }
-                Some(id) => match review.rounds()?.row(id).await? {
+                None => self.visible_rounds(&review, target, before.clone()).await?,
+                Some(id) => match review.rounds()?.row(id, false).await? {
                     Some(row)
-                        if row.target.as_deref() == Some(target.as_str())
-                            && is_visible(&review, &user, &record, &row, &context.panel.id)
-                                .await? =>
+                        if row.target.as_deref() == Some(target)
+                            && self.is_visible(&review, &row).await? =>
                     {
                         vec![row]
                     }
@@ -157,35 +196,23 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
         };
         let mut entries = Vec::with_capacity(rows.len());
         for (action, required, row) in &rows {
-            entries.push(
-                self.entry(context, &user, &record, action, required, row)
-                    .await?,
-            );
+            entries.push(self.entry(action, required, row).await?);
         }
-        let scope = digest((
-            &context.panel.id,
-            Verified::current().map(|tenant| tenant.identity.clone()),
-            &self.resource.slug,
-            &key,
-            user.auth_id(),
-        ))?;
-        Ok(Some(TimelinePage {
+        Ok(TimelinePage {
             entries,
             next_cursor,
-            props: Map::from_iter([("scope".to_owned(), Value::from(scope))]),
-        }))
+            props: Map::new(),
+        })
     }
 
     async fn entry(
         &self,
-        context: &Context,
-        user: &A,
-        record: &M,
         action: &Action,
         required: &Required<A, M>,
         row: &Row,
     ) -> laravel::Result<TimelineEntry> {
-        let review = required.review(&*self.resource);
+        let (context, user, record) = (self.context, self.user, self.record);
+        let review = self.review(required);
         let is_requester = row.requester == review.participant(user)?;
         let snapshot: Snapshot = serde_json::from_str(&row.snapshot)?;
         let status = row.decision.as_deref().unwrap_or("pending");
@@ -196,6 +223,9 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
         let label = |name: &str| labels.get(name).cloned().unwrap_or_else(|| name.headline());
         let input = if required.reviewer_applies() {
             Map::new()
+        } else if self.recovery.is_some() {
+            // History already checked every requested attribute, including renamed columns.
+            snapshot.input.clone()
         } else {
             review
                 .visible_input(user, snapshot.clone(), &records)
@@ -215,17 +245,27 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
             && row.outcome.is_none()
             && is_requester
             && row.origin.as_ref() == Some(&context.panel.id)
-            && review.can_request(user, Some(record), &snapshot).await?
-            && action.allows_review(context, record).await?;
+            && match self.recovery {
+                Some(fields) => {
+                    fields.writable
+                        && fields
+                            .can_request(&review, user, record, &snapshot.input, false)
+                            .await?
+                }
+                None => {
+                    review.can_request(user, Some(record), &snapshot).await?
+                        && action.allows_review(context, record).await?
+                }
+            };
         let action_label = action.resolve_label(context).await?;
         let Value::Object(mut data) = json!({
             "action": action_label,
-            "requester": participant_name::<A>(context, &row.requester).await,
+            "requester": (required.participant_name)(context, &row.requester).await,
             "status": status,
             "superseded": superseded,
             "input": input,
             "reviewer": match &row.reviewer {
-                Some(reviewer) => participant_name::<A>(context, reviewer).await,
+                Some(reviewer) => (required.participant_name)(context, reviewer).await,
                 None => None,
             },
             "decidedAt": row.decided_at.map(timestamp),
@@ -237,44 +277,32 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
         }) else {
             unreachable!("an object literal");
         };
-        if can_run {
+        if let Some(id) = &snapshot.recovery_of {
+            data.insert("recoveryOf".to_owned(), json!(id));
+        } else if can_run {
             let confirmation = action
                 .run_confirmation(context, &action_label, self.resource.get_model_label())
                 .await?;
             data.insert("confirmation".to_owned(), confirmation);
         }
         if let Some(names) = action.review_fields() {
-            let current = review.values(user, record).await?;
-            let reviewed = row
-                .reviewed
-                .as_deref()
-                .map(serde_json::from_str::<Map<String, Value>>)
-                .transpose()?;
-            let mut fields = Vec::new();
-            let mut hidden = 0;
-            for (name, original, suggested) in snapshot.changes() {
-                if !names.contains(name) || !current.contains_key(name) {
-                    hidden += 1;
-                    continue;
-                }
-                let mut field = json!({
-                    "name": name,
-                    "label": label(name),
-                    "original": original,
-                    "suggested": suggested,
-                    "current": current[name],
-                });
-                if let Some(value) = reviewed.as_ref().and_then(|values| values.get(name)) {
-                    field["reviewed"] = value.clone();
-                }
-                fields.push(field);
-            }
+            let current = match self.recovery {
+                Some(fields) => &fields.current,
+                None => &review.values(user, record).await?,
+            };
+            let fields = changes(row, &snapshot, names, current, label)?;
             let can_apply = can_decide
                 && snapshot.fits(names)
                 && names.iter().all(|name| current.contains_key(name))
-                && action.allows_review(context, record).await?;
+                && match self.recovery {
+                    Some(fields) => fields.writable,
+                    None => action.allows_review(context, record).await?,
+                };
+            data.insert(
+                "hiddenFields".to_owned(),
+                (snapshot.input.len() - fields.len()).into(),
+            );
             data.insert("fields".to_owned(), fields.into());
-            data.insert("hiddenFields".to_owned(), hidden.into());
             data.insert("canApply".to_owned(), can_apply.into());
         }
         Ok(TimelineEntry {
@@ -283,38 +311,17 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
             data,
         })
     }
+}
 
+impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
     async fn decide(&self, context: &Context, arguments: &Arguments) -> laravel::Result<()> {
-        let decision = match arguments.get("decision").and_then(Value::as_str) {
-            Some("approve") => "approved",
-            Some("reject") => "rejected",
-            Some("requestChanges") => "changesRequested",
-            _ => return Err(laravel::abort(422)),
-        };
-        let explanation = Self::explanation(arguments)?;
+        let decision = decision(arguments)?;
+        let explanation = explanation(arguments.get("explanation"))?;
         let (user, _, required, row) = self.find(context, arguments).await?;
-        let request = required.review(&*self.resource).find(row.id);
-        let decide = match decision {
-            "approved" => request.approve(&user),
-            "rejected" => request.reject(&user),
-            _ => request.request_changes(&user),
-        };
-        match explanation {
-            Some(explanation) => decide.explanation(explanation).await,
-            None => decide.await,
-        }
-    }
-
-    fn explanation(arguments: &Arguments) -> laravel::Result<Option<String>> {
-        let explanation = match arguments.get("explanation") {
-            None | Some(Value::Null) => return Ok(None),
-            Some(Value::String(explanation)) => explanation.trim(),
-            Some(_) => return Err(laravel::abort(422)),
-        };
-        if explanation.chars().count() > 2000 {
-            return Err(laravel::abort(422));
-        }
-        Ok((!explanation.is_empty()).then(|| explanation.to_owned()))
+        required
+            .review(&*self.resource)
+            .decide(&user, &row.id, decision, explanation.as_deref(), None)
+            .await
     }
 
     async fn run(
@@ -361,7 +368,7 @@ impl<M: Model + Serialize, A: Authenticatable + Model> Approvals<M, A> {
         let (user, _, _, target) = self.subject(context).await?.or_abort(404)?;
         for (action, required) in self.actions() {
             let rounds = required.review(&*self.resource).rounds()?;
-            if let Some(row) = rounds.row(id).await?
+            if let Some(row) = rounds.row(id, false).await?
                 && row.target.as_deref() == Some(target.as_str())
             {
                 return Ok((user, Arc::clone(action), required, row));
@@ -398,7 +405,7 @@ impl<M: Model + Serialize, A: Authenticatable + Model> TimelineSource for Approv
                 async move {
                     let (user, action, required, row) =
                         source.find(&context, context.arguments()).await?;
-                    let explanation = Self::explanation(context.arguments())?;
+                    let explanation = explanation(context.arguments().get("explanation"))?;
                     let edit = Edit {
                         resource: source.resource,
                         action,
@@ -442,55 +449,114 @@ impl<M: Model + Serialize, A: Authenticatable + Model> TimelineSource for Approv
     }
 }
 
-// Reads past rounds the viewer can't see, so the page and its cursor only contain visible ones.
-async fn visible_rounds<A: Sync, M: Clone + Send + Sync>(
-    review: &Review<'_, A, M>,
-    user: &A,
-    record: &M,
-    target: &str,
-    panel: &str,
-    mut before: Option<(jiff::Timestamp, String)>,
-) -> laravel::Result<Vec<Row>> {
-    let rounds = review.rounds()?;
-    let limit = u64::try_from(PAGE_SIZE + 1)?;
-    let mut visible = Vec::new();
-    loop {
-        let batch = rounds.for_target(target, limit, before.as_ref()).await?;
-        let more = batch.len() > PAGE_SIZE;
-        before = batch.last().map(|row| (row.requested_at, row.id.clone()));
-        for row in batch {
-            if is_visible(review, user, record, &row, panel).await? {
-                visible.push(row);
-            }
+fn changes(
+    row: &Row,
+    snapshot: &Snapshot,
+    names: &[String],
+    current: &Arguments,
+    label: impl Fn(&str) -> String,
+) -> laravel::Result<Vec<Value>> {
+    let reviewed = row
+        .reviewed
+        .as_deref()
+        .map(serde_json::from_str::<Arguments>)
+        .transpose()?;
+    let mut fields = Vec::new();
+    for (name, original, suggested) in snapshot.changes() {
+        if !names.contains(name) || !current.contains_key(name) {
+            continue;
         }
-        if !more || visible.len() > PAGE_SIZE {
-            break;
+        let mut field = json!({
+            "name": name,
+            "label": label(name),
+            "original": original,
+            "suggested": suggested,
+            "current": current[name],
+        });
+        if let Some(value) = reviewed.as_ref().and_then(|values| values.get(name)) {
+            field["reviewed"] = value.clone();
         }
+        fields.push(field);
     }
-    visible.truncate(PAGE_SIZE + 1);
-    Ok(visible)
+    Ok(fields)
 }
 
-async fn is_visible<A: Sync, M: Clone + Send + Sync>(
-    review: &Review<'_, A, M>,
-    user: &A,
-    record: &M,
-    row: &Row,
-    panel: &str,
-) -> laravel::Result<bool> {
-    if row.origin.as_deref() == Some(panel) && row.requester == review.participant(user)? {
-        return Ok(true);
+fn decision(arguments: &Arguments) -> laravel::Result<&'static str> {
+    match arguments.get("decision").and_then(Value::as_str) {
+        Some("approve") => Ok("approved"),
+        Some("reject") => Ok("rejected"),
+        Some("requestChanges") => Ok("changesRequested"),
+        _ => Err(laravel::abort(422)),
     }
-    let snapshot: Snapshot = serde_json::from_str(&row.snapshot)?;
-    let records = [(snapshot.target().map(str::to_owned), Some(record.clone()))];
-    allowed(
-        review.authorize_view(user, &snapshot, &records).await,
-        &[401, 403, 404],
-    )
+}
+
+fn explanation(value: Option<&Value>) -> laravel::Result<Option<String>> {
+    let explanation = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(explanation)) => explanation.trim(),
+        Some(_) => return Err(laravel::abort(422)),
+    };
+    if explanation.chars().count() > 2000 {
+        return Err(laravel::abort(422));
+    }
+    Ok((!explanation.is_empty()).then(|| explanation.to_owned()))
+}
+
+impl<M: Model, A: Sync + 'static> ApprovalTimeline<'_, M, A> {
+    // Reads past rounds the viewer can't see, so the page and its cursor only contain visible ones.
+    async fn visible_rounds(
+        &self,
+        review: &Review<'_, A, M>,
+        target: &str,
+        mut before: Option<(jiff::Timestamp, String)>,
+    ) -> laravel::Result<Vec<Row>> {
+        let rounds = review.rounds()?;
+        let limit = u64::try_from(PAGE_SIZE + 1)?;
+        let mut visible = Vec::new();
+        loop {
+            let batch = rounds.for_target(target, limit, before.as_ref()).await?;
+            let more = batch.len() > PAGE_SIZE;
+            before = batch.last().map(|row| (row.requested_at, row.id.clone()));
+            for row in batch {
+                if self.is_visible(review, &row).await? {
+                    visible.push(row);
+                }
+            }
+            if !more || visible.len() > PAGE_SIZE {
+                break;
+            }
+        }
+        visible.truncate(PAGE_SIZE + 1);
+        Ok(visible)
+    }
+
+    async fn is_visible(&self, review: &Review<'_, A, M>, row: &Row) -> laravel::Result<bool> {
+        let (user, record) = (self.user, self.record);
+        let snapshot: Snapshot = serde_json::from_str(&row.snapshot)?;
+        if let Some(fields) = self.recovery
+            && (snapshot.recovery_of.is_none()
+                || !snapshot
+                    .input
+                    .keys()
+                    .all(|name| fields.retained.contains(name)))
+        {
+            return Ok(false);
+        }
+        if row.origin.as_ref() == Some(&self.context.panel.id)
+            && row.requester == review.participant(user)?
+        {
+            return Ok(true);
+        }
+        let records = [(snapshot.target().map(str::to_owned), Some(record.clone()))];
+        allowed(
+            review.authorize_view(user, &snapshot, &records).await,
+            &[401, 403, 404],
+        )
+    }
 }
 
 // The display name of a stored requester or reviewer, while they still exist.
-async fn participant_name<A: Authenticatable + Model>(
+pub(super) async fn participant_name<A: Authenticatable + Model>(
     context: &Context,
     identity: &str,
 ) -> Option<String> {

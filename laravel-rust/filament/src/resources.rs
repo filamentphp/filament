@@ -96,7 +96,7 @@ pub(crate) use record_list::ListSource;
 #[cfg(feature = "database")]
 pub use record_list::Paginate;
 pub use record_list::{IntoDefaultSort, RecordList};
-pub(crate) use record_list::{ListLayers, ResolvedList};
+pub(crate) use record_list::{ListLayers, ResolvedList, Sort};
 #[cfg(feature = "database")]
 pub use record_selection::{RecordSelection, SelectRecords};
 
@@ -250,6 +250,7 @@ pub struct Resource<M: Model, A> {
     placements: BTreeMap<String, Placement<Self>>,
     view_any: Option<AuthorizeResource<A>>,
     view: Option<AuthorizeRecord<M, A>>,
+    edit: Option<AuthorizeRecord<M, A>>,
     delete: Option<AuthorizeRecord<M, A>>,
     attributes: Option<Attributes<A>>,
     relationships: Option<Rule<A, display::Relationships<M>>>,
@@ -287,6 +288,7 @@ impl<M: Model, A> Resource<M, A> {
             placements: BTreeMap::new(),
             view_any: None,
             view: None,
+            edit: None,
             delete: None,
             attributes: None,
             relationships: None,
@@ -489,6 +491,54 @@ impl<M: Model, A> Resource<M, A> {
     /// Returns the original denial or policy error.
     pub async fn authorize_view(&self, access: &A, record: &M) -> laravel::Result<()> {
         self.view_authorization_response(access, record)
+            .await?
+            .authorize()
+    }
+
+    /// Checks the update policy when opening an edit form and again before saving.
+    #[must_use]
+    pub fn authorize_edit_using<Marker: 'static>(
+        mut self,
+        authorize: impl for<'a> Ability<A, &'a M, Marker> + 'static,
+    ) -> Self {
+        self.edit = Some(Box::new(move |access, model| {
+            Box::pin(authorize.check(Some(access), model))
+        }));
+        self
+    }
+
+    /// Returns the update decision, allowing edits if no policy was configured.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn edit_authorization_response(
+        &self,
+        access: &A,
+        record: &M,
+    ) -> laravel::Result<Access> {
+        match &self.edit {
+            Some(authorize) => authorize(access, record).await,
+            None => Ok(Access::allow()),
+        }
+    }
+
+    /// Whether the update policy allows this caller to edit the record.
+    ///
+    /// # Errors
+    /// Returns the policy's error if it failed to decide.
+    pub async fn can_edit(&self, access: &A, record: &M) -> laravel::Result<bool> {
+        Ok(self
+            .edit_authorization_response(access, record)
+            .await?
+            .allowed())
+    }
+
+    /// Enforces the update policy independently of resource access.
+    ///
+    /// # Errors
+    /// Returns the original denial or policy error.
+    pub async fn authorize_edit(&self, access: &A, record: &M) -> laravel::Result<()> {
+        self.edit_authorization_response(access, record)
             .await?
             .authorize()
     }
@@ -711,16 +761,82 @@ impl<M: Model, A> Resource<M, A> {
         )
     }
 
-    pub(crate) fn readable_names(&self, access: &A, model: &M) -> laravel::Result<Vec<String>>
+    pub(crate) async fn history_attributes(
+        &self,
+        access: &A,
+        model: &M,
+    ) -> laravel::Result<crate::history::HistoryAttributes>
     where
         M: Serialize,
     {
         let fields = Attributes::record_fields(self.readable_attributes(), access, None)?;
-        Ok(project(model, &fields)?
-            .attributes
+        let mut values = project(model, &fields)?.attributes;
+        SelectedField::hide_denied(&fields, model, &mut values).await?;
+        Ok(fields
             .into_iter()
-            .map(|(name, _)| name)
+            .filter_map(|field| {
+                let name = field.column.field;
+                Some((name, (values.remove(name)?, field.case)))
+            })
             .collect())
+    }
+
+    // A form declares its own columns. Only explicit resource attributes limit them,
+    // not the columns selected for the list page.
+    pub(crate) async fn form_columns(
+        &self,
+        access: &A,
+        model: &M,
+    ) -> laravel::Result<BTreeSet<&'static str>>
+    where
+        M: Serialize,
+    {
+        let fields = if let Some(attributes) = &self.attributes {
+            Attributes::record_fields((Some(attributes), None), access, None)?
+        } else {
+            M::META
+                .columns
+                .iter()
+                .map(|column| SelectedField::new(column.field.into()))
+                .collect::<laravel::Result<_>>()?
+        };
+        let published = serde_json::to_value(model.__without_relations())?;
+        let denied = SelectedField::denied(&fields, Some(model)).await?;
+        let mut columns = BTreeSet::new();
+        for field in fields {
+            let column = field.column;
+            if !denied.contains(column.field)
+                && let Some(value) = published.get(column.field)
+                && attribute_value((column.value)(model)).is_ok_and(|native| native == *value)
+            {
+                columns.insert(column.name);
+            }
+        }
+        Ok(columns)
+    }
+
+    pub(crate) async fn edit_heading(&self, access: &A, model: &M) -> laravel::Result<String>
+    where
+        M: Serialize,
+        A: 'static,
+    {
+        if let Some(title) = self.record_title_attribute {
+            let column = SelectedField::<M>::new(title)?.column;
+            if self
+                .form_columns(access, model)
+                .await?
+                .contains(column.name)
+            {
+                match attribute_value((column.value)(model))? {
+                    Value::String(title) if !title.trim().is_empty() => {
+                        return Ok(format!("Edit {title}"));
+                    }
+                    Value::Number(title) => return Ok(format!("Edit {title}")),
+                    _ => (),
+                }
+            }
+        }
+        Ok(format!("Edit {}", self.title_case_label()))
     }
 
     pub(crate) async fn review_values(
@@ -949,21 +1065,28 @@ impl<M: Model, A> Resource<M, A> {
                     query
                 };
                 let model = query.find_or_fail(key).await?;
-                if !check {
-                    return run(model).await;
-                }
-                let Some((identifier, payload)) =
-                    read.identifier.zip(self.read_binding(access, &model)?)
-                else {
-                    return Err(laravel::Error::new(409, crate::actions::StaleRecord));
-                };
-                let encrypter = Encrypter::from_config(&laravel::config().app)?;
-                if !hmac::verify(encrypter.key(), [payload], identifier) {
-                    return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+                if check {
+                    self.check_read_identifier(access, &model, read.identifier)?;
                 }
                 run(model).await
             })
             .await
+    }
+
+    pub(crate) fn check_read_identifier(
+        &self,
+        access: &A,
+        model: &M,
+        identifier: Option<&str>,
+    ) -> laravel::Result<()> {
+        let Some((identifier, payload)) = identifier.zip(self.read_binding(access, model)?) else {
+            return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+        };
+        let encrypter = Encrypter::from_config(&laravel::config().app)?;
+        if !hmac::verify(encrypter.key(), [payload], identifier) {
+            return Err(laravel::Error::new(409, crate::actions::StaleRecord));
+        }
+        Ok(())
     }
 
     pub(crate) fn tenant_resource(&self) -> Option<&Weak<Self>> {
@@ -1062,6 +1185,13 @@ pub(crate) struct RecordCheck<'a> {
     pub(crate) required: bool,
     pub(crate) identifier: Option<&'a str>,
     pub(crate) lock: bool,
+}
+
+#[cfg(feature = "database")]
+pub(crate) enum ActionRecord<M: Model> {
+    Key(M::Key),
+    /// Scoped and locked by the caller in the same transaction.
+    Locked(M, Option<String>),
 }
 
 #[cfg(feature = "database")]

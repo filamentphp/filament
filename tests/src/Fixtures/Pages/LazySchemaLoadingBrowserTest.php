@@ -3,6 +3,7 @@
 namespace Filament\Tests\Fixtures\Pages;
 
 use BackedEnum;
+use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Section;
@@ -12,6 +13,7 @@ use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Wizard;
 use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\LazyLoadTrigger;
 use Filament\Support\Icons\Heroicon;
 use Livewire\Attributes\Url;
 use RuntimeException;
@@ -136,6 +138,37 @@ class LazySchemaLoadingBrowserTest extends Page
                     ]),
             ])
             ->statePath('data');
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            EditAction::make('editSettings')
+                ->record(auth()->user())
+                ->extraAttributes(['data-testid' => 'open-after-render-modal'])
+                ->extraModalWindowAttributes(['data-testid' => 'after-render-modal'])
+                ->schema([
+                    Tabs::make('Settings')
+                        ->key('settingsTabs')
+                        ->tabs([
+                            Tab::make('Profile')
+                                ->schema([
+                                    TextInput::make('name'),
+                                ]),
+                            Tab::make('Notifications')
+                                ->key('notificationsTab')
+                                ->schema(
+                                    Schema::make()
+                                        ->components([
+                                            TextInput::make('email')
+                                                ->extraInputAttributes(['data-testid' => 'after-render-email']),
+                                        ])
+                                        ->lazyLoaded()
+                                        ->lazyLoadTrigger(LazyLoadTrigger::AfterRender),
+                                ),
+                        ]),
+                ]),
+        ];
     }
 
     public function save(): void

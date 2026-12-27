@@ -97,7 +97,8 @@ trait HasDataSource
     {
         $model = app($this->getModel());
         $only = $request->key === null ? $source->getOnly() : $source->getRecordOnly();
-        $offered = $this->dataSourceAttributes($model, $only);
+        $declared = [];
+        $offered = $this->dataSourceAttributes($model, $only, $declared);
         $title = $this->getRecordTitleAttribute();
 
         $title = isset($offered[(string) $title]) && (($only === null) || in_array($title, $only, true)) ? $title : null;
@@ -117,7 +118,7 @@ trait HasDataSource
         abort_unless($request->list === null ? $source->hasDefaultList() : in_array($request->list, $source->getLists(), true), 404);
 
         if ($request->optionLabels !== null) {
-            [$query, $selection] = $this->listQuery($request->list, [], reads: $source, attributes: $offered, forOptions: true);
+            [$query, $selection] = $this->listQuery($request->list, [], reads: $source, attributes: $offered, declared: $declared, forOptions: true);
             // A list that leaves out the title labels its options by key.
             $title = isset($selection->attributes[(string) $title]) ? $title : null;
             $perPage = max($selection->pageOptions);
@@ -153,7 +154,7 @@ trait HasDataSource
         }
 
         if ($request->hasOptions) {
-            [$query, $selection] = $this->listQuery($request->list, [], page: $request->page, reads: $source, attributes: $offered, forOptions: true);
+            [$query, $selection] = $this->listQuery($request->list, [], page: $request->page, reads: $source, attributes: $offered, declared: $declared, forOptions: true);
             $title = isset($selection->attributes[(string) $title]) ? $title : null;
 
             if ($request->search !== null) {
@@ -177,7 +178,7 @@ trait HasDataSource
             ];
         }
 
-        [$query, $selection] = $this->listQuery($request->list, $request->filters, $request->sort, $request->direction, $request->page, $request->perPage, $source, $offered);
+        [$query, $selection] = $this->listQuery($request->list, $request->filters, $request->sort, $request->direction, $request->page, $request->perPage, $source, $offered, $declared);
         $selection->attributes = $request->selectAttributes($selection->attributes);
         $page = $this->paginateQuery($query, $selection, $request->page, true, $request->cursor, ['data', $this->getSlug(), $request->list]);
 
@@ -191,12 +192,13 @@ trait HasDataSource
      * The attribute cases, plus any relationship values the source names.
      *
      * @param  list<string> | null  $only
+     * @param  array<string, true>  $declared
      * @return array<string, Attribute>
      */
-    private function dataSourceAttributes(Model $model, ?array $only): array
+    private function dataSourceAttributes(Model $model, ?array $only, array &$declared = []): array
     {
-        $declared = $this->hasDeclaredAttributes() ? $this->readableDisplayAttributes($model, null) : [];
-        $attributes = array_filter($declared, static fn (Attribute $attribute): bool => ($attribute->getAttributeCase() !== null) && ! str_contains($attribute->getName(), '.'));
+        $readable = $this->hasDeclaredAttributes() ? $this->readableDisplayAttributes($model, null, $declared) : [];
+        $attributes = array_filter($readable, static fn (Attribute $attribute): bool => ($attribute->getAttributeCase() !== null) && ! str_contains($attribute->getName(), '.'));
         $relationships = null;
 
         foreach ($only ?? [] as $path) {
@@ -211,8 +213,8 @@ trait HasDataSource
             }
 
             // A manual declaration also restricts which relationship values are readable.
-            if (isset($declared[$path])) {
-                $attributes[$path] = $declared[$path];
+            if (isset($readable[$path])) {
+                $attributes[$path] = $readable[$path];
             } elseif (! $this->hasManualAttributes()) {
                 $attributes += $this->visibleAttributes($model, [$path => Attribute::make($path)]);
             }

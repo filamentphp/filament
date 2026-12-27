@@ -40,9 +40,10 @@ type registeredAction struct {
 }
 
 type recordBinding struct {
+	input      reflect.Type
 	required   bool
 	identifier func(*Context) (string, error)
-	checked    func(*Context, string) (Method, error)
+	locked     func(*Context, *string) (Method, error)
 	runAPI     func(ctx context.Context, key string, input map[string]any, identifier *string, approvalID string) (actionAPIResult, error)
 	attemptAPI func(ctx context.Context, key string, input map[string]any, identifier *string, requestID, approvalID string) (ActionReceipt, error)
 }
@@ -95,7 +96,7 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		return nil, fmt.Errorf("filament: unknown action %q", name)
 	}
 	action := registered.template.snapshot()
-	action.lookup = &actionLookup{source: source, name: name}
+	action.lookup = &actionLookup{source: source, name: name, template: registered.template}
 	action.api = nil
 	action.requiresReadIdentifier = false
 	if registered.method.call != nil {
@@ -109,6 +110,9 @@ func LookupAction(source ActionSource, name string) (*Action, error) {
 		if action.approvals != nil && action.approvals.place != nil {
 			action.approvals.place(action)
 		}
+	}
+	if action.save != nil && action.actionSchema == nil {
+		action.Schema(action.save.schema())
 	}
 	if action.create != nil {
 		action.create.inherit(action)
@@ -202,17 +206,23 @@ func (h *recordHandler[T, Input, Result]) RunWithReadIdentifier(ctx context.Cont
 	return h.run(ctx, resource, key, &identifier, nil, nil, func(context.Context, *T) (Input, error) { return input, nil })
 }
 
+func (b *boundApproval) directRecordRun(key any, identifier *string) (*approvedRun, error) {
+	target, err := keys.Model(key)
+	if err != nil {
+		return nil, err
+	}
+
+	return b.directRun(&target, identifier)
+}
+
 func (h *recordHandler[T, Input, Result]) run(ctx context.Context, resource *Resource[T], key any, identifier *string, output *actionAPIResult, approved *approvedRun, prepare func(context.Context, *T) (Input, error)) (Result, error) {
 	var zero Result
 	if err := checkAction(ctx, resource, h.template); err != nil {
 		return zero, err
 	}
 	if h.template.approval != nil && approved == nil {
-		target, err := keys.Model(key)
-		if err != nil {
-			return zero, err
-		}
-		if approved, err = bindApproval(h.template, resource).directRun(&target, identifier); err != nil {
+		var err error
+		if approved, err = bindApproval(h.template, resource).directRecordRun(key, identifier); err != nil {
 			return zero, err
 		}
 	}
@@ -281,10 +291,12 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 
 		return pageHandlerResult(h.Run(ctx.Context, resource, key, input))
 	})
+	approvals := h.approvalMethods(resource)
 	binding := &recordBinding{
+		input:      reflect.TypeFor[Input](),
 		required:   h.template.requiresReadIdentifier,
 		identifier: resource.actionIdentifier,
-		checked: func(ctx *Context, identifier string) (Method, error) {
+		locked: func(ctx *Context, identifier *string) (Method, error) {
 			if err := checkAction(ctx, resource, h.template); err != nil {
 				return Method{}, err
 			}
@@ -292,9 +304,22 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 			if err != nil {
 				return Method{}, err
 			}
-			record, err := resource.actionRecord(ctx, key, h.template, &identifier)
+			if approvals != nil {
+				approved, err := approvals.bound.directRecordRun(key, identifier)
+				if err != nil {
+					return Method{}, err
+				}
+
+				return approvals.checked(ctx, approved)
+			}
+			record, err := resource.findModel(ctx, key, true)
 			if err != nil {
 				return Method{}, err
+			}
+			if h.template.requiresReadIdentifier || identifier != nil {
+				if err := resource.checkReadIdentifier(ctx, &record, identifier); err != nil {
+					return Method{}, err
+				}
 			}
 
 			return NewWriteMethod(func(ctx *Context, input Input) (any, error) {
@@ -331,7 +356,7 @@ func (h *recordHandler[T, Input, Result]) registration(source ActionSource) regi
 		}
 	}
 
-	registered := registeredAction{template: h.template, method: method, owner: source, binding: binding, receipts: h.binding(resource).methods(resource.actionSubjectKey), approvals: h.approvalMethods(resource), handler: h.name}
+	registered := registeredAction{template: h.template, method: method, owner: source, binding: binding, receipts: h.binding(resource).methods(resource.actionSubjectKey), approvals: approvals, handler: h.name}
 
 	return registered
 }

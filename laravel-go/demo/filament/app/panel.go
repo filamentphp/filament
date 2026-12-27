@@ -43,6 +43,7 @@ func Panel(workspaces *filament.Panel) *filament.Panel {
 
 	return filament.NewPanel("app").
 		BrandName("App").
+		SidebarFullyCollapsibleOnDesktop(true).
 		Middleware(auth.Authenticate{}).
 		Resources(templates, organizations).
 		Pages(filament.NewPage("dashboard"), posts())

@@ -1,5 +1,5 @@
 import { Textarea } from '@ui-sdk/react/textarea'
-import { useEffect, useId, useState } from 'react'
+import { type ReactElement, useEffect, useId, useState } from 'react'
 
 import type { ApprovalTimelineEntryData, FormValue } from '../core/contract'
 import { navigationUrl } from './action-effects'
@@ -10,10 +10,11 @@ import { Confirmation } from './confirmation'
 import { InputWrapper } from './input-wrapper'
 import { MethodError, needsRefresh } from './method-error'
 import { redirectWithNotifications, toaster } from './notification-queue'
+import { reviewValue } from './review-choices'
 import type { TimelineEntryProps, TimelineSourceProps } from './timeline-source'
 import { extraFields, useSurface } from './use-surface'
 
-function display(value: FormValue) {
+function displayInput(value: FormValue) {
     if (value === null) return 'Not set'
     if (value === '') return 'Blank'
     if (typeof value === 'boolean') return value ? 'Yes' : 'No'
@@ -60,7 +61,13 @@ export function ApprovalControls({ refresh }: TimelineSourceProps) {
     return null
 }
 
-function Explanation({ onChange }: { onChange: (value: string) => void }) {
+export function Explanation({
+    onChange,
+    disabled,
+}: {
+    onChange: (value: string) => void
+    disabled?: boolean
+}) {
     const id = useId()
     const [atLimit, setAtLimit] = useState(false)
     return (
@@ -74,6 +81,7 @@ function Explanation({ onChange }: { onChange: (value: string) => void }) {
                 <Textarea
                     id={id}
                     className="fi-input"
+                    disabled={disabled}
                     rows={3}
                     maxLength={2000}
                     onValueChange={(value) => {
@@ -98,12 +106,20 @@ const decisions = {
 export function ApprovalEntry({
     component,
     sourceKey,
+    props,
     disabled,
     refresh,
     entry,
-}: TimelineEntryProps) {
+    recovery,
+}: TimelineEntryProps & {
+    recovery?: { link: ReactElement; action: ReactElement }
+}) {
     const data = entry.data as unknown as ApprovalTimelineEntryData
     const { fields, hiddenFields = 0, confirmation } = data
+    const display = recovery ? reviewValue : displayInput
+    const title = recovery ? `Recovery request: ${data.action}` : data.action
+    const canRun = data.canRun && !fields
+    const recoveryAction = (data.canApply || canRun) && recovery?.action
     const pending = data.status === 'pending' && !data.superseded
     const surface = useSurface(component)
     const method = useComponentMethod(component)
@@ -161,7 +177,9 @@ export function ApprovalEntry({
                                         <bdi>{label}</bdi>:{' '}
                                         <bdi>{display(original)}</bdi>{' '}
                                         <span aria-hidden="true">→</span>
-                                        <span className="fi-sr-only">to</span>{' '}
+                                        <span className="fi-sr-only">
+                                            to
+                                        </span>{' '}
                                         <bdi>{display(suggested)}</bdi>
                                     </div>
                                 ),
@@ -183,7 +201,7 @@ export function ApprovalEntry({
         return (
             <Confirmation
                 heading={heading}
-                description={`${data.action} · Requested by ${data.requester ?? 'a former user'}`}
+                description={`${title} · Requested by ${data.requester ?? 'a former user'}`}
                 confirmLabel={label}
                 cancelLabel="Cancel"
                 color={color}
@@ -197,7 +215,12 @@ export function ApprovalEntry({
                     if (open) setExplanation('')
                 }}
                 action={() =>
-                    write('decide', { id: entry.id, decision, explanation })
+                    write('decide', {
+                        ...(recovery && { scope: props.scope }),
+                        id: entry.id,
+                        decision,
+                        explanation,
+                    })
                 }
             >
                 <Explanation onChange={setExplanation} />
@@ -208,10 +231,10 @@ export function ApprovalEntry({
     return (
         <article
             className="fi-sc-approval-entry"
-            aria-label={`${data.action}, ${new Date(entry.occurredAt).toLocaleString()}`}
+            aria-label={`${title}, ${new Date(entry.occurredAt).toLocaleString()}`}
         >
             <header>
-                <strong>{data.action}</strong>
+                <strong>{title}</strong>
                 {(!data.superseded || data.status !== 'pending') && (
                     <Badge color={color}>{label}</Badge>
                 )}
@@ -219,6 +242,7 @@ export function ApprovalEntry({
                     <Badge color="danger">Run failed</Badge>
                 )}
                 {data.superseded && <Badge>Replaced by a newer request</Badge>}
+                {recovery?.link}
             </header>
             <p>
                 Requested by <bdi>{data.requester ?? 'a former user'}</bdi>
@@ -305,15 +329,22 @@ export function ApprovalEntry({
                 </blockquote>
             )}
             {data.outcome && <p>{outcomes[data.outcome]}</p>}
+            {recovery &&
+                !data.superseded &&
+                data.status === 'changesRequested' && (
+                    <p>Open the original change to request recovery again.</p>
+                )}
             {data.canRun && (
                 <p>
-                    Submitting a new request for this action replaces this
-                    approval.
+                    {recovery
+                        ? 'A new recovery request for this action replaces this approval.'
+                        : 'Submitting a new request for this action replaces this approval.'}
                 </p>
             )}
-            {(data.canDecide || data.canApply) && (
+            {(data.canDecide || data.canApply || recoveryAction) && (
                 <div className="fi-sc-approval-entry-actions">
-                    {data.canApply && (
+                    {recoveryAction}
+                    {!recovery && data.canApply && (
                         <Button size="sm" disabled={disabled} onClick={review}>
                             Review and apply
                         </Button>
@@ -323,7 +354,7 @@ export function ApprovalEntry({
                     {data.canDecide && decide('reject')}
                 </div>
             )}
-            {data.canRun && !fields && (
+            {!recovery && canRun && (
                 <div className="fi-sc-approval-entry-actions">
                     <Confirmation
                         heading={confirmation?.heading ?? data.action}

@@ -37,8 +37,18 @@ trait CanBeInspected
 
         /** @var array{actions: array<string, array<string, array<string, string>>>, reads: array<string, array<string, array<string, string>>>, unknown: array<string, string>} $placements */
         $placements = ['actions' => [], 'reads' => [], 'unknown' => []];
+        $pageAccess = [];
+        $pages = [];
 
         foreach ($this->pages as $page) {
+            $fact = $page->inspectAccess($inspection);
+            $pageAccess[$page->getSlug()] = $fact;
+
+            if ($inspection->isResolved() && (($fact['resolved'] ?? $fact['value'] ?? null) === false)) {
+                continue;
+            }
+
+            $pages[] = $page;
             $this->findPlacements($page->getPageSchema()->getComponents(), $page->getSlug(), $placements);
         }
 
@@ -61,6 +71,7 @@ trait CanBeInspected
             'path' => $this->path,
             'authentication' => $this->canAccessPanel === null ? Inspection::none() : Inspection::fixed('user'),
             'access' => $access,
+            'pageAccess' => $pageAccess,
             ...$verification,
             'middleware' => $this->middlewareFact([...($this->middlewareGroup === 'web' ? [] : [$this->middlewareGroup]), ...$this->middleware]),
         ]];
@@ -95,7 +106,7 @@ trait CanBeInspected
             // Record pages come from routes, so callbacks can't add more.
             $recordPages = [];
 
-            foreach ($this->pages as $page) {
+            foreach ($pages as $page) {
                 if ($page instanceof ResourcePage && ($page->getResource() === $resource) && str_contains($page->getSlug(), '{record}')) {
                     $recordPages[] = $page->getSlug();
                 }
@@ -152,7 +163,9 @@ trait CanBeInspected
             }
 
             if (($component instanceof Table) && (($slug = $component->getResourceSlug()) !== null)) {
-                $placements['reads'][$slug][$component->getListName() ?? ''][$page] = $page;
+                foreach ($component->getListNames() as $list) {
+                    $placements['reads'][$slug][$list ?? ''][$page] = $page;
+                }
             }
 
             foreach ($component->getSurfaces() as $surface) {

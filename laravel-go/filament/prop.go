@@ -250,9 +250,32 @@ func HasCallbacks(settings ...interface{ hasCallback() bool }) bool {
 		if setting.hasCallback() {
 			return true
 		}
+		if options, ok := setting.(Prop[[]SelectOption]); ok && (slices.ContainsFunc(options.value, needsOptionContext) || options.expr != nil && options.expr.needsOptionContext()) {
+			return true
+		}
 	}
 
 	return false
+}
+
+// PrepareProps returns a component method result with resolved props and,
+// when present, their browser expressions. As in [Renderer.Render], each
+// [Prop] reads from the component's state scope and expressions sent to the
+// browser use absolute state paths.
+func PrepareProps(ctx *Context, props map[string]any) (map[string]any, error) {
+	resolved, expressions, err := resolveProps(ctx, props)
+	if err != nil {
+		return nil, err
+	}
+	if resolved == nil {
+		resolved = map[string]any{}
+	}
+	result := map[string]any{"props": resolved}
+	if len(expressions) > 0 {
+		result["expressions"] = expressions
+	}
+
+	return result, nil
 }
 
 // exprAt returns the setting's Expression with absolute state paths, for a
@@ -271,6 +294,18 @@ func (p Prop[T]) resolveProp(ctx *Context) (any, *expressionNode, error) {
 	value, err := p.resolve(ctx, ctx.State)
 	if err != nil {
 		return nil, nil, err
+	}
+	if _, ok := any(value).([]SelectOption); ok && p.expr != nil {
+		p.expr, err = p.expr.mapResults(func(result any) (any, error) {
+			if options, ok := result.([]SelectOption); ok {
+				return resolveSelectOptions(ctx, options), nil
+			}
+
+			return result, nil
+		})
+		if err != nil {
+			return nil, nil, err
+		}
 	}
 
 	if p.omitted {

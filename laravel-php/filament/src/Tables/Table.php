@@ -17,6 +17,7 @@ use Filament\Resources\Filters\QueryFilter;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\InvalidSelection;
 use Filament\Resources\ListSelection;
+use Filament\Resources\Pages\ListTab;
 use Filament\Resources\Record;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -30,6 +31,7 @@ use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use LogicException;
 
@@ -50,6 +52,11 @@ class Table extends Component
     protected ?RecordList $defaults = null;
 
     private ?string $listName = null;
+
+    /** @var array<string | int, ListTab> */
+    private array $tabs = [];
+
+    private ?string $defaultActiveTab = null;
 
     private ?string $resourceSlug = null;
 
@@ -143,10 +150,29 @@ class Table extends Component
         return $this->resourceSlug;
     }
 
-    /** @internal */
-    public function getListName(): ?string
+    /**
+     * @internal
+     *
+     * @return array<string | int, string | null>
+     */
+    public function getListNames(): array
     {
-        return $this->listName;
+        return $this->tabs === [] ? [$this->listName] : array_map(static fn (ListTab $tab): ?string => $tab->getList(), $this->tabs);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  non-empty-array<string | int, ListTab>  $tabs
+     */
+    public function listTabs(array $tabs, string $default): static
+    {
+        $this->tabs = $tabs;
+        $this->defaultActiveTab = $default;
+        // Only keep page overrides here. The selected list supplies the defaults at read time.
+        $this->defaults = null;
+
+        return $this;
     }
 
     /** @param Builder<covariant Model> | Closure | null $query */
@@ -194,6 +220,13 @@ class Table extends Component
     public function filters(array | Closure $filters): static
     {
         ($this->defaults ??= RecordList::make())->filters($filters);
+
+        return $this;
+    }
+
+    public function sort(string $name, ?Closure $query = null): static
+    {
+        ($this->defaults ??= RecordList::make())->sort($name, $query);
 
         return $this;
     }
@@ -335,6 +368,7 @@ class Table extends Component
     public function getMethods(): array
     {
         return [...parent::getMethods(),
+            ...$this->tabs === [] ? [] : ['getTabBadges' => Method::make($this->getTabBadges(...))],
             'getRecords' => Method::make(function (Context $context, array $arguments): array {
                 $result = $this->read($context, $arguments);
 
@@ -353,12 +387,43 @@ class Table extends Component
         return $this->read($context, []);
     }
 
+    private function getTabBadges(Context $context): object
+    {
+        $resource = $context->evaluate($this->query, $this);
+
+        if (! $resource instanceof Resource) {
+            throw new LogicException('List tabs require a resource table.');
+        }
+
+        $resource->authorizeViewAny();
+        $badges = [];
+
+        foreach ($this->tabs as $key => $tab) {
+            if ($tab->hasBadge($context)) {
+                [, $list] = $resource->resolveTableList($tab->getList());
+                $badges[$key] = (string) $resource->scopedQuery($list, modifyQueryUsing: $tab->getModifyQueryUsing())->count();
+            }
+        }
+
+        return (object) $badges;
+    }
+
     /**
      * @param  array<array-key, mixed>  $arguments
      * @return ($opening is true ? string : array<string, mixed>)
      */
     private function read(Context $context, array $arguments, bool $opening = false): array | string
     {
+        $activeTab = null;
+
+        if ($this->tabs !== []) {
+            $activeTab = ($arguments + $context->request->query->all() + ['tab' => $this->defaultActiveTab])['tab'];
+
+            if (! is_string($activeTab) || ! isset($this->tabs[$activeTab])) {
+                abort(404);
+            }
+        }
+
         $input = $arguments['filters'] ?? [];
         $sort = $arguments['sort'] ?? null;
         $direction = $arguments['direction'] ?? 'asc';
@@ -385,14 +450,14 @@ class Table extends Component
 
         try {
             $useDefaults = ! array_key_exists('filters', $arguments);
-            [$rows, $pagination, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults, $cursor);
+            [$rows, $pagination, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $page, $perPage, $opening, $useDefaults, $cursor, $activeTab);
 
             if (! $opening && ($rows === []) && (($page > 1) || ($cursor !== null))) {
                 $lastPage = is_int($pagination['total'] ?? null) ? max(1, (int) ceil($pagination['total'] / $selection->perPage)) : 1;
 
                 if (($cursor !== null) || ($page > $lastPage)) {
                     $cursor = null;
-                    [$rows, $pagination, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, $useDefaults, null);
+                    [$rows, $pagination, $selection] = $this->loadRecords($context, $filters, $sort, $direction, $lastPage, $perPage, $opening, $useDefaults, null, $activeTab);
                 }
             }
         } catch (InvalidSelection $exception) {
@@ -430,9 +495,17 @@ class Table extends Component
             throw new LogicException('A table needs columns.');
         }
 
+        $sorts = array_values(array_diff($selection->sorts, array_keys($columns)));
         $columns = array_values(array_filter($columns, static fn (Column $column): bool => ($column->getAttribute() === null) || isset($selection->attributes[$column->getName()])));
 
+        $tabs = [];
+
+        foreach ($this->tabs as $tabKey => $tab) {
+            $tabs[] = $tab->getProps($context->inside(''), (string) $tabKey, fn (array $attributes): array => $this->evaluateAttributes($attributes, $context, ['tab' => $tab]));
+        }
+
         return [
+            ...$tabs === [] ? [] : ['tabs' => $tabs, 'activeTab' => $activeTab],
             'columns' => array_map(static fn (Column $column): array => [
                 'name' => $column->getName(), 'label' => $column->getLabel($context), 'sortable' => in_array($column->getName(), $selection->sorts, true),
             ], $columns),
@@ -441,6 +514,9 @@ class Table extends Component
                 'cells' => array_map(static fn (Column $column): array => $column->render($context, $selection->recordFor($record, $column->getName())), $columns),
             ], array_values($records)),
             ...$this->renderFilters($context, $selection),
+            ...($sorts ? ['sorts' => array_map(static fn (string $name): array => [
+                'name' => $name, 'label' => Str::ucfirst(str_replace(['-', '_'], ' ', Str::kebab($name))),
+            ], $sorts)] : []),
             'sort' => $sort, 'direction' => $direction,
             ...$pagination,
             ...($cursor !== null ? ['cursor' => $cursor] : []),
@@ -453,10 +529,12 @@ class Table extends Component
      * @param  array<string, mixed>  $filters
      * @return array{list<Record>, array<string, mixed>, ListSelection}
      */
-    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, bool $useDefaults, ?string $cursor): array
+    private function loadRecords(Context $context, array $filters, ?string $sort, string $direction, int $page, ?int $perPage, bool $opening, bool $useDefaults, ?string $cursor, ?string $activeTab): array
     {
         $list = $this->defaults === null ? RecordList::make() : clone $this->defaults;
-        $scope = ['table', request()->path(), $this->resourceSlug, $this->listName, $context->getComponentDefinitionPath(), $context->getContainer()];
+        $tab = $this->tabs[$activeTab] ?? null;
+        $listName = $tab === null ? $this->listName : $tab->getList();
+        $scope = ['table', request()->path(), $this->resourceSlug, $listName, $context->getComponentDefinitionPath(), $context->getContainer(), $activeTab];
 
         if ($this->query !== null) {
             $source = $context->evaluate($this->query, $this);
@@ -464,12 +542,20 @@ class Table extends Component
             $resource?->authorizeViewAny();
             $registeredTable = null;
             $registeredList = null;
+
+            if ($resource !== null) {
+                [$registeredTable, $registeredList] = $resource->resolveTableList($listName);
+
+                if ($tab !== null) {
+                    $list = $list->withDefaults($registeredList);
+                }
+            }
+
             $mode = $list->getPaginationMode();
             $list->paginationMode($mode);
 
             if ($resource !== null) {
-                [$registeredTable, $registeredList] = $resource->resolveTableList($this->listName);
-                $source = $resource->scopedQuery($registeredList, $mode);
+                $source = $resource->scopedQuery($registeredList, $mode, $tab?->getModifyQueryUsing());
             }
 
             if (! $source instanceof Builder) {
@@ -500,8 +586,9 @@ class Table extends Component
                 }
             }
 
+            $declared = [];
             $readable = $registeredTable !== null
-                ? $resource->readableTableAttributes($query->getModel(), $registeredTable, $requested, $aggregates)
+                ? $resource->readableTableAttributes($query->getModel(), $registeredTable, $requested, $aggregates, $declared)
                 : $this->visibleAttributes($query->getModel(), $requested);
 
             if ($registeredList?->hasExplicitOnly() && ($only = $registeredList->getOnly()) !== null) {
@@ -514,7 +601,7 @@ class Table extends Component
                 $attributes = array_intersect_key($attributes, array_flip($only));
             }
 
-            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults, model: $query->getModel());
+            $selection = $list->select($attributes, $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: $useDefaults, model: $query->getModel(), declared: $declared);
             $selection->columnInputs = $requirements;
             $inputs = clone $selection;
             $inputs->attributes += array_diff_key($this->viewableAttributes($readable), $bound);
@@ -547,7 +634,7 @@ class Table extends Component
             $list->paginated([10])->paginationMode(PaginationMode::Default);
         }
 
-        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, columns: $this->getColumns(), tableContext: $context, useDefaults: $useDefaults);
+        $selection = $list->select($this->getBoundAttributes(), $filters, $sort, $direction, $page, $perPage, table: $this, tableContext: $context, useDefaults: $useDefaults);
         $position = $selection->resolveCursor($scope, $page, $cursor);
         $results = $context->evaluate($this->records, $this, [
             'filters' => $selection->values,
@@ -611,7 +698,7 @@ class Table extends Component
 
             $fields[] = match (true) {
                 $filter instanceof QueryFilter => $filter->getFormField(),
-                $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder('All')->options($filter->getOptions()),
+                $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder('All')->options($filter->getFormOptions()),
                 default => TextInput::make($filter->getName()),
             };
         }

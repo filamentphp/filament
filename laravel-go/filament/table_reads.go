@@ -14,13 +14,16 @@ import (
 	"go.laravel.com/pagination"
 )
 
-func (s *resolvedList) tableCursorSource(ctx *Context, table *Table) []any {
+func (s *resolvedList) tableCursorSource(ctx *Context, read listRead) []any {
 	if s.mode != PaginationModeCursor {
 		return nil
 	}
 	source := []any{"table", ctx.where.key}
-	if table.list != nil {
-		source = append(source, table.list.slug, table.list.name)
+	if list := read.table.list; list != nil {
+		source = append(source, list.slug, list.name)
+	}
+	if tab := read.tab; tab != nil {
+		source = append(source, tab.key, tab.list)
 	}
 	if request := ctx.Request(); request != nil {
 		source = append(source, request.URL.Path, memoOf(ctx).surfacePath)
@@ -96,7 +99,8 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	}
 	names := intersectAllowed(slices.Sorted(maps.Keys(requested)), only)
 	if resource != nil && resource.attributes != nil {
-		allowed, err := resource.readableAttributes(ctx, append([]string{}, names...))
+		read.declared = map[string]bool{}
+		allowed, err := resource.selectAttributes(ctx, append([]string{}, names...), read.declared)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -131,18 +135,15 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 	public := maps.Clone(fields)
 	maps.DeleteFunc(public, func(name string, _ resourceField) bool { return !bound[name] })
 	read.checkModel = checkFilterModels[T]
+	read.modelColumn = persistenceColumn[T]
 	selection, err := table.defaults.resolve(ctx, request, public, read)
 	if err != nil {
 		return nil, nil, err
 	}
 	selection.inputs = inputs
-	selection.source = selection.tableCursorSource(ctx, table)
+	selection.source = selection.tableCursorSource(ctx, read)
 	if resource != nil {
-		query, err = resource.query(ctx, nil, list.modifiers, selection.mode)
-		if err != nil {
-			return nil, nil, err
-		}
-		query, err = applyListConditions(ctx, query, list.conditions)
+		query, err = resource.tableQuery(ctx, list, read.tab, selection.mode)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -155,7 +156,7 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		// Deduplicate joined models without comparing JSON. Match the cursor's
 		// index order so SQLite can stop grouping as soon as the page is full.
 		group := []string{key.Column}
-		if sort := selection.options.Sort; selection.mode == PaginationModeCursor && sort != "" && sort != key.Column {
+		if sort := selection.cursorColumn; sort != "" && sort != key.Column {
 			group = []string{sort, key.Column}
 		}
 		query = query.Reorder().GroupBy(group...)
@@ -217,8 +218,8 @@ func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[
 		}
 	}
 	page := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
-	if selection.mode == PaginationModeCursor && selection.options.Sort != "" && !slices.Contains(columns, selection.options.Sort) {
-		columns = append(columns, selection.options.Sort)
+	if sort := selection.cursorColumn; sort != "" && !slices.Contains(columns, sort) {
+		columns = append(columns, sort)
 	}
 	var positions []cursorPosition
 	load := func(_ context.Context, bounded *db.Query) ([]Record, error) {

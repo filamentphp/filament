@@ -280,6 +280,7 @@ impl<A, M> Approval<A, M> {
             participant,
             owner,
             records,
+            recovery: false,
         }
     }
 }
@@ -444,7 +445,7 @@ impl<'a, A: Sync, M: Send + Sync + 'static> ApprovalRequest<'a, A, M> {
             execute: Box::new(move |explanation| {
                 Box::pin(async move {
                     self.review()
-                        .decide(reviewer, &self.id, decision, explanation.as_deref())
+                        .decide(reviewer, &self.id, decision, explanation.as_deref(), None)
                         .await
                 })
             }),
@@ -573,6 +574,7 @@ pub(crate) struct ApprovalConfig {
 pub(super) struct Required<A, M> {
     approval: Approval<A, M>,
     participant: Participant<A>,
+    pub(super) participant_name: super::approvals::ParticipantName,
     serialize: Option<Instance>,
     // Runs the approved snapshot from a timeline, with the registered definition.
     runner: Option<Instance>,
@@ -883,6 +885,9 @@ pub(super) fn set_approval<A: Authenticatable + Model, M: 'static>(
     let rules = Arc::new(Required {
         approval,
         participant: participant::<A>,
+        participant_name: |context, identity| {
+            Box::pin(super::approvals::participant_name::<A>(context, identity))
+        },
         serialize,
         runner,
     });
@@ -1811,6 +1816,7 @@ pub(super) struct Review<'r, A, M> {
     participant: Participant<A>,
     owner: Option<&'r dyn Owner<A>>,
     records: Option<&'r dyn Records<A, M>>,
+    pub(super) recovery: bool,
 }
 
 impl<'r, A, M> Review<'r, A, M> {
@@ -1827,6 +1833,9 @@ impl<'r, A, M> Review<'r, A, M> {
 
     pub(super) fn rounds(&self) -> laravel::Result<Rounds> {
         let name = match (&self.approval.action, &self.approval.name) {
+            (Some(action), _) if self.recovery => {
+                format!("recovery:{}:{action}", self.approval.applied_by_reviewer)
+            }
             (Some(action), _) if self.approval.applied_by_reviewer => format!("edit:{action}"),
             (Some(action), _) => format!("action:{action}"),
             (None, Some(name)) if !name.trim().is_empty() => format!("review:{name}"),
@@ -1963,16 +1972,17 @@ impl<A: Sync, M: Send + Sync> Review<'_, A, M> {
             .await
     }
 
-    async fn decide(
+    pub(super) async fn decide(
         &self,
         user: &A,
         id: &str,
         decision: &str,
         explanation: Option<&str>,
+        locked: Option<M>,
     ) -> laravel::Result<()> {
         let rounds = self.rounds()?;
         let reviewer = self.participant(user)?;
-        let row = rounds.row(id).await?.or_abort(404)?;
+        let row = rounds.row(id, locked.is_some()).await?.or_abort(404)?;
         // A request needs someone other than the requester to decide it, even when they could do both.
         if row.requester == reviewer {
             return Access::deny(SELF_REVIEW).authorize();
@@ -1980,7 +1990,16 @@ impl<A: Sync, M: Send + Sync> Review<'_, A, M> {
         if self.approval.applied_by_reviewer && decision == "approved" {
             return Err(laravel::abort(409));
         }
-        let (snapshot, records) = self.resolve_round(user, &row).await?;
+        let (snapshot, records) = if let Some(record) = locked {
+            let snapshot: Snapshot = serde_json::from_str(&row.snapshot)?;
+            let records = vec![(snapshot.target.clone(), Some(record))];
+            if self.target(&snapshot, &records)? != row.target {
+                return Err(laravel::abort(404));
+            }
+            (snapshot, records)
+        } else {
+            self.resolve_round(user, &row).await?
+        };
         self.authorize_decision(user, &snapshot, &records).await?;
         rounds
             .decide(&reviewer, id, decision, explanation, None)
@@ -2007,7 +2026,7 @@ impl<A: Sync, M: Send + Sync> Review<'_, A, M> {
         id: &str,
     ) -> laravel::Result<(Row, Snapshot, Vec<(Option<String>, Option<M>)>)> {
         let rounds = self.rounds()?;
-        let row = rounds.row(id).await?.or_abort(404)?;
+        let row = rounds.row(id, false).await?.or_abort(404)?;
         let (snapshot, records) = self.resolve_round(user, &row).await?;
         if row.requester != self.participant(user)? || row.origin != rounds.panel {
             self.authorize_view(user, &snapshot, &records).await?;
@@ -2213,7 +2232,7 @@ fn participant<A: Authenticatable + Model>(user: &A) -> laravel::Result<(String,
     Ok((encode(&(A::META.table, id))?, Actor::try_user(user)))
 }
 
-fn participant_id(identity: &str) -> laravel::Result<String> {
+pub(super) fn participant_id(identity: &str) -> laravel::Result<String> {
     let (_, id): (IgnoredAny, Value) = serde_json::from_str(identity)?;
     match id {
         Value::String(id) => Ok(id),
@@ -2248,6 +2267,10 @@ pub(super) struct Snapshot {
     pub(super) original: Option<Data>,
     #[serde(rename = "readIdentifier")]
     pub(super) read_identifier: Option<String>,
+    #[serde(rename = "recoveryOf", skip_serializing_if = "Option::is_none")]
+    pub(super) recovery_of: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) fingerprint: Option<String>,
 }
 
 impl Snapshot {
@@ -2259,6 +2282,8 @@ impl Snapshot {
             input,
             original: None,
             read_identifier: None,
+            recovery_of: None,
+            fingerprint: None,
         }
     }
 
@@ -2269,11 +2294,8 @@ impl Snapshot {
     pub(super) fn single(target: String, input: Data, read_identifier: Option<String>) -> Self {
         Self {
             target: Some(target),
-            targets: None,
-            database: None,
-            input,
-            original: None,
             read_identifier,
+            ..Self::recordless(input)
         }
     }
 
@@ -2296,9 +2318,7 @@ impl Snapshot {
                     .map(|(key, (_, identifier))| (key.clone(), identifier.clone()))
                     .collect(),
             ),
-            input,
-            original: None,
-            read_identifier: None,
+            ..Self::recordless(input)
         })
     }
 }
@@ -2395,7 +2415,11 @@ impl Rounds {
     }
 
     // The requester's newest request for the record that hasn't been replaced or used.
-    async fn open_for(&self, requester: &str, target: &str) -> laravel::Result<Option<String>> {
+    pub(super) async fn open_for(
+        &self,
+        requester: &str,
+        target: &str,
+    ) -> laravel::Result<Option<String>> {
         self.originating_rounds()
             .filter(
                 col("target").eq(target)
@@ -2409,15 +2433,19 @@ impl Rounds {
             .await
     }
 
-    pub(super) async fn row(&self, id: &str) -> laravel::Result<Option<Row>> {
-        self.rounds().filter(col("id").eq(id)).first::<Row>().await
+    pub(super) async fn row(&self, id: &str, lock: bool) -> laravel::Result<Option<Row>> {
+        let mut query = self.rounds().filter(col("id").eq(id));
+        if lock {
+            query = query.lock_for_update();
+        }
+        query.first::<Row>().await
     }
 
     pub(super) async fn snapshot(&self, id: &str) -> laravel::Result<Snapshot> {
         Ok(serde_json::from_str(&self.get(id, false).await?.snapshot)?)
     }
 
-    async fn request(
+    pub(super) async fn request(
         &self,
         requester: &str,
         snapshot: &Snapshot,
@@ -2544,7 +2572,7 @@ impl Rounds {
         Ok(())
     }
 
-    async fn reserve(&self, requester: &str, id: &str) -> laravel::Result<()> {
+    pub(super) async fn reserve(&self, requester: &str, id: &str) -> laravel::Result<()> {
         let changed = self
             .originating_rounds()
             .filter(

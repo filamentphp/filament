@@ -60,10 +60,31 @@ func (a persistedAssociation) authorizedKeys(ctx *Context, value any) ([]any, er
 	return keys, err
 }
 
-func (a *Association) load(ctx *Context) (any, error) {
+// A fill callback may reorder rows, so identify a selection by its persisted
+// owner and the field path inside that owner, not its position in the form.
+func (a *Association) editKey(owner *subjectScope, path string) (relatedKey, error) {
+	key, err := model.KeyField(owner.subjectType)
+	if err != nil {
+		return relatedKey{}, err
+	}
+	id := reflect.ValueOf(owner.instance).Elem().FieldByIndex(key.Index).Interface()
+
+	return relatedKey{parent: owner.subjectType, id: selectorKey(id), name: "association:" + a.Name, path: path}, nil
+}
+
+func (a *Association) load(ctx *Context, path string) (any, error) {
 	linked, err := a.LinkedKeys(ctx)
 	if err != nil {
 		return nil, err
+	}
+	// Keep the authorized links from the read, before a fill callback can
+	// turn different stored selections into the same draft.
+	if loaded, _ := ctx.Value(editFillKey{}).(map[relatedKey]any); loaded != nil {
+		key, err := a.editKey(ctx.subject, path)
+		if err != nil {
+			return nil, err
+		}
+		loaded[key] = fingerprint(linked)
 	}
 	if a.ForeignKey == "" {
 		return normalize(linked)

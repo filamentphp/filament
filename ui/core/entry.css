@@ -476,21 +476,8 @@
 .fi-lazy-loaded-state-loading {
     @apply text-fi-muted;
 
-    & > span[aria-hidden],
-    & > .fi-loading-placeholder-content {
-        animation: fi-sc-loading-in var(--fi-motion-duration) 250ms both;
-    }
-
-    & > span[aria-hidden] {
-        @apply inline-flex items-center gap-2;
-
-        &::before {
-            @apply size-4 rounded-full motion-safe:animate-spin;
-
-            content: '';
-            border: 1.5px solid currentColor;
-            border-inline-end-color: transparent;
-        }
+    & .fi-loading-placeholder-content {
+        animation: fi-loading-in var(--fi-motion-duration) 250ms both;
     }
 }
 

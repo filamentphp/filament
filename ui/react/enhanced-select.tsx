@@ -415,13 +415,7 @@ export function EnhancedSelect({
                             disabled={item.disabled}
                             className="fi-select-input-option"
                         >
-                            <SelectItemText>
-                                {typeof item.content === 'string'
-                                    ? undefined
-                                    : () => (
-                                          <OptionLabel label={item.content} />
-                                      )}
-                            </SelectItemText>
+                            <OptionText item={item} />
                             <SelectItemIndicator className="fi-select-input-option-indicator">
                                 ✓
                             </SelectItemIndicator>
@@ -640,18 +634,7 @@ export function EnhancedSelect({
                                             disabled={item.disabled}
                                             className="fi-select-input-option"
                                         >
-                                            <ComboboxItemText>
-                                                {typeof item.content ===
-                                                'string'
-                                                    ? undefined
-                                                    : () => (
-                                                          <OptionLabel
-                                                              label={
-                                                                  item.content
-                                                              }
-                                                          />
-                                                      )}
-                                            </ComboboxItemText>
+                                            <OptionText item={item} multiple />
                                             <ComboboxItemIndicator className="fi-select-input-option-indicator">
                                                 ✓
                                             </ComboboxItemIndicator>
@@ -861,6 +844,35 @@ export function EnhancedSelect({
 }
 
 type ListOption = SelectOption & { label: string; content: TextContent }
+
+function OptionText({
+    item,
+    multiple,
+}: {
+    item: ListOption
+    multiple?: boolean
+}) {
+    const ItemText = multiple ? ComboboxItemText : SelectItemText
+    const label = (
+        <ItemText>
+            {typeof item.content === 'string'
+                ? undefined
+                : () => <OptionLabel label={item.content} />}
+        </ItemText>
+    )
+
+    if (!item.description) return label
+
+    return (
+        <span>
+            {label}
+            <span className="fi-select-input-option-description">
+                <OptionLabel label={item.description} />
+            </span>
+        </span>
+    )
+}
+
 type ListGroup = { type: 'group'; label: string; items: ListOption[] }
 type ListEntries = (ListOption | ListGroup)[]
 type RenderItem = (option: ListOption, index?: number) => ReactNode

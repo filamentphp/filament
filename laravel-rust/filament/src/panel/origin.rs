@@ -112,13 +112,34 @@ impl Location {
     }
 
     pub(crate) async fn bind(&self, context: &Context) -> laravel::Result<Option<Binding>> {
-        let page = context
+        let Some(page) = context
             .panel
             .pages
             .iter()
             .find(|page| page.slug() == self.page)
-            .or_abort(404)?;
-        let context = rebind(context, page, self.record.as_deref()).await?;
+        else {
+            return Ok(None);
+        };
+        let Some(context) = accessible(
+            rebind(context, page, self.record.as_deref())
+                .await
+                .map(Some),
+        )?
+        else {
+            return Ok(None);
+        };
+        // A denial makes this origin unavailable, but a failed policy must still surface.
+        if !page.can_access(&context).await? {
+            return Ok(None);
+        }
+        accessible(self.bind_component(page, context).await)
+    }
+
+    async fn bind_component(
+        &self,
+        page: &Page,
+        context: Context,
+    ) -> laravel::Result<Option<Binding>> {
         let tree = page.tree(&context).await?;
         let index = Page::target(&tree, &self.component, None).or_abort(404)?;
         if !tree.usable(index, &context, context.state(), false).await? {
@@ -249,5 +270,5 @@ async fn rebind(context: &Context, page: &Page, record: Option<&str>) -> laravel
     if let Some(tenant) = extensions.get_mut::<TenantRoute>() {
         tenant.methods_url = url;
     }
-    Context::for_page(request, Arc::clone(panel), page).await
+    Ok(Context::page_context(request, Arc::clone(panel), page))
 }

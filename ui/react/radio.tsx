@@ -18,6 +18,7 @@ export function RadioField(
         props
     const field = useField(props)
     const options = distinctOptions(props.options)
+    const hasDescriptions = Object.keys(descriptions).length > 0
     const value = typeof field.value === 'string' ? field.value : null
     useReconcileOptions({
         name,
@@ -81,7 +82,9 @@ export function RadioField(
                 }}
             >
                 {options.map((option) => {
-                    const description = ownValue(descriptions, option.value)
+                    const description = hasDescriptions
+                        ? ownValue(descriptions, option.value)
+                        : option.description
                     return (
                         <label key={option.value} className="fi-fo-radio-label">
                             <Radio

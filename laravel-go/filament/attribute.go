@@ -187,13 +187,28 @@ func (a *Attribute) WithoutOptions() *Attribute {
 
 // GetOptions uses the field type's Options method on its zero value unless overridden.
 func (a *Attribute) GetOptions(ctx *Context, record any) ([]SelectOption, error) {
+	var options []SelectOption
 	if a.options != nil {
-		options, err := a.options.Resolve(ctx)
-
-		return cloneSelectOptions(options), err
+		var err error
+		options, err = a.options.Resolve(ctx)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		options = fieldOptions(a.Type(record))
 	}
 
-	return cloneSelectOptions(fieldOptions(a.Type(record))), nil
+	return resolveSelectOptions(ctx, options), nil
+}
+
+// Display components only need typed keys. Never execute a form's options
+// callback or expression to render a read-only value.
+func (a *Attribute) displayOptions(field reflect.Type) []SelectOption {
+	if a.options != nil {
+		return a.options.value
+	}
+
+	return fieldOptions(field)
 }
 
 func fieldOptions(field reflect.Type) []SelectOption {
@@ -403,6 +418,15 @@ func FromAttribute[C interface {
 }
 
 func init() {
+	fields.DisplayOptions = func(attribute any, subject reflect.Type) any {
+		definition := attribute.(*Attribute)
+		var field reflect.Type
+		if definition.options == nil && subject != nil {
+			field = definition.Type(reflect.New(subject).Interface())
+		}
+
+		return definition.displayOptions(field)
+	}
 	fields.AttributeOptions = func(attribute any) any {
 		options := attribute.(*Attribute).options
 		switch {

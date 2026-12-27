@@ -6,6 +6,8 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 #[cfg(feature = "database")]
+use laravel::OrAbort;
+#[cfg(feature = "database")]
 use laravel::db::Builder;
 #[cfg(feature = "database")]
 use laravel::model::Model;
@@ -17,14 +19,18 @@ use serde::Deserialize;
 #[cfg(feature = "database")]
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+#[cfg(feature = "database")]
+use url::form_urlencoded;
 
 use super::column::Cell;
 use super::{Column, Direction, IntoColumns, PaginationMode};
 use crate::forms::{BoxFuture, CallbackFuture, Form};
 #[cfg(feature = "database")]
 use crate::inspection;
-use crate::props::Prop;
+use crate::props::{Prop, default_label};
 use crate::resources::filters::{BaseFilter, Filters, SelectFilter};
+#[cfg(feature = "database")]
+use crate::resources::pages::{ListTab, ListTabs};
 #[cfg(feature = "database")]
 use crate::resources::{Attribute, Attributes, DisplayPlan, DisplaySource, ListSource, Paginate};
 use crate::resources::{
@@ -39,7 +45,7 @@ use crate::{Color, Context};
 pub struct ListOptions {
     /// Only validated, nonempty filters.
     pub filters: Map<String, Value>,
-    /// The requested field or the table's default.
+    /// The requested field or named order, or the table's default.
     pub sort: Option<String>,
     /// The direction for the sort and primary-key tie-breaker.
     pub direction: Direction,
@@ -271,7 +277,7 @@ where
 pub struct Table<A = Context> {
     pub(crate) component: CustomComponent,
     is_embeddable: Prop<bool>,
-    columns: Vec<Column<A>>,
+    pub(crate) columns: Vec<Column<A>>,
     pub(crate) defaults: RecordList<A>,
     #[cfg(feature = "database")]
     pub(crate) attributes: Attributes<A>,
@@ -279,6 +285,8 @@ pub struct Table<A = Context> {
     pub(crate) resource_defaults: Option<Arc<RecordList<A>>>,
     pub(crate) named: Option<Arc<RecordList<A>>>,
     pub(crate) default_list: Option<Arc<RecordList<A>>>,
+    #[cfg(feature = "database")]
+    tabs: Option<ListTabs>,
     // Names a resource's records in the default empty state heading.
     pub(crate) plural_model_label: Option<String>,
     #[cfg(feature = "database")]
@@ -309,6 +317,8 @@ impl<A> Table<A> {
             resource_defaults: None,
             named: None,
             default_list: None,
+            #[cfg(feature = "database")]
+            tabs: None,
             plural_model_label: None,
             #[cfg(feature = "database")]
             query: None,
@@ -377,7 +387,7 @@ impl<A> Table<A> {
                 .map(|column| {
                     let mut attribute = Attribute::new(column.cell.name);
                     attribute.sortable.clone_from(&column.sortable);
-                    attribute.case.clone_from(&column.attribute_case);
+                    attribute.case.clone_from(&column.cell.attribute_case);
                     attribute
                 })
                 .collect::<Vec<_>>()
@@ -400,6 +410,25 @@ impl<A> Table<A> {
         self
     }
 
+    /// Adds a named order implemented by the records provider.
+    #[must_use]
+    pub fn sort(mut self, name: &'static str) -> Self {
+        self.defaults = self.defaults.sort(name);
+        self
+    }
+
+    /// Adds a named order to the filtered model query.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn sort_query<M: Model>(
+        mut self,
+        name: &'static str,
+        order: impl Fn(&A, Builder<M>, Direction) -> Builder<M> + Send + Sync + 'static,
+    ) -> Self {
+        self.defaults = self.defaults.sort_query(name, order);
+        self
+    }
+
     /// Sets the initial order, ascending by default.
     #[must_use]
     pub fn default_sort<Kind>(mut self, name: impl IntoDefaultSort<A, Kind>) -> Self {
@@ -411,6 +440,13 @@ impl<A> Table<A> {
     #[must_use]
     pub fn default_sort_direction(mut self, direction: impl Into<Rule<A, Direction>>) -> Self {
         self.defaults = self.defaults.default_sort_direction(direction);
+        self
+    }
+
+    /// Restores ascending primary-key ordering when the caller doesn't request a sort.
+    #[must_use]
+    pub fn without_default_sort(mut self) -> Self {
+        self.defaults = self.defaults.without_default_sort();
         self
     }
 
@@ -502,12 +538,12 @@ impl<A> Table<A> {
         );
     }
 
-    pub(crate) fn layers(&self) -> ListLayers<'_, A> {
+    pub(crate) fn layers<'a>(&'a self, named: Option<&'a RecordList<A>>) -> ListLayers<'a, A> {
         let default = self.default_list.as_deref();
         ListLayers {
             narrowed: None,
             page: Some(&self.defaults),
-            named: self.named.as_deref(),
+            named,
             default,
             table: default.and(self.resource_defaults.as_deref()),
         }
@@ -533,7 +569,7 @@ impl<A> Table<A> {
             let query = Arc::clone(&query);
             Box::pin(async move {
                 let source = query.resolve(context).await?;
-                let mode = table.layers().pagination_mode(access);
+                let mode = table.layers(table.named.as_deref()).pagination_mode(access);
                 table
                     .load(context, source, arguments, access, None, mode)
                     .await
@@ -553,19 +589,99 @@ impl<A> Table<A> {
     where
         A: Send + Sync + 'static,
     {
-        self.component.resource_read = Some(Arc::new((slug.clone(), list.clone())));
+        self.component.resource_reads = Arc::new([(slug.clone(), list.clone())]);
         self.query = Some(Box::new(move |table, context, access, arguments| {
             let (slug, list) = (slug.clone(), list.clone());
             Box::pin(async move {
                 let resource = context.panel.resource::<M, A>(&slug)?;
                 resource.authorize_view_any(access).await?;
-                let mode = table.layers().pagination_mode(access);
-                let (query, source) = resource.list_query(access, list.as_deref(), mode)?;
-                table
+                let active = table
+                    .tabs
+                    .as_ref()
+                    .map(|tabs| arguments.active_tab(context, tabs))
+                    .transpose()?;
+                let name = match active {
+                    Some((_, tab)) => tab.list.as_deref(),
+                    None => list.as_deref(),
+                };
+                let lists = resource.list_layers(name)?;
+                let named = if active.is_some() {
+                    lists.0
+                } else {
+                    table.named.as_deref()
+                };
+                let mode = table.layers(named).pagination_mode(access);
+                let (query, source) = resource
+                    .list_query(access, lists, mode, context, active)
+                    .await?;
+                let opening = arguments.key.is_some();
+                let mut result = table
                     .load(context, query, arguments, access, Some(source), mode)
-                    .await
+                    .await?;
+                if !opening && let (Some(tabs), Some((key, _))) = (&table.tabs, active) {
+                    let mut items = Vec::with_capacity(tabs.items.len());
+                    for (key, tab) in tabs.items.iter() {
+                        items.push(tab.props(context, key).await?);
+                    }
+                    result["tabs"] = Value::Array(items);
+                    result["activeTab"] = Value::String(key.clone());
+                }
+                Ok(result)
             })
         }));
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(crate) fn list_tabs<M: Model>(
+        mut self,
+        slug: String,
+        tabs: ListTabs,
+        access: ResolveAccess<A>,
+    ) -> Self
+    where
+        A: Send + Sync + 'static,
+    {
+        let items = Arc::clone(&tabs.items);
+        self.component.resource_reads = items
+            .iter()
+            .map(|(_, tab)| (slug.clone(), tab.list.clone()))
+            .collect();
+        self.tabs = Some(tabs);
+        self.component =
+            self.component
+                .method("getTabBadges", move |context: Context, _: Value| {
+                    let slug = slug.clone();
+                    let items = Arc::clone(&items);
+                    async move {
+                        let caller = access(&context).await?;
+                        let resource = context.resource::<M, A>(&slug)?;
+                        resource.authorize_view_any(&caller).await?;
+                        let mut badges = Map::new();
+                        for item @ (key, tab) in items.iter() {
+                            if !tab.has_badge(&context).await? {
+                                continue;
+                            }
+                            let (query, _) = resource
+                                .list_query(
+                                    &caller,
+                                    resource.list_layers(tab.list.as_deref())?,
+                                    PaginationMode::Default,
+                                    &context,
+                                    Some(item),
+                                )
+                                .await?;
+                            let count = query
+                                .unordered()
+                                .select_column(M::META.key.expr())
+                                .distinct()
+                                .count()
+                                .await?;
+                            badges.insert(key.clone(), Value::String(count.to_string()));
+                        }
+                        Ok(badges)
+                    }
+                });
         self
     }
 
@@ -664,28 +780,75 @@ impl<A> Table<A> {
         access: &A,
         arguments: &Arguments,
     ) -> laravel::Result<ResolvedList<A>> {
-        let mut list = self.layers().resolve(
+        let layers = self.layers(self.named.as_deref());
+        let mut list = layers.resolve(
             access,
             arguments.page,
             arguments.per_page,
             &[],
             arguments.sort.is_none(),
         )?;
+        let custom = list.column_sorts(&self.columns, access);
+        list.sortable
+            .extend(list.custom_sorts.iter().map(|(name, _)| *name));
         let mut fields = BTreeSet::new();
         for column in &self.columns {
+            let name = column.cell.name.name;
             if column.cell.bound() {
-                fields.insert(column.cell.name.name);
-                if column
-                    .sortable
-                    .as_ref()
-                    .is_some_and(|rule| (rule.0)(access))
+                fields.insert(name);
+                if !custom.contains(name)
+                    && column
+                        .sortable
+                        .as_ref()
+                        .is_some_and(|rule| (rule.0)(access))
                 {
-                    list.sortable.insert(column.cell.name.name);
+                    list.sortable.insert(name);
                 }
             }
         }
-        if list.sort.is_some_and(|sort| !fields.contains(sort.name)) {
-            return Err(laravel::Error::msg("unavailable default table sort"));
+        if let Some(allowed) = layers.sorts() {
+            list.sortable
+                .retain(|name| allowed.iter().any(|field| field.name == *name));
+        }
+        if let Some(sort) = list.sort
+            && !fields.contains(sort.name)
+        {
+            if !custom.contains(sort.name) {
+                return Err(laravel::Error::msg("unavailable default table sort"));
+            }
+            if list.custom_sort(sort.name).is_none() {
+                list.sort = None;
+                list.direction = Direction::Asc;
+            }
+        }
+
+        list.filters.retain(|filter| {
+            filter
+                .comparison()
+                .is_none_or(|filter| fields.contains(filter.attribute_name()))
+        });
+        // Rules and orders can target a column by name alone. Check its case too.
+        let has_builder = list
+            .filters
+            .iter()
+            .any(|filter| matches!(filter, BaseFilter::QueryBuilder(_)));
+        for column in &self.columns {
+            let name = column.cell.name.name;
+            let default = list.sort.is_some_and(|sort| sort.name == name);
+            if (has_builder || default || list.sortable.contains(name))
+                && let Some(case) = column.attribute_case()
+                && !case
+                    .view_authorization_response(None::<&()>)
+                    .await?
+                    .allowed()
+            {
+                fields.remove(name);
+                list.sortable.remove(name);
+                if default {
+                    list.sort = None;
+                    list.direction = Direction::Asc;
+                }
+            }
         }
         if arguments
             .sort
@@ -693,29 +856,6 @@ impl<A> Table<A> {
             .is_some_and(|name| !list.sortable.contains(name.as_str()))
         {
             return Err(invalid_selection("sort"));
-        }
-        list.filters.retain(|filter| {
-            filter
-                .comparison()
-                .is_none_or(|filter| fields.contains(filter.attribute_name()))
-        });
-        // Comparisons authorize their own attribute case. Rules can target a column by
-        // name alone, so also check the column's case before offering it as a target.
-        if list
-            .filters
-            .iter()
-            .any(|filter| matches!(filter, BaseFilter::QueryBuilder(_)))
-        {
-            for column in &self.columns {
-                if let Some(case) = column.attribute_case()
-                    && !case
-                        .view_authorization_response(None::<&()>)
-                        .await?
-                        .allowed()
-                {
-                    fields.remove(column.cell.name.name);
-                }
-            }
         }
         list.retain_viewable_filters(access, |target| Ok(fields.contains(target.name)))
             .await?;
@@ -744,6 +884,14 @@ impl<A> Table<A> {
             .ok_or_else(|| laravel::Error::msg("a standalone table needs records"))?;
         let display = Display::new(self);
         let mut list = self.standalone_list(access, &arguments).await?;
+        let mode = if list.sizes.is_empty() {
+            PaginationMode::Default
+        } else {
+            self.layers(self.named.as_deref()).pagination_mode(access)
+        };
+        if mode == PaginationMode::Cursor {
+            list.restrict_cursor_sorts(arguments.sort.as_deref(), |_| false)?;
+        }
         let defaults = arguments.filters.is_none();
         list.resolve_filters(
             access,
@@ -762,11 +910,6 @@ impl<A> Table<A> {
             arguments.direction()?
         } else {
             list.direction
-        };
-        let mode = if list.sizes.is_empty() {
-            PaginationMode::Default
-        } else {
-            self.layers().pagination_mode(access)
         };
         let mut options = ListOptions {
             filters,
@@ -831,23 +974,36 @@ impl<A> Table<A> {
         A: Sync + 'static,
     {
         let mut display = Display::new(self);
+        let tab = resource.as_ref().and_then(|source| source.tab);
+        let named = if tab.is_some() {
+            resource.as_ref().and_then(|source| source.named)
+        } else {
+            self.named.as_deref()
+        };
         let plan = DisplayPlan::new(
             context,
             resource,
             access,
-            self.layers(),
+            self.layers(named),
             &display.cells,
             arguments.key.is_some(),
         )
         .await?;
         let defaults = arguments.filters.is_none();
         let paginate = |page, cursor: Option<&str>| -> laravel::Result<_> {
-            let mut query =
-                Paginate::new(ListSource::Query(self, Box::new(source.clone())), access)
-                    .with_context(context, defaults)
-                    .with_mode(mode)
-                    .page(page)
-                    .direction(arguments.direction()?);
+            let mut query = Paginate::new(
+                ListSource::Query {
+                    table: self,
+                    query: Box::new(source.clone()),
+                    named,
+                    tab,
+                },
+                access,
+            )
+            .with_context(context, defaults)
+            .with_mode(mode)
+            .page(page)
+            .direction(arguments.direction()?);
             if let Some(cursor) = cursor {
                 query = query.cursor(cursor);
             }
@@ -994,6 +1150,9 @@ fn default_empty_state(empty_state: EmptyState) -> EmptyState {
 #[derive(Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct Arguments {
+    #[cfg(feature = "database")]
+    #[serde(deserialize_with = "deserialize_tab")]
+    tab: Option<Value>,
     filters: Option<Map<String, Value>>,
     sort: Option<String>,
     direction: String,
@@ -1004,6 +1163,30 @@ struct Arguments {
 }
 
 impl Arguments {
+    #[cfg(feature = "database")]
+    fn active_tab<'a>(
+        &self,
+        context: &Context,
+        tabs: &'a ListTabs,
+    ) -> laravel::Result<&'a (String, ListTab)> {
+        let query;
+        let key = if let Some(argument) = &self.tab {
+            argument.as_str().or_abort(404)?
+        } else {
+            let parameters = context.request().uri().query().unwrap_or_default();
+            query = form_urlencoded::parse(parameters.as_bytes())
+                .find_map(|(name, value)| (name == "tab").then_some(value));
+            query
+                .as_deref()
+                .or_else(|| tabs.default_key())
+                .or_abort(404)?
+        };
+        tabs.items
+            .iter()
+            .find(|(name, _)| name == key)
+            .or_abort(404)
+    }
+
     /// The last remaining page when a list read past its end, as after rows were removed.
     fn last_page(&self, empty: bool, total: Option<u64>, size: u64) -> Option<u64> {
         let last = total.unwrap_or_default().div_ceil(size).max(1);
@@ -1042,6 +1225,8 @@ impl Arguments {
 impl Default for Arguments {
     fn default() -> Self {
         Self {
+            #[cfg(feature = "database")]
+            tab: None,
             filters: None,
             sort: None,
             direction: "asc".to_owned(),
@@ -1051,6 +1236,12 @@ impl Default for Arguments {
             key: None,
         }
     }
+}
+
+// Explicit `null` isn't a tab key and must not fall back to the URL or default.
+#[cfg(feature = "database")]
+fn deserialize_tab<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Value>, D::Error> {
+    Value::deserialize(input).map(Some)
 }
 
 struct Display<'a> {
@@ -1104,7 +1295,7 @@ impl<'a> Display<'a> {
                 continue;
             }
             columns.push(json!({"name": name, "label": cell.label(context).await?, "sortable": list.sortable.contains(name)}));
-            visible.push(cell);
+            visible.push((cell, cell.enum_options()));
         }
         let pagination = records
             .pagination
@@ -1112,13 +1303,14 @@ impl<'a> Display<'a> {
         let mut rows = Vec::with_capacity(records.rows.len());
         for record in records.rows {
             let mut cells = Vec::with_capacity(visible.len());
-            for cell in &visible {
+            for (cell, options) in &visible {
                 cells.push(
                     cell.render(
                         context,
                         &record,
                         self.inputs.get(cell.name.name).map(Vec::as_slice),
                         list.fields.as_ref(),
+                        options,
                     )
                     .await?,
                 );
@@ -1173,6 +1365,7 @@ impl<'a> Display<'a> {
         if let Some(cursor) = arguments.cursor {
             result["cursor"] = Value::String(cursor);
         }
+        self.append_sorts(&mut result, &list);
         if !list.forms.is_empty() {
             result["filterForms"] = Value::Object(list.forms);
         }
@@ -1183,5 +1376,20 @@ impl<'a> Display<'a> {
             result["filterIndicators"] = Value::Array(indicators);
         }
         Ok(result)
+    }
+
+    fn append_sorts<A>(&self, result: &mut Value, list: &ResolvedList<A>) {
+        let sorts: Vec<_> = list
+            .custom_sorts
+            .iter()
+            .filter(|(name, _)| {
+                list.sortable.contains(name)
+                    && !self.cells.iter().any(|cell| cell.name.name == *name)
+            })
+            .map(|(name, _)| json!({"name": name, "label": default_label(name)}))
+            .collect();
+        if !sorts.is_empty() {
+            result["sorts"] = Value::Array(sorts);
+        }
     }
 }

@@ -694,15 +694,18 @@ func (t *tree) walk(schema *Schema, keys, statePath []string, parent int, inheri
 					}
 				}
 			}
-			if action, ok := component.(actionComponent); ok && !setting.set && action.pageSubject() != nil {
-				if bound, ok := mode.ctx.(*Context); !ok || bound.subject == nil {
-					setting = subjectSetting{set: true, value: action.pageSubject()}
-				}
-			}
-			if setting.set {
-				bound, err := setting.context(at(mode.ctx, place, copyState(mode.state)), strings.Join(keys, ".")+"/"+location+"/"+ownKey)
+			action, _ := component.(actionComponent)
+			if setting.set || action != nil && action.pageSubject() != nil {
+				address := strings.Join(keys, ".") + "/" + location + "/" + ownKey
+				bound, err := setting.context(at(mode.ctx, place, copyState(mode.state)), address)
 				if err != nil {
 					return err
+				}
+				if action != nil && action.pageSubject() != nil {
+					bound, err = action.bindActionSubject(bound, address+"/record")
+					if err != nil {
+						return err
+					}
 				}
 				mode.ctx = bound
 				mode.entryScope.subjectPath = ""

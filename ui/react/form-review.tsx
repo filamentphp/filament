@@ -10,7 +10,6 @@ import { evaluate } from '../core/expression'
 import { ownValue } from '../core/object'
 import { Badge } from './badge'
 import { Button } from './button'
-import { FormContext, LocalFieldContext } from './form'
 import {
     type EditReview,
     type FormUpdates,
@@ -18,6 +17,7 @@ import {
 } from './form-updates'
 import { Icon } from './icon'
 import { ModalSurface } from './modal-surface'
+import { reviewChoice, ReviewChoices, reviewValue } from './review-choices'
 import { Schema } from './schema'
 import { componentProps } from './schema-values'
 
@@ -59,19 +59,6 @@ function labelsFor(
     }
     collect(schema, [])
     return labels
-}
-
-function display(value?: FormValue) {
-    if (value === undefined) return 'Not set'
-    if (value === null) return 'No value'
-    if (value === '') return 'Empty text'
-    if (
-        typeof value === 'string' &&
-        (value.trim() !== value ||
-            /^(Not set|No value|Empty text|".*")$/s.test(value))
-    )
-        return JSON.stringify(value)
-    if (typeof value !== 'object') return String(value)
 }
 
 export function FormReview({
@@ -132,8 +119,8 @@ export function FormReview({
     const comparisons = fields.map(
         ({ path, draft, saved }): BuiltInSchemaComponent => {
             const label = labels.get(path)
-            const draftText = display(draft)
-            const savedText = display(saved)
+            const draftText = reviewValue(draft)
+            const savedText = reviewValue(saved)
             const compare =
                 label &&
                 !refilled &&
@@ -145,31 +132,20 @@ export function FormReview({
                 compare &&
                 Object.hasOwn(original, path) &&
                 !replaced.some((prefix) => path.startsWith(prefix)) &&
-                display(ownValue(original, path))
-            return {
-                type: 'radio',
-                key: path,
-                props: {
-                    name: path,
-                    label: label?.join(' › ') ?? 'Changed field',
-                    hint: before ? `Originally: ${before}` : null,
-                    helperText: null,
-                    live: null,
-                    required: false,
-                    cards: true,
-                    inline: false,
-                    // Inline review choices must not submit with the surrounding form.
-                    extraAttributes: { form: '' },
-                    disabled,
-                    options: [
-                        { value: 'draft', label: 'Your draft' },
-                        { value: 'saved', label: 'Saved version' },
-                    ],
-                    descriptions: compare
-                        ? { draft: draftText, saved: savedText }
-                        : {},
-                },
-            }
+                reviewValue(ownValue(original, path))
+            return reviewChoice({
+                name: path,
+                label: label?.join(' › ') ?? 'Changed field',
+                hint: before ? `Originally: ${before}` : null,
+                disabled,
+                options: [
+                    { value: 'draft', label: 'Your draft' },
+                    { value: 'saved', label: 'Saved version' },
+                ],
+                descriptions: compare
+                    ? { draft: draftText, saved: savedText }
+                    : {},
+            })
         },
     )
     const footer: BuiltInSchemaComponent[] = [
@@ -278,49 +254,41 @@ export function FormReview({
     )
 
     return (
-        <FormContext.Provider value={null}>
-            <LocalFieldContext.Provider
-                value={{
-                    componentKey: 'review',
-                    submitting: disabled,
-                    values: choices,
-                    shownValues: choices,
-                    errors: {},
-                    setValue: (path, choice) => {
-                        if (choice === 'draft' || choice === 'saved')
-                            choose(path, choice)
-                        return undefined
-                    },
-                }}
-            >
-                <div className="fi-fo-review">
-                    <div className="fi-fo-review-header">
-                        <Icon alias="forms::review" size="lg" />
-                        <div>
-                            <h2
-                                tabIndex={-1}
-                                ref={heading}
-                                aria-describedby={description}
-                            >
-                                <bdi>{title}</bdi>
-                            </h2>
-                            <p
-                                id={description}
-                                role={hasDialog && open ? undefined : 'status'}
-                            >
-                                <bdi>
-                                    {refilled
-                                        ? 'Your earlier changes were saved. Your latest edits are still here. '
-                                        : 'Nothing was saved. '}
-                                    {guidance}
-                                </bdi>
-                            </p>
-                        </div>
-                        {dialog || progress}
+        <ReviewChoices
+            choices={choices}
+            disabled={disabled}
+            choose={(path, choice) => {
+                if (choice === 'draft' || choice === 'saved')
+                    choose(path, choice)
+            }}
+        >
+            <div className="fi-fo-review">
+                <div className="fi-fo-review-header">
+                    <Icon alias="forms::review" size="lg" />
+                    <div>
+                        <h2
+                            tabIndex={-1}
+                            ref={heading}
+                            aria-describedby={description}
+                        >
+                            <bdi>{title}</bdi>
+                        </h2>
+                        <p
+                            id={description}
+                            role={hasDialog && open ? undefined : 'status'}
+                        >
+                            <bdi>
+                                {refilled
+                                    ? 'Your earlier changes were saved. Your latest edits are still here. '
+                                    : 'Nothing was saved. '}
+                                {guidance}
+                            </bdi>
+                        </p>
                     </div>
-                    {!hasDialog && <Schema schema={comparisons} unwrapped />}
+                    {dialog || progress}
                 </div>
-            </LocalFieldContext.Provider>
-        </FormContext.Provider>
+                {!hasDialog && <Schema schema={comparisons} unwrapped />}
+            </div>
+        </ReviewChoices>
     )
 }

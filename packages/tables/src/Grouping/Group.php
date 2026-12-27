@@ -43,6 +43,8 @@ class Group extends Component
 
     protected bool $isCollapsible = false;
 
+    protected bool $hasSummariesInHeader = false;
+
     protected bool $isTitlePrefixedWithLabel = true;
 
     protected bool $isDate = false;
@@ -166,6 +168,13 @@ class Group extends Component
         return $this;
     }
 
+    public function summariesInHeader(bool $condition = true): static
+    {
+        $this->hasSummariesInHeader = $condition;
+
+        return $this;
+    }
+
     public function titlePrefixedWithLabel(bool $condition = true): static
     {
         $this->isTitlePrefixedWithLabel = $condition;
@@ -181,6 +190,11 @@ class Group extends Component
     public function isTitlePrefixedWithLabel(): bool
     {
         return $this->isTitlePrefixedWithLabel;
+    }
+
+    public function hasSummariesInHeader(): bool
+    {
+        return $this->hasSummariesInHeader;
     }
 
     public function getColumn(): string

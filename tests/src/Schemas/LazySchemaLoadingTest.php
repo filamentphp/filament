@@ -80,6 +80,35 @@ it('replaces custom loading content with the loaded schema', function (): void {
         ->assertNoAccessibilityIssues();
 });
 
+it('loads an inactive tab in an action modal after rendering', function (): void {
+    $this->actingAs(User::factory()->create(['email' => 'team@example.com']));
+
+    $modal = '[data-testid="after-render-modal"]';
+    $profileTab = "{$modal} >> role=tab[name=\"Profile\"]";
+    $notificationsTab = "{$modal} >> role=tab[name=\"Notifications\"]";
+    $email = "{$modal} [data-testid=\"after-render-email\"]";
+
+    $page = visit('/lazy-schema-loading-browser-test', ['reducedMotion' => 'reduce']);
+
+    // The inactive tab never enters the viewport, so only `AfterRender` can load it.
+    $page->click('[data-testid="open-after-render-modal"]')
+        ->assertValue($email, 'team@example.com')
+        ->assertAttribute($profileTab, 'aria-selected', 'true')
+        ->assertMissing($email)
+        ->click($notificationsTab)
+        ->assertVisible($email)
+        ->assertMissing("{$modal} [aria-busy=\"true\"]")
+        ->assertNoSmoke()
+        ->assertNoAccessibilityIssues();
+
+    $darkPage = $page->inDarkMode();
+    $darkPage->click('[data-testid="open-after-render-modal"]')
+        ->assertValue($email, 'team@example.com')
+        ->click($notificationsTab)
+        ->assertVisible($email)
+        ->assertNoAccessibilityIssues();
+});
+
 it('shows an accessible inline error when a lazy-loaded schema fails', function (bool $hasCustomLoadingPlaceholder): void {
     $this->actingAs(User::factory()->create());
 

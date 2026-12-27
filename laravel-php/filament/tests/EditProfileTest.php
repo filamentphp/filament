@@ -8,6 +8,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Page;
 use Filament\Panel;
 use Filament\Schema as FilamentSchema;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Auth\User;
@@ -36,6 +37,18 @@ beforeEach(function (): void {
     Panel::make('staff')->login()->canAccessPanel(true)->profile(MemberProfile::class)->pages([Page::make('dashboard')])->register();
     $this->url = $this->get('/staff/profile', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
     $this->withHeader('X-Filament-Form', 'form');
+});
+
+it('rechecks profile page access before saving and hides the profile action', function (): void {
+    Panel::make('account')->canAccessPanel(true)->profile(EditProfile::make()->authorizeAccess(
+        static fn (ProfileMember $user): Response => $user->is_admin ? Response::denyAsNotFound() : Response::allow(),
+    ))->register();
+    $url = $this->get('/account/profile', ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+    $this->member->is_admin = true;
+
+    $this->get('/account/dashboard', ['X-Inertia' => 'true'])->assertJsonMissingPath('props.panel.actions');
+    $this->get('/account/profile')->assertNotFound();
+    $this->postJson($url, ['name' => 'Jo'])->assertNotFound();
 });
 
 it('keeps the page query for a live form alongside the profile', function (): void {

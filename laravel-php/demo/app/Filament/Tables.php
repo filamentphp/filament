@@ -49,17 +49,18 @@ class Tables extends Page
             Table::make()->key('recent')
                 ->columns([TextColumn::make('name')->sortable(), StatusColumn::make('status'), TextColumn::make('team')])
                 ->filters([SelectFilter::make('status')->options(['open' => 'Open', 'closed' => 'Closed'])])
+                ->sort('team_then_name')
                 ->defaultSort('name')
                 ->paginated([5, 10, 25])
                 ->defaultPaginationPageOption(5)
-                ->records(static function (array $filters, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator {
+                ->records(static function (array $filters, string $sortColumn, string $sortDirection, int $page, int $recordsPerPage): LengthAwarePaginator {
                     $projects = collect(self::PROJECTS);
 
                     if (isset($filters['status'])) {
                         $projects = $projects->where('status', $filters['status']);
                     }
 
-                    $projects = $projects->sortBy('name');
+                    $projects = $projects->sortBy($sortColumn === 'team_then_name' ? [['team'], ['name']] : 'name');
 
                     if ($sortDirection === 'desc') {
                         $projects = $projects->reverse();

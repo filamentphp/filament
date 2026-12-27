@@ -167,10 +167,14 @@ impl Surfaces {
                     };
                     let owner = context.with_arguments(mount);
                     if prepare {
-                        return surface
-                            .prepare(&owner, name, modal.footer_schema())
-                            .await
-                            .map(Into::into);
+                        let mut content =
+                            surface.prepare(&owner, name, modal.footer_schema()).await?;
+                        if let Some(heading) = &modal.heading
+                            && !heading.is_local()
+                        {
+                            content["heading"] = heading.resolve(&owner).await?.into();
+                        }
+                        return Ok(content.into());
                     }
                     let request = arguments
                         .remove("request")

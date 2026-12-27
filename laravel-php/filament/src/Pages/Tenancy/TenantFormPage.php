@@ -64,6 +64,12 @@ abstract class TenantFormPage extends AuthFormPage
             return Response::denyAsNotFound();
         }
 
+        $access = $this->getAccessAuthorizationResponse();
+
+        if ($access->denied()) {
+            return $access;
+        }
+
         $tenant = $this instanceof EditTenantProfile ? $this->getTenant() : null;
 
         return ModelAuthorization::inspect(

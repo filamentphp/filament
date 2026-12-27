@@ -4,7 +4,7 @@ mod projects;
 
 use filament::actions::{Action, CreateAction};
 use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
-use filament::resources::pages::ListRecords;
+use filament::resources::pages::{ListRecords, ListTab};
 use filament::resources::{Attribute, DataSource, RecordList, Resource};
 use filament::schemas::Inbox;
 use filament::tables::TextColumn;
@@ -39,6 +39,7 @@ pub fn panel() -> Panel<User, Organization> {
         });
     let panel = Panel::new("workspace")
         .brand_name("Workspace")
+        .top_navigation(true)
         .login::<User>()
         .login_page(|page| {
             page.form(|fields| {
@@ -70,6 +71,30 @@ pub fn panel() -> Panel<User, Organization> {
                 ListRecords::route("/list")
                     .title("Project list")
                     .navigation_label("Project list")
+                    .tabs([
+                        (
+                            "all",
+                            ListTab::new()
+                                .label("All projects")
+                                .icon(Heroicon::OutlinedFolder)
+                                .badge(),
+                        ),
+                        (
+                            "briefed",
+                            ListTab::new()
+                                .label("With brief")
+                                .list("briefed")
+                                .icon(Heroicon::OutlinedDocumentText)
+                                .badge(),
+                        ),
+                        (
+                            "unbriefed",
+                            ListTab::new()
+                                .label("Without brief")
+                                .filter(!Project::brief.exists())
+                                .badge(),
+                        ),
+                    ])
                     .header_actions([
                         create,
                         Action::new("openEditor")

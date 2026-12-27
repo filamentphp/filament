@@ -117,7 +117,7 @@ fn default_country() -> Attribute {
 
 Use `value_type()` and `is_nullable()` to inspect the field. Passing just a name, such as `Attribute::new("total")`, leaves the type unknown.
 
-Filament infers choices for cloneable, serializable Laravel enums that implement `filament::HasLabel`. For a custom field type or an enum without labels, implement `filament::AttributeType`, for example `impl filament::AttributeType for Priority {}`.
+Filament infers [labels, descriptions, colors and icons](enums) for cloneable, serializable Laravel enums that implement `filament::HasLabel`. For a custom field type or an enum without labels, implement `filament::AttributeType`, for example `impl filament::AttributeType for Priority {}`.
 
 Use `options()` to override inferred choices or `without_options()` to restore inference.
 
@@ -148,6 +148,8 @@ TextEntry::from_attribute(OrderAttribute::Total);
 Fields get the attribute's label and rules, and selects and radios get its options, including inferred ones. Callbacks run for each request, as they do when you pass them to the component yourself.
 
 Columns and entries get the attribute's label, and columns are sortable when the attribute's `sortable()` is `true`. A sorting callback isn't copied, so call `sortable()` on the column instead.
+
+Text columns and text entries use the attribute's [enum variants](enums#displaying-enum-values) to label each value. For a list, set `.options(ShippingStatus::VARIANTS)` on the attribute.
 
 Text filters get only the attribute's field name, and select filters also get its options when they're a fixed list of string or integer values without groups, leaving out disabled options. Options callbacks and expressions aren't copied, so call `options()` on the filter instead.
 

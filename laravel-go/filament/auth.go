@@ -331,13 +331,14 @@ func (a *PanelLogin[U]) registerRoutes(route *routing.Router, screens []authScre
 		if screen.name == "verifyEmail" {
 			group = route.Middleware(a.protect(screen.name))
 		}
+		group = a.pageRoutes(group, screen.page)
 		path := a.authURL(screen.page.slug)
 		group.Get(path, a.show(screen)).Name(name + screen.name).Middleware(assets)
 		group.Post(path, a.callMethod(screen.page, a.afterSubmit(screen))).Name(name + screen.name + ".methods").
 			Middleware(authThrottle(screen.name)).Limits(web.Limits{Body: maxMethodBody, Uploads: uploadLimits[screen.page], Files: 1})
 		if screen.name == "resetPassword" {
 			a.resetRoute = mailRoute(route, "password.reset", name+"reset", path+"/{token}")
-			guest.Get(a.resetRoute.path, a.show(screen)).Name(a.resetRoute.name).Middleware(assets)
+			group.Get(a.resetRoute.path, a.show(screen)).Name(a.resetRoute.name).Middleware(assets)
 		}
 	}
 	route.Post(a.authURL("logout"), a.logout).Name(name + "logout")

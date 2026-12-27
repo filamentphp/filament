@@ -28,12 +28,12 @@ export async function schemaPage(context, schema, respond, setup) {
         viewport: { width: 1280, height: 900 },
     })
     await setup?.(page)
-    await page.route('http://filament.test/', (route) => {
+    await page.route('http://filament.test/', async (route) => {
         if (route.request().headers()['x-filament-upload'])
             return route.fallback()
         if (route.request().method() === 'POST') {
             return route.fulfill({
-                json: respond(route.request().postDataJSON()),
+                json: await respond(route.request().postDataJSON()),
             })
         }
         return route.fulfill({

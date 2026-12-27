@@ -3,14 +3,17 @@
 mod common;
 
 use std::any::TypeId;
+use std::collections::BTreeMap;
 
-use filament::forms::{Field, Form, Repeater, Select, SelectOption, TextInput, Textarea};
+use filament::expression::{state, when};
+use filament::forms::{Field, Form, Radio, Repeater, Select, SelectOption, TextInput, Textarea};
 use filament::infolists::TextEntry;
 use filament::props::Prop;
+use filament::resources::Record;
 use filament::resources::filters::{SelectFilter, TextFilter};
 use filament::schemas::Component;
 use filament::tables::{Table, TextColumn};
-use filament::{Attribute, Attributes, Context, HasLabel, Page, Panel};
+use filament::{Attribute, Attributes, Color, Context, HasLabel, Heroicon, Page, Panel};
 #[cfg(feature = "database")]
 use filament::{Subject, persistence::ModelPersistence};
 use laravel::auth::Access;
@@ -19,7 +22,7 @@ use laravel::str::Uuid;
 use laravel::testing::prelude::*;
 use laravel::time::Timestamp;
 use laravel::validation::Rule;
-use laravel::{Application, Enum};
+use laravel::{Application, Enum, lang};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -154,8 +157,6 @@ fn native_identifier_and_timestamp_columns_retain_their_types() {
 #[cfg(feature = "database")]
 #[laravel::test]
 async fn only_bound_timestamp_columns_get_a_default_date_format() {
-    use filament::resources::Record;
-
     let table = |name: &'static str, column: TextColumn| {
         Table::new()
             .key(name)
@@ -397,6 +398,243 @@ fn table(key: &str) -> Table {
     Table::new()
         .key(key)
         .records(|_, _| async { Ok(Vec::new()) })
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+#[serde(rename_all = "snake_case")]
+enum Delivery {
+    AwaitingPickup,
+    #[serde(rename = "sent")]
+    Shipped,
+}
+
+impl HasLabel for Delivery {
+    fn label(&self) -> String {
+        match self {
+            Self::AwaitingPickup => " ",
+            Self::Shipped if lang::locale() == "es" => "Enviado",
+            Self::Shipped => "Shipped",
+        }
+        .to_owned()
+    }
+
+    fn description(&self) -> Option<String> {
+        matches!(self, Self::Shipped).then(|| {
+            if lang::locale() == "es" {
+                "En camino"
+            } else {
+                "In transit"
+            }
+            .to_owned()
+        })
+    }
+
+    fn color(&self) -> Option<Color> {
+        matches!(self, Self::Shipped).then_some(Color::Success)
+    }
+
+    fn icon(&self) -> Option<String> {
+        matches!(self, Self::Shipped).then(|| Heroicon::Truck.into())
+    }
+}
+
+#[derive(Serialize, Deserialize, Enum)]
+enum DeliveryAttribute {
+    Status,
+    History,
+    Priority,
+    Service,
+}
+
+impl Attributes for DeliveryAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            Self::Status => Attribute::field("status", |status: &Option<Delivery>| status),
+            Self::History => Attribute::new("history").options(Delivery::VARIANTS),
+            Self::Priority => Attribute::new("priority").options([(0, "Normal")]),
+            Self::Service => Attribute::new("service")
+                .options(|_| async { panic!("form options loaded for display") }),
+        }
+    }
+}
+
+#[laravel::test]
+async fn non_enum_text_ignores_option_pairs_and_form_loaders() {
+    struct Parcel;
+    let parcels = Attribute::field("parcels", |items: &Vec<Parcel>| items);
+    assert!(parcels.option_list().is_none());
+
+    let page = rendered(&invoices(vec![
+        Table::new()
+            .columns([
+                TextColumn::from_attribute(DeliveryAttribute::Priority),
+                TextColumn::from_attribute(DeliveryAttribute::Service),
+            ])
+            .records(|_, _| async {
+                Ok(vec![Record::new(
+                    "order".to_owned(),
+                    [("priority", json!(0)), ("service", json!("local"))],
+                )])
+            })
+            .into(),
+        TextEntry::from_attribute(DeliveryAttribute::Priority)
+            .state(0)
+            .into(),
+        TextEntry::from_attribute(DeliveryAttribute::Service)
+            .state("local")
+            .into(),
+    ]))
+    .await;
+    let cells = &page[0]["props"]["records"][0]["cells"];
+    assert_eq!(cells[0]["props"], json!({"state": 0}));
+    assert_eq!(cells[1]["props"], json!({"state": "local"}));
+    assert_eq!(page[1]["props"]["state"], 0);
+    assert_eq!(page[2]["props"]["state"], "local");
+}
+
+#[laravel::test]
+async fn enum_choices_and_text_follow_each_requests_locale_without_changing_the_keys() {
+    let app = invoices(vec![
+        Table::new()
+            .columns([TextColumn::from_attribute(DeliveryAttribute::Status)])
+            .filters([SelectFilter::from_attribute(DeliveryAttribute::Status)])
+            .records(|context, _| async move {
+                lang::set_locale(context.request().header("X-Locale").unwrap_or("en"));
+                Ok(vec![Record::new(
+                    "first".to_owned(),
+                    [("status", json!(Delivery::Shipped))],
+                )])
+            })
+            .into(),
+        TextEntry::from_attribute(DeliveryAttribute::Status)
+            .state("sent")
+            .into(),
+        Form::new("edit")
+            .schema((
+                Radio::from_attribute(DeliveryAttribute::Status),
+                Select::new("delivery").options(Delivery::VARIANTS),
+                Radio::new("manual")
+                    .options(Delivery::VARIANTS)
+                    .descriptions([("awaiting_pickup", "Collect")]),
+                Select::new("dynamic")
+                    .options(|_: Context| async { Ok(vec![Delivery::Shipped.into()]) }),
+                Radio::new("conditional")
+                    .options(Delivery::VARIANTS)
+                    .descriptions(when(
+                        state("manual").is("sent"),
+                        BTreeMap::from([("awaiting_pickup".to_owned(), "Collect".into())]),
+                        BTreeMap::new(),
+                    )),
+            ))
+            .into(),
+    ]);
+
+    for (locale, label, description) in [
+        ("es", "Enviado", "En camino"),
+        ("en", "Shipped", "In transit"),
+    ] {
+        let response = app
+            .get("/admin/invoices")
+            .header("X-Inertia", "true")
+            .header("X-Locale", locale)
+            .await
+            .assert_ok()
+            .json();
+        let page = &response["props"]["page"]["schema"];
+        let table = &page[0]["props"];
+        assert_eq!(table["records"][0]["cells"][0]["props"]["state"], label);
+        assert_eq!(page[1]["props"]["items"][0]["text"], label);
+        let fields = &page[2]["schema"];
+        let option = json!({"value": "sent", "label": label, "description": description});
+        assert_eq!(table["filters"][0]["props"]["options"][1], option);
+        assert_eq!(fields[0]["props"]["options"][1], option);
+        assert_eq!(fields[1]["props"]["options"][0]["label"], "Awaiting pickup");
+        assert_eq!(fields[1]["props"]["options"][1], option);
+        assert_eq!(
+            fields[2]["props"]["descriptions"],
+            json!({"awaiting_pickup": "Collect"})
+        );
+        assert_eq!(fields[3]["props"]["options"][0], option);
+        assert_eq!(fields[4]["props"]["options"][1], option);
+        assert_eq!(fields[4]["props"]["descriptions"], json!({}));
+        let branches = &fields[4]["expressions"]["descriptions"]["if"];
+        assert_eq!(branches[1]["value"], json!({"awaiting_pickup": "Collect"}));
+        assert_eq!(branches[2]["value"], json!({}));
+    }
+}
+
+#[laravel::test]
+async fn enum_presentation_overrides_use_each_raw_item_and_can_suppress_the_defaults() {
+    let table = Table::new()
+        .columns([
+            TextColumn::from_attribute(DeliveryAttribute::Status)
+                .badge(true)
+                .badge(false)
+                .color(Color::Warning)
+                .without_color()
+                .without_icon(),
+            TextColumn::from_attribute(DeliveryAttribute::History)
+                .badge(|context: Context| async move { Ok(context.column_state().is_array()) })
+                .without_color()
+                .color(|context: Context| async move {
+                    Ok(if context.column_state() == "sent" {
+                        Color::Info
+                    } else {
+                        Color::Gray
+                    })
+                })
+                .without_icon()
+                .icon("check")
+                .format_state_using(|context, value| async move {
+                    assert_eq!(context.column_state(), &value);
+                    Ok(value)
+                }),
+        ])
+        .records(|_, _| async {
+            Ok(vec![Record::new(
+                "order".to_owned(),
+                [
+                    ("status", json!("sent")),
+                    ("history", json!([null, 0, false, " ", "sent"])),
+                ],
+            )])
+        });
+    let page = rendered(&invoices(vec![
+        table.into(),
+        TextEntry::from_attribute(DeliveryAttribute::Status)
+            .state("sent")
+            .color(Color::Warning)
+            .without_color()
+            .without_icon()
+            .into(),
+        TextEntry::from_attribute(DeliveryAttribute::History)
+            .state(json!(["awaiting_pickup", "sent"]))
+            .without_color()
+            .color(Color::Danger)
+            .without_icon()
+            .icon(|context: Context| async move {
+                Ok(context.entry_state().as_str().unwrap().to_owned())
+            })
+            .format_state_using(|_, value| async move { Ok(value) })
+            .into(),
+    ]))
+    .await;
+    let cells = &page[0]["props"]["records"][0]["cells"];
+    assert_eq!(cells[0]["props"], json!({"state": "Shipped"}));
+    assert_eq!(
+        cells[1]["props"],
+        json!({"state": null, "badge": true, "items": [
+            {"state": 0, "color": "gray", "icon": "check"},
+            {"state": false, "color": "gray", "icon": "check"},
+            {"state": "sent", "color": "info", "icon": "check"},
+        ]})
+    );
+    assert_eq!(page[1]["props"]["items"][0]["text"], "Shipped");
+    assert!(page[1]["props"]["color"].is_null() && page[1]["props"]["icon"].is_null());
+    let items = &page[2]["props"]["items"];
+    assert_eq!(items[0]["text"], "awaiting_pickup");
+    assert_eq!(items[1]["color"], "danger");
+    assert_eq!(items[1]["icon"], "sent");
 }
 
 #[laravel::test]

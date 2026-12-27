@@ -22,6 +22,8 @@ mod select_defaults;
 mod subjects;
 #[path = "conformance/tables.rs"]
 mod tables;
+#[path = "conformance/tabs.rs"]
+mod tabs;
 #[path = "conformance/timeline.rs"]
 mod timeline;
 #[path = "common/user.rs"]
@@ -45,7 +47,7 @@ use filament::forms::{
     SelectOptions, TextInput, Textarea, Toggle,
 };
 use filament::infolists::{RepeatableEntry, TextEntry};
-use filament::navigation::NavigationGroup;
+use filament::navigation::{NavigationGroup, NavigationItem};
 use filament::props::{Prop, Props};
 use filament::schemas::{
     Breakpoint, Button, Callout, Center, CollaborationCenter, Component, CustomComponent,
@@ -59,6 +61,7 @@ use filament::{
 };
 use laravel::Enum as _;
 use laravel::OrAbort;
+use laravel::auth::Access;
 use laravel::http::client::Attachment;
 use laravel::model::model;
 use laravel::storage;
@@ -228,6 +231,7 @@ fn fixture() -> Panel {
         section_slots::page(),
         section_slots::labels(),
         fieldsets::page(),
+        tabs::page(),
         actions::page(),
         actions::notifications(),
         actions::outcomes(),
@@ -447,6 +451,7 @@ fn fixture() -> Panel {
         })
         .realtime(true)]),
         tables::live_tasks(),
+        tables::enum_presentation(),
         tables::page(),
         timeline::page(),
         Page::new("discussions").content((
@@ -5694,6 +5699,36 @@ fn navigation() -> Panel {
         ])
 }
 
+fn sidebar() -> Panel {
+    #[laravel::query]
+    struct Sidebar {
+        #[default]
+        layout: String,
+    }
+
+    Panel::new("sidebar")
+        .brand_name("Shop")
+        .error_notifications(false)
+        .sidebar_collapsible_on_desktop(|context: Context| async move {
+            Ok(context.request().query::<Sidebar>().await?.layout == "icons")
+        })
+        .sidebar_fully_collapsible_on_desktop(|context: Context| async move {
+            Ok(context.request().query::<Sidebar>().await?.layout == "full")
+        })
+        .collapsible_navigation_groups(false)
+        .navigation_groups([
+            NavigationGroup::new("Sales")
+                .collapsible(true)
+                .without_collapsible(),
+            NavigationGroup::new("Settings").collapsed(true),
+        ])
+        .pages([
+            Page::new("orders").navigation_group("Sales"),
+            Page::new("billing").navigation_group("Settings"),
+            Page::simple("welcome"),
+        ])
+}
+
 fn replace_edit_tokens(data: &mut Value, baseline: &Value, details: &Value, comparison: &Value) {
     let token = match data["editBaseline"].as_str() {
         Some("$editBaseline") => Some(baseline),
@@ -5710,7 +5745,48 @@ fn replace_edit_tokens(data: &mut Value, baseline: &Value, details: &Value, comp
     }
 }
 
-/// The `plugins` fixture panel, whose plugin adds a page after the panel's own.
+fn shop() -> Panel {
+    Panel::new("shop")
+        .error_notifications(false)
+        .pages([
+            Page::new("archive").register_navigation(false),
+            Page::new("orders")
+                .navigation_group("Sales")
+                .navigation_parent_item("manage")
+                .navigation_badge(|_: Context| async { Ok(0.to_string()) })
+                .navigation_badge_color(Color::Warning)
+                .navigation_badge_tooltip("Outstanding orders"),
+            Page::new("returns")
+                .navigation_group("Sales")
+                .navigation_sort(4),
+            Page::new("orphan")
+                .navigation_group("Other")
+                .navigation_parent_item("manage"),
+        ])
+        .navigation_items([
+            NavigationItem::new("Help")
+                .url("https://example.org/help")
+                .open_url_in_new_tab(true)
+                .icon(Heroicon::OutlinedQuestionMarkCircle)
+                .extra_attributes([("data-track", "help")]),
+            NavigationItem::new("Manage")
+                .key("manage")
+                .group("Sales")
+                .child_items([NavigationItem::new("Export").url("/export").sort(2)]),
+            NavigationItem::new("Support")
+                .url("/support")
+                .group("Sales")
+                .sort(5)
+                .badge("New")
+                .badge_color(Color::Success),
+            NavigationItem::new("Hidden")
+                .url("/hidden")
+                .group("Empty")
+                .hidden(true),
+        ])
+}
+
+/// The `plugins` fixture panel, whose plugin adds pages after the panel's own.
 fn plugins() -> Panel {
     Panel::new("plugins")
         .plugin(ConformancePlugin::new().currency("GBP"))
@@ -5742,6 +5818,9 @@ impl Plugin for ConformancePlugin {
                 let plugin = context.plugin::<ConformancePlugin>().or_abort(404)?;
                 Ok(format!("Revenue in {}", plugin.currency))
             })]),
+            Page::new("private")
+                .authorize_access(Access::deny_with_status(403))
+                .content([Form::new("details").schema([TextInput::new("name")])]),
         ])
     }
 }
@@ -5856,7 +5935,11 @@ async fn every_conformance_case_passes() {
         } else {
             fixture()
         };
-        let builder = user::configure([panel, navigation(), plugins()])
+        let top = Panel::new("top")
+            .brand_name("Support")
+            .error_notifications(false)
+            .top_navigation(true);
+        let builder = user::configure([panel, navigation(), sidebar(), top, shop(), plugins()])
             .with_routing(|routing, _| {
                 routing.web(|route| directory().register(route));
             })

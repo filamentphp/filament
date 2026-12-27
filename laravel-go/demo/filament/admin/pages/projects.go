@@ -151,7 +151,7 @@ func projectForm(ctx *filament.Context, shared int, projectResource *filament.Re
 						return project == nil, err
 					}).Refresh(),
 			}),
-			schemas.NewTimeline().Sources([]filament.TimelineSource{history.Record(projectResource)}),
+			schemas.NewTimeline().Sources([]filament.TimelineSource{history.Record(projectResource).RecoveryAction("rename")}),
 		}),
 	}, nil
 }

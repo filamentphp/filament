@@ -3,6 +3,7 @@ package filament
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -21,6 +22,7 @@ import (
 // that displays a model query or custom records.
 type Table struct {
 	ComponentBase[*Table]
+	listTabs
 	keySet           bool
 	embeddable       Prop[bool]
 	columns          []Column
@@ -153,7 +155,21 @@ func (t *Table) Filters[V []ListFilter | func(context.Context, []ListFilter) ([]
 	return t
 }
 
-// DefaultSort orders records by a readable attribute when no sort is requested.
+// Sort adds a named order handled by Records.
+func (t *Table) Sort(name string) *Table {
+	t.defaults.Sort(name)
+
+	return t
+}
+
+// SortQuery adds a named order for the filtered models.
+func (t *Table) SortQuery[T any](name string, query func(ctx context.Context, query *model.Builder[T], direction db.Direction) *model.Builder[T]) *Table {
+	t.defaults.SortQuery(name, query)
+
+	return t
+}
+
+// DefaultSort uses a readable attribute or named order when no sort is requested.
 func (t *Table) DefaultSort[V string | func(context.Context) (string, error)](column V) *Table {
 	t.defaults.DefaultSort(column)
 
@@ -163,6 +179,13 @@ func (t *Table) DefaultSort[V string | func(context.Context) (string, error)](co
 // DefaultSortDirection sets the direction for the default order.
 func (t *Table) DefaultSortDirection[V db.Direction | func(context.Context) (db.Direction, error)](direction V) *Table {
 	t.defaults.DefaultSortDirection(direction)
+
+	return t
+}
+
+// WithoutDefaultSort restores ascending key order when no sort is requested.
+func (t *Table) WithoutDefaultSort() *Table {
+	t.defaults.WithoutDefaultSort()
 
 	return t
 }
@@ -182,7 +205,7 @@ func (t *Table) PaginationMode[V PaginationMode | func(context.Context) (Paginat
 // WithoutPaginationMode removes the table's pagination mode.
 func (t *Table) WithoutPaginationMode() *Table {
 	t.defaults.WithoutPaginationMode()
-	if t.list != nil {
+	if t.list != nil && len(t.tabs) == 0 {
 		t.defaults.paginationMode = t.list.paginationMode
 	}
 
@@ -301,18 +324,20 @@ const (
 )
 
 type tableArguments struct {
-	Filters   map[string]any `json:"filters,omitempty"`
-	Sort      *string        `json:"sort"`
-	Direction *string        `json:"direction"`
-	Page      *int           `json:"page"`
-	PerPage   *int           `json:"perPage"`
-	Cursor    *string        `json:"cursor"`
-	Key       string         `json:"key,omitempty"`
+	Tab       json.RawMessage `json:"tab,omitempty"`
+	Filters   map[string]any  `json:"filters,omitempty"`
+	Sort      *string         `json:"sort"`
+	Direction *string         `json:"direction"`
+	Page      *int            `json:"page"`
+	PerPage   *int            `json:"perPage"`
+	Cursor    *string         `json:"cursor"`
+	Key       string          `json:"key,omitempty"`
 }
 
-// Methods reloads the selected page for both reads, including opening a row.
+// Methods reloads the selected page for reads and row opening. A list page
+// with tabs also offers a separate read for deferred badge counts.
 func (t *Table) Methods() map[string]Method {
-	return map[string]Method{
+	methods := map[string]Method{
 		"getRecords": NewMethod(func(ctx *Context, arguments tableArguments) (any, error) {
 			return t.read(ctx, arguments, getRecords)
 		}),
@@ -320,6 +345,18 @@ func (t *Table) Methods() map[string]Method {
 			return t.read(ctx, arguments, openRecord)
 		}),
 	}
+	if len(t.tabs) > 0 {
+		methods["getTabBadges"] = NewMethod(func(ctx *Context, _ struct{}) (map[string]string, error) {
+			resource, err := t.resource(ctx)
+			if err != nil {
+				return nil, err
+			}
+
+			return resource.tabBadges(ctx, t.tabs)
+		})
+	}
+
+	return methods
 }
 
 // clone copies a table so that changing the copy leaves the original unchanged.
@@ -415,6 +452,29 @@ func (a tableArguments) options() (ListOptions, error) {
 	return options, nil
 }
 
+func (t *Table) activeTab(ctx *Context, argument json.RawMessage) (*ListTab, error) {
+	if len(t.tabs) == 0 {
+		return nil, nil
+	}
+	var key string
+	if argument != nil {
+		if err := json.Unmarshal(argument, &key); err != nil {
+			return nil, web.Errorf(http.StatusNotFound, "Not found")
+		}
+	} else if query := ctx.Request().URL.Query(); query.Has("tab") {
+		key = query.Get("tab")
+	} else {
+		key = t.defaultActiveTab
+	}
+	for _, tab := range t.tabs {
+		if tab.key == key {
+			return tab, nil
+		}
+	}
+
+	return nil, web.Errorf(http.StatusNotFound, "Not found")
+}
+
 func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead) (any, error) {
 	if len(t.columns) == 0 {
 		return nil, errors.New("filament: a table needs columns")
@@ -422,18 +482,23 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 	if operation == openRecord && (t.recordURL == nil || arguments.Key == "") {
 		return nil, web.Errorf(http.StatusNotFound, "Not found")
 	}
+	tab, err := t.activeTab(ctx, arguments.Tab)
+	if err != nil {
+		return nil, err
+	}
 	request, err := arguments.options()
 	if err != nil {
 		return nil, wire.InvalidArguments("arguments", "The table selection is invalid.")
 	}
-	page, selection, err := t.load(ctx, request, operation != openRecord)
+	read := listRead{table: t, tab: tab, controls: operation != openRecord, sortColumns: t.columns}
+	page, selection, err := t.load(ctx, request, read)
 	if err == nil && operation == getRecords && page != nil && (request.Page > 1 || request.Cursor != "") && len(page.Items()) == 0 {
 		if selection.mode != PaginationModeDefault {
 			request.Page, request.Cursor = 1, ""
-			page, selection, err = t.load(ctx, request, true)
+			page, selection, err = t.load(ctx, request, read)
 		} else if last := max(1, (page.total-1)/selection.options.PerPage+1); request.Page > last {
 			request.Page = last
-			page, selection, err = t.load(ctx, request, true)
+			page, selection, err = t.load(ctx, request, read)
 		}
 	}
 	if field, invalid := errors.AsType[InvalidSelection](err); invalid {
@@ -475,6 +540,16 @@ func (t *Table) read(ctx *Context, arguments tableArguments, operation tableRead
 	if err != nil {
 		return nil, err
 	}
+	if tab != nil {
+		tabs := make([]map[string]any, len(t.tabs))
+		for index, item := range t.tabs {
+			tabs[index], err = item.props(ctx)
+			if err != nil {
+				return nil, err
+			}
+		}
+		props["tabs"], props["activeTab"] = tabs, tab.key
+	}
 	if operation == getRecords && len(rows) == 0 {
 		// The draft may have changed since the table's schema last rendered.
 		resolved := ctx.where.tree
@@ -497,8 +572,7 @@ func (t *Table) recordKey(key any) (string, error) {
 	return keys.String(value), nil
 }
 
-func (t *Table) load(ctx *Context, request ListOptions, controls bool) (*RecordPage, *resolvedList, error) {
-	read := listRead{table: t, controls: controls}
+func (t *Table) load(ctx *Context, request ListOptions, read listRead) (*RecordPage, *resolvedList, error) {
 	if t.query != nil {
 		return t.query(ctx, read, request)
 	}
@@ -526,7 +600,7 @@ func (t *Table) load(ctx *Context, request ListOptions, controls bool) (*RecordP
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := selection.resolveCursor(ctx, selection.tableCursorSource(ctx, t)); err != nil {
+	if err := selection.resolveCursor(ctx, selection.tableCursorSource(ctx, read)); err != nil {
 		return nil, nil, err
 	}
 	page, err := t.records(ctx.Clone(), selection)
@@ -549,17 +623,20 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 	}
 	headers := make([]map[string]any, 0, len(t.columns))
 	visible := make([]Column, 0, len(t.columns))
+	options := make(map[*columnSettings][]SelectOption)
 	for _, column := range t.columns {
 		settings := column.columnBase()
-		sortable, readable := selection.sortable[settings.name]
-		if settings.bound() && !readable {
+		if _, readable := selection.fields[settings.name]; settings.bound() && !readable {
 			continue
 		}
 		label, err := settings.label.Resolve(ctx)
 		if err != nil {
 			return nil, err
 		}
-		headers = append(headers, map[string]any{"name": settings.name, "label": label, "sortable": sortable})
+		if _, ok := column.(itemColumn); ok && settings.attributeCase != nil && len(rows) > 0 {
+			options[settings] = settings.attributeCase.Attribute().displayOptions(selection.fields[settings.name].columnType)
+		}
+		headers = append(headers, map[string]any{"name": settings.name, "label": label, "sortable": selection.sortable[settings.name]})
 		visible = append(visible, column)
 	}
 	records := make([]map[string]any, len(rows))
@@ -567,7 +644,7 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 		cells := make([]wireNode, len(visible))
 		for position, column := range visible {
 			settings := column.columnBase()
-			cells[position], err = settings.cell(ctx, column, selection.recordFor(row, settings.name))
+			cells[position], err = settings.cell(ctx, column, selection.recordFor(row, settings.name), options[settings])
 			if err != nil {
 				return nil, err
 			}
@@ -585,6 +662,13 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 	maps.Copy(props, metadata)
 	if request.Cursor != "" {
 		props["cursor"] = request.Cursor
+	}
+	if len(selection.namedSorts) > 0 {
+		sorts := make([]map[string]string, 0, len(selection.namedSorts))
+		for _, name := range selection.namedSorts {
+			sorts = append(sorts, map[string]string{"name": name, "label": defaultLabel(name)})
+		}
+		props["sorts"] = sorts
 	}
 	if len(selection.filterForms) > 0 {
 		props["filterForms"] = selection.filterForms

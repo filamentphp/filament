@@ -202,7 +202,9 @@ func dataSourceClient(t *testing.T, listener db.Listener) (*laraveltest.Client, 
 				filament.NewAttribute("organization.name").Readable(false),
 			}).
 			RecordTitleAttribute("name").
-			List(filament.NewRecordList().Paginated(2, 5)).
+			List(filament.NewRecordList().SortQuery("budget", func(_ context.Context, query *model.Builder[dataProject], direction db.Direction) *model.Builder[dataProject] {
+				return query.OrderByDirection("budget", direction)
+			}).Paginated(2, 5)).
 			Lists(map[string]*filament.RecordList{"statuses": filament.NewRecordList().Only("status")}).
 			DataSource(func(source *filament.DataSource) {
 				source.Lists("statuses").Only("name", "status", "budget", "organization.name")
@@ -216,6 +218,7 @@ func dataSourceClient(t *testing.T, listener db.Listener) (*laraveltest.Client, 
 		RecordTitleAttribute("name").
 		List(filament.NewRecordList().
 			Filters([]filament.ListFilter{filters.NewSelectFilter("region").Options([][2]string{{"europe", "Europe"}, {"asia", "Asia"}, {"americas", "Americas"}})}).
+			Sort("region_then_name").
 			DefaultSort("name").
 			Paginated(2, 5)).
 		Records(countryRecords(fixture))
@@ -249,6 +252,9 @@ func countryRecords(fixture dataFixture) func(*filament.Context, filament.DataSo
 		}
 		slices.SortFunc(rows, func(left, right filament.Record) int {
 			order := cmp.Compare(left.Attributes["name"].(string), right.Attributes["name"].(string))
+			if options.Sort == "region_then_name" {
+				order = cmp.Or(cmp.Compare(left.Attributes["region"].(string), right.Attributes["region"].(string)), order)
+			}
 			if options.Direction == "desc" {
 				return -order
 			}

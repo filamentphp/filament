@@ -17,8 +17,9 @@ import (
 
 // RecordHistory reads the changes a viewer can see through a registered resource.
 type RecordHistory[T any] struct {
-	resource  *Resource[T]
-	authorize func(*Context, *T) error
+	resource       *Resource[T]
+	authorize      func(*Context, *T) error
+	recoveryAction string
 }
 
 // NewRecordHistory binds the source to the resource, not to a browser-provided record ID.
@@ -36,8 +37,32 @@ func (*RecordHistory[T]) Key() string { return "history" }
 // Type selects the history entry renderer.
 func (*RecordHistory[T]) Type() string { return "history" }
 
-// Methods returns no methods because history is read-only.
-func (*RecordHistory[T]) Methods() map[string]Method { return nil }
+// RecoveryAction enables confirmed reversals through a registered record handler.
+func (h *RecordHistory[T]) RecoveryAction(name string) *RecordHistory[T] {
+	h.recoveryAction = name
+
+	return h
+}
+
+// WithoutRecoveryAction restores read-only history.
+func (h *RecordHistory[T]) WithoutRecoveryAction() *RecordHistory[T] {
+	h.recoveryAction = ""
+
+	return h
+}
+
+// Methods exposes review and confirmation only on sources that enable recovery.
+func (h *RecordHistory[T]) Methods() map[string]Method {
+	if h.recoveryAction == "" {
+		return nil
+	}
+
+	return map[string]Method{
+		"previewRecovery": NewMethod(h.previewRecovery),
+		"recover":         NewWriteMethod(h.recover),
+		"decide":          NewWriteMethod(h.decideRecovery),
+	}
+}
 
 // AuthorizeUsing sets an additional check on the freshly loaded record.
 func (h *RecordHistory[T]) AuthorizeUsing(authorize func(*Context, *T) error) *RecordHistory[T] {
@@ -57,6 +82,73 @@ func (h *RecordHistory[T]) Authorize(ctx *Context, record *T) error {
 
 // Page resolves access again for initial, paginated and focused reads.
 func (h *RecordHistory[T]) Page(ctx *Context, cursor, focus *string) (*TimelinePage, error) {
+	target, err := h.target(ctx, false)
+	if err != nil || target == nil {
+		return nil, err
+	}
+	r := target.recovery
+	if r == nil || r.approval == nil {
+		return target.entries(cursor, focus, true)
+	}
+
+	// Either stream can run out before the other. An empty half means it is exhausted.
+	var historyCursor, approvalCursor *string
+	if cursor != nil && focus == nil {
+		entries, requests, _ := strings.Cut(*cursor, "~")
+		historyCursor, approvalCursor = &entries, &requests
+	}
+	page := &TimelinePage{Props: map[string]any{"scope": target.scope}}
+	if historyCursor == nil || *historyCursor != "" {
+		page, err = target.entries(historyCursor, focus, true)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var next string
+	if approvalCursor == nil || *approvalCursor != "" {
+		approvals := &Approvals[T]{resource: h.resource, recovery: r}
+		requests, err := approvals.page(target.ctx, r.record.record.(*T), r.record.key, target.identity, approvalCursor, focus)
+		if err != nil {
+			return nil, err
+		}
+		page.Entries = append(requests.Entries, page.Entries...)
+		slices.SortStableFunc(page.Entries, func(left, right TimelineEntry) int {
+			return strings.Compare(right.OccurredAt, left.OccurredAt)
+		})
+		if requests.NextCursor != nil {
+			next = *requests.NextCursor
+		}
+	}
+	if page.NextCursor != nil {
+		page.NextCursor = new(*page.NextCursor + "~" + next)
+	} else if next != "" {
+		page.NextCursor = new("~" + next)
+	}
+
+	return page, nil
+}
+
+type historyTarget struct {
+	ctx                *Context
+	identity, scope    string
+	readable, redacted []string
+	recovery           *recovery
+}
+
+func (a *Attribute) allowsHistory(ctx *Context, update bool) (bool, error) {
+	// Inferred table columns retain the case separately from their own policies.
+	if denial, err := attributeDenial(ctx, a.attributeCase, update, ctx.subject); err != nil || denial != nil {
+		return false, err
+	}
+	authorize := a.view
+	if update {
+		authorize = a.update
+	}
+
+	return resourceAllowed(authorizeAttribute(ctx, authorize, ctx.subject))
+}
+
+func (h *RecordHistory[T]) target(ctx *Context, lock bool) (*historyTarget, error) {
 	memo := memoOf(ctx)
 	for memo != nil && memo.owner != nil {
 		memo = memoOf(memo.owner)
@@ -74,8 +166,8 @@ func (h *RecordHistory[T]) Page(ctx *Context, cursor, focus *string) (*TimelineP
 	}
 
 	reader := ctx.Clone()
-	reader.Context = db.Writer(ctx)
-	record, err := h.resource.findViewableRecord(reader, key.Interface())
+	reader.Context = db.Writer(ctx.Context)
+	record, err := h.resource.viewableRecord(reader, key.Interface(), lock)
 	if err != nil || record == nil {
 		return nil, err
 	}
@@ -108,7 +200,7 @@ func (h *RecordHistory[T]) Page(ctx *Context, cursor, focus *string) (*TimelineP
 		if !ok {
 			continue
 		}
-		allowed, err := resourceAllowed(field.attribute.ViewAuthorization(reader, record))
+		allowed, err := field.attribute.allowsHistory(reader, false)
 		if err != nil {
 			return nil, err
 		}
@@ -121,21 +213,28 @@ func (h *RecordHistory[T]) Page(ctx *Context, cursor, focus *string) (*TimelineP
 	if err != nil {
 		return nil, err
 	}
-	scope, err := subjects.Digest(reader, "history", identity, tenantSignature(reader), auth.ID(reader), fingerprint(readable), fingerprint(redacted))
+	scope, err := subjects.Digest(reader, "history", memo.panel.id, h.resource.slug, h.recoveryAction, identity, tenantSignature(reader), auth.ID(reader), fingerprint(readable), fingerprint(redacted))
 	if err != nil {
 		return nil, err
 	}
-	page := &TimelinePage{Props: map[string]any{"scope": scope}}
-	if len(readable) == 0 {
-		return page, nil
+	target := &historyTarget{ctx: reader, identity: identity, scope: scope, readable: readable, redacted: redacted}
+	if h.recoveryAction != "" && memo.panel.auth != nil && auth.ID(reader) != "" && len(readable) > 0 {
+		// Only the action is independent of the timeline's surrounding form and subject.
+		target.ctx = recordContext(newContext(reader.Context, nil), record)
+		target.recovery, err = h.recovery(target, record, memo.panel, fields)
 	}
 
-	return loadHistory(reader, page, identity, cursor, focus, readable, redacted)
+	return target, err
 }
 
-func loadHistory(ctx *Context, page *TimelinePage, identity string, cursor, focus *string, readable, redacted []string) (*TimelinePage, error) {
+func (t *historyTarget) entries(cursor, focus *string, offerRecovery bool) (*TimelinePage, error) {
+	page := &TimelinePage{Props: map[string]any{"scope": t.scope}}
+	if len(t.readable) == 0 {
+		return page, nil
+	}
+	ctx := t.ctx
 	// tenantquery:allow db.Table: The resource just authorized the current tenant's record on this connection.
-	query := db.Table("filament_history").WhereEq("subject", identity)
+	query := db.Table("filament_history").WhereEq("subject", t.identity)
 	if focus != nil {
 		if id, err := uuid.Parse(*focus); err != nil || id.String() != *focus {
 			return page, nil
@@ -184,13 +283,20 @@ func loadHistory(ctx *Context, page *TimelinePage, identity string, cursor, focu
 				return nil, err
 			}
 			var visible []map[string]any
-			for _, raw := range data["fields"].([]any) {
-				field := raw.(map[string]any)
-				name := field["name"].(string)
-				if !slices.Contains(readable, name) {
+			fields, ok := data["fields"].([]any)
+			if !ok {
+				return nil, errors.New("filament: invalid history fields")
+			}
+			for _, raw := range fields {
+				field, _ := raw.(map[string]any)
+				name, ok := field["name"].(string)
+				if !ok {
+					return nil, errors.New("filament: invalid history field")
+				}
+				if !slices.Contains(t.readable, name) {
 					continue
 				}
-				if slices.Contains(redacted, name) {
+				if slices.Contains(t.redacted, name) {
 					field = map[string]any{"name": name}
 				}
 				visible = append(visible, field)
@@ -204,6 +310,14 @@ func loadHistory(ctx *Context, page *TimelinePage, identity string, cursor, focu
 				return page, nil
 			}
 			data["fields"] = visible
+			delete(data, "canRecover")
+			if offerRecovery && t.recovery != nil && t.recovery.writable {
+				if allowed, err := t.recovery.canRecover(ctx, visible); err != nil {
+					return nil, err
+				} else if allowed {
+					data["canRecover"] = true
+				}
+			}
 			page.Entries = append(page.Entries, TimelineEntry{ID: row.ID, OccurredAt: row.OccurredAt, Data: data})
 		}
 		if len(rows) < 100 {

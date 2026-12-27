@@ -7,6 +7,7 @@ use Filament\Auth\Pages\PasswordReset\RequestPasswordReset;
 use Filament\Auth\Pages\PasswordReset\ResetPassword;
 use Filament\Auth\Pages\Register;
 use Filament\Context;
+use Filament\Contracts\Collapsible;
 use Filament\Contracts\HasIcon;
 use Filament\Contracts\HasLabel;
 use Filament\Expression;
@@ -17,6 +18,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Get;
 use Filament\Heroicon;
 use Filament\Navigation\NavigationGroup;
+use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Page;
 use Filament\Panel;
@@ -29,6 +31,8 @@ use Filament\SimplePage;
 use Filament\Upload;
 use Filament\VerticalAlignment;
 use Filament\Width;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Auth\GenericUser;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Http\Kernel;
 use Illuminate\Http\Request;
@@ -88,6 +92,83 @@ it('registers the default dashboard and panel redirect', function (): void {
     expect(route('filament.admin.home', absolute: false))->toBe('/admin');
     expect(route('filament.admin.pages.dashboard', absolute: false))->toBe('/admin/dashboard');
     expect(route('filament.admin.pages.dashboard.methods', absolute: false))->toBe('/admin/dashboard');
+});
+
+it('resolves links and counts for each user and checks page access again on every request', function (): void {
+    Panel::make('shop')->pages([
+        Page::make('staff')->authorizeAccess(static fn (GenericUser $user): Response => $user->staff ? Response::allow() : Response::denyAsNotFound())
+            ->navigationGroup('Staff')->navigationBadge(static fn (GenericUser $user): int => $user->staff ? 1 : throw new LogicException)
+            ->content([Form::make('details')->schema([TextInput::make('name')])]),
+        Page::make('archive')->registerNavigation(static fn (GenericUser $user): bool => $user->staff),
+        Page::make('orders')->navigationParentItem('manage')->navigationBadge(static fn (GenericUser $user): int => $user->orders),
+    ])->navigationItems([
+        NavigationItem::make('Help')->url('/help')->visible(static fn (GenericUser $user): bool => $user->staff),
+        NavigationItem::make('Manage')->key('manage')->childItems([NavigationItem::make('Export')->url('/export')->sort(2)]),
+    ])->register();
+
+    $this->actingAs(new GenericUser(['id' => 1, 'staff' => true, 'orders' => 7]));
+    $this->get('/shop/staff', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.panel.navigation.0.items.*.label', ['Help', 'Manage', 'Archive'])
+        ->assertJsonPath('props.panel.navigation.0.items.1.childItems.0.badge', '7')
+        ->assertJsonPath('props.panel.navigation.1.items.0.active', true);
+
+    $this->actingAs(new GenericUser(['id' => 2, 'staff' => false, 'orders' => 0]));
+    $this->get('/shop')->assertRedirect('/shop/orders');
+    $this->get('/shop/archive', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonCount(1, 'props.panel.navigation')
+        ->assertJsonPath('props.panel.navigation.0.items.*.label', ['Manage'])
+        ->assertJsonPath('props.panel.navigation.0.items.0.childItems.*.label', ['Orders', 'Export'])
+        ->assertJsonPath('props.panel.navigation.0.items.0.childItems.0.badge', '0');
+    $this->get('/shop/staff')->assertNotFound();
+    $this->postJson('/shop/staff', ['component' => 'details', 'method' => 'submit', 'state' => ['name' => 'New']])->assertNotFound();
+    $this->post('/shop/staff', ['name' => 'New'], ['X-Filament-Form' => 'details'])->assertNotFound();
+});
+
+it('marks only the current child and resolves custom activity afresh for each menu', function (): void {
+    $orders = Page::make('orders')->navigationParentItem('Sales');
+    $export = NavigationItem::make('Export')->url('/export')->activeWhen(static fn (GenericUser $user): bool => $user->exporting);
+    $panel = Panel::make('shop')->pages([$orders])->navigationItems([
+        NavigationItem::make('Sales')->childItems(collect([$export])),
+    ]);
+
+    $this->actingAs(new GenericUser(['id' => 1, 'exporting' => false]));
+    $parent = $panel->getNavigation($orders)[0]['items'][0];
+    expect($parent->isActive())->toBeFalse()
+        ->and($parent->hasActiveChildItems())->toBeTrue()
+        ->and($parent->getChildItems()[0]->isActive())->toBeFalse()
+        ->and($parent->getChildItems()[1]->isActive())->toBeTrue();
+
+    $this->actingAs(new GenericUser(['id' => 2, 'exporting' => true]));
+    $parent = $panel->getNavigation()[0]['items'][0];
+    expect($parent->getChildItems()[0]->isActive())->toBeTrue()
+        ->and($parent->getChildItems()[0]->activeWhen(null)->isActive())->toBeFalse();
+});
+
+it('never redirects home to a custom link or denied page', function (): void {
+    $denied = Page::make('billing')->authorizeAccess(Response::deny());
+    $help = NavigationItem::make('Help')->url('/admin');
+    Panel::make('admin')->pages([$denied, Page::make('reports')->registerNavigation(false)])->navigationItems([$help])->register();
+    Panel::make('staff')->pages([$denied])->navigationItems([$help])->register();
+    Panel::make('links')->pages([])->navigationItems([$help])->register();
+
+    $this->get('/admin')->assertRedirect('/admin/reports');
+    $this->get('/staff')->assertForbidden();
+    $this->get('/links')->assertForbidden();
+});
+
+it('skips unlisted page policies when a public destination is available', function (): void {
+    Panel::make('news')->pages([
+        Page::make('reports')->registerNavigation(false)->authorizeAccess(static fn (GenericUser $user): Response => Response::allow()),
+        Page::make('latest')->navigationParentItem('0'),
+    ])->navigationItems([
+        NavigationItem::make('Stories')->group('')->parentItem(static fn (): string => ' ')->key('0'),
+    ])->register();
+
+    $this->get('/news')->assertRedirect('/news/latest');
+    $this->get('/news/latest', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonMissingPath('props.panel.navigation.0.label')
+        ->assertJsonPath('props.panel.navigation.0.items.0.childItems.0.active', true);
+    $this->getJson('/news/reports')->assertUnauthorized();
 });
 
 it('registers simple page classes and instances alongside ordinary pages', function (): void {
@@ -502,7 +583,7 @@ it('orders navigation groups and takes their labels and icons from `navigationGr
     // Registered groups come in their order, matched by key or label, and other groups follow.
     $this->get('/admin/help', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.panel.navigation', [
-            ['label' => 'Your team', 'icon' => 'heroicon-o-users', 'items' => [['label' => 'Members', 'url' => '/admin/members', 'active' => false]]],
+            ['key' => 'team', 'label' => 'Your team', 'icon' => 'heroicon-o-users', 'items' => [['label' => 'Members', 'url' => '/admin/members', 'active' => false]]],
             ['label' => 'Reports', 'items' => [['label' => 'Billing', 'url' => '/admin/billing', 'active' => false]]],
             ['label' => 'Support', 'items' => [['label' => 'Help', 'url' => '/admin/help', 'active' => true]]],
         ]);
@@ -516,8 +597,20 @@ it('orders navigation groups and takes their labels and icons from `navigationGr
     $this->get('/staff/posts', ['X-Inertia' => 'true'])->assertOk()
         ->assertJsonPath('props.panel.navigation.0.label', 'Content')
         ->assertJsonMissingPath('props.panel.navigation.0.icon')
+        ->assertJsonPath('props.panel.navigation.0.collapsible', false)
+        ->assertJsonPath('props.panel.navigation.1.collapsed', true)
         ->assertJsonPath('props.panel.navigation.1.label', 'Site settings')
         ->assertJsonPath('props.panel.navigation.1.icon', 'heroicon-o-cog-6-tooth');
+
+    Panel::make('store')->pages([
+        Page::make('preferences')->navigationGroup(PanelTestNavigationGroup::Settings),
+        Page::make('billing')->navigationGroup(PanelTestStoreGroup::Settings),
+        Page::make('team')->navigationGroup('Settings'),
+    ])->register();
+
+    $groups = $this->get('/store/team', ['X-Inertia' => 'true'])->assertOk()->json('props.panel.navigation');
+    $keys = array_map(static fn (array $group): string => $group['key'] ?? $group['label'], $groups);
+    expect(array_unique($keys))->toHaveCount(3);
 
     // Registering the enum class lets a group set as a string match a case by its name.
     Panel::make('editor')->navigationGroups(PanelTestNavigationGroup::class)->pages([
@@ -848,11 +941,26 @@ class Reports extends Page
     }
 }
 
-enum PanelTestNavigationGroup implements HasIcon, HasLabel
+enum PanelTestStoreGroup
+{
+    case Settings;
+}
+
+enum PanelTestNavigationGroup implements Collapsible, HasIcon, HasLabel
 {
     case Content;
 
     case Settings;
+
+    public function isCollapsible(): bool
+    {
+        return $this === self::Settings;
+    }
+
+    public function isCollapsed(): bool
+    {
+        return $this === self::Settings;
+    }
 
     public function getLabel(): ?string
     {

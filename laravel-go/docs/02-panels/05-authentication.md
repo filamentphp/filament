@@ -387,6 +387,33 @@ Registration and password reset use `rule.Password`, `hash.Password` and `Confir
 
 If you replace a field, provide its validation rules on the replacement. Leave new passwords unchanged when using the built-in operations. Laravel hashes them before saving.
 
+### Restricting access to an account page
+
+Use [`AuthorizeAccess()`](navigation#authorizing-access-to-a-page) to restrict an account page. Filament checks access on every visit and submission, and hides the profile action when the user can't open the profile.
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+
+	"app/models"
+)
+
+filament.NewPanel("app").
+	CanAccessPanel[models.User](true).
+	Profile().
+	ProfilePage(func(page *filament.ProfilePage) {
+		page.AuthorizeAccess(func(ctx *filament.Context) error {
+			user := auth.User[models.User](ctx)
+			return auth.Allow(user != nil && user.IsAdmin)
+		})
+	})
+```
+
+Use `WithoutAuthorizeAccess()` to remove the restriction without changing the panel's authentication requirements.
+
+<DynamicSetting language="go" methods="AuthorizeAccess()" expressions="none" />
+
 ### Customizing the submit action
 
 Use `page.Form` to [customize the submit action](../forms/overview#customizing-the-submit-action) while keeping the login fields, validation and authentication handler:

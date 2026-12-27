@@ -15,25 +15,30 @@ async fn the_admin_panel_lists_its_pages(app: Application) {
         .assert_ok()
         .assert_inertia()
         .equals("panel.brandName", "Admin")
+        .equals("panel.sidebarCollapsibleOnDesktop", true)
         .equals(
             "panel.navigation",
             json!([
                 { "items": [
                     { "label": "Dashboard", "url": "/admin/dashboard", "icon": "heroicon-home", "active": true },
+                    { "label": "Teams", "url": "/admin/teams", "icon": "heroicon-o-users", "active": false },
+                    { "label": "Projects", "url": "/admin/projects", "icon": "heroicon-o-folder", "active": false },
+                    { "label": "Discussions", "url": "/admin/discussions", "icon": "heroicon-o-chat-bubble-left-right", "active": false },
+                    { "label": "Collaboration center", "url": "/admin/collaboration-center", "icon": "heroicon-o-inbox", "active": false },
+                    { "label": "Products", "url": "/admin/products", "icon": "heroicon-o-shopping-bag", "active": false },
+                    { "label": "Invoices", "url": "/admin/invoices", "active": false },
+                ] },
+                { "label": "Components", "icon": "heroicon-o-rectangle-stack", "collapsed": true, "items": [
                     { "label": "Sections", "url": "/admin/sections", "active": false },
                     { "label": "Callouts", "url": "/admin/callouts", "active": false },
                     { "label": "Empty states", "url": "/admin/empty-states", "active": false },
                     { "label": "Icons", "url": "/admin/icons", "active": false },
+                    { "label": "Project tables", "url": "/admin/tables", "active": false },
+                ] },
+                { "label": "Forms", "icon": "heroicon-o-pencil-square", "collapsed": true, "items": [
                     { "label": "Contact", "url": "/admin/contact", "active": false },
                     { "label": "Publishing", "url": "/admin/publishing", "active": false },
-                    { "label": "Teams", "url": "/admin/teams", "active": false },
-                    { "label": "Projects", "url": "/admin/projects", "active": false },
-                    { "label": "Discussions", "url": "/admin/discussions", "active": false },
-                    { "label": "Collaboration center", "url": "/admin/collaboration-center", "active": false },
-                    { "label": "Products", "url": "/admin/products", "active": false },
-                    { "label": "Project tables", "url": "/admin/tables", "active": false },
                     { "label": "File uploads", "url": "/admin/file-uploads", "active": false },
-                    { "label": "Invoices", "url": "/admin/invoices", "active": false },
                 ] },
                 { "label": "Settings", "icon": "heroicon-o-cog-6-tooth", "items": [
                     { "label": "Site settings", "url": "/admin/site", "active": false },

@@ -146,9 +146,34 @@ Each `ModifyQueryUsing()` call adds a restriction. Return the supplied builder w
 
 ### Checking an individual record
 
-`AuthorizeRecordUsing()` checks the model after `Find()` loads it. A denial returns `nil, nil`. This check doesn't filter lists or authorize writes, so non-managers can still see closed projects in lists.
+`AuthorizeRecordUsing()` checks the model after `Find()` loads it. A denial returns `nil, nil`. The edit action also requires view access. This check doesn't grant update or delete access or filter lists, so non-managers can still see closed projects in lists.
 
 For a model already in scope, use `projects.AuthorizeView(ctx, record)` or `projects.CanView(ctx, record)` on the typed resource. Neither runs the resource check or query. Calling either authorization setter again replaces only its own check.
+
+### Checking edit access
+
+Use `AuthorizeEditUsing()` to restrict the [edit action](../actions/edit). Without an update policy, signed-in callers with resource access can edit records they can view in the resource query.
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/auth"
+)
+
+type Project struct {
+	ID     int64
+	Status string
+}
+
+filament.NewResource[Project]().
+	AuthorizeEditUsing(func(ctx context.Context, record *Project) error {
+		return auth.Allow(record.Status != "archived")
+	})
+```
+
+For a record already in scope, use `projects.AuthorizeEdit(ctx, record)` for the original decision or `projects.CanEdit(ctx, record)` for a `(bool, error)` result.
 
 ### Checking delete access
 
@@ -260,13 +285,41 @@ filters.NewSelectFilter("status").
 	})
 ```
 
-Callers can sort by any `Sortable(true)` attribute. Use `Sorts("name")` to limit those choices, `Sorts()` to offer none or `WithoutSorts()` to restore the inherited choices.
+Callers can sort by any `Sortable(true)` attribute or named sort. Use `Sorts("name")` to limit those choices, `Sorts()` to offer none or `WithoutSorts()` to restore the inherited choices.
 
-`DefaultSort()` may use any readable column. Ties use the primary key in the same direction.
+`DefaultSort()` may use any readable column or named sort. Ties use the primary key in the same direction.
 
 Call `DefaultSortDirection(db.Desc)` after `DefaultSort("name")` to sort by name descending, using `db.Desc` from `go.laravel.com/db`. On its own, `DefaultSortDirection(db.Desc)` sorts by primary key descending instead of inheriting a sort column. Use `WithoutDefaultSort()` to restore ascending key order.
 
 To vary the default order by caller, pass `func(ctx context.Context) (string, error)` to `DefaultSort()` or `func(ctx context.Context) (db.Direction, error)` to `DefaultSortDirection()`.
+
+### Defining a named sort
+
+Use `SortQuery()` to give an ordering a name. For example, you may sort projects by status and then by name without adding an attribute to the resource:
+
+```go
+import (
+	"context"
+
+	"github.com/filamentphp/filament-laravel-go"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+
+	"app/models"
+)
+
+filament.NewRecordList().
+	SortQuery("status_then_name", func(ctx context.Context, query *model.Builder[models.Project], direction db.Direction) *model.Builder[models.Project] {
+		return query.OrderByDirection("status", direction).
+			OrderByDirection("name", direction)
+	}).
+	DefaultSort("status_then_name").
+	DefaultSortDirection(db.Desc)
+```
+
+Return the filtered query with only its ordering changed. Offer the sort only to callers who may infer the values it uses.
+
+Cursor pagination supports a single database column plus the primary key. It excludes named sorts, custom queries and multi-column sorts and rejects them as defaults.
 
 ## Setting the page size
 

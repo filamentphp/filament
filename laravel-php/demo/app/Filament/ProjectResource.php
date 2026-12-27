@@ -2,8 +2,10 @@
 
 namespace App\Filament;
 
+use App\Actions\RenameProject;
 use DateTimeInterface;
 use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
 use Filament\Heroicon;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
@@ -18,6 +20,15 @@ class ProjectResource extends Resource
     protected function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()->where('owner', session('project-owner'));
+    }
+
+    public function getActions(): array
+    {
+        return [
+            Action::make('rename')
+                ->schema([TextInput::make('name')->required()->maxLength(100)])
+                ->action(RenameProject::class),
+        ];
     }
 
     public function configureTable(Table $table): Table

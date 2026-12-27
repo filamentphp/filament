@@ -14,7 +14,7 @@ export function SimpleLayout({ panel, page, children }: SimpleLayoutProps) {
     return (
         <div className="fi-simple-layout" data-panel={panel.id}>
             <Head title={`${page.title} - ${panel.brandName}`} />
-            <main className="fi-simple-main">
+            <main id="fi-main-content" className="fi-simple-main" tabIndex={-1}>
                 {children}
                 <PanelActions
                     panel={panel}

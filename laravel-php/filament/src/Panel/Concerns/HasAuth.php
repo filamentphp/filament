@@ -317,6 +317,7 @@ trait HasAuth
         }
 
         $page = $this->resolveAuthPage($screen);
+        $page->getAccessAuthorizationResponse()->authorize();
 
         return $this->renderPage($request, $page, $this->authUrl($screen), $this->getProps(null, showActions: $screen === 'verifyEmail'));
     }
@@ -331,6 +332,7 @@ trait HasAuth
         }
 
         $page = $this->resolveAuthPage($screen);
+        $page->getAccessAuthorizationResponse()->authorize();
 
         if ($response = app(MethodController::class)->handle($request, $page, 'form')) {
             return $response;

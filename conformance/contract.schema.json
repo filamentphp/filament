@@ -222,6 +222,15 @@
                     "$ref": "#/definitions/TenantMenuProps",
                     "description": "Absent without tenancy or when the panel hides the menu."
                 },
+                "topNavigation": {
+                    "type": "boolean"
+                },
+                "sidebarCollapsibleOnDesktop": {
+                    "type": "boolean"
+                },
+                "sidebarFullyCollapsibleOnDesktop": {
+                    "type": "boolean"
+                },
                 "navigation": {
                     "type": "array",
                     "items": {
@@ -432,6 +441,146 @@
                         },
                         "props": {
                             "$ref": "#/definitions/FieldsetProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "tabs"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/TabsProps"
+                        },
+                        "expressions": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/Expression"
+                            },
+                            "description": "Expressions that work out props, by name, in the browser as the user changes the form, replacing the values in `props`."
+                        },
+                        "schema": {},
+                        "surfaces": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "$ref": "#/definitions/ModalSurfaceDefinition"
+                            }
+                        },
+                        "schemaLayout": {
+                            "$ref": "#/definitions/SchemaLayout"
+                        },
+                        "columnSpan": {
+                            "$ref": "#/definitions/ColumnSpan"
+                        },
+                        "grow": {
+                            "type": "boolean",
+                            "description": "Whether this child grows in a flex layout. Defaults to true."
+                        },
+                        "growWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "A boolean expression controlling growth in the surrounding flex layout."
+                        }
+                    },
+                    "required": [
+                        "type",
+                        "props"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "type": {
+                            "type": "string",
+                            "const": "tab"
+                        },
+                        "key": {
+                            "type": "string",
+                            "description": "The absolute key that addresses the component's methods and partial renders: the keys of the keyed components around it and its own, such as `settings.billing.city`. A field's own key is its name unless it sets one."
+                        },
+                        "hidden": {
+                            "type": "boolean",
+                            "const": false
+                        },
+                        "realtime": {
+                            "$ref": "#/definitions/RealtimeSubscription"
+                        },
+                        "pollingInterval": {
+                            "$ref": "#/definitions/PollingInterval"
+                        },
+                        "lazyLoaded": {
+                            "$ref": "#/definitions/LazyLoading"
+                        },
+                        "hiddenWhen": {
+                            "$ref": "#/definitions/Expression",
+                            "description": "An expression that hides the component in the browser while it's `true`, as the user changes the form. The server applies it too."
+                        },
+                        "itemsFrom": {
+                            "type": "string",
+                            "description": "In an item template only, the absolute path of the collection being previewed."
+                        },
+                        "props": {
+                            "$ref": "#/definitions/TabProps"
                         },
                         "expressions": {
                             "type": "object",
@@ -3205,6 +3354,10 @@
                         "schema"
                     ]
                 },
+                "relativeKey": {
+                    "type": "string",
+                    "description": "A deferred component's key when it contains dots and can't be inferred from the last segment."
+                },
                 "placeholder": {
                     "type": "string"
                 },
@@ -3677,6 +3830,10 @@
         "SurfaceContent": {
             "type": "object",
             "properties": {
+                "heading": {
+                    "type": "string",
+                    "description": "Server-resolved heading at the time the modal opens."
+                },
                 "schema": {
                     "type": "array",
                     "items": {
@@ -3904,6 +4061,151 @@
             ],
             "additionalProperties": false,
             "description": "A semantic group of related schema components, named by its legend."
+        },
+        "TabsProps": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "activeTab": {
+                    "type": "number",
+                    "description": "One-based initial position. Defaults to the first available tab."
+                },
+                "tabQueryStringKey": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "persistTab": {
+                    "type": "boolean"
+                },
+                "vertical": {
+                    "type": "boolean"
+                },
+                "contained": {
+                    "type": "boolean"
+                },
+                "scrollable": {
+                    "type": "boolean",
+                    "description": "When false, a menu holds the tabs that don't fit."
+                },
+                "activateTabOnFocus": {
+                    "type": "boolean"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false,
+            "description": "A group of keyed panels, with one visible at a time."
+        },
+        "TabProps": {
+            "type": "object",
+            "properties": {
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "badgeIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badgeIconPosition": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "before",
+                        "after",
+                        null
+                    ]
+                },
+                "badgeTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "label": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/TextContent"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "tabKey": {
+                    "type": "string",
+                    "description": "Relative key when it contains dots and can't be inferred from the last segment."
+                },
+                "extraPanelAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "hiddenLabel": {
+                    "type": "boolean"
+                },
+                "icon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "iconPosition": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "before",
+                        "after",
+                        null
+                    ]
+                },
+                "lazyLoadedBadge": {
+                    "type": "boolean",
+                    "description": "Read the badge using `getBadge` when the group comes into view."
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                }
+            },
+            "required": [
+                "label"
+            ],
+            "additionalProperties": false
         },
         "SectionProps": {
             "type": "object",
@@ -5685,6 +5987,48 @@
                         "extraAttributes": {
                             "$ref": "#/definitions/ExtraAttributes"
                         },
+                        "activeTab": {
+                            "type": "string"
+                        },
+                        "tabs": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "key": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "icon": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "iconPosition": {
+                                        "type": "string",
+                                        "enum": [
+                                            "before",
+                                            "after"
+                                        ]
+                                    },
+                                    "extraAttributes": {
+                                        "$ref": "#/definitions/ExtraAttributes"
+                                    },
+                                    "hasBadge": {
+                                        "type": "boolean",
+                                        "description": "`getTabBadges` returns the requested counts as display text keyed by tab."
+                                    }
+                                },
+                                "required": [
+                                    "key",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -5795,12 +6139,32 @@
                                 "additionalProperties": false
                             }
                         },
+                        "sorts": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "name",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Additional sort choices that have no matching column."
+                        },
                         "sort": {
                             "type": [
                                 "string",
                                 "null"
                             ],
-                            "description": "The requested column, or `null` to use the server's default order."
+                            "description": "The requested column or named sort, or `null` to use the server's default order."
                         },
                         "direction": {
                             "type": "string",
@@ -5860,6 +6224,48 @@
                         "extraAttributes": {
                             "$ref": "#/definitions/ExtraAttributes"
                         },
+                        "activeTab": {
+                            "type": "string"
+                        },
+                        "tabs": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "key": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "icon": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "iconPosition": {
+                                        "type": "string",
+                                        "enum": [
+                                            "before",
+                                            "after"
+                                        ]
+                                    },
+                                    "extraAttributes": {
+                                        "$ref": "#/definitions/ExtraAttributes"
+                                    },
+                                    "hasBadge": {
+                                        "type": "boolean",
+                                        "description": "`getTabBadges` returns the requested counts as display text keyed by tab."
+                                    }
+                                },
+                                "required": [
+                                    "key",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -5970,12 +6376,32 @@
                                 "additionalProperties": false
                             }
                         },
+                        "sorts": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "name",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Additional sort choices that have no matching column."
+                        },
                         "sort": {
                             "type": [
                                 "string",
                                 "null"
                             ],
-                            "description": "The requested column, or `null` to use the server's default order."
+                            "description": "The requested column or named sort, or `null` to use the server's default order."
                         },
                         "direction": {
                             "type": "string",
@@ -6035,6 +6461,48 @@
                         "extraAttributes": {
                             "$ref": "#/definitions/ExtraAttributes"
                         },
+                        "activeTab": {
+                            "type": "string"
+                        },
+                        "tabs": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "key": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    },
+                                    "icon": {
+                                        "type": [
+                                            "string",
+                                            "null"
+                                        ]
+                                    },
+                                    "iconPosition": {
+                                        "type": "string",
+                                        "enum": [
+                                            "before",
+                                            "after"
+                                        ]
+                                    },
+                                    "extraAttributes": {
+                                        "$ref": "#/definitions/ExtraAttributes"
+                                    },
+                                    "hasBadge": {
+                                        "type": "boolean",
+                                        "description": "`getTabBadges` returns the requested counts as display text keyed by tab."
+                                    }
+                                },
+                                "required": [
+                                    "key",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            }
+                        },
                         "columns": {
                             "type": "array",
                             "items": {
@@ -6145,12 +6613,32 @@
                                 "additionalProperties": false
                             }
                         },
+                        "sorts": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "name": {
+                                        "type": "string"
+                                    },
+                                    "label": {
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "name",
+                                    "label"
+                                ],
+                                "additionalProperties": false
+                            },
+                            "description": "Additional sort choices that have no matching column."
+                        },
                         "sort": {
                             "type": [
                                 "string",
                                 "null"
                             ],
-                            "description": "The requested column, or `null` to use the server's default order."
+                            "description": "The requested column or named sort, or `null` to use the server's default order."
                         },
                         "direction": {
                             "type": "string",
@@ -6222,6 +6710,44 @@
                         "boolean",
                         "null"
                     ]
+                },
+                "color": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TextColumnItem"
+                    }
+                },
+                "badge": {
+                    "type": "boolean"
+                }
+            },
+            "additionalProperties": false,
+            "required": [
+                "state"
+            ]
+        },
+        "TextColumnItem": {
+            "type": "object",
+            "properties": {
+                "state": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
                 }
             },
             "required": [
@@ -7451,6 +7977,9 @@
                     "type": "string"
                 },
                 "label": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "description": {
                     "$ref": "#/definitions/TextContent"
                 },
                 "disabled": {
@@ -8980,6 +9509,8 @@
                             "center",
                             "flex",
                             "fieldset",
+                            "tabs",
+                            "tab",
                             "section",
                             "inbox",
                             "inbox-item",
@@ -9138,6 +9669,9 @@
                         "target": {
                             "type": "string",
                             "const": "component"
+                        },
+                        "relativeKey": {
+                            "type": "string"
                         },
                         "placeholder": {
                             "type": "string"
@@ -9316,12 +9850,23 @@
         "NavigationGroup": {
             "type": "object",
             "properties": {
+                "key": {
+                    "type": "string",
+                    "description": "Stable identifier when it differs from the displayed label."
+                },
                 "label": {
                     "type": "string",
                     "description": "Absent for pages without a group."
                 },
                 "icon": {
                     "type": "string"
+                },
+                "collapsible": {
+                    "type": "boolean",
+                    "description": "Labelled groups are collapsible by default."
+                },
+                "collapsed": {
+                    "type": "boolean"
                 },
                 "items": {
                     "type": "array",
@@ -9342,24 +9887,51 @@
                 "label": {
                     "type": "string"
                 },
+                "key": {
+                    "type": "string"
+                },
                 "url": {
                     "type": "string"
+                },
+                "custom": {
+                    "type": "boolean"
+                },
+                "openUrlInNewTab": {
+                    "type": "boolean"
                 },
                 "icon": {
                     "type": "string",
                     "description": "The page's active icon when it's active, otherwise its icon."
                 },
                 "active": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "description": "Only this item, not its children."
+                },
+                "badge": {
+                    "type": "string"
+                },
+                "badgeColor": {
+                    "$ref": "#/definitions/Color"
+                },
+                "badgeTooltip": {
+                    "type": "string"
+                },
+                "extraAttributes": {
+                    "$ref": "#/definitions/ExtraAttributes"
+                },
+                "childItems": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/NavigationItem"
+                    }
                 }
             },
             "required": [
                 "label",
-                "url",
                 "active"
             ],
             "additionalProperties": false,
-            "description": "A link in the panel's navigation."
+            "description": "A link or a parent in the panel's navigation."
         },
         "UploadFile": {
             "type": "object",
@@ -9898,6 +10470,12 @@
                 "fieldset": {
                     "$ref": "#/definitions/FieldsetProps"
                 },
+                "tabs": {
+                    "$ref": "#/definitions/TabsProps"
+                },
+                "tab": {
+                    "$ref": "#/definitions/TabProps"
+                },
                 "section": {
                     "$ref": "#/definitions/SectionProps"
                 },
@@ -10051,6 +10629,8 @@
                 "center",
                 "flex",
                 "fieldset",
+                "tabs",
+                "tab",
                 "section",
                 "inbox",
                 "inbox-item",
@@ -10137,6 +10717,52 @@
             ],
             "additionalProperties": false,
             "description": "A successful action can open a sibling dialog with fresh opening arguments."
+        },
+        "TabBadgeProps": {
+            "type": "object",
+            "properties": {
+                "badge": {
+                    "type": [
+                        "string",
+                        "number",
+                        "null"
+                    ]
+                },
+                "badgeColor": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/Color"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ]
+                },
+                "badgeIcon": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
+                "badgeIconPosition": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "enum": [
+                        "before",
+                        "after",
+                        null
+                    ]
+                },
+                "badgeTooltip": {
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                }
+            },
+            "additionalProperties": false
         },
         "DisclosureProps": {
             "type": "object",
@@ -10632,6 +11258,10 @@
                     "type": "string",
                     "description": "The label of the action that needs approval."
                 },
+                "recoveryOf": {
+                    "type": "string",
+                    "description": "For recovery requests, the original entry's ID in the same `history` source."
+                },
                 "requester": {
                     "type": [
                         "string",
@@ -10758,11 +11388,11 @@
                 },
                 "canApply": {
                     "type": "boolean",
-                    "description": "Open the `applyApproval` surface to approve and apply changes."
+                    "description": "Approve and apply changes in the `applyApproval` surface or the recovery dialog."
                 },
                 "canRun": {
                     "type": "boolean",
-                    "description": "Run the approved request with the source's `run` method, after confirmation."
+                    "description": "Run the approved request after confirmation, using `recover` for recovery requests."
                 },
                 "confirmation": {
                     "type": "object",
@@ -10813,7 +11443,61 @@
                 "canRun"
             ],
             "additionalProperties": false,
-            "description": "An approval request's `data` in a `Timeline` source of type `approvals`. The `filament:approval-requested` notification refreshes this source after submission."
+            "description": "An approval request's `data` in an `approvals` or `history` timeline source. The `filament:approval-requested` notification refreshes the `approvals` source."
+        },
+        "HistoryRecoveryPreview": {
+            "type": "object",
+            "properties": {
+                "token": {
+                    "type": "string"
+                },
+                "approval": {
+                    "type": "string",
+                    "enum": [
+                        "request",
+                        "run",
+                        "apply"
+                    ],
+                    "description": "Omitted for a direct restore."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "label": {
+                                "type": "string"
+                            },
+                            "current": {
+                                "$ref": "#/definitions/FormValue"
+                            },
+                            "previous": {
+                                "$ref": "#/definitions/FormValue"
+                            },
+                            "conflict": {
+                                "type": "boolean"
+                            }
+                        },
+                        "required": [
+                            "name",
+                            "label",
+                            "current",
+                            "previous",
+                            "conflict"
+                        ],
+                        "additionalProperties": false
+                    }
+                }
+            },
+            "required": [
+                "token",
+                "fields"
+            ],
+            "additionalProperties": false,
+            "description": "The retained values a viewer may restore, checked again on confirmation."
         },
         "HintProps": {
             "type": "object",

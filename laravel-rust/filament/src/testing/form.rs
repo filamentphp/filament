@@ -9,6 +9,8 @@ use crate::expression::same;
 pub(super) struct Form {
     pub key: String,
     pub direct: bool,
+    pub success_notification: Value,
+    pub failure_notification: Value,
     pub state: Value,
     pub names: HashSet<String>,
     pub errors: Option<Map<String, Value>>,
@@ -28,6 +30,8 @@ impl Form {
         Some(Self {
             key: node["key"].as_str()?.to_owned(),
             direct: props["submitDirectly"] == true,
+            success_notification: props["successNotification"].clone(),
+            failure_notification: props["failureNotification"].clone(),
             state: props["state"].clone(),
             errors: None,
             names: field_names(&schema),
@@ -171,27 +175,18 @@ impl Form {
         data
     }
 
-    pub fn request(&self, component: Option<&str>, method: &str, arguments: &Value) -> Value {
-        let mut request = json!({
-            "component": component.unwrap_or(&self.key), "method": method, "arguments": arguments,
-            "state": self.state, "old": self.old, "updated": self.old.keys().collect::<Vec<_>>()
-        });
+    pub fn add_changes(&self, request: &mut Value) {
+        request["old"] = json!(self.old);
+        request["updated"] = json!(self.old.keys().collect::<Vec<_>>());
         if !self.baseline.is_null() {
             request["editBaseline"] = self.baseline.clone();
         }
-        request
     }
 
-    pub fn apply(&mut self, method: &str, mut result: Value) {
+    pub fn apply(&mut self, method: &str, result: &mut Value) {
         self.old.clear();
         if method == "submit" {
-            let mut errors = result["errors"].as_object().cloned().unwrap_or_default();
-            if result["formErrors"]
-                .as_array()
-                .is_some_and(|errors| !errors.is_empty())
-            {
-                errors.insert(String::new(), result["formErrors"].take());
-            }
+            let errors = validation_errors(result);
             let submitted = result["submitted"]["state"].is_object()
                 && result["submitted"]["schema"].is_array()
                 && result["conflict"].is_null()
@@ -242,4 +237,15 @@ impl Form {
         }
         self.names = field_names(&self.schema);
     }
+}
+
+pub(super) fn validation_errors(result: &Value) -> Map<String, Value> {
+    let mut errors = result["errors"].as_object().cloned().unwrap_or_default();
+    if result["formErrors"]
+        .as_array()
+        .is_some_and(|errors| !errors.is_empty())
+    {
+        errors.insert(String::new(), result["formErrors"].clone());
+    }
+    errors
 }

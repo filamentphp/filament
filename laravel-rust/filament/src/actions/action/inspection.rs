@@ -158,8 +158,8 @@ impl Action {
             || matches!(
                 self.handler_kind,
                 Some(
-                    HandlerKind::BuiltIn(_, ResourceAbility::Create)
-                        | HandlerKind::Using(ResourceAbility::Create)
+                    HandlerKind::BuiltIn(_, ResourceAbility::Create | ResourceAbility::Edit)
+                        | HandlerKind::Using(ResourceAbility::Create | ResourceAbility::Edit)
                 )
             )
         {

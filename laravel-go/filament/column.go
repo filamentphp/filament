@@ -5,8 +5,11 @@ import (
 	"errors"
 	"maps"
 	"reflect"
+	"slices"
 	"strings"
 
+	"go.laravel.com/db"
+	"go.laravel.com/model"
 	"go.laravel.com/str"
 )
 
@@ -17,6 +20,14 @@ type Column interface {
 	Props(ctx *Context, state any) (map[string]any, error)
 }
 
+type itemColumn interface {
+	ItemProps(ctx *Context, state any, formatted bool, options []SelectOption) (map[string]any, error)
+}
+
+// ColumnState returns the unformatted value in a column callback. For an
+// item callback on a list, it returns that item rather than the whole list.
+func (c *Context) ColumnState() any { return cloneValue(c.where.columnState) }
+
 type columnSettings struct {
 	*Attribute
 	kind      string
@@ -25,6 +36,7 @@ type columnSettings struct {
 	format    func(*Context, any) (any, error)
 	requires  Prop[[]string]
 	aggregate *columnAggregate
+	sortQuery any
 
 	attributeCase HasAttribute
 }
@@ -65,9 +77,31 @@ func (c *ColumnBase[Self]) Label[V string | func(*Context) (string, error) | Exp
 // tables.NewTextColumnFromAttribute, or nil for a column made with a name.
 func (c *ColumnBase[Self]) AttributeCase() HasAttribute { return c.settings.attributeCase }
 
-// Sortable allows sorting by this binding, subject to the list's restrictions.
-func (c *ColumnBase[Self]) Sortable[V bool | func(context.Context) (bool, error)](condition V) Self {
-	c.settings.Sortable(condition)
+// Sortable allows sorting by this binding or by the given model columns in order.
+func (c *ColumnBase[Self]) Sortable[V bool | []string | func(context.Context) (bool, error)](condition V) Self {
+	c.settings.sortQuery = nil
+	if columns, ok := any(condition).([]string); ok {
+		if len(columns) == 0 || slices.ContainsFunc(columns, func(name string) bool {
+			return strings.TrimSpace(name) == "" || strings.Contains(name, ".")
+		}) {
+			panic("filament: expected one or more sort columns on the model")
+		}
+		c.settings.sortQuery = slices.Clone(columns)
+		c.settings.Sortable(true)
+	} else {
+		c.settings.sortable = resourceSetting[bool](condition)
+	}
+
+	return c.self
+}
+
+// SortableQuery orders the filtered models when this column is selected.
+// Call Sortable first to make the sort conditional.
+func (c *ColumnBase[Self]) SortableQuery[T any](query func(ctx context.Context, query *model.Builder[T], direction db.Direction) *model.Builder[T]) Self {
+	if query == nil {
+		panic("filament: SortableQuery takes a callback, not nil")
+	}
+	c.settings.sortQuery = query
 
 	return c.self
 }
@@ -81,7 +115,7 @@ func (c *ColumnBase[Self]) State(state any) Self {
 		}
 		c.settings.state = callback
 	} else {
-		if _, ok := columnWireState(c.self, state); !ok {
+		if !validColumnState(c.self, state) {
 			panic("filament: column state must be scalar, nil or a record callback")
 		}
 		c.settings.state = func(*Context, Record) (any, error) { return state, nil }
@@ -180,7 +214,7 @@ func (c *ColumnBase[Self]) fromAttribute(attributeCase HasAttribute, attribute *
 	}
 }
 
-func (c *columnSettings) cell(ctx *Context, column Column, record Record) (wireNode, error) {
+func (c *columnSettings) cell(ctx *Context, column Column, record Record, options []SelectOption) (wireNode, error) {
 	state := record.Attributes[c.name]
 	var err error
 	if c.state != nil {
@@ -190,8 +224,40 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record) (wireN
 			return wireNode{}, err
 		}
 	}
+	here := *ctx
+	here.where.columnState = state
+	if presenter, ok := column.(itemColumn); ok {
+		props, err := column.Props(here.Clone(), state)
+		if err != nil {
+			return wireNode{}, err
+		}
+		list := reflect.ValueOf(state)
+		if list.Kind() == reflect.Slice || list.Kind() == reflect.Array {
+			items := make([]map[string]any, 0, list.Len())
+			for index := range list.Len() {
+				value := list.Index(index).Interface()
+				if blank(value) {
+					continue
+				}
+				item, err := c.item(&here, presenter, value, options)
+				if err != nil {
+					return wireNode{}, err
+				}
+				items = append(items, item)
+			}
+			props["state"], props["items"] = nil, items
+		} else {
+			item, err := c.item(&here, presenter, state, options)
+			if err != nil {
+				return wireNode{}, err
+			}
+			maps.Copy(props, item)
+		}
+
+		return wireNode{Type: c.kind, Props: props}, nil
+	}
 	if c.format != nil {
-		state, err = c.format(ctx.Clone(), cloneValue(state))
+		state, err = c.format(here.Clone(), cloneValue(state))
 		if err != nil {
 			return wireNode{}, err
 		}
@@ -206,7 +272,7 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record) (wireN
 	if !ok {
 		return wireNode{}, errors.New("filament: table cells must display a scalar or nil")
 	}
-	extra, err := column.Props(ctx.Clone(), state)
+	extra, err := column.Props(here.Clone(), state)
 	if err != nil {
 		return wireNode{}, err
 	}
@@ -215,6 +281,44 @@ func (c *columnSettings) cell(ctx *Context, column Column, record Record) (wireN
 	props["state"] = wireState
 
 	return wireNode{Type: c.kind, Props: props}, nil
+}
+
+func (c *columnSettings) item(ctx *Context, column itemColumn, state any, options []SelectOption) (map[string]any, error) {
+	ctx.where.columnState = state
+	if c.format != nil {
+		var err error
+		state, err = c.format(ctx.Clone(), cloneValue(state))
+		if err != nil {
+			return nil, err
+		}
+	}
+	props, err := column.ItemProps(ctx, state, c.format != nil, options)
+	if err != nil {
+		return nil, err
+	}
+	value, ok := columnWireState(column, props["state"])
+	if !ok {
+		return nil, errors.New("filament: table cells must display a scalar or nil")
+	}
+	props["state"] = value
+
+	return props, nil
+}
+
+func validColumnState(column, state any) bool {
+	list := reflect.ValueOf(state)
+	if _, ok := column.(itemColumn); ok && (list.Kind() == reflect.Slice || list.Kind() == reflect.Array) {
+		for index := range list.Len() {
+			if _, valid := columnWireState(column, list.Index(index).Interface()); !valid {
+				return false
+			}
+		}
+
+		return true
+	}
+	_, ok := columnWireState(column, state)
+
+	return ok
 }
 
 func columnWireState(column, state any) (any, bool) {

@@ -78,14 +78,21 @@ fn countries(options: &DataSourceOptions) -> Vec<Record<String>> {
                 })
                 && options.keys.as_ref().is_none_or(|keys| keys.iter().any(|item| item == key))
         })
-        .map(|(key, name, region)| {
-            Record::new(key.to_owned(), [("name", json!(name)), ("region", json!(region))])
-        })
         .collect();
+    if options.list.sort.as_deref() == Some("region_then_name") {
+        countries.sort_by_key(|(_, name, region)| (*region, *name));
+    } else {
+        countries.sort_by_key(|(_, name, _)| *name);
+    }
     if options.list.direction == Direction::Desc {
         countries.reverse();
     }
     countries
+        .into_iter()
+        .map(|(key, name, region)| {
+            Record::new(key.to_owned(), [("name", json!(name)), ("region", json!(region))])
+        })
+        .collect()
 }
 
 Application::configure()
@@ -98,6 +105,7 @@ Application::configure()
                     .list(RecordList::new()
                         .filters([SelectFilter::new("region")
                             .options([("europe", "Europe"), ("asia", "Asia")])])
+                        .sort("region_then_name")
                         .default_sort("name"))
                     .records(|_, options: DataSourceOptions| async move { Ok(countries(&options)) })
                     .register(route);
@@ -111,6 +119,8 @@ Application::configure()
 By default, return every matching record as a `Vec` or a `Paginator` for the requested page. If you set a [pagination mode](overview#choosing-a-pagination-mode) on the source's list, return the [matching paginator](../tables/overview#supplying-your-own-records) for list requests.
 
 Use `options.list.pagination_mode` to distinguish a cursor list from a select's first page. Options and key lookups use `PaginationMode::Simple` and accept a numbered paginator or all matching records.
+
+For a named sort, pass the name to `sort()`. Your callback receives the name in `options.list.sort` and applies the ordering before pagination.
 
 An attribute's `authorize_view()` callback receives each row as a `filament::resources::Record<String>` from `context.subject()`, or `None` before the read. When the same enum also describes a `Country` model, check `context.subject::<Country>()` as well.
 

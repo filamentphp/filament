@@ -55,6 +55,7 @@ pub fn panel(workspace: Panel<User, Organization>) -> Panel {
         )]);
     Panel::new("app")
         .brand_name("App")
+        .sidebar_fully_collapsible_on_desktop(true)
         .middleware(Authenticate)
         .resources([templates])
         .resources([organizations])

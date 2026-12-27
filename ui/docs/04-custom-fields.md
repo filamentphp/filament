@@ -185,6 +185,8 @@ For a standalone control, use `Select` with `value` and `onValueChange`, or `def
 
 Pass the backend's option `label` and selected `optionLabels` through unchanged. Filament renders strings literally, sanitizes HTML without interactive links, and uses the accompanying plain text for filtering and accessible names. Keep both search results and selected labels restricted to records the user may see.
 
+An option's `description` appears below its label in the JavaScript control. Supplying a description enables that control automatically. The selected value still displays only the label.
+
 ### Paginating options
 
 For a custom schema field, set `searchesServer` and `searchesPages` to `true`. Its `optionsPage` method receives `{ search, page }` and returns `{ options, hasMore }`. Opening the list or clearing the search requests page `1` with `search: null`.
@@ -233,7 +235,7 @@ Set the page size on the server to match `optionsLimit` (`50` by default). A gro
 
 ## Reusing a radio group
 
-Use `builtInRenderers.radio` for a field that sends `RadioFieldProps`. Pass a flat list of `options` and a `descriptions` object keyed by option value. The field holds a string or `null`.
+Use `builtInRenderers.radio` for a field that sends `RadioFieldProps`. Pass a flat list of `options` and a `descriptions` object keyed by option value. When `descriptions` is empty, each option's `description` appears below its label. The field holds a string or `null`.
 
 For example, to show an existing radio field as cards in your own schema:
 

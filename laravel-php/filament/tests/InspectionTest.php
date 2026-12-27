@@ -18,6 +18,8 @@ use Filament\Realtime;
 use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\DataSource;
+use Filament\Resources\Pages\ListRecords;
+use Filament\Resources\Pages\ListTab;
 use Filament\Resources\RecordList;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -80,6 +82,10 @@ function registerStaff(int $rateLimit = 5, bool $renameApi = true): Panel
         ])
         ->table(Table::make()->columns([TextColumn::make('name')]))
         ->lists(['active' => RecordList::make()->only(['name'])])
+        ->pages(['index' => ListRecords::route('/')->tabs([
+            'all' => ListTab::make(),
+            'active' => ListTab::make()->list('active')->badge(),
+        ])])
         ->readIdentifierUsing(static fn (Project $record): string => (string) $record->getAttribute('name'))
         ->authorizeDeleteUsing(static fn (): bool => true)
         ->api(static fn (Api $api) => $api->lists(['active']))
@@ -150,6 +156,24 @@ beforeEach(function (): void {
     DB::table('projects')->insert(['id' => 1, 'name' => 'Elm', 'budget' => 10]);
     FilamentHistory::observe(Project::class, Tracking::make()->fields(['name'])->withoutValues(['budget']));
     app(Realtime::class)->observe(Project::class);
+});
+
+it('resolves page restrictions independently of menu visibility when listing placements', function (): void {
+    $projects = Resource::make(Project::class)->table(Table::make()->columns([TextColumn::make('name')]));
+    $panel = Panel::make('staff')->resources([$projects])->pages([
+        Page::make('reports')->registerNavigation(false)->content([$projects->getTable()]),
+        Page::make('private')->authorizeAccess(static fn (GenericUser $user): Response => $user->manager ? Response::allow() : Response::deny())->content([$projects->getTable()]),
+    ]);
+    $panel->register();
+
+    assertFacts([
+        'interfaces.ui.pageAccess.private.state' => 'dynamic',
+        'resources.projects.reads.list.ui.pages' => ['reports', 'private'],
+    ], $panel->inspect()->toArray());
+    assertFacts([
+        'interfaces.ui.pageAccess.private.resolved' => false,
+        'resources.projects.reads.list.ui.pages' => ['reports'],
+    ], $panel->inspect()->as(new GenericUser(['id' => 2, 'manager' => false]))->toArray());
 });
 
 it('omits the API interface when no routes are exposed', function (): void {

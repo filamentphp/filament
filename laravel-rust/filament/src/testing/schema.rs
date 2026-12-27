@@ -8,7 +8,7 @@ use crate::expression::{Node, blank};
 #[derive(Debug)]
 pub(super) struct Component<'a> {
     pub node: &'a Value,
-    form: Option<&'a Form>,
+    pub form: Option<&'a Form>,
     pub hidden: bool,
 }
 
@@ -119,7 +119,7 @@ pub(super) fn replace_nodes(schema: &mut [Value], replacements: &Value) {
     }
 }
 
-fn resolve(expression: &Value, form: Option<&Form>) -> Value {
+pub(super) fn resolve(expression: &Value, form: Option<&Form>) -> Value {
     if let Some(candidates) = expression["entryState"].as_array() {
         return candidates
             .iter()

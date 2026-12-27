@@ -5,6 +5,7 @@ namespace Filament\Schemas\Components;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Actions\ResourceAction;
 use Filament\Alignment;
 use Filament\Context;
 use Filament\Expression;
@@ -259,6 +260,7 @@ class Modal extends Surface
 
     /**
      * @internal
+     *
      * @param  string | Closure(Context, string): string  $label
      */
     public function withDefaultSubmitActionLabel(string | Closure $label): static
@@ -278,6 +280,7 @@ class Modal extends Surface
 
     /**
      * @internal
+     *
      * @return array<string, mixed>
      */
     public function confirmation(Context $context, string $label): array
@@ -310,7 +313,8 @@ class Modal extends Surface
     }
 
     /**
-     * @param array<string, mixed> | Closure | null $fill
+     * @param  array<string, mixed> | Closure | null  $fill
+     *
      * @internal
      */
     public function withSubmitForm(Form $form, ?Action $another, string $label, array | Closure | null $fill): static
@@ -381,11 +385,26 @@ class Modal extends Surface
         $form = $this->submitForm === null ? Form::make('form')->schema($schema)->submitAction(false) : clone $this->submitForm;
         $fill = $this->fillActionForm;
 
+        if ($this->submitForm !== null && $context !== null && $owner instanceof ResourceAction && $owner->requiresExistingRecord()) {
+            $form->subject($context->getSubject() ?? abort(404));
+        }
+
         if ($context !== null && $fill !== null) {
             $form->fillUsing(static fn (): array => $context->inside('')->evaluate($fill, $owner, ['schema' => $schema]));
         }
 
         return Schema::make()->components([$form]);
+    }
+
+    public function prepare(Context $context, ?array $arguments, Component $owner, string $name): array
+    {
+        $content = parent::prepare($context, $arguments, $owner, $name);
+
+        if ($arguments !== null && $this->heading instanceof Closure) {
+            $content['heading'] = $context->withArguments($arguments)->inside('')->evaluate($this->heading);
+        }
+
+        return $content;
     }
 
     public function definition(Context $context, string $name, Component $owner): array

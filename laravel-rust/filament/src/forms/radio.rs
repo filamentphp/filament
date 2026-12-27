@@ -138,7 +138,20 @@ impl Radio {
         value: &str,
         context: &Context,
     ) -> laravel::Result<Option<SelectOptionLabel>> {
-        Ok(self.descriptions.resolve(context).await?.remove(value))
+        let mut descriptions = self.descriptions.resolve(context).await?;
+        if !descriptions.is_empty() {
+            return Ok(descriptions.remove(value));
+        }
+        Ok(self
+            .options
+            .resolve(context)
+            .await?
+            .into_iter()
+            .find(|option| option.value == value)
+            .and_then(|mut option| {
+                option.resolve_variant();
+                option.description
+            }))
     }
 
     /// Whether an option value has supporting text.
