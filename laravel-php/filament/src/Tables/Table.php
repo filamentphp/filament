@@ -685,7 +685,7 @@ class Table extends Component
 
             $fields[] = match (true) {
                 $filter instanceof QueryFilter => $filter->getFormField(),
-                $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder('All')->options($filter->getOptions()),
+                $filter instanceof SelectFilter => Select::make($filter->getName())->placeholder('All')->options($filter->getFormOptions()),
                 default => TextInput::make($filter->getName()),
             };
         }

@@ -1,0 +1,215 @@
+{
+    "description": "An order's status supplies the same labels and descriptions to choices and the same colors and icons to each displayed item. Filters use the stored value.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/enum-presentation",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "$etc": true,
+                                    "type": "table",
+                                    "props": {
+                                        "$etc": true,
+                                        "records": [
+                                            {
+                                                "key": "first",
+                                                "cells": [
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "Awaiting pickup",
+                                                            "badge": true
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": null,
+                                                            "items": [
+                                                                {
+                                                                    "state": "Awaiting pickup"
+                                                                }
+                                                            ]
+                                                        }
+                                                    }
+                                                ]
+                                            },
+                                            {
+                                                "key": "second",
+                                                "cells": [
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": "Shipped",
+                                                            "color": "success",
+                                                            "icon": "heroicon-truck",
+                                                            "badge": true
+                                                        }
+                                                    },
+                                                    {
+                                                        "type": "text-column",
+                                                        "props": {
+                                                            "state": null,
+                                                            "items": [
+                                                                {
+                                                                    "state": "Awaiting pickup"
+                                                                },
+                                                                {
+                                                                    "state": "Shipped",
+                                                                    "color": "success",
+                                                                    "icon": "heroicon-truck"
+                                                                }
+                                                            ]
+                                                        }
+                                                    }
+                                                ]
+                                            }
+                                        ],
+                                        "filters": [
+                                            {
+                                                "$etc": true,
+                                                "type": "select",
+                                                "props": {
+                                                    "$etc": true,
+                                                    "options": [
+                                                        {
+                                                            "value": "pending",
+                                                            "label": "Awaiting pickup",
+                                                            "description": "Ready for the carrier to collect."
+                                                        },
+                                                        {
+                                                            "value": "sent",
+                                                            "label": "Shipped",
+                                                            "description": "On its way to the customer."
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "badge": true,
+                                        "color": "success",
+                                        "icon": "heroicon-truck",
+                                        "items": [
+                                            { "$etc": true, "text": "Shipped" }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "text-entry",
+                                    "props": {
+                                        "$etc": true,
+                                        "items": [
+                                            {
+                                                "$etc": true,
+                                                "text": "Awaiting pickup",
+                                                "color": null,
+                                                "icon": null
+                                            },
+                                            {
+                                                "$etc": true,
+                                                "text": "Shipped",
+                                                "color": "success",
+                                                "icon": "heroicon-truck"
+                                            }
+                                        ]
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "type": "form",
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "type": "radio",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "pending",
+                                                        "label": "Awaiting pickup",
+                                                        "description": "Ready for the carrier to collect."
+                                                    },
+                                                    {
+                                                        "value": "sent",
+                                                        "label": "Shipped",
+                                                        "description": "On its way to the customer."
+                                                    }
+                                                ],
+                                                "descriptions": {}
+                                            }
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "type": "select",
+                                            "props": {
+                                                "$etc": true,
+                                                "options": [
+                                                    {
+                                                        "value": "pending",
+                                                        "label": "Awaiting pickup",
+                                                        "description": "Ready for the carrier to collect."
+                                                    },
+                                                    {
+                                                        "value": "sent",
+                                                        "label": "Shipped",
+                                                        "description": "On its way to the customer."
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/enum-presentation",
+                "json": {
+                    "component": "orders",
+                    "method": "getRecords",
+                    "arguments": {
+                        "filters": { "status": "sent" },
+                        "page": 1,
+                        "perPage": 10,
+                        "sort": null,
+                        "direction": "asc"
+                    }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": {
+                        "$etc": true,
+                        "appliedFilters": { "status": "sent" },
+                        "records": [{ "$etc": true, "key": "second" }]
+                    }
+                }
+            }
+        }
+    ]
+}

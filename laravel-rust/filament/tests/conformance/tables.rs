@@ -1,7 +1,13 @@
-use filament::Page;
+use filament::forms::{Form, Radio, Select};
+use filament::infolists::TextEntry;
+use filament::resources::filters::SelectFilter;
 use filament::resources::{AttributeName, Record};
 use filament::tables::{Column, Table, TextColumn};
+use filament::{Attribute, Attributes, Color, HasLabel, Page};
+use laravel::Enum;
 use laravel::pagination::Paginator;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 struct StatusColumn<A> {
     column: Column<A>,
@@ -16,6 +22,105 @@ impl<A> StatusColumn<A> {
 }
 
 filament::column_builders!(StatusColumn);
+
+#[derive(Clone, Copy, Serialize, Deserialize, Enum)]
+enum ShippingStatus {
+    #[serde(rename = "pending")]
+    AwaitingPickup,
+    #[serde(rename = "sent")]
+    Shipped,
+}
+
+impl HasLabel for ShippingStatus {
+    fn label(&self) -> String {
+        match self {
+            Self::AwaitingPickup => "Awaiting pickup",
+            Self::Shipped => "Shipped",
+        }
+        .to_owned()
+    }
+
+    fn color(&self) -> Option<Color> {
+        matches!(self, Self::Shipped).then_some(Color::Success)
+    }
+
+    fn icon(&self) -> Option<String> {
+        matches!(self, Self::Shipped).then(|| "heroicon-truck".to_owned())
+    }
+
+    fn description(&self) -> Option<String> {
+        Some(
+            match self {
+                Self::AwaitingPickup => "Ready for the carrier to collect.",
+                Self::Shipped => "On its way to the customer.",
+            }
+            .to_owned(),
+        )
+    }
+}
+
+struct Order {
+    status: ShippingStatus,
+    history: Vec<ShippingStatus>,
+}
+
+#[derive(Serialize, Deserialize, Enum)]
+enum OrderAttribute {
+    Status,
+    History,
+}
+
+impl Attributes for OrderAttribute {
+    fn attribute(self) -> Attribute {
+        match self {
+            Self::Status => Attribute::field("status", |order: &Order| &order.status),
+            Self::History => Attribute::field("history", |order: &Order| &order.history)
+                .options(ShippingStatus::VARIANTS),
+        }
+    }
+}
+
+pub(super) fn enum_presentation() -> Page {
+    Page::new("enum-presentation").content((
+        Table::new()
+            .key("orders")
+            .columns([
+                TextColumn::from_attribute(OrderAttribute::Status).badge(true),
+                TextColumn::from_attribute(OrderAttribute::History),
+            ])
+            .filters([SelectFilter::new("status").options(ShippingStatus::VARIANTS)])
+            .records(|_, options| async move {
+                let mut orders = vec![
+                    Record::new(
+                        "first".to_owned(),
+                        [
+                            ("status", json!(ShippingStatus::AwaitingPickup)),
+                            ("history", json!([ShippingStatus::AwaitingPickup])),
+                        ],
+                    ),
+                    Record::new(
+                        "second".to_owned(),
+                        [
+                            ("status", json!(ShippingStatus::Shipped)),
+                            ("history", json!(ShippingStatus::VARIANTS)),
+                        ],
+                    ),
+                ];
+                if let Some(status) = options.filters.get("status") {
+                    orders.retain(|order| order.attributes["status"] == *status);
+                }
+                Ok(orders)
+            }),
+        TextEntry::from_attribute(OrderAttribute::Status)
+            .state(json!(ShippingStatus::Shipped))
+            .badge(true),
+        TextEntry::from_attribute(OrderAttribute::History).state(json!(ShippingStatus::VARIANTS)),
+        Form::new("edit").schema((
+            Radio::new("delivery").options(ShippingStatus::VARIANTS),
+            Select::from_attribute(OrderAttribute::Status),
+        )),
+    ))
+}
 
 pub(super) fn live_tasks() -> Page {
     Page::new("live-tasks").content([Table::new()

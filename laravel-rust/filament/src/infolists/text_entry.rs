@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 
 use super::Entry;
 use super::entry::{Settings, blank};
-use crate::forms::CallbackFuture;
+use crate::forms::{CallbackFuture, SelectOption};
+use crate::has_label::{TextStyle, option_for};
 use crate::props::{Prop, Props, non_empty};
 use crate::schemas::{Component, ComponentSchema, CustomComponent};
 use crate::{
@@ -479,14 +480,28 @@ impl TextEntry {
     /// Sets the text color. A callback runs for each value of a list.
     #[must_use]
     pub fn color(mut self, color: impl Into<Prop<Color>>) -> Self {
-        self.text().color = color.into().optional();
+        self.text().style.color = Some(color.into().optional());
+        self
+    }
+
+    /// Removes the text color, including one supplied by an enum.
+    #[must_use]
+    pub fn without_color(mut self) -> Self {
+        self.text().style.color = Some(Prop::fixed(None));
         self
     }
 
     /// Sets the icon beside the text. A callback runs for each value of a list.
     #[must_use]
     pub fn icon(mut self, icon: impl Into<Prop<String>>) -> Self {
-        self.text().icon = icon.into().optional();
+        self.text().style.icon = Some(icon.into().optional());
+        self
+    }
+
+    /// Removes the icon, including one supplied by an enum.
+    #[must_use]
+    pub fn without_icon(mut self) -> Self {
+        self.text().style.icon = Some(Prop::fixed(None));
         self
     }
 
@@ -748,8 +763,7 @@ pub(super) struct TextSettings {
     html: Prop<bool>,
     markdown: Prop<bool>,
     prose: Prop<bool>,
-    color: Prop<Option<Color>>,
-    icon: Prop<Option<String>>,
+    style: TextStyle,
     icon_color: Prop<Option<Color>>,
     icon_position: Prop<IconPosition>,
     badge: Prop<bool>,
@@ -872,8 +886,8 @@ impl TextSettings {
             && self.html.is_local()
             && self.markdown.is_local()
             && self.prose.is_local()
-            && self.color.is_local()
-            && self.icon.is_local()
+            && self.style.color.as_ref().is_none_or(Prop::is_local)
+            && self.style.icon.as_ref().is_none_or(Prop::is_local)
             && self.icon_color.is_local()
             && self.icon_position.is_local()
             && self.badge.is_local()
@@ -945,6 +959,8 @@ impl TextSettings {
         entry: &Settings,
     ) -> laravel::Result<Props> {
         let is_list = state.is_array();
+        let options = entry.enum_options();
+        let option = option_for(options, state);
         let markdown = self.markdown.resolve(context).await?;
         let html = self.html.resolve(context).await? || markdown;
         let list_limit = if is_list {
@@ -984,9 +1000,9 @@ impl TextSettings {
                 .insert("iconColor", Value::Null)
         } else {
             props
-                .prop("color", &self.color, context)
+                .prop("color", &self.style.color(option), context)
                 .await?
-                .prop("icon", &self.icon, context)
+                .prop("icon", &self.style.icon(option), context)
                 .await?
                 .prop("iconColor", &self.icon_color, context)
                 .await?
@@ -1052,14 +1068,17 @@ impl TextSettings {
                 };
                 let mut items = Vec::with_capacity(shown.len());
                 for value in shown {
-                    items.push(self.list_item(context, entry, value, html).await?);
+                    items.push(
+                        self.list_item(context, entry, value, html, option_for(options, value))
+                            .await?,
+                    );
                 }
                 Some(items)
             }
-            _ if self.can_display_state_in_browser() => None,
+            _ if option.is_none() && self.can_display_state_in_browser() => None,
             // A single value takes its color, icon, link and tooltip from the entry's props,
             // which follow their expressions.
-            _ => Some(vec![self.format_item(context, state, html).await?]),
+            _ => Some(vec![self.format_item(context, state, html, option).await?]),
         };
 
         // Items built on the server replace the state, which may hold text a formatter hides.
@@ -1090,6 +1109,7 @@ impl TextSettings {
         entry: &Settings,
         value: &Value,
         html: bool,
+        option: Option<&SelectOption>,
     ) -> laravel::Result<TextItem> {
         let mut context = context.clone();
         context.entry_state = Some(Arc::new(value.clone()));
@@ -1099,12 +1119,12 @@ impl TextSettings {
         };
 
         Ok(TextItem {
-            color: self.color.resolve(&context).await?,
-            icon: self.icon.resolve(&context).await?,
+            color: self.style.color(option).resolve(&context).await?,
+            icon: self.style.icon(option).resolve(&context).await?,
             icon_color: self.icon_color.resolve(&context).await?,
             url: non_empty(entry.url.resolve(&context).await?),
             tooltip,
-            ..self.format_item(&context, value, html).await?
+            ..self.format_item(&context, value, html, option).await?
         })
     }
 
@@ -1113,9 +1133,11 @@ impl TextSettings {
         context: &Context,
         item: &Value,
         html: bool,
+        option: Option<&SelectOption>,
     ) -> laravel::Result<TextItem> {
         let mut formatted = match &self.format {
             Some(format) => self.apply(format, context, item).await?,
+            None if let Some(option) = option => TextItem::from(option.label().into_owned()),
             None => TextItem::from(format::text(item)?),
         };
 
@@ -1293,8 +1315,7 @@ impl Default for TextSettings {
             html: false.into(),
             markdown: false.into(),
             prose: false.into(),
-            color: Prop::fixed(None),
-            icon: Prop::fixed(None),
+            style: TextStyle::default(),
             icon_color: Prop::fixed(None),
             icon_position: IconPosition::Before.into(),
             badge: false.into(),

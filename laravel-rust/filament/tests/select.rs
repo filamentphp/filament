@@ -1471,6 +1471,27 @@ impl HasLabel for OrderStatus {
 }
 
 #[laravel::test]
+async fn remote_choices_compare_the_resolved_enum_label_for_duplicate_values() {
+    let app = common::form_app(
+        Form::new("settings").schema([Select::new("status")
+            .default("shipped")
+            .searchable(true)
+            .options(SelectOptions::remote(|_, _| async { Ok(Vec::new()) }))
+            .get_option_labels_using(|_, _| async {
+                Ok(vec![
+                    OrderStatus::Shipped.into(),
+                    SelectOption::new(OrderStatus::Shipped, "Shipped"),
+                ])
+            })]),
+    );
+
+    app.get(PAGE).await.assert_inertia().equals(
+        "page.schema.0.schema.0.props.optionLabels.shipped",
+        "Shipped",
+    );
+}
+
+#[laravel::test]
 async fn typed_choices_deserialize_into_a_typed_submit_handler() {
     #[derive(Debug, PartialEq, Deserialize)]
     struct Order {

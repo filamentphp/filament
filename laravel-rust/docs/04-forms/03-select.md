@@ -23,7 +23,7 @@ The form submits the chosen option's value, or `null` when nothing is chosen. Nu
 
 ## Enabling the JavaScript select
 
-By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection and HTML option labels enable it automatically.
+By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection, HTML option labels and option descriptions enable it automatically.
 
 ```rust
 use filament::forms::Select;
@@ -372,7 +372,7 @@ Select::new("status")
 
 ## Using an enum for the options
 
-To use an enum's variants as options, derive `laravel::Enum`, implement `filament::HasLabel`, and pass its `VARIANTS` to `options()`:
+To use an [enum's labels and descriptions](../resources/enums#using-an-enum-for-options) as options, derive `laravel::Enum`, implement `filament::HasLabel`, and pass its `VARIANTS` to `options()`:
 
 ```rust
 use filament::HasLabel;

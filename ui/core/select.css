@@ -312,6 +312,12 @@ select.fi-input.fi-select-input {
     }
 }
 
+.fi-select-input-option-description {
+    @apply text-fi-caption mt-0.5 block font-normal;
+
+    color: var(--fi-muted-color);
+}
+
 .fi-select-input-option-indicator {
     visibility: hidden;
     color: var(--fi-selected-indicator-color);

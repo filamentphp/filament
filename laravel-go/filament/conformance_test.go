@@ -756,6 +756,7 @@ func conformanceFixture() *filament.Panel {
 		keyValueEntriesConformancePage(),
 		keyValueConformancePage(),
 		tablesConformancePage(),
+		enumPresentationConformancePage(),
 		liveTasksConformancePage(),
 		formSettingsConformancePage(),
 		filament.NewPage("protected-defaults").Content([]filament.Component{

@@ -45,6 +45,8 @@ To select **Normal** by default, use `Default("0")`. A default of `false` select
 
 ## Setting option descriptions
 
+An [enum](../resources/enums#using-an-enum-for-options) can supply both labels and descriptions. A nonempty `Descriptions()` map replaces the enum's descriptions.
+
 Use `Descriptions()` to show supporting text below each label. Use the option values as keys:
 
 ```go

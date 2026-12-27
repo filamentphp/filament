@@ -405,6 +405,62 @@ test('an initially empty table accepts a replacement component without adding an
     await expect(page.getByRole('heading', { name: 'No tasks' })).toHaveCount(2)
 })
 
+test('a described status shows its label in the filter and sends only its value', async (context) => {
+    const orders = structuredClone(table)
+    const { props } = orders
+    props.hasRecordUrl = false
+    props.records[0].cells[0] = {
+        type: 'text-column',
+        props: {
+            state: null,
+            items: [
+                { state: null },
+                { state: 0 },
+                { state: '' },
+                { state: false },
+            ],
+        },
+    }
+    props.records[0].cells[1] = {
+        type: 'text-column',
+        props: {
+            state: null,
+            badge: true,
+            items: [
+                { state: 'Packed' },
+                { state: 'Shipped', color: 'success', icon: 'heroicon-truck' },
+            ],
+        },
+    }
+    props.filters[0].props.options = [
+        { value: 'sent', label: 'Shipped', description: 'On its way to the customer.' },
+    ]
+    const page = await schemaPage(context, [orders], (request) => {
+        expect(request.arguments.filters).toEqual({ status: 'sent' })
+        return {
+            result: { ...props, appliedFilters: request.arguments.filters },
+        }
+    })
+    await expect(
+        page.getByRole('cell', { name: '0, false', exact: true }),
+    ).toBeVisible()
+    const badges = page.getByRole('cell').locator('.fi-badge')
+    await expect(badges).toHaveText(['Packed', 'Shipped'])
+    await expect(badges.last().locator('svg')).toBeVisible()
+    await page.getByRole('button', { name: 'Filters' }).click()
+    await page.getByRole('combobox', { name: 'Status' }).press('Enter')
+    await page
+        .getByRole('option', { name: 'Shipped On its way to the customer.' })
+        .click()
+    await page.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(
+        page.getByRole('button', {
+            name: 'Remove filter Status: Shipped',
+            exact: true,
+        }),
+    ).toBeVisible()
+})
+
 test('table filters use local fields, apply explicitly and stay out of the enclosing form', async (context) => {
     const calls = []
     const page = await schemaPage(

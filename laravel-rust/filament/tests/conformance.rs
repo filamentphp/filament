@@ -447,6 +447,7 @@ fn fixture() -> Panel {
         })
         .realtime(true)]),
         tables::live_tasks(),
+        tables::enum_presentation(),
         tables::page(),
         timeline::page(),
         Page::new("discussions").content((

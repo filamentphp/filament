@@ -2,6 +2,9 @@ package filament_test
 
 import (
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/filters"
+	"github.com/filamentphp/filament-laravel-go/forms"
+	"github.com/filamentphp/filament-laravel-go/infolists"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/pagination"
 )
@@ -49,5 +52,74 @@ func tablesConformancePage() *filament.Page {
 			RecordURL(func(_ *filament.Context, record filament.Record) (string, error) {
 				return "/projects/" + record.Key.(string), nil
 			}),
+	))
+}
+
+type shippingStatus string
+
+const (
+	awaitingPickup shippingStatus = "pending"
+	shipped        shippingStatus = "sent"
+)
+
+func (s shippingStatus) Label() string {
+	if s == shipped {
+		return "Shipped"
+	}
+
+	return "Awaiting pickup"
+}
+
+func (s shippingStatus) Color() filament.Color {
+	if s == shipped {
+		return filament.ColorSuccess
+	}
+
+	return ""
+}
+
+func (s shippingStatus) Icon() string {
+	if s == shipped {
+		return filament.HeroiconTruck
+	}
+
+	return ""
+}
+
+func (s shippingStatus) Description() string {
+	if s == shipped {
+		return "On its way to the customer."
+	}
+
+	return "Ready for the carrier to collect."
+}
+
+func (shippingStatus) Options() []forms.SelectOption {
+	return forms.SelectOptions(awaitingPickup, shipped)
+}
+
+func enumPresentationConformancePage() *filament.Page {
+	statuses := []shippingStatus{awaitingPickup, shipped}
+
+	return filament.NewPage("enum-presentation").Content(filament.NewSchema(
+		tables.NewTable().Key("orders").
+			Columns(tables.NewTextColumn("status").Badge(true), tables.NewTextColumn("history")).
+			Filters([]filament.ListFilter{filters.NewSelectFilter("status").Options(forms.SelectOptions(statuses...))}).
+			Records(func(_ *filament.Context, options filament.ListOptions) ([]filament.Record, error) {
+				var records []filament.Record
+				for index, key := range []string{"first", "second"} {
+					if selected := options.Filters["status"]; selected == nil || selected == statuses[index] {
+						records = append(records, filament.Record{Key: key, Attributes: map[string]any{"status": statuses[index], "history": statuses[:index+1]}})
+					}
+				}
+
+				return records, nil
+			}),
+		infolists.NewTextEntry("status").State(shipped).Badge(true),
+		infolists.NewTextEntry("history").State(statuses),
+		forms.NewForm("edit").Schema([]filament.Component{
+			forms.NewRadio("delivery").Options(forms.SelectOptions(statuses...)),
+			forms.NewSelect("status").Options(forms.SelectOptions(statuses...)),
+		}),
 	))
 }

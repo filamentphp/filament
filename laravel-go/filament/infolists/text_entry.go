@@ -17,6 +17,8 @@ import (
 	"go.laravel.com/str"
 
 	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/internal/enums"
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"github.com/filamentphp/filament-laravel-go/internal/slots"
 	"github.com/filamentphp/filament-laravel-go/internal/wire"
 )
@@ -44,8 +46,7 @@ type TextEntry struct {
 	html                  filament.Prop[bool]
 	markdown              filament.Prop[bool]
 	prose                 filament.Prop[bool]
-	color                 filament.Prop[filament.Color]
-	icon                  filament.Prop[string]
+	style                 enums.Style
 	iconColor             filament.Prop[filament.Color]
 	iconPosition          filament.Prop[filament.IconPosition]
 	badge                 filament.Prop[bool]
@@ -134,10 +135,10 @@ func NewTextEntryFromAttribute(attributeCase filament.HasAttribute) *TextEntry {
 	return filament.FromAttribute(attributeCase, NewTextEntry)
 }
 
-// FormatStateUsing formats each value on the server as text or [filament.HTMLString].
+// FormatStateUsing formats each value on the server as text, an enum or [filament.HTMLString].
 // The callback receives the value itself, such as one item of a list, which
 // [filament.Context.EntryState] also returns. Each format replaces the last.
-func (e *TextEntry) FormatStateUsing[T string | filament.HTMLString](format func(ctx *filament.Context, state any) (T, error)) *TextEntry {
+func (e *TextEntry) FormatStateUsing[T filament.SelectOptionKey](format func(ctx *filament.Context, state any) (T, error)) *TextEntry {
 	if format == nil {
 		return e.WithoutFormatStateUsing()
 	}
@@ -497,14 +498,28 @@ func (e *TextEntry) Prose[V bool | func(ctx *filament.Context) (bool, error) | f
 
 // Color sets the text color. For a list, the callback runs for each item.
 func (e *TextEntry) Color[V filament.Color | func(ctx *filament.Context) (filament.Color, error) | filament.Expression[filament.Color]](color V) *TextEntry {
-	e.color = filament.NewProp[filament.Color](color)
+	e.style.Color, e.style.WithoutColor = filament.NewProp[filament.Color](color), false
+
+	return e
+}
+
+// WithoutColor suppresses the enum's color.
+func (e *TextEntry) WithoutColor() *TextEntry {
+	e.style.Color, e.style.WithoutColor = filament.Prop[filament.Color]{}, true
 
 	return e
 }
 
 // Icon sets an icon beside the value. For a list, the callback runs for each item.
 func (e *TextEntry) Icon[V string | func(ctx *filament.Context) (string, error) | filament.Expression[string]](icon V) *TextEntry {
-	e.icon = filament.NewProp[string](icon)
+	e.style.Icon, e.style.WithoutIcon = filament.NewProp[string](icon), false
+
+	return e
+}
+
+// WithoutIcon suppresses the enum's icon.
+func (e *TextEntry) WithoutIcon() *TextEntry {
+	e.style.Icon, e.style.WithoutIcon = filament.Prop[string]{}, true
 
 	return e
 }
@@ -630,7 +645,7 @@ func (e *TextEntry) Node() filament.Node { return filament.Node{Type: "text-entr
 // LocalItemSupport allows text and expressions the browser can resolve.
 func (e *TextEntry) LocalItemSupport() filament.LocalItemSupport {
 	if e.HasEntryCallbacks() || !e.DisplaysStateInBrowser() || filament.HasCallbacks(
-		e.html, e.markdown, e.prose, e.color, e.icon, e.iconColor, e.iconPosition, e.badge, e.size, e.weight,
+		e.html, e.markdown, e.prose, e.style.Color, e.style.Icon, e.iconColor, e.iconPosition, e.badge, e.size, e.weight,
 		e.fontFamily, e.lineClamp, e.wrap, e.copyable, e.copyMessage,
 		e.listWithLineBreaks, e.bulleted, e.listLimit, e.expandableLimitedList,
 	) {
@@ -713,9 +728,34 @@ type textEntryItem struct {
 	Tooltip       any    `json:"tooltip"`
 }
 
+func enumFallback[T ~string](setting filament.Prop[T], fallback func() T) (filament.Prop[T], error) {
+	expression, ok := fields.PropExpression(setting).(filament.Expression[T])
+	if !ok {
+		return setting, nil
+	}
+	err := fields.MapExpressionResults(&expression, func(result any) (any, error) {
+		if result.(T) == "" {
+			return fallback(), nil
+		}
+
+		return result, nil
+	})
+
+	return filament.NewProp[T](expression), err
+}
+
 // addValueProps adds the text settings, leaving out those at the browser's default.
 func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[string]any) error {
 	list, isList := state.([]any)
+	var options []filament.SelectOption
+	if attribute := e.AttributeCase(); attribute != nil {
+		options = fields.DisplayOptions(attribute.Attribute(), ctx.SubjectType()).([]filament.SelectOption)
+		// The browser can't format a newly selected enum from its stored key.
+		if state == nil && slices.ContainsFunc(options, enums.IsOption) {
+			props["state"] = nil
+		}
+	}
+	value, label := enums.Resolve(ctx, state, options)
 	html, err := e.html.Resolve(ctx)
 	if err != nil {
 		return err
@@ -729,12 +769,23 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 		// Each item resolves its own link, tooltip, color and icon.
 		props["tooltip"], props["url"] = nil, nil
 	} else {
-		if err := optionalColor(ctx, props, "color", e.color); err != nil {
+		style := e.style
+		if source, ok := value.(filament.HasColor); ok {
+			if style.Color, err = enumFallback(style.Color, source.Color); err != nil {
+				return err
+			}
+		}
+		if source, ok := value.(filament.HasIcon); ok {
+			if style.Icon, err = enumFallback(style.Icon, source.Icon); err != nil {
+				return err
+			}
+		}
+		color, icon, err := style.Resolve(ctx, value, "text entry")
+		if err != nil {
 			return err
 		}
-		if _, err := optional(ctx, props, "icon", e.icon, ""); err != nil {
-			return err
-		}
+		props["color"] = filament.OptionalProp(color, style.Color, "")
+		props["icon"] = filament.OptionalProp(icon, style.Icon, "")
 		if err := optionalColor(ctx, props, "iconColor", e.iconColor); err != nil {
 			return err
 		}
@@ -825,16 +876,16 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 	case isList:
 		items := make([]textEntryItem, len(list))
 		for index, value := range list {
-			if items[index], err = e.listItem(ctx, value, formatted); err != nil {
+			if items[index], err = e.listItem(ctx, value, formatted, options); err != nil {
 				return err
 			}
 		}
 		props["items"] = items
-	case e.DisplaysStateInBrowser() && !isTime:
+	case label == "" && e.DisplaysStateInBrowser() && !isTime:
 	default:
 		// A single value takes its color, icon, link and tooltip from the
 		// entry's props, which follow their expressions.
-		item, err := e.formatItem(ctx, state, formatted)
+		item, err := e.formatItem(ctx, state, formatted, label)
 		if err != nil {
 			return err
 		}
@@ -856,17 +907,14 @@ func (e *TextEntry) addValueProps(ctx *filament.Context, state any, props map[st
 }
 
 // listItem formats one item of a list, running callbacks with the item as the entry state.
-func (e *TextEntry) listItem(ctx *filament.Context, value any, formatted bool) (textEntryItem, error) {
+func (e *TextEntry) listItem(ctx *filament.Context, value any, formatted bool, options []filament.SelectOption) (textEntryItem, error) {
 	ctx = e.EntryValueContext(ctx, value)
-	item, err := e.formatItem(ctx, value, formatted)
+	source, label := enums.Resolve(ctx, value, options)
+	item, err := e.formatItem(ctx, value, formatted, label)
 	if err != nil {
 		return item, err
 	}
-	color, err := e.color.Resolve(ctx)
-	if err != nil {
-		return item, err
-	}
-	icon, err := e.icon.Resolve(ctx)
+	color, icon, err := e.style.Resolve(ctx, source, "text entry")
 	if err != nil {
 		return item, err
 	}
@@ -874,10 +922,8 @@ func (e *TextEntry) listItem(ctx *filament.Context, value any, formatted bool) (
 	if err != nil {
 		return item, err
 	}
-	for _, color := range []filament.Color{color, iconColor} {
-		if err := validateColor(ctx, color); err != nil {
-			return item, err
-		}
+	if err := validateColor(ctx, iconColor); err != nil {
+		return item, err
 	}
 
 	return item, e.decorate(ctx, &item, color, icon, iconColor)
@@ -894,13 +940,17 @@ func (e *TextEntry) decorate(ctx *filament.Context, item *textEntryItem, color f
 	return nil
 }
 
-func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool) (textEntryItem, error) {
+func (e *TextEntry) formatItem(ctx *filament.Context, value any, formatted bool, label string) (textEntryItem, error) {
 	var item textEntryItem
 	if e.formatState != nil {
 		var err error
 		if value, err = e.formatState(ctx.Clone(), value); err != nil {
 			return item, err
 		}
+		_, label = enums.Resolve(ctx, value, nil)
+	}
+	if label != "" {
+		value = label
 	}
 	if html, ok := value.(formattedHTML); ok {
 		item.Text = html.HTMLString
@@ -963,6 +1013,7 @@ func (e *TextEntry) shorten(ctx *filament.Context, text string) (string, error) 
 }
 
 func (e *TextEntry) normalizeItem(state any) (any, error) {
+	state = enums.Indirect(state)
 	switch value := state.(type) {
 	case nil, time.Time:
 		return value, nil

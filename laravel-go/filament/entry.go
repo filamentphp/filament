@@ -471,6 +471,10 @@ func (e *EntryLabelBase[Self]) HasEntryCallbacks() bool {
 // HasEntryCallbacks includes the state and fallback, even if the current
 // state doesn't need the fallback.
 func (e *EntryBase[Self]) HasEntryCallbacks() bool {
+	if e.attributeCase != nil && slices.ContainsFunc(e.attributeCase.Attribute().displayOptions(nil), needsOptionContext) {
+		return true
+	}
+
 	return e.EntryLabelBase.HasEntryCallbacks() || e.lazyState.configured() || e.state != nil && e.state.using != nil ||
 		e.fallback.using != nil || HasCallbacks(e.alignment, e.tooltip, e.emptyTooltip, e.url, e.openURLInNewTab)
 }
@@ -677,6 +681,17 @@ func (e *EntryBase[Self]) normalizeState(ctx *Context, state any) (any, any, err
 	state, err := values.NormalizeEntryState(ctx, state)
 	if err != nil || state == nil {
 		return nil, nil, err
+	}
+	if ctx.Value(itemTemplateKey{}) != nil {
+		items, list := state.([]any)
+		if !list {
+			items = []any{state}
+		}
+		for _, item := range items {
+			if _, contextual := item.(HasLabelContext); contextual {
+				return nil, nil, errors.New("filament: item templates cannot evaluate contextual labels")
+			}
+		}
 	}
 	wireState, ok := entryWireState(state)
 	if !ok || blank(wireState) {

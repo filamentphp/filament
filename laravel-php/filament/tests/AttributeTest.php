@@ -3,6 +3,11 @@
 use Filament\Attribute;
 use Filament\Context;
 use Filament\Contracts\HasAttribute;
+use Filament\Contracts\HasColor;
+use Filament\Contracts\HasDescription;
+use Filament\Contracts\HasIcon;
+use Filament\Contracts\HasLabel;
+use Filament\Expression;
 use Filament\Forms\Components\Field;
 use Filament\Forms\Components\Form;
 use Filament\Forms\Components\Radio;
@@ -15,10 +20,14 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Filters\TextFilter;
+use Filament\Resources\Record;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
 use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 enum OrderAttribute: string implements HasAttribute
 {
@@ -41,10 +50,30 @@ enum OrderAttribute: string implements HasAttribute
     }
 }
 
-enum AttributeStatus: string
+enum AttributeStatus: string implements HasColor, HasDescription, HasIcon, HasLabel
 {
     case Pending = 'pending';
     case Paid = 'paid';
+
+    public function getLabel(): ?string
+    {
+        return $this === self::Paid ? __('Settled') : null;
+    }
+
+    public function getColor(): ?string
+    {
+        return $this === self::Paid ? 'success' : null;
+    }
+
+    public function getIcon(): ?string
+    {
+        return $this === self::Paid ? 'heroicon-check' : null;
+    }
+
+    public function getDescription(): ?string
+    {
+        return $this === self::Paid ? __('Payment received') : null;
+    }
 }
 
 it('describes an order without coupling the record to its attributes', function (): void {
@@ -111,10 +140,93 @@ it('infers choices from the bound subject only for fields built with `fromAttrib
 
     $page = $this->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk();
     expect(array_column($page->json('props.page.schema.0.schema.0.props.options'), 'value'))->toBe(['pending', 'paid']);
+    $page->assertJsonPath('props.page.schema.0.schema.0.props.options.1.label', 'Settled')
+        ->assertJsonPath('props.page.schema.0.schema.0.props.options.1.description', 'Payment received');
     $page->assertJsonPath('props.page.schema.1.schema.0.props.options', [])->assertJsonPath('props.page.schema.2.schema.0.props.options', []);
     $this->postJson('/admin/orders', ['component' => 'create', 'method' => 'submit', 'state' => ['status' => 'paid']])->assertOk()->assertJsonMissingPath('errors');
     expect($submitted)->toBe(AttributeStatus::Paid);
 })->with([Select::class, Radio::class]);
+
+it('uses the cast for display and filter choices while sorting and filtering by the stored status', function (): void {
+    Schema::create('orders', static function (Blueprint $table): void {
+        $table->id();
+        $table->string('status');
+    });
+    $order = new class extends Model
+    {
+        protected $table = 'orders';
+
+        protected $casts = ['status' => AttributeStatus::class];
+    };
+    $order->newQuery()->insert([['status' => 'pending'], ['status' => 'paid']]);
+
+    Panel::make('admin')->pages([Page::make('orders')->content([
+        Table::make()->query($order->newQuery())
+            ->columns([TextColumn::fromAttribute(OrderAttribute::Status)->sortable()->badge()])
+            ->filters([SelectFilter::fromAttribute(OrderAttribute::Status)])
+            ->defaultSort('status'),
+    ])])->register();
+
+    $this->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.0.props', ['state' => 'Settled', 'color' => 'success', 'icon' => 'heroicon-check', 'badge' => true])
+        ->assertJsonPath('props.page.schema.0.props.filters.0.props.options.1.description', 'Payment received');
+
+    app('translator')->addLines(['*.Settled' => 'Payé', '*.Payment received' => 'Paiement reçu'], 'fr');
+    app()->setLocale('fr');
+    $this->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.records.0.cells.0.props.state', 'Payé')
+        ->assertJsonPath('props.page.schema.0.props.filters.0.props.options.1.label', 'Payé')
+        ->assertJsonPath('props.page.schema.0.props.filters.0.props.options.1.description', 'Paiement reçu');
+    $this->postJson('/admin/orders', ['component' => 'table', 'method' => 'getRecords', 'arguments' => ['filters' => ['status' => 'paid']]])
+        ->assertOk()->assertJsonPath('result.total', 1)->assertJsonPath('result.records.0.cells.0.props.state', 'Payé');
+});
+
+it('only offers the enum choices permitted by a custom select filter', function (): void {
+    $filter = new class('status') extends SelectFilter
+    {
+        public function getOptions(): array
+        {
+            return ['pending' => 'Awaiting payment'];
+        }
+    };
+    Panel::make('admin')->pages([Page::make('orders')->content([
+        Table::make()->columns([TextColumn::make('status')])
+            ->filters([$filter->options(AttributeStatus::class)])
+            ->records(static fn (): array => []),
+    ])])->register();
+
+    $this->get('/admin/orders', ['X-Inertia' => 'true'])->assertOk()
+        ->assertJsonPath('props.page.schema.0.props.filters.0.props.options', [['value' => 'pending', 'label' => 'Awaiting payment']]);
+});
+
+it('keeps an enum default on the server and applies its style to expression fallbacks', function (): void {
+    $context = new Context(Request::create('/'));
+    $entry = TextEntry::make('status')
+        ->state(Expression::when(Expression::all(), null, 'pending'))
+        ->default(AttributeStatus::Paid)
+        ->color(Expression::when(Expression::all(), null, 'warning'))
+        ->icon(Expression::when(Expression::all(), 'heroicon-star', null));
+
+    expect($entry->getProps($context)['items'][0]['text'])->toBe('Settled')
+        ->and($context->getExpressions())->not->toHaveKey('state')
+        ->and($context->getExpressions()['color']['if'][1])->toBe(['value' => 'success'])
+        ->and($context->getExpressions()['icon']['if'][2])->toBe(['value' => 'heroicon-check']);
+});
+
+it('lets each component override or suppress enum defaults without changing callback inputs', function (): void {
+    $context = new Context(Request::create('/'));
+    $entry = TextEntry::fromAttribute(OrderAttribute::Status)->state(AttributeStatus::Paid)
+        ->color('danger')->color(null)->icon(false);
+    $props = $entry->getProps($context);
+    expect($props['color'])->toBe('success')->and($props)->not->toHaveKey('icon');
+
+    $column = TextColumn::fromAttribute(OrderAttribute::Status)
+        ->formatStateUsing(static fn (AttributeStatus $state): string => strtoupper($state->value))
+        ->color(static fn (AttributeStatus $state): ?string => $state === AttributeStatus::Paid ? 'warning' : null)
+        ->icon('heroicon-banknotes')->badge()->badge(false);
+    $record = new Record(1, ['status' => AttributeStatus::Paid]);
+    expect($column->render($context, $record)['props'])->toBe(['state' => 'PAID', 'color' => 'warning', 'icon' => 'heroicon-banknotes']);
+});
 
 it('preserves conditional rules and labels until the field has a context', function (): void {
     $attribute = OrderAttribute::Total->getAttribute()

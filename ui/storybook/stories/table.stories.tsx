@@ -19,6 +19,7 @@ import {
     select,
     slot,
     text,
+    textEntry,
     textInput,
 } from './support/schema'
 import { methodsUrl, type Server } from './support/server'
@@ -202,6 +203,96 @@ type Story = StoryObj<typeof meta>
 
 /** Sorting, filters and pagination request pages from the story's in-memory server. */
 export const Default: Story = {}
+
+const orderStatuses = [
+    {
+        value: 'pending',
+        label: 'Awaiting pickup',
+        description: 'Ready for the carrier to collect.',
+    },
+    {
+        value: 'sent',
+        label: 'Shipped',
+        description: 'On its way to the customer.',
+        color: 'success',
+        icon: 'heroicon-truck',
+    },
+]
+
+function orders(status?: FormValue): TableProps {
+    const records = orderStatuses
+        .map(({ value, label, color, icon }, index) => ({
+            key: value,
+            cells: [
+                component('text-column', { state: `#104${index + 1}` }),
+                component('text-column', {
+                    state: label,
+                    color,
+                    icon,
+                    badge: true,
+                }),
+                component('text-column', {
+                    state: null,
+                    items: orderStatuses
+                        .slice(0, index + 1)
+                        .map(({ label, color, icon }) => ({
+                            state: label,
+                            color,
+                            icon,
+                        })),
+                }),
+            ],
+        }))
+        .filter(({ key }) => !status || key === status)
+
+    return {
+        ...firstPage,
+        columns: ['Order', 'Status', 'History'].map((label) => ({
+            name: label.toLowerCase(),
+            label,
+            sortable: false,
+        })),
+        records,
+        filters: [
+            select('status', 'Status', {
+                options: orderStatuses,
+                placeholder: 'All',
+            }),
+        ],
+        paginationPageOptions: [],
+        hasRecordUrl: false,
+        total: records.length,
+    }
+}
+
+export const OrderStatuses: Story = {
+    parameters: {
+        server: (({ arguments: selection }) => ({
+            result: orders((selection as unknown as Selection).filters.status),
+        })) satisfies Server,
+    },
+    render: () => {
+        const { label, color, icon } = orderStatuses[1]
+
+        return (
+            <SchemaStory
+                wide
+                schema={[
+                    section({ heading: 'Orders' }, [
+                        component('table', orders(), { key: 'orders' }),
+                    ]),
+                    section({ heading: 'Order #1042' }, [
+                        textEntry('Status', label, {
+                            color,
+                            icon,
+                            badge: true,
+                        }),
+                    ]),
+                ]}
+            />
+        )
+    },
+}
 
 function uncounted(
     selection: Selection & { cursor?: string },

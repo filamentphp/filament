@@ -14,7 +14,7 @@ import {
     PopoverTitle,
     PopoverTrigger,
 } from '@ui-sdk/react/popover'
-import { useContext, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useContext, useLayoutEffect, useRef, useState } from 'react'
 
 import type {
     FieldProps,
@@ -27,6 +27,7 @@ import type {
 import { ownValue } from '../core/object'
 import { Badge } from './badge'
 import { Button } from './button'
+import { useComponentColor } from './colors'
 import { useComponentMethod } from './component-methods'
 import {
     ErrorNotificationsContext,
@@ -49,11 +50,52 @@ import {
 import { fieldNames, shownValues } from './schema-values'
 import { flattenOptions, plainLabel, Select } from './select'
 import { ListTabs } from './tabs'
+import { textColors } from './text'
 
-export function TextColumn({ state }: TextColumnProps) {
+export function TextColumn({
+    state,
+    items,
+    badge,
+    color,
+    icon,
+}: TextColumnProps) {
+    const reference = useComponentColor(badge ? null : color, textColors)
+
+    if (items) {
+        return (
+            <span
+                className={
+                    badge ? 'fi-ta-text fi-ta-text-has-badges' : 'fi-ta-text'
+                }
+            >
+                {items
+                    .filter(({ state }) => state !== null && state !== '')
+                    .map((item, index) => (
+                        <Fragment key={index}>
+                            {!badge && index > 0 && ', '}
+                            <TextColumn {...item} badge={badge} />
+                        </Fragment>
+                    ))}
+            </span>
+        )
+    }
+
+    if (state === null || state === '') return null
+
+    const content = (
+        <>
+            {icon && <Icon name={icon} className="fi-icon-before" size="sm" />}
+            <span dir="auto">{String(state)}</span>
+        </>
+    )
+
     return (
-        <span className="fi-ta-text fi-ta-text-item" dir="auto">
-            {state === null ? null : String(state)}
+        <span ref={reference} className="fi-ta-text fi-ta-text-item">
+            {badge ? (
+                <Badge color={color ?? 'primary'}>{content}</Badge>
+            ) : (
+                content
+            )}
         </span>
     )
 }

@@ -184,6 +184,8 @@ Pass an array for filters of one type or a tuple to mix them, as above. Use the 
 
 By default, both filters use the attribute of the same name. Passing a model column instead of a string to `new()` or `attribute()` also tells Filament how to interpret the filter value. For example, on PostgreSQL, `TextFilter::new(Invoice::organization_id)` binds a UUID instead of text if `organization_id` is a UUID.
 
+To use [an enum's labels and descriptions](enums#using-an-enum-for-options), pass its variants to `options()`, such as `.options(ShippingStatus::VARIANTS)`.
+
 For a typed `SelectFilter`, option keys must deserialize to the column's type. Use `TextFilter` for exact boolean matches. Typed numeric and boolean columns accept text from filter controls, while text columns preserve codes such as `"010"`.
 
 Use `attribute()` to target another attribute. Here, callers can filter by `cost` when the resource makes `budget` readable. Use `without_attribute()` to restore the attribute and type inferred by `new()`.

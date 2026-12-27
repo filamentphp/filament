@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/filamentphp/filament-laravel-go/internal/fields"
 	"go.laravel.com/db"
 	"go.laravel.com/model"
 )
@@ -506,6 +507,21 @@ func (r *RecordList) resolvePage(ctx context.Context, selection *resolvedList, o
 	return nil
 }
 
+func (s *resolvedList) filterContext(ctx context.Context, filter ListFilter) context.Context {
+	field := s.fields[filter.Column()].columnType
+	if field == nil || filterAttributeCase(filter) == nil {
+		return ctx
+	}
+
+	return context.WithValue(ctx, fields.FilterOptions{}, func(attribute *Attribute) []SelectOption {
+		if attribute.options != nil || attribute.name != filter.Column() {
+			return nil
+		}
+
+		return fieldOptions(field)
+	})
+}
+
 func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList, read listRead) error {
 	filters, err := r.resolvedFilters(ctx)
 	if err != nil {
@@ -572,7 +588,7 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 
 			continue
 		}
-		filterContext := ctx
+		filterContext := selection.filterContext(ctx, filter)
 		if read.controls {
 			display, ok := filter.(interface {
 				ForTable(context.Context) (context.Context, Field, error)
@@ -581,7 +597,7 @@ func (r *RecordList) resolveFilters(ctx context.Context, selection *resolvedList
 				return errors.New("filament: a table filter must provide a field")
 			}
 			var field Field
-			filterContext, field, err = display.ForTable(ctx)
+			filterContext, field, err = display.ForTable(filterContext)
 			if err != nil {
 				return err
 			}

@@ -103,7 +103,7 @@ impl<T: AttributeType> AttributeType for Option<T> {
     }
 }
 
-impl<T: Enum + HasLabel + Serialize + Clone> AttributeType for T {
+impl<T: Enum + HasLabel + Serialize + Clone + Send + Sync> AttributeType for T {
     fn options() -> Option<Vec<SelectOption>> {
         Some(T::VARIANTS.iter().cloned().map(Into::into).collect())
     }
@@ -330,6 +330,14 @@ impl Attribute {
         self.options
             .as_ref()
             .or_else(|| self.inferred_options.as_ref())
+    }
+
+    // Only fixed variants identify an enum. A display must not run a form's options loader.
+    pub(crate) fn enum_options(&self) -> Option<&[SelectOption]> {
+        self.option_list()?
+            .value()
+            .filter(|options| options.iter().any(|option| option.variant().is_some()))
+            .map(Vec::as_slice)
     }
 
     /// Replaces the dependencies with field names or model columns.

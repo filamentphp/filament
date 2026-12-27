@@ -602,6 +602,7 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 	}
 	headers := make([]map[string]any, 0, len(t.columns))
 	visible := make([]Column, 0, len(t.columns))
+	options := make(map[*columnSettings][]SelectOption)
 	for _, column := range t.columns {
 		settings := column.columnBase()
 		sortable, readable := selection.sortable[settings.name]
@@ -612,6 +613,9 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 		if err != nil {
 			return nil, err
 		}
+		if _, ok := column.(itemColumn); ok && settings.attributeCase != nil && len(rows) > 0 {
+			options[settings] = settings.attributeCase.Attribute().displayOptions(selection.fields[settings.name].columnType)
+		}
 		headers = append(headers, map[string]any{"name": settings.name, "label": label, "sortable": sortable})
 		visible = append(visible, column)
 	}
@@ -620,7 +624,7 @@ func (t *Table) props(ctx *Context, request ListOptions, selection *resolvedList
 		cells := make([]wireNode, len(visible))
 		for position, column := range visible {
 			settings := column.columnBase()
-			cells[position], err = settings.cell(ctx, column, selection.recordFor(row, settings.name))
+			cells[position], err = settings.cell(ctx, column, selection.recordFor(row, settings.name), options[settings])
 			if err != nil {
 				return nil, err
 			}

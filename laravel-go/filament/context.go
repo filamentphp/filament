@@ -221,7 +221,8 @@ type where struct {
 	disabled   bool
 	entryScope entryScope
 	// entryState is local to an entry's render, including its prop callbacks.
-	entryState any
+	entryState  any
+	columnState any
 	// loadedState is a lazy-loaded state group's value for the entry rendered.
 	loadedState *loadedEntryState
 	// Only the hidden field's own `ValidateState()` can inspect its uploads.

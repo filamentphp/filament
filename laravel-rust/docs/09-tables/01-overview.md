@@ -301,6 +301,26 @@ Use `without_empty_state()` to remove a customization and restore the default.
 
 ## Formatting a column
 
+Use `badge(true)` to display each value as a badge. Use `color()` and `icon()` to style the text with or without a badge:
+
+```rust
+use filament::{Color, Heroicon};
+use filament::tables::TextColumn;
+
+fn carrier<A>() -> TextColumn<A> {
+    TextColumn::new("carrier")
+        .badge(true)
+        .color(Color::Info)
+        .icon(Heroicon::Truck)
+}
+```
+
+<DynamicSetting language="rust" methods="badge() color() icon()" expressions="server" />
+
+Callbacks read the original value with `context.column_state()`. For a list, `badge()` receives the whole list, while `color()`, `icon()` and `format_state_using()` run for each item.
+
+Use `TextColumn::from_attribute(OrderAttribute::Status)` to display an [enum's label, color and icon](../resources/enums#displaying-enum-values). Use `without_color()` or `without_icon()` to hide the enum's color or icon.
+
 By default, a `TextColumn` bound to a model column of type `Timestamp` or `Option<Timestamp>` displays the date and time in UTC, such as `2026-04-03 12:09:51`. A column bound by name or a `format_state_using()` callback receives the original serialized value.
 
 Use `format_state_using()` to change the displayed value without changing the underlying attribute, sort order or filters:
@@ -319,7 +339,7 @@ fn status<A>() -> TextColumn<A> {
 
 ## Calculating column state
 
-Use `state()` to replace the binding with a fixed value or a callback on the projected record. Return a string, number, boolean or `null`:
+Use `state()` to replace the binding with a fixed value or a callback on the projected record. Return a string, number, boolean, `null` or a list of values:
 
 ```rust
 use filament::Context;

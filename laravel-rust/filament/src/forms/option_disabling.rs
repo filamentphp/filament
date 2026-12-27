@@ -119,16 +119,16 @@ impl OptionDisabling {
             );
         }
 
-        if self.conditions.is_empty() && sibling_values.is_empty() {
-            return Ok(options);
-        }
-
         for option in &mut options {
             let group = match &mut option.options {
                 Some(group) => group.as_mut_slice(),
                 None => std::slice::from_mut(option),
             };
-            for option in group.iter_mut().filter(|option| !option.disabled) {
+            for option in group {
+                option.resolve_variant();
+                if option.disabled {
+                    continue;
+                }
                 if sibling_values.contains(&option.value) {
                     option.disabled = true;
                     continue;
@@ -140,7 +140,7 @@ impl OptionDisabling {
                             disable(
                                 context.with_state(context.state().snapshot()),
                                 option.value.clone(),
-                                option.label().to_owned(),
+                                option.label().into_owned(),
                             )
                             .await?
                         }

@@ -6348,6 +6348,44 @@
                         "boolean",
                         "null"
                     ]
+                },
+                "color": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/TextColumnItem"
+                    }
+                },
+                "badge": {
+                    "type": "boolean"
+                }
+            },
+            "additionalProperties": false,
+            "required": [
+                "state"
+            ]
+        },
+        "TextColumnItem": {
+            "type": "object",
+            "properties": {
+                "state": {
+                    "type": [
+                        "string",
+                        "number",
+                        "boolean",
+                        "null"
+                    ]
+                },
+                "color": {
+                    "type": "string"
+                },
+                "icon": {
+                    "type": "string"
                 }
             },
             "required": [
@@ -7577,6 +7615,9 @@
                     "type": "string"
                 },
                 "label": {
+                    "$ref": "#/definitions/TextContent"
+                },
+                "description": {
                     "$ref": "#/definitions/TextContent"
                 },
                 "disabled": {

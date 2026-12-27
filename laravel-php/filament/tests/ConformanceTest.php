@@ -9,6 +9,9 @@ use Filament\Breakpoint;
 use Filament\Collaboration\Discussion;
 use Filament\Color;
 use Filament\Context;
+use Filament\Contracts\HasColor;
+use Filament\Contracts\HasDescription;
+use Filament\Contracts\HasIcon;
 use Filament\Contracts\HasLabel;
 use Filament\Contracts\Plugin;
 use Filament\Expression;
@@ -49,6 +52,7 @@ use Filament\Page;
 use Filament\Panel;
 use Filament\Persistence\ModelPersistence;
 use Filament\Resources\Attribute;
+use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Record;
 use Filament\Resources\Resource;
 use Filament\Schema;
@@ -603,6 +607,21 @@ class ConformanceFixture
             Page::make('history')->content([
                 Timeline::make()->subject(static fn (): ConformanceEloquentPost => ConformanceEloquentPost::findOrFail(7))
                     ->sources([History::record('posts')->authorizeUsing(static fn (): bool => ! request()->hasHeader('X-Hide-History'))]),
+            ]),
+            Page::make('enum-presentation')->content([
+                Table::make()->key('orders')
+                    ->columns([TextColumn::make('status')->badge(), TextColumn::make('history')])
+                    ->filters([SelectFilter::make('status')->options(ShippingStatus::class)])
+                    ->records(static fn (array $filters): array => array_filter([
+                        'first' => ['status' => ShippingStatus::AwaitingPickup, 'history' => [ShippingStatus::AwaitingPickup]],
+                        'second' => ['status' => ShippingStatus::Shipped, 'history' => ShippingStatus::cases()],
+                    ], static fn (array $order): bool => ! isset($filters['status']) || $order['status']->value === $filters['status'])),
+                TextEntry::make('status')->state(ShippingStatus::Shipped)->badge(),
+                TextEntry::make('history')->state(ShippingStatus::cases()),
+                Form::make('edit')->schema([
+                    Radio::make('delivery')->options(ShippingStatus::class),
+                    Select::make('status')->options(ShippingStatus::class),
+                ]),
             ]),
             Page::make('tables')->content([
                 Table::make()->key('recent')
@@ -3305,6 +3324,32 @@ class ConformanceChecklist extends Field
     public function getItemProps(Context $context): array
     {
         return ['done' => $context->getString('entry') === 'done'];
+    }
+}
+
+enum ShippingStatus: string implements HasColor, HasDescription, HasIcon, HasLabel
+{
+    case AwaitingPickup = 'pending';
+    case Shipped = 'sent';
+
+    public function getLabel(): ?string
+    {
+        return $this === self::Shipped ? 'Shipped' : null;
+    }
+
+    public function getColor(): ?string
+    {
+        return $this === self::Shipped ? 'success' : null;
+    }
+
+    public function getIcon(): ?string
+    {
+        return $this === self::Shipped ? 'heroicon-truck' : null;
+    }
+
+    public function getDescription(): string
+    {
+        return $this === self::Shipped ? 'On its way to the customer.' : 'Ready for the carrier to collect.';
     }
 }
 

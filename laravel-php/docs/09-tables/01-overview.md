@@ -270,6 +270,22 @@ Use `emptyState(null)` to remove a customization and restore the resource or tab
 
 ## Formatting a column
 
+Use `badge()` to display each value as a badge. Use `color()` and `icon()` to style the text with or without a badge:
+
+```php
+use Filament\Heroicon;
+use Filament\Tables\Columns\TextColumn;
+
+TextColumn::make('carrier')
+    ->badge()
+    ->color('info')
+    ->icon(Heroicon::Truck);
+```
+
+<DynamicSetting language="php" methods="badge() color() icon()" expressions="server" />
+
+For a list, `badge()` receives the whole list as `$state`, while `color()`, `icon()` and `formatStateUsing()` receive each item. An [enum](../resources/enums#displaying-enum-values) supplies its own label, color and icon unless you override them. Use `color(false)` or `icon(false)` to hide the enum's color or icon.
+
 By default, `TextColumn` displays `DateTimeInterface` values, including Carbon dates, in the `Y-m-d H:i:s` format. A `formatStateUsing()` callback receives the original date object.
 
 `formatStateUsing()` changes the displayed value without changing the underlying attribute, filters or sort order:

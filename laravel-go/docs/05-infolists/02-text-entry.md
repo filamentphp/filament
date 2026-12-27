@@ -12,6 +12,8 @@ import "github.com/filamentphp/filament-laravel-go/infolists"
 infolists.NewTextEntry("title")
 ```
 
+An [enum](../resources/enums#displaying-enum-values) can supply a label, color and icon for each value.
+
 ## Customizing the color
 
 You may set a color for the text:

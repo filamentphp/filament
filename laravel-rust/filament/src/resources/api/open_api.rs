@@ -529,7 +529,7 @@ async fn parameters<M: Model, A>(
             let mut seen = BTreeSet::new();
             let keys: Vec<_> = options
                 .iter()
-                .map(|(key, _, _)| key.as_str())
+                .map(SelectOption::value)
                 .filter(|key| seen.insert(*key))
                 .filter(|key| input.is_none_or(|(check, _)| check(&json!(key)).is_ok()))
                 .collect();

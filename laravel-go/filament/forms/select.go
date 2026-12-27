@@ -33,17 +33,12 @@ func NewSelectOption[K filament.SelectOptionKey, V string | filament.HTMLString]
 	return filament.NewSelectOption(value, label)
 }
 
-// SelectOptions returns an option for each value, in order, labelled by its
-// Label method and keeping the value as its key, such as for each constant
-// of a named string or integer type.
-func SelectOptions[T interface {
-	filament.SelectOptionKey
-	filament.HasLabel
-}](values ...T,
-) []SelectOption {
+// SelectOptions keeps each typed key and resolves its label and description
+// when the field renders, in the current request's locale.
+func SelectOptions[T filament.SelectOptionKey](values ...T) []SelectOption {
 	options := make([]SelectOption, len(values))
 	for index, value := range values {
-		options[index] = NewSelectOption(value, value.Label())
+		options[index] = fields.NewEnumOption(value).(SelectOption)
 	}
 
 	return options
@@ -1165,12 +1160,10 @@ func (d *optionDisabling) apply(ctx *filament.Context, options []SelectOption, s
 	if options == nil {
 		return []SelectOption{}, nil
 	}
-	if !d.all && len(d.predicates) == 0 && len(siblingChoices) == 0 {
-		return options, nil
-	}
 	options = slices.Clone(options)
 	for index := range options {
 		option := &options[index]
+		*option = option.Resolve(ctx)
 		if isOptionGroup(*option) {
 			grouped, err := d.apply(ctx, option.Options, siblingChoices)
 			if err != nil {
@@ -1231,6 +1224,7 @@ func (s *Select) selectedOptions(ctx *filament.Context, values []string) ([]Sele
 	matched := make(map[string]SelectOption, len(options))
 	for _, option := range options {
 		if requested[option.Value] {
+			option = option.Resolve(ctx)
 			if previous, exists := matched[option.Value]; exists && (previous.WireLabel() != option.WireLabel() || previous.Disabled != option.Disabled) {
 				return nil, errors.New("the select label callback returned conflicting options for the same value")
 			}

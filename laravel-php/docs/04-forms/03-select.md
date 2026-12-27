@@ -23,7 +23,7 @@ The form submits the chosen value as a string, or `null` when nothing is chosen.
 
 ## Enabling the JavaScript select
 
-By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection and HTML option labels enable it automatically.
+By default, a single select uses the browser's native control. Use `native(false)` to use the JavaScript select instead. Searching, pagination, multiple selection, HTML option labels and option descriptions enable it automatically.
 
 ```php
 use Filament\Forms\Components\Select;
@@ -328,7 +328,7 @@ Select::make('status')
 
 ## Using an enum for the options
 
-You may pass an enum class to `options()`. Each case becomes an option, labelled by `getLabel()` when the enum implements the `Filament\Contracts\HasLabel` interface, or by the case's name otherwise:
+You may pass an enum class to `options()`. Each case uses its [label and description](../resources/enums#defining-an-enum), falling back to a readable version of the case name when there's no label:
 
 ```php
 use App\Enums\Status;

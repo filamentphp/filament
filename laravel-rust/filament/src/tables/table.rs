@@ -387,7 +387,7 @@ impl<A> Table<A> {
                 .map(|column| {
                     let mut attribute = Attribute::new(column.cell.name);
                     attribute.sortable.clone_from(&column.sortable);
-                    attribute.case.clone_from(&column.attribute_case);
+                    attribute.case.clone_from(&column.cell.attribute_case);
                     attribute
                 })
                 .collect::<Vec<_>>()
@@ -1242,7 +1242,7 @@ impl<'a> Display<'a> {
                 continue;
             }
             columns.push(json!({"name": name, "label": cell.label(context).await?, "sortable": list.sortable.contains(name)}));
-            visible.push(cell);
+            visible.push((cell, cell.enum_options()));
         }
         let pagination = records
             .pagination
@@ -1250,13 +1250,14 @@ impl<'a> Display<'a> {
         let mut rows = Vec::with_capacity(records.rows.len());
         for record in records.rows {
             let mut cells = Vec::with_capacity(visible.len());
-            for cell in &visible {
+            for (cell, options) in &visible {
                 cells.push(
                     cell.render(
                         context,
                         &record,
                         self.inputs.get(cell.name.name).map(Vec::as_slice),
                         list.fields.as_ref(),
+                        options,
                     )
                     .await?,
                 );

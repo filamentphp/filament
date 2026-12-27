@@ -224,6 +224,14 @@
     }
 }
 
+.fi-ta-text-has-badges {
+    @apply flex flex-wrap items-center gap-1.5;
+}
+
+.fi-ta-text-item > .fi-icon-before {
+    @apply me-1.5 inline-block align-middle;
+}
+
 .fi-ta-header-cell-sort-btn,
 button.fi-ta-col,
 .fi-pagination-item-btn {

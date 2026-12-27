@@ -1123,8 +1123,15 @@ export type TableProps = Pagination & {
     hasRecordUrl: boolean
 }
 
-export interface TextColumnProps {
+export interface TextColumnProps extends TextColumnItem {
+    items?: TextColumnItem[]
+    badge?: boolean
+}
+
+export interface TextColumnItem {
     state: string | number | boolean | null
+    color?: string
+    icon?: string
 }
 
 export interface InboxProps {
@@ -1581,6 +1588,7 @@ export interface RadioFieldProps extends FieldProps {
 export interface SelectOption {
     value: string
     label: TextContent
+    description?: TextContent
     disabled?: boolean
 }
 

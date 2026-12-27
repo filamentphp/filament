@@ -111,14 +111,14 @@ func (r *Radio) Descriptions[V radioDescriptions](descriptions V) *Radio {
 
 // Description returns a string, a [filament.HTMLString] or nil when absent.
 func (r *Radio) Description(ctx *filament.Context, value string) (any, error) {
-	descriptions, err := r.descriptions.Resolve(ctx)
+	descriptions, err := r.optionDescriptions(ctx)
 
 	return descriptions[value], err
 }
 
 // HasDescription reports whether the option has a description, even an empty one.
 func (r *Radio) HasDescription(ctx *filament.Context, value string) (bool, error) {
-	descriptions, err := r.descriptions.Resolve(ctx)
+	descriptions, err := r.optionDescriptions(ctx)
 	_, ok := descriptions[value]
 
 	return ok, err
@@ -394,6 +394,26 @@ func (r *Radio) jsonSchema(bool) map[string]any {
 	}
 
 	return schema
+}
+
+func (r *Radio) optionDescriptions(ctx *filament.Context) (map[string]any, error) {
+	descriptions, err := r.descriptions.Resolve(ctx)
+	if err != nil || len(descriptions) > 0 {
+		return descriptions, err
+	}
+	options, err := r.options.Resolve(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	descriptions = make(map[string]any)
+	for _, option := range options {
+		if description := option.Resolve(ctx).Description; description != "" {
+			descriptions[option.Value] = description
+		}
+	}
+
+	return descriptions, nil
 }
 
 func (r *Radio) loadedOptions(ctx *filament.Context) ([]SelectOption, error) {

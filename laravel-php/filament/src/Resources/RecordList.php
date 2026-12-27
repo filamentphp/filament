@@ -543,10 +543,17 @@ class RecordList
                 || (isset($attributes[$filter->getAttribute()]) && ((! $filter instanceof TextFilter) || $filter->canViewAttribute()));
 
             if ($isAvailable) {
-                if (($columns !== null) && isset($filters[$filter->getName()]) && ($filter instanceof SelectFilter)) {
-                    $filter = (clone $filter)->options($filter->getOptions());
+                $name = $filter->getName();
+
+                if ($filter instanceof SelectFilter) {
+                    $filter = $filter->forSelection($model, resolveOptions: ($columns !== null) && isset($filters[$name]));
                 }
-                $available[$filter->getName()] = $filter;
+
+                if (($comparisons[$name] ?? null) instanceof SelectFilter) {
+                    $comparisons[$name] = $comparisons[$name]->forSelection($model, resolveOptions: false);
+                }
+
+                $available[$name] = $filter;
             }
         }
 

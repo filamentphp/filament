@@ -243,6 +243,7 @@ pub struct Context {
     pub(crate) receipt: Option<Arc<Mutex<ReceiptState>>>,
     pub(crate) entry_scope: EntryScope,
     pub(crate) entry_state: Option<Arc<Value>>,
+    pub(crate) column_state: Option<Arc<Value>>,
     /// The state a lazy-loaded state group worked out for the entry being rendered.
     pub(crate) lazy_loaded_state: Option<Arc<crate::infolists::LoadedState>>,
     /// Whether the components render in a form that submits directly.
@@ -346,6 +347,7 @@ impl Context {
             receipt: None,
             entry_scope: EntryScope::default(),
             entry_state: None,
+            column_state: None,
             lazy_loaded_state: None,
             submits_directly: false,
             requires_read_only: false,
@@ -986,6 +988,14 @@ impl Context {
     #[must_use]
     pub fn entry_state(&self) -> &Value {
         self.entry_state.as_deref().unwrap_or(&Value::Null)
+    }
+
+    /// The raw value in a text column's presentation callbacks. For a list, `badge()` receives
+    /// the list, while `color()`, `icon()` and `format_state_using()` receive each item.
+    /// Elsewhere this is `null`.
+    #[must_use]
+    pub fn column_state(&self) -> &Value {
+        self.column_state.as_deref().unwrap_or(&Value::Null)
     }
 
     /// Sets the value at the state path `path` relative to the component's container, as

@@ -16,6 +16,7 @@ use Filament\Support\State\LazyLoadedStateGroup;
 use LogicException;
 use ReflectionMethod;
 use stdClass;
+use UnitEnum;
 
 abstract class Entry extends Component
 {
@@ -125,7 +126,7 @@ abstract class Entry extends Component
         return ($context->getEntryScope()['fromState'] ?? false) ? ($required ?? []) : [$this->getEntryPath($context), ...($required ?? [])];
     }
 
-    /** @param string | int | float | bool | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null $state */
+    /** @param string | int | float | bool | UnitEnum | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null $state */
     public function state(mixed $state): static
     {
         $this->hasState = true;
@@ -134,7 +135,7 @@ abstract class Entry extends Component
         return $this;
     }
 
-    /** @param string | int | float | bool | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null $state */
+    /** @param string | int | float | bool | UnitEnum | iterable<array-key, mixed> | stdClass | Expression<string | int | float | bool | null> | Closure | null $state */
     public function default(mixed $state): static
     {
         $this->default = $state;

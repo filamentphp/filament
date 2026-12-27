@@ -152,7 +152,7 @@ function SelectControl({ formValues, ...props }: SelectControlProps) {
         !props.optionsPage &&
         !multiple &&
         flattenOptions(props.options ?? []).every(
-            (item) => typeof item.label === 'string',
+            (item) => typeof item.label === 'string' && !item.description,
         ) &&
         Object.values(props.optionLabels ?? {}).every(
             (label) => typeof label === 'string',

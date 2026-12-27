@@ -15,6 +15,7 @@ use Filament\Schemas\Concerns\HasName;
 use Filament\Subject\HasRequiredAttributes;
 use Illuminate\Support\Str;
 use LogicException;
+use UnitEnum;
 
 abstract class Column
 {
@@ -179,7 +180,7 @@ abstract class Column
         return ! $this->hasState && ((! $this->hasSortable) || ($attribute === $this->attribute) || $this->attribute->isSortable());
     }
 
-    /** @param scalar | DateTimeInterface | Closure | null $state */
+    /** @param scalar|DateTimeInterface|UnitEnum|iterable<array-key, mixed>|Closure|null $state */
     public function state(mixed $state): static
     {
         $this->aggregate = null;
@@ -208,15 +209,21 @@ abstract class Column
         $parameters = ['column' => $this, 'record' => $record];
         $state = $this->hasState ? $context->evaluate($this->state, parameters: $parameters) : ($record->attributes[$this->getName()] ?? null);
 
+        return ['type' => $this->getType(), 'props' => $this->getCellProps($context, $state, $record)];
+    }
+
+    /** @return array<string, mixed> */
+    protected function getCellProps(Context $context, mixed $state, Record $record): array
+    {
         if ($this->formatStateUsing !== null) {
-            $state = $context->evaluate($this->formatStateUsing, parameters: [...$parameters, 'state' => $state]);
+            $state = $context->evaluate($this->formatStateUsing, parameters: ['column' => $this, 'record' => $record, 'state' => $state]);
         }
 
         $state = $this->normalizeState($state);
         $props = $this->getProps($context, $state);
         $props['state'] = is_int($state) && abs($state) > 9_007_199_254_740_991 ? (string) $state : $state;
 
-        return ['type' => $this->getType(), 'props' => $props];
+        return $props;
     }
 
     protected function normalizeState(mixed $state): string | int | float | bool | null

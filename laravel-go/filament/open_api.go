@@ -408,12 +408,12 @@ func openAPIParameters(ctx context.Context, path, slug string, names, sorts []st
 
 			continue
 		}
-		filterContext := ctx
+		filterContext := selection.filterContext(ctx, filter)
 		comparison := filter
 		var selected []string
 		if restricted, ok := filter.(restrictedFilter); ok {
 			filter = restricted.ListFilter
-			filterContext = fields.ShareSelectFilterOptions(ctx, filter, restricted.override)
+			filterContext = fields.ShareSelectFilterOptions(filterContext, filter, restricted.override)
 			var err error
 			filterContext, selected, err = fields.SelectFilterValues(filterContext, restricted.override)
 			if err != nil {

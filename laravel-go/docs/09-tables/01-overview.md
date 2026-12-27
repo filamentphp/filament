@@ -311,6 +311,26 @@ Use `WithoutEmptyState()` to remove a customization and restore the default empt
 
 ## Formatting a column
 
+Use `Badge(true)` to display each value as a badge. Use `Color()` and `Icon()` to style the text with or without a badge:
+
+```go
+import (
+	"github.com/filamentphp/filament-laravel-go"
+	"github.com/filamentphp/filament-laravel-go/tables"
+)
+
+tables.NewTextColumn("carrier").
+	Badge(true).
+	Color(filament.ColorInfo).
+	Icon(filament.HeroiconTruck)
+```
+
+<DynamicSetting language="go" methods="Badge() Color() Icon()" expressions="server" />
+
+Callbacks read the original value with `ctx.ColumnState()`. For a list, `Badge()` receives the whole list, while `Color()`, `Icon()` and `FormatStateUsing()` run for each item.
+
+An [enum](../resources/enums#displaying-enum-values) supplies its own label, color and icon unless you override them. Use `WithoutColor()` or `WithoutIcon()` to hide the enum's color or icon.
+
 By default, `TextColumn` displays `time.Time` values using `time.DateTime` (`2006-01-02 15:04:05`). A `FormatStateUsing()` callback receives the original time value.
 
 `FormatStateUsing()` changes the displayed value without changing the attribute or sort order:
@@ -331,7 +351,7 @@ tables.NewTextColumn("status").
 
 ## Calculating column state
 
-Use `State()` to display a fixed value or calculate one from the record. Return a string, number, boolean, `time.Time` (for `TextColumn`) or `nil`. This column doesn't bind an attribute, so it doesn't add `reference` to the resource:
+Use `State()` to display a fixed value or calculate one from the record. Return a string, number, boolean or `nil`. `TextColumn` also accepts `time.Time` and lists of values. This column doesn't bind an attribute, so it doesn't add `reference` to the resource:
 
 ```go
 import (

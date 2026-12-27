@@ -2,6 +2,7 @@ mod actions;
 #[cfg(feature = "database")]
 mod relationship;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::future::Future;
@@ -21,7 +22,7 @@ use super::item_count::ItemCount;
 use super::option_disabling::OptionDisabling;
 use super::{Affixes, BoxFuture, CallbackFuture, Field, FieldBase, ResolvedField, fills, to_text};
 use crate::expression::Expression;
-use crate::props::{Prop, Props, non_empty};
+use crate::props::{Prop, Props, default_label, non_empty};
 use crate::schemas::Method;
 use crate::{Attribute, Attributes, Context, HasLabel, HtmlString};
 use actions::OptionActions;
@@ -177,21 +178,42 @@ fn deserialize_html<'de, D: serde::Deserializer<'de>>(
     Ok(HtmlString::new(Label::deserialize(deserializer)?.html))
 }
 
+// Fixed options live as long as the panel. Keep the variant, not a translation from startup.
+#[derive(Clone)]
+struct Variant(Arc<dyn HasLabel + Send + Sync>);
+
+impl fmt::Debug for Variant {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Variant(..)")
+    }
+}
+
+impl PartialEq for Variant {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+            || (self.0.label() == other.0.label() && self.0.description() == other.0.description())
+    }
+}
+
+impl Eq for Variant {}
+
 /// One option of a [`Select`] or [`Radio`](super::Radio): the value the form submits and the
 /// label the user sees. Selects also accept a [group](SelectOption::group) under a label.
 ///
 /// The browser holds the value as text, and the form submits the option's own value, such as a
 /// number or an enum's variant.
 ///
-/// An option serializes as `{ "value", "label", "disabled"? }` and a group as
+/// An option serializes as `{ "value", "label", "description"?, "disabled"? }` and a group as
 /// `{ "label", "options" }`, and both deserialize from those shapes, such as from an
 /// [`Expression`](crate::expression::Expression) that returns options.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "SelectOptionData")]
 pub struct SelectOption {
     pub(super) value: String,
-    pub(super) key: Value,
+    pub(crate) key: Value,
     pub(super) label: SelectOptionLabel,
+    pub(super) description: Option<SelectOptionLabel>,
+    variant: Option<Variant>,
     pub(super) disabled: bool,
     pub(super) options: Option<Vec<SelectOption>>,
 }
@@ -216,6 +238,8 @@ impl SelectOption {
             value: to_text(key.clone()).as_str().unwrap_or_default().to_owned(),
             key,
             label: label.into(),
+            description: None,
+            variant: None,
             disabled: false,
             options: None,
         }
@@ -233,6 +257,8 @@ impl SelectOption {
             value: String::new(),
             key: Value::Null,
             label: SelectOptionLabel::Text(label.into()),
+            description: None,
+            variant: None,
             disabled: false,
             options: Some(options.into_iter().map(Into::into).collect()),
         }
@@ -261,10 +287,34 @@ impl SelectOption {
 
     /// The option's plain text, also passed to [`Select::disable_option_when`].
     #[must_use]
-    pub fn label(&self) -> &str {
+    pub fn label(&self) -> Cow<'_, str> {
+        if let Some(variant) = &self.variant {
+            let label = variant.0.label();
+            if !label.trim().is_empty() {
+                return Cow::Owned(label);
+            }
+        }
         match &self.label {
-            SelectOptionLabel::Text(text) => text,
-            SelectOptionLabel::Html(html) => html.plain(),
+            SelectOptionLabel::Text(text) => Cow::Borrowed(text),
+            SelectOptionLabel::Html(html) => Cow::Borrowed(html.plain()),
+        }
+    }
+
+    pub(crate) fn variant(&self) -> Option<&dyn HasLabel> {
+        self.variant
+            .as_ref()
+            .map(|variant| variant.0.as_ref() as &dyn HasLabel)
+    }
+
+    pub(super) fn resolve_variant(&mut self) {
+        if let Some(variant) = &self.variant {
+            self.label = self.label().into_owned().into();
+            self.description = variant
+                .0
+                .description()
+                .filter(|text| !text.trim().is_empty())
+                .map(Into::into);
+            self.variant = None;
         }
     }
 
@@ -283,6 +333,11 @@ impl SelectOption {
 
 impl Serialize for SelectOption {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.variant.is_some() {
+            let mut option = self.clone();
+            option.resolve_variant();
+            return option.serialize(serializer);
+        }
         let mut map = serializer.serialize_map(None)?;
 
         if let Some(options) = &self.options {
@@ -291,6 +346,9 @@ impl Serialize for SelectOption {
         } else {
             map.serialize_entry("value", &self.value)?;
             map.serialize_entry("label", &self.label)?;
+            if let Some(description) = &self.description {
+                map.serialize_entry("description", description)?;
+            }
             if self.disabled {
                 map.serialize_entry("disabled", &true)?;
             }
@@ -309,7 +367,11 @@ impl TryFrom<SelectOptionData> for SelectOption {
                 SelectOptionLabel::Text(label) => Ok(Self::group(label, options)),
                 SelectOptionLabel::Html(_) => Err("a select option group needs a text label"),
             },
-            (None, Some(value)) => Ok(Self::new(value, data.label).disabled(data.disabled)),
+            (None, Some(value)) => Ok(Self {
+                description: data.description,
+                disabled: data.disabled,
+                ..Self::new(value, data.label)
+            }),
             (None, None) => Err("a select option needs a value, or options for a group"),
         }
     }
@@ -323,9 +385,12 @@ impl<V: Serialize, L: Into<SelectOptionLabel>> From<(V, L)> for SelectOption {
 
 /// An enum's variant, labelled by [`HasLabel`], such as in
 /// `Select::new("status").options([OrderStatus::Pending])`.
-impl<T: laravel::Enum + HasLabel + Serialize> From<T> for SelectOption {
+impl<T: laravel::Enum + HasLabel + Serialize + Send + Sync> From<T> for SelectOption {
     fn from(variant: T) -> Self {
-        Self::new(&variant, variant.label())
+        let mut option = Self::new(&variant, "");
+        option.label = default_label(&option.value).into();
+        option.variant = Some(Variant(Arc::new(variant)));
+        option
     }
 }
 
@@ -334,6 +399,7 @@ impl<T: laravel::Enum + HasLabel + Serialize> From<T> for SelectOption {
 struct SelectOptionData {
     value: Option<String>,
     label: SelectOptionLabel,
+    description: Option<SelectOptionLabel>,
     #[serde(default)]
     disabled: bool,
     options: Option<Vec<SelectOption>>,
@@ -352,7 +418,9 @@ impl<O: Into<SelectOption>, const N: usize> From<[O; N]> for Prop<Vec<SelectOpti
 }
 
 /// An enum's variants, such as `OrderStatus::VARIANTS` or `&OrderStatus::VARIANTS[..1]`.
-impl<T: laravel::Enum + HasLabel + Serialize + Clone> From<&[T]> for Prop<Vec<SelectOption>> {
+impl<T: laravel::Enum + HasLabel + Serialize + Clone + Send + Sync> From<&[T]>
+    for Prop<Vec<SelectOption>>
+{
     fn from(variants: &[T]) -> Self {
         Self::fixed(variants.iter().cloned().map(Into::into).collect())
     }
@@ -858,7 +926,8 @@ impl Select {
 
         let mut matched = HashMap::new();
 
-        for option in options {
+        for mut option in options {
+            option.resolve_variant();
             if matched
                 .get(&option.value)
                 .is_some_and(|previous| previous != &option)
