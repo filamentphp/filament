@@ -2,10 +2,12 @@
 
 use AnourValar\EloquentSerialize\Facades\EloquentSerializeFacade;
 use Filament\Actions\ExportAction;
+use Filament\Actions\ExportBulkAction;
 use Filament\Actions\Exports\ContentGenerators\CsvExportContentGenerator;
 use Filament\Actions\Exports\ContentGenerators\XlsxExportContentGenerator;
 use Filament\Actions\Exports\Enums\ExportFormat;
 use Filament\Actions\Exports\ExportColumn;
+use Filament\Actions\Exports\Exporter;
 use Filament\Actions\Exports\Jobs\CompleteExport;
 use Filament\Actions\Exports\Jobs\CreateXlsxFile;
 use Filament\Actions\Exports\Jobs\ExportCompletion;
@@ -14,17 +16,23 @@ use Filament\Actions\Exports\Models\Export;
 use Filament\Actions\Testing\TestAction;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\NotificationMailbox;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Concerns\InteractsWithTable;
+use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Filament\Tests\Actions\TestCase;
 use Filament\Tests\Fixtures\Exports\ActionPostExporter;
 use Filament\Tests\Fixtures\Exports\ExportActions;
 use Filament\Tests\Fixtures\Exports\ExportTable;
+use Filament\Tests\Fixtures\Models\Department;
 use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\PostMetadata;
+use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Illuminate\Bus\ChainedBatch;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -385,6 +393,51 @@ it('does not multiply joined export rows across chunks when no sort is configure
     expect(array_column(iterator_to_array($csv->getRecords()), 'Title'))->toBe(['First', 'First', 'Second', 'Second']);
 })->skip(fn (): bool => DB::connection()->getDriverName() !== 'pgsql', 'PostgreSQL-specific preparation behavior.');
 
+it('exports each pivot record of a table with `allowDuplicates()` once', function (?string $sortColumn, ?array $selectedQuantities, array $expectedRows, bool $hasCountsColumn = false): void {
+    ExportAction::configureUsing(static fn (ExportAction $action) => $action->chunkSize(2));
+    ExportBulkAction::configureUsing(static fn (ExportBulkAction $action) => $action->chunkSize(2));
+
+    $ticket = Ticket::factory()->create();
+    $departments = [
+        'Sales' => Department::factory()->create(['name' => 'Sales']),
+        'Support' => Department::factory()->create(['name' => 'Support']),
+    ];
+
+    foreach ([1 => 'Support', 2 => 'Sales', 3 => 'Support', 4 => 'Sales', 5 => 'Support'] as $quantity => $name) {
+        $ticket->departments()->attach($departments[$name], ['quantity' => $quantity]);
+    }
+
+    $livewire = livewire(TicketDepartmentsExportTable::class, ['hasCountsColumn' => $hasCountsColumn]);
+
+    if ($sortColumn !== null) {
+        $livewire->sortTable($sortColumn, 'desc');
+    }
+
+    if ($selectedQuantities !== null) {
+        $livewire
+            ->selectTableRecords(DB::table('department_ticket')->whereIn('quantity', $selectedQuantities)->pluck('id')->all())
+            ->callAction(TestAction::make('export')->table()->bulk());
+    } else {
+        $livewire->callAction(TestAction::make('export')->table());
+    }
+
+    $livewire->assertHasNoFormErrors();
+
+    $export = Export::query()->sole();
+    $csv = CsvReader::fromString(implode('', iterator_to_array(app(CsvExportContentGenerator::class)($export), preserve_keys: false)));
+    $csv->setHeaderOffset(0);
+
+    expect($export->successful_rows)->toBe(count($expectedRows))
+        ->and(array_map(static fn (array $record): array => [$record['Name'], (int) $record['Quantity']], array_values(iterator_to_array($csv->getRecords()))))->toBe($expectedRows)
+        ->and(array_unique(array_column(iterator_to_array($csv->getRecords()), 'ID', 'Name')))->toEqual(array_map(static fn (Department $department): string => (string) $department->id, $departments));
+})->with([
+    'default sort' => [null, null, [['Sales', 2], ['Sales', 4], ['Support', 1], ['Support', 3], ['Support', 5]]],
+    'sorted by a related column' => ['name', null, [['Support', 5], ['Support', 3], ['Support', 1], ['Sales', 4], ['Sales', 2]]],
+    'sorted by a pivot column' => ['quantity', null, [['Support', 5], ['Sales', 4], ['Support', 3], ['Sales', 2], ['Support', 1]]],
+    'selected records' => [null, [1, 4, 5], [['Sales', 4], ['Support', 1], ['Support', 5]]],
+    'with a `counts()` column' => ['name', null, [['Support', 5], ['Support', 3], ['Support', 1], ['Sales', 4], ['Sales', 2]], true],
+]);
+
 it('honors nullable queue settings and explicit connections when dispatching and notifying', function (string $defaultConnection, ?string $connection, ?string $queue, ?string $batchName, bool $expectsStartedNotification): void {
     config()->set([
         'queue.default' => $defaultConnection,
@@ -536,5 +589,68 @@ class CustomFileNamePostExporter extends ActionPostExporter
     public function getFileName(Export $export): string
     {
         return value(config('testing.exports.exporter_file_name', 'default-posts'), $export);
+    }
+}
+
+class DepartmentExporter extends Exporter
+{
+    protected static ?string $model = Department::class;
+
+    /**
+     * @return array<ExportColumn>
+     */
+    public static function getColumns(): array
+    {
+        return [
+            ExportColumn::make('id')->label('ID'),
+            ExportColumn::make('name'),
+            ExportColumn::make('quantity'),
+        ];
+    }
+
+    public static function getCompletedNotificationBody(Export $export): string
+    {
+        return "Exported {$export->successful_rows} departments";
+    }
+}
+
+class TicketDepartmentsExportTable extends ExportActions implements HasTable
+{
+    use InteractsWithTable;
+
+    public bool $hasCountsColumn = false;
+
+    public function table(Table $table): Table
+    {
+        return $table
+            ->relationship(static fn (): BelongsToMany => Ticket::query()->sole()->departments()->withPivot('id'))
+            ->inverseRelationship('tickets')
+            ->allowDuplicates()
+            ->columns([
+                TextColumn::make('name')->sortable(),
+                TextColumn::make('quantity')->sortable(),
+                TextColumn::make('tickets_count')
+                    ->counts('tickets')
+                    ->visible(fn (): bool => $this->hasCountsColumn),
+            ])
+            ->headerActions([
+                ExportAction::make()
+                    ->exporter(DepartmentExporter::class)
+                    ->columnMapping(false)
+                    ->fileDisk('local')
+                    ->formats([ExportFormat::Csv]),
+            ])
+            ->toolbarActions([
+                ExportBulkAction::make()
+                    ->exporter(DepartmentExporter::class)
+                    ->columnMapping(false)
+                    ->fileDisk('local')
+                    ->formats([ExportFormat::Csv]),
+            ]);
+    }
+
+    public function render(): string
+    {
+        return '<div>{{ $this->table }}<x-filament-actions::modals /></div>';
     }
 }
