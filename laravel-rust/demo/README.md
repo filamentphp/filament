@@ -13,6 +13,8 @@ From the monorepo root in an Amp orb, run:
 .agents/demo start laravel-rust
 ```
 
+If you install the demo's frontend dependencies manually, run `npm ci` followed by `npm run postinstall` in `laravel-rust/demo`. The demo blocks automatic install scripts, so the second command copies Filament's UI and the billing plugin for type checking.
+
 For application setup, see the [installation guide](../docs/01-introduction/02-installation.md). The demo's `tests/` directory shows how to test its panels over HTTP.
 
 ## Trying authentication

@@ -30,12 +30,14 @@ Put reusable components in `resources/js/components/`, layouts in `resources/js/
 ## React, Inertia v3 & Tailwind v4 Conventions
 
 - Type every page component's props explicitly to match the Go `inertia.Props{...}` payload.
+- With `model.Model` and `json:"editor,omitzero"`, type a nullable relationship as `editor?: User | null`. An absent key means unloaded; `null` means Laravel queried it and found no match.
 - Always use Inertia's `<Link>` component (not `<a>` tags) for internal links so navigation stays client-side.
 - Prefer Inertia's `<Form>` component from `@inertiajs/react` for form submissions (it handles CSRF, validation errors, `processing`, and resets cleanly). Use `useForm` only when you need programmatic control, and never submit raw `<form>` elements without Inertia.
 - Always handle the initial `undefined` state with a loading or skeleton state when rendering deferred props.
 - Configure Tailwind CSS v4 theme tokens in `resources/css/app.css` with `@import "tailwindcss";` and `@theme` (do not create a `tailwind.config.js`). Avoid deprecated v3 utilities (`bg-opacity-*` → `bg-blue-500/50`, `flex-shrink-*` → `shrink-*`, `flex-grow-*` → `grow-*`), prefer `gap-*` over margins for spacing between siblings, and match existing `dark:` variants if the app supports dark mode.
 - If SSR is enabled, keep initial server and client renders identical—pass timestamps, locale, or random values from Go props, or initialize browser-only state inside `useEffect`.
 - If frontend changes aren't appearing or you hit a Vite manifest error, run `npm run build` (or ensure `npm run dev` is running).
+- For Inertia DevTools through a tunnel, check `inertia.md#inspecting-requests-with-devtools` and allow the development hostname in `INERTIA_DEVTOOLS_HOSTS` only in the local environment.
 
 ## Verification Commands
 

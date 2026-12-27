@@ -6,7 +6,7 @@ import { defineConfig, lazyPlugins } from 'vite-plus';
 
 import lint from '../../ui/lint.config';
 
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
     lint: {
         extends: [lint],
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**'],
@@ -29,8 +29,9 @@ export default defineConfig({
         inertia(),
         react(),
     ]),
+    ssr: isSsrBuild ? { noExternal: true } : undefined,
     server: {
         host: 'localhost',
         watch: { ignored: ['**/storage/**'] },
     },
-});
+}));

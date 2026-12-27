@@ -6,7 +6,7 @@ import { defineConfig, lazyPlugins } from 'vite-plus';
 
 import lint from '../../ui/lint.config';
 
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
     lint: {
         extends: [lint],
         ignorePatterns: ['public/**', 'bootstrap/ssr/**', 'storage/**', 'target/**'],
@@ -24,15 +24,14 @@ export default defineConfig({
         laravel({
             input: ['resources/css/filament/admin/theme.css', 'resources/js/app.tsx'],
             refresh: ['resources/views/**'],
-            // The Laravel Rust server uses HTTP by default.
             detectTls: false,
         }),
         inertia(),
         react(),
     ]),
+    ssr: isSsrBuild ? { noExternal: true } : undefined,
     server: {
         host: 'localhost',
-        // The app writes to storage/ and Cargo to target/: neither is a change to the frontend.
         watch: { ignored: ['**/storage/**', '**/target/**'] },
     },
-});
+}));

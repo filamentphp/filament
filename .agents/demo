@@ -44,6 +44,7 @@ prepare_rust() {
     fi
 
     npm ci --prefer-offline --no-audit --no-fund
+    npm run postinstall
     cargo build
 
     if ! grep -Eq '^APP_KEY=.+' .env; then

@@ -23,10 +23,12 @@ Start with `<docs>/documentation.md` for the full table of contents, or open the
 | Routing, handlers, middleware, requests, responses | `routing.md`, `handlers.md`, `middleware.md`, `requests.md`, `responses.md`, `urls.md` |
 | Validation & errors | `validation.md`, `errors.md` |
 | Models, relationships, factories, queries, migrations | `models.md`, `model-relationships.md`, `factories.md`, `queries.md`, `migrations.md`, `pagination.md` |
-| Auth, authorization, verification, passwords | `authentication.md`, `authorization.md`, `verification.md`, `passwords.md` |
+| Auth, 2FA, API tokens, authorization, verification, passwords, social login | `authentication.md`, `two-factor-authentication.md`, `api-authentication.md`, `authorization.md`, `verification.md`, `passwords.md`, `social-login.md` |
 | Queues, events, mail, notifications, scheduling, workflows | `queues.md`, `events.md`, `mail.md`, `notifications.md`, `scheduling.md`, `workflows.md` |
+| AI agents, tools, streaming, media, embeddings, classification | `ai.md` |
 | Cache, session, storage, HTTP client, rate limiting | `cache.md`, `session.md`, `filesystem.md`, `http-client.md`, `rate-limiting.md` |
 | Inertia, views, head metadata, Vite | `inertia.md`, `views.md`, `head.md`, `vite.md` |
+| Localization: translations, plurals, request and recipient languages | `localization.md` |
 | Time, strings, console commands | `time.md`, `strings.md`, `console.md` |
 | Testing | `testing.md` |
 
@@ -58,11 +60,13 @@ Write idiomatic Go guided by Laravel's emphasis on clarity and developer ergonom
 | Reusable domain actions | `actions/` (group related actions by domain file, e.g., `actions/posts.go`, `actions/billing.go`) |
 | Queued jobs & job middleware | `jobs/` |
 | Workflows | `workflows/` |
+| AI agents & shared tools | `agents/` (and `tools/` when shared across multiple agents) |
 | Mailables | `mails/` |
 | Notifications | `notifications/` |
 | Events & listeners | `events/` and `listeners/` |
 | Feature flags | `features/` |
 | Console commands & schedule | `commands/` (`commands/schedule.go` for the schedule) |
+| Translations | `lang/`, one JSON file per language (e.g., `lang/es.json`), embedded by `lang/lang.go`; `laravel lang:publish es` creates both and adds Laravel's own messages |
 | Application service wiring | `services/services.go` |
 | Shared value objects, enums, custom errors & custom drivers | `support/` (organized by domain when needed, e.g., `support/billing/`) |
 
@@ -93,12 +97,12 @@ Keeping these packages flat under `handlers/` avoids import collisions and alias
 
 A handler should read like a short summary of the HTTP exchange:
 
-1. Read typed input from the request: body input via `r.Validate[NewPost]()` or `r.Bind[NewPost]()` (body only; never reads query parameters), query parameters via `r.Query[PostFilters]()` or `r.QueryInto(&filters)` (query string only; there are no untyped `r.Input`/`r.String`/`r.File` helpers), route models via `model.FromRoute[models.Post](r, "post")`, and the signed-in user via `models.CurrentUser(r)`.
+1. Read the body with `r.Validate[NewPost]()` or `r.Bind[NewPost]()`, query parameters with `r.Query[PostFilters]()` or `r.QueryInto(&filters)`, route models with `model.FromRoute`, and the signed-in user with `models.CurrentUser(r)`.
 2. Authorize via policies (`auth.Authorize(r, ...)`).
 3. Perform the action—a model operation, a focused domain function/service via `services.From(r)`, or dispatching a job/event/mail.
 4. Return the response—`inertia.Render(...)`, `web.Redirect(...)`, or `web.JSON(...)`, using `web.Fail(err)` or `web.Abort(status)` on failure.
 
-Push reusable multi-step domain operations into plain functions in `actions/` (grouped by domain file, e.g., `actions/posts.go`, `actions/billing.go`), and push external API calls or slow side effects into jobs (`jobs/`) or services (`services/`) rather than growing handler bodies.
+`model.FromRoute[models.Post](r)` binds `{post}`. Pass a different parameter name for `{article}`, as in `model.FromRoute[models.Post](r, "article")`. To bind by another column, use `{post:slug}` or `model.FromRouteBy[models.Post](r, "post", "slug")`. For a named route with one parameter, pass the model directly.
 
 ```go
 package posts
@@ -126,7 +130,7 @@ func (f *NewPost) Rules() validation.Rules {
 }
 
 func Index(r *web.Request) *web.Response {
-	posts, err := model.Query[models.Post]().Latest("created_at").Get(r)
+	posts, err := model.Query[models.Post]().Latest().Get(r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -135,7 +139,7 @@ func Index(r *web.Request) *web.Response {
 }
 
 func Show(r *web.Request) *web.Response {
-	post, err := model.FromRoute[models.Post](r, "post")
+	post, err := model.FromRoute[models.Post](r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -179,7 +183,7 @@ Then call it cleanly from a handler, job, or command:
 
 ```go
 func Store(r *web.Request) *web.Response {
-	post, err := model.FromRoute[models.Post](r, "post")
+	post, err := model.FromRoute[models.Post](r)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -188,7 +192,7 @@ func Store(r *web.Request) *web.Response {
 		return web.Fail(err)
 	}
 
-	return web.RedirectRoute("posts.show", "post", &post)
+	return web.RedirectRoute("posts.show", &post)
 }
 ```
 
