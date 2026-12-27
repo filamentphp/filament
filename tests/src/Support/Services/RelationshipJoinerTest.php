@@ -304,6 +304,93 @@ it('preserves ranges, nested groups, scalar types and binding-free clauses in ei
         ->and($preparedQuery->get()->modelKeys())->toBe([$includedTeam->getKey()]);
 })->with([false, true]);
 
+it('preserves additional related constraint bindings in either declaration order', function (string $constraint, bool $pivotFirst): void {
+    $user = User::factory()->create();
+    $otherUser = User::factory()->create();
+    $includedTeam = Team::factory()->create(['name' => 'Included', 'budget' => 15, 'created_at' => '2025-05-03 14:30:00']);
+    $unattachedTeam = Team::factory()->create(['name' => 'Unattached', 'budget' => 15, 'created_at' => '2025-05-03 14:30:00']);
+    $excludedTeam = Team::factory()->create(['name' => 'Excluded', 'budget' => 30, 'created_at' => '2020-01-01 03:00:00']);
+    $user->teams()->attach([$includedTeam->getKey(), $excludedTeam->getKey()], ['role' => 'member']);
+    $otherUser->teams()->attach([$includedTeam->getKey(), $unattachedTeam->getKey()]);
+
+    $constrainRelated = static fn (BelongsToMany $relationship): BelongsToMany => match ($constraint) {
+        'date parts' => $relationship
+            ->whereDate('teams.created_at', '>', '2025-01-01')
+            ->whereTime('teams.created_at', '>', '12:00:00')
+            ->whereDay('teams.created_at', '>', 2)
+            ->whereMonth('teams.created_at', '>', 4)
+            ->whereYear('teams.created_at', '>', 2024),
+        'like' => $relationship->whereNotLike('teams.name', 'Exclu%'),
+        'existence' => $relationship->whereHas('users', static fn (EloquentBuilder $query): EloquentBuilder => $query->where('users.id', $otherUser->getKey())),
+        'absence' => $relationship->whereNotExists(static fn (Builder $query): Builder => $query->select('excluded.id')->from('teams as excluded')->whereColumn('excluded.id', 'teams.id')->where('excluded.name', 'Excluded')),
+        'subquery' => $relationship->where('teams.budget', '<', static fn (Builder $query): Builder => $query->selectRaw('? + max(budget)', [0])->from('teams')->where('budget', '<', 50)),
+        'nested' => $relationship->where(static fn (EloquentBuilder $query): EloquentBuilder => $query->where('teams.name', '!=', 'Excluded')->whereYear('teams.created_at', '>', 2024)),
+    };
+    $relationship = Relation::noConstraints(fn (): BelongsToMany => $user->teams());
+    $relationship = $pivotFirst
+        ? $constrainRelated($relationship->wherePivot('role', 'member'))
+        : $constrainRelated($relationship)->wherePivot('role', 'member');
+    $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
+    $relatedBindings = match ($constraint) {
+        'date parts' => ['2025-01-01', '12:00:00', '02', '04', 2024],
+        'like' => ['Exclu%'],
+        'existence' => [$otherUser->getKey()],
+        'absence' => ['Excluded'],
+        'subquery' => [0, 50],
+        'nested' => ['Excluded', 2024],
+    };
+
+    expect($preparedQuery->getRawBindings()['join'])->toBe(['member'])
+        ->and($preparedQuery->getQuery()->joins[0]->getBindings())->toBe(['member'])
+        ->and($preparedQuery->getRawBindings()['where'])->toBe($relatedBindings)
+        ->and($preparedQuery->orderBy('teams.id')->get()->modelKeys())->toBe([$includedTeam->getKey(), $unattachedTeam->getKey()]);
+})->with(['date parts', 'like', 'existence', 'absence', 'subquery', 'nested'])->with([false, true]);
+
+it('preserves bindings grouped by a named scope in either pivot declaration order', function (bool $pivotFirst): void {
+    $user = User::factory()->create();
+    $includedTeam = Team::factory()->create(['name' => 'Included']);
+    $unattachedTeam = Team::factory()->create(['name' => 'Unattached']);
+    $excludedTeam = Team::factory()->create(['name' => 'Excluded']);
+    $user->teams()->attach([$includedTeam->getKey(), $excludedTeam->getKey()], ['role' => 'member']);
+    $related = new class extends Team
+    {
+        protected $table = 'teams';
+
+        public function scopeEligible(EloquentBuilder $query): void
+        {
+            $query->where('teams.name', 'Included')->orWhere('teams.name', 'Unattached');
+        }
+    };
+    $relationship = Relation::noConstraints(fn (): BelongsToMany => new BelongsToMany($related->newQuery(), $user, 'team_user', 'user_id', 'team_id', 'id', 'id', 'teams'));
+    $relationship = $pivotFirst
+        ? $relationship->wherePivot('role', 'member')->eligible()
+        : $relationship->eligible()->wherePivot('role', 'member');
+
+    $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
+
+    expect($preparedQuery->getRawBindings()['join'])->toBe(['member'])
+        ->and($preparedQuery->getRawBindings()['where'])->toBe(['Included', 'Unattached'])
+        ->and($preparedQuery->orderBy('teams.id')->get()->modelKeys())->toBe([$includedTeam->getKey(), $unattachedTeam->getKey()]);
+})->with([false, true]);
+
+it('preserves offset constraints in retained subqueries', function (): void {
+    if (app(Connection::class)->getDriverName() === 'sqlsrv') {
+        $this->markTestSkipped('Laravel compiles group-limited EXISTS queries with an ORDER BY that SQL Server rejects.');
+    }
+
+    $user = User::factory()->create();
+    $teams = Team::factory()->count(3)->create(['name' => 'Group']);
+    $user->teams()->attach($teams, ['role' => 'member']);
+    $relationship = Relation::noConstraints(fn (): BelongsToMany => $user->teams())
+        ->wherePivot('role', 'member')
+        ->whereExists(static fn (Builder $query): Builder => $query->select('previous.id')->from('teams as previous')
+            ->whereColumn('previous.id', '<=', 'teams.id')->orderBy('previous.id')->groupLimit(1, 'previous.name')->offset(1));
+
+    $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
+
+    expect($preparedQuery->orderBy('teams.id')->get()->modelKeys())->toBe([$teams[1]->getKey(), $teams[2]->getKey()]);
+});
+
 it('inserts pivot bindings after existing first join bindings and before later join bindings', function (): void {
     $user = User::factory()->create();
     $includedTeam = Team::factory()->create(['name' => 'Included']);
@@ -329,41 +416,21 @@ it('inserts pivot bindings after existing first join bindings and before later j
         ->and($preparedQuery->get()->modelKeys())->toBe([$includedTeam->getKey()]);
 });
 
-it('preserves the bindings of constraints that do not store them separately in either order', function (string $constraint, bool $pivotFirst): void {
-    $user = User::factory()->create();
-    $otherUser = User::factory()->create();
-    $includedTeam = Team::factory()->create(['name' => 'Included', 'budget' => 15, 'created_at' => '2025-05-01']);
-    $unattachedTeam = Team::factory()->create(['name' => 'Unattached', 'budget' => 15, 'created_at' => '2025-05-01']);
-    $excludedTeam = Team::factory()->create(['name' => 'Excluded', 'budget' => 30, 'created_at' => '2020-05-01']);
-    $user->teams()->attach([$includedTeam->getKey(), $excludedTeam->getKey()], ['role' => 'member']);
-    $otherUser->teams()->attach([$includedTeam->getKey(), $unattachedTeam->getKey()], ['role' => 'owner']);
-
-    $constrainRelated = static fn (BelongsToMany $relationship): BelongsToMany => match ($constraint) {
-        'date' => $relationship->whereDate('teams.created_at', '>', '2025-01-01'),
-        'expression' => $relationship->where('teams.budget', '<', new Expression('20')),
-        'existence' => $relationship->whereHas('users', static fn (EloquentBuilder $query): EloquentBuilder => $query->where('users.id', $otherUser->getKey())),
-        'like' => $relationship->whereNotLike('teams.name', 'Exclu%'),
-        'nested raw' => $relationship->where(static fn (EloquentBuilder $query): EloquentBuilder => $query->whereRaw('teams.name != ?', ['Excluded'])),
-        'raw' => $relationship->whereRaw("teams.name != 'Excluded?' and teams.name != ?", ['Excluded']),
-        'subquery' => $relationship->where('teams.budget', '<', static fn (Builder $query): Builder => $query->selectRaw('max(budget)')->from('teams')->where('budget', '<', 50)),
-        'subquery list' => $relationship->whereIn('teams.id', static fn (Builder $query): Builder => $query->select('id')->from('teams')->where('name', '!=', 'Excluded')),
-    };
-    $relationship = Relation::noConstraints(fn (): BelongsToMany => $user->teams());
-    $relationship = $pivotFirst
-        ? $constrainRelated($relationship->wherePivot('role', 'member'))
-        : $constrainRelated($relationship)->wherePivot('role', 'member');
-
-    $preparedQuery = app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship);
-
-    expect($preparedQuery->getRawBindings()['join'])->toBe(['member'])
-        ->and($preparedQuery->orderBy('teams.id')->get()->modelKeys())->toBe([$includedTeam->getKey(), $unattachedTeam->getKey()]);
-})->with(['date', 'expression', 'existence', 'like', 'nested raw', 'raw', 'subquery', 'subquery list'])->with([false, true]);
-
-it('rejects unsupported binding associations before changing the query', function (): void {
+it('rejects unsupported binding associations before changing the query', function (string $constraint): void {
     $user = User::factory()->create();
     $relationship = Relation::noConstraints(fn (): BelongsToMany => $user->teams())->wherePivot('role', 'member');
-    $relationship->getQuery()->getQuery()->joins = [];
-    $relationship->joinSub($user->getConnection()->table('team_user')->where('user_id', $user->getKey()), 'team_user', 'teams.id', '=', 'team_user.team_id');
+
+    if ($constraint === 'derived first join') {
+        $relationship->getQuery()->getQuery()->joins = [];
+        $relationship->joinSub($user->getConnection()->table('team_user')->where('user_id', $user->getKey()), 'team_user', 'teams.id', '=', 'team_user.team_id');
+    } else {
+        match ($constraint) {
+            'raw' => $relationship->whereRaw('teams.name != ?', ['Excluded']),
+            'nested raw' => $relationship->where(static fn (EloquentBuilder $query): EloquentBuilder => $query->whereRaw('teams.name != ?', ['Excluded'])),
+            'expression' => $relationship->where('teams.budget', '<', new Expression('20')),
+            'subquery list' => $relationship->whereIn('teams.id', static fn (Builder $query): Builder => $query->select('id')->from('teams')->where('name', '!=', 'Excluded')),
+        };
+    }
 
     $originalSql = $relationship->toSql();
     $originalBindings = $relationship->getRawBindings();
@@ -371,7 +438,7 @@ it('rejects unsupported binding associations before changing the query', functio
     expect(fn () => app(RelationshipJoiner::class)->prepareQueryForNoConstraints($relationship))->toThrow(LogicException::class)
         ->and($relationship->toSql())->toBe($originalSql)
         ->and($relationship->getRawBindings())->toBe($originalBindings);
-});
+})->with(['raw', 'nested raw', 'expression', 'subquery list', 'derived first join']);
 
 it('leaves binding-free pivot constraints and other relationships intact', function (): void {
     $user = User::factory()->create();

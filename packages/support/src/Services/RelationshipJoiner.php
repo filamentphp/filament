@@ -128,7 +128,7 @@ class RelationshipJoiner
 
                 $query = $relationshipQuery->getQuery();
 
-                if (array_sum(array_map(fn (array $where): int => $this->countWhereBindings($query, $where), $relationshipQueryPivotWheres))) {
+                if (array_sum(array_map($this->countWhereBindings(...), $relationshipQueryPivotWheres))) {
                     $joinBindingOffset = $this->getJoinBindingOffset($query, $relationshipJoinClause);
 
                     $whereBindings = $query->getRawBindings()['where'];
@@ -136,7 +136,7 @@ class RelationshipJoiner
                     $pivotBindings = [];
 
                     foreach ($query->wheres as $whereIndex => $where) {
-                        $bindingCount = $this->countWhereBindings($query, $where);
+                        $bindingCount = $this->countWhereBindings($where);
 
                         if ($bindingCount > count($whereBindings)) {
                             throw new LogicException('Unable to preserve relationship query bindings.');
@@ -338,15 +338,23 @@ class RelationshipJoiner
     /**
      * @param  array<string, mixed>  $where
      */
-    private function countWhereBindings(QueryBuilder $query, array $where): int
+    private function countWhereBindings(array $where): int
     {
-        $whereQuery = $query->newQuery();
-        $whereQuery->wheres = [$where];
+        // Expressions can conceal compiled subquery bindings that are no longer stored per clause.
+        foreach (Arr::flatten(Arr::except($where, ['query'])) as $value) {
+            if ($value instanceof ExpressionContract) {
+                throw new LogicException('Unable to preserve relationship query bindings.');
+            }
+        }
 
-        // Raw expressions and subqueries do not store their bindings separately, so the placeholders in the
-        // compiled SQL are counted instead, except in string literals and escaped `??` operators.
-        $sql = (string) preg_replace("/'(?:[^'\\\\]|\\\\.|'')*+'|\?\?/s", '', $query->getGrammar()->compileWheres($whereQuery));
-
-        return substr_count($sql, '?');
+        return match ($where['type']) {
+            'Basic', 'Date', 'Time', 'Day', 'Month', 'Year', 'Like' => 1,
+            'In', 'NotIn' => count($where['values']),
+            'between' => 2,
+            'Null', 'NotNull', 'Column', 'betweenColumns', 'InRaw', 'NotInRaw' => 0,
+            'Nested' => array_sum(array_map($this->countWhereBindings(...), $where['query']->wheres)),
+            'Exists', 'NotExists', 'Sub' => count($where['query']->getBindings()),
+            default => throw new LogicException('Unable to preserve relationship query bindings.'),
+        };
     }
 }
