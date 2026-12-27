@@ -6,7 +6,10 @@ use Filament\SpatieLaravelTagsPlugin\Types\AllTagTypes;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Livewire\SpatieTagsInputForm;
 use Filament\Tests\Fixtures\Models\Article;
+use Filament\Tests\Fixtures\Models\ArticleWithScopedTags;
+use Filament\Tests\Fixtures\Models\ScopedTag;
 use Filament\Tests\TestCase;
+use Illuminate\Support\Facades\DB;
 use Spatie\Tags\Tag;
 
 use function Filament\Tests\livewire;
@@ -194,6 +197,30 @@ describe('integration', function (): void {
         expect($tagNames)->toBe(['New1', 'New2']);
     });
 
+    it('uses the tag class of the record when saving tags of any type', function (): void {
+        $hiddenTag = Tag::findOrCreate('Laravel', 'hidden');
+        $record = ArticleWithScopedTags::query()->create(['title' => 'Article']);
+
+        livewire(SpatieTagsInputForm::class, ['record' => $record])
+            ->fillForm([
+                'tags' => ['Laravel'],
+            ])
+            ->call('saveOnly');
+
+        $attachedTagIds = DB::table('taggables')
+            ->where('taggable_type', $record->getMorphClass())
+            ->where('taggable_id', $record->getKey())
+            ->pluck('tag_id')
+            ->all();
+
+        expect($attachedTagIds)
+            ->toHaveCount(1)
+            ->not->toContain($hiddenTag->getKey())
+            ->and(ScopedTag::query()->find($attachedTagIds[0]))
+            ->getTranslation('name', 'en')->toBe('Laravel')
+            ->type->toBeNull();
+    });
+
     it('can clear all tags on save', function (): void {
         $record = Article::factory()->create();
         $record->attachTags(['Remove1', 'Remove2']);
@@ -221,6 +248,43 @@ describe('integration', function (): void {
 
         expect($liveRecord->getRelationValue('tags'))->toBeEmpty();
     });
+
+    it('does not attach tags of other types with the same name as an attached tag', function (): void {
+        $record = Article::factory()->create();
+        $attachedTag = Tag::findOrCreate('Apple', 'fruit');
+        $record->attachTag($attachedTag);
+        Tag::findOrCreate('Apple', 'company');
+
+        $component = livewire(SpatieTagsInputForm::class, ['record' => $record])
+            ->call('save');
+
+        expect($record->tags()->pluck('tags.id')->all())->toBe([$attachedTag->id]);
+
+        $component
+            ->fillForm(['tags' => ['Apple', 'Banana']])
+            ->call('save');
+
+        expect($record->tags()->pluck('type', 'name->en as name')->all())
+            ->toEqualCanonicalizing(['Apple' => 'fruit', 'Banana' => null]);
+    });
+
+    it('keeps attached tags that are not translated to the current locale', function (?string $type): void {
+        $record = Article::factory()->create();
+        $attachedTag = Tag::findOrCreate('Red', 'color');
+        $record->attachTag($attachedTag);
+
+        app()->setLocale('nl');
+
+        livewire(SpatieTagsInputForm::class, ['record' => $record, 'tagType' => $type])
+            ->assertFormSet(['tags' => ['Red']])
+            ->call('save');
+
+        expect($record->tags()->pluck('tags.id')->all())->toBe([$attachedTag->id])
+            ->and(Tag::query()->count())->toBe(1);
+    })->with([
+        'all types' => null,
+        'one type' => 'color',
+    ]);
 
     it('can load typed tags into form state', function (): void {
         $record = Article::factory()->create();

@@ -41,7 +41,7 @@ class SpatieTagsInput extends TagsInput
             }
 
             if (! $component->isAnyTagTypeAllowed()) {
-                $record->syncTagsWithType($state, $component->getType());
+                $record->syncTagsWithType($component->resolveAttachedTags($record, $state), $component->getType());
                 $record->unsetRelation('tags');
 
                 return;
@@ -66,9 +66,17 @@ class SpatieTagsInput extends TagsInput
             return;
         }
 
-        $tagClassName = config('tags.tag_model', Tag::class);
+        $recordClassName = $record::class;
+        $tagClassName = method_exists($recordClassName, 'getTagClassName')
+            ? $recordClassName::getTagClassName()
+            : config('tags.tag_model', Tag::class);
 
-        $tags = collect($state)->map(function (string $tagName) use ($tagClassName) { /** @phpstan-ignore argument.templateType */
+        $tags = collect($this->resolveAttachedTags($record, $state))->map(function (string | Model $tag) use ($tagClassName) { /** @phpstan-ignore argument.templateType */
+            if ($tag instanceof Model) {
+                return $tag;
+            }
+
+            $tagName = $tag;
             $locale = $tagClassName::getLocale();
 
             $tag = $tagClassName::findFromStringOfAnyType($tagName, $locale);
@@ -83,6 +91,26 @@ class SpatieTagsInput extends TagsInput
         })->flatten();
 
         $record->tags()->sync($tags->pluck('id'));
+    }
+
+    /**
+     * Replaces the names of the tags that are already attached to the record with the tags themselves. A name does not identify
+     * a tag, since tags of other types can have the same name, and the name can be a fallback from another locale.
+     *
+     * @param  array<string>  $state
+     * @return array<string | Model>
+     */
+    protected function resolveAttachedTags(Model $record, array $state): array
+    {
+        $record->load('tags');
+
+        $attachedTags = ($this->isAnyTagTypeAllowed() ? $record->getRelationValue('tags') : $record->tagsWithType($this->getType())) /** @phpstan-ignore method.notFound */
+            ->filter(static fn (Model $tag): bool => in_array($tag->getAttributeValue('name'), $state, strict: true));
+
+        return [
+            ...$attachedTags->values()->all(),
+            ...array_diff($state, $attachedTags->pluck('name')->all()),
+        ];
     }
 
     public function type(string | Closure | AllTagTypes | null $type): static
