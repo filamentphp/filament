@@ -1145,7 +1145,7 @@ class BaseFileUpload extends Field implements Contracts\HasNestedRecursiveValida
 
         $record = $this->getRecord();
 
-        if (blank($files) || (! $record instanceof Model) || (! $record->exists)) {
+        if (blank($files) || (! $record instanceof Model) || (! $record->wasRecentlyCreated)) {
             return;
         }
 
