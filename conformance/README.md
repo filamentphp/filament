@@ -26,7 +26,7 @@ The database tests in all three packages share [resource read cases](reads.json)
 
 The [schema read cases](schema-reads.json) vary the organization name and task count on pages of 2 and 100 projects. Each host checks the first row, query count, records loaded and columns fetched with each combination.
 
-The [resource page cases](resource-pages.json) use the [tenancy fixtures](tenancy.json). On the staff panel, blocked callers can still see the catalogue but cannot open project pages or call their components. On the app panel, the same list page shows each tenant's own projects and a shared catalogue. Send `getRecords` to the methods URL returned by the page.
+The [resource page cases](resource-pages.json) use the [tenancy fixtures](tenancy.json). On the staff panel, blocked callers can still see the catalogue but cannot open project pages or call their components. On the app panel, the same list page shows each tenant's own projects and a shared catalogue. Use the application test helpers to check the initial table's record count and order, then send `getRecords` to the methods URL returned by the page.
 
 The `tabs` cases use the `filtered` page. Its default `recent` tab selects the `latest` list (`id > 12`), `all` uses the default list and `first-two` adds `id = 11 OR id = 12`. Check `getTabBadges` separately from the records: `recent` can show zero, while `first-two` has no badge. Switch tabs with `getRecords` sorted by `sponsor_id`.
 

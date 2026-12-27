@@ -11,6 +11,7 @@ import (
 
 	"github.com/filamentphp/filament-laravel-go"
 	"github.com/filamentphp/filament-laravel-go/actions"
+	"github.com/filamentphp/filament-laravel-go/filamenttest"
 	"github.com/filamentphp/filament-laravel-go/filters"
 	"github.com/filamentphp/filament-laravel-go/tables"
 	"go.laravel.com/auth"
@@ -93,7 +94,9 @@ func TestResourcePagesAuthorizeNavigationAndRequestsAndScopeTheirTables(t *testi
 		blocked.PostJSON(path, call("projects", "getRecords", nil, nil)).AssertForbidden()
 	}
 	for _, test := range cases.Tables {
-		methods := member.Get(test.Path).AssertOK().AssertProp("page.schema.0.key", test.Key).Prop[string]("page.methodsUrl")
+		methods := filamenttest.Page(t, member, test.Path).AssertOK().Table(test.Key).
+			AssertCountTableRecords(len(test.Records)).AssertCanSeeTableRecordsInOrder(test.Records).
+			Response.AssertProp("page.schema.0.key", test.Key).Prop[string]("page.methodsUrl")
 		response := member.PostJSON(methods, call(test.Key, "getRecords", nil, nil)).AssertOK().JSON[struct {
 			Result struct {
 				Records []struct {

@@ -19,11 +19,12 @@ use filament::pages::tenancy::{EditTenantProfile, RegisterTenant};
 use filament::persistence::{ModelPersistence, Operation};
 use filament::query_builder::{Operator, TextConstraint};
 use filament::realtime;
-use filament::resources::filters::{Filter, QueryBuilder};
+use filament::resources::filters::{Filter, QueryBuilder, SelectFilter};
 use filament::resources::pages::{CreateRecord, ListRecords, ListTab};
 use filament::resources::{Attribute, Record, RecordList, Resource};
 use filament::schemas::{Method, Section, Text, Timeline};
 use filament::tables::{PaginationMode, Table, TextColumn};
+use filament::testing::{acting_as, page};
 use filament::{Context, HasTenants, History, Page, Panel, Realtime, Schema, Subject, Upload};
 use laravel::auth::Access;
 use laravel::cache::{self, MemoryStore};
@@ -1103,9 +1104,18 @@ async fn resource_pages_authorize_navigation_visits_and_methods_and_scope_the_de
             .assert_forbidden();
     }
     for table in cases["tables"].as_array().unwrap() {
-        let url = methods_url(&app, table["path"].as_str().unwrap()).await;
+        let records = table["records"].as_array().unwrap();
+        let visit = page(&acting_as(&app, &member()), table["path"].as_str().unwrap())
+            .await
+            .assert_ok()
+            .table(table["key"].as_str().unwrap())
+            .assert_count_table_records(records.len() as u64)
+            .assert_can_see_table_records_in_order(records.iter().map(|key| key.as_str().unwrap()))
+            .response;
+        let inertia = visit.assert_inertia();
+        let url = inertia.prop("page.methodsUrl").unwrap().as_str().unwrap();
         let result = app
-            .post(&url)
+            .post(url)
             .acting_as(&member())
             .json(common::call(
                 table["key"].as_str().unwrap(),
@@ -3629,6 +3639,147 @@ async fn serves_data_requests_under_the_tenant_route_without_a_page_continuation
             assert_eq!(Value::Array(keys), visit["projects"]);
         }
     }
+}
+
+#[laravel::test]
+async fn table_helpers_keep_the_current_tenant_tab_filters_and_order() -> laravel::Result<()> {
+    let resources = ["projects", "catalogue"].map(|slug| {
+        Resource::<_, User>::new(Project::query)
+            .slug(slug)
+            .scope_to_tenant(slug == "projects")
+            .table(|table| {
+                table
+                    .columns([TextColumn::new(Project::sponsor_id).sortable(true)])
+                    .sort_query("sponsor", |_, query: Builder<Project>, direction| {
+                        query.order_by(Project::sponsor_id.expr().order(direction))
+                    })
+                    .filters([SelectFilter::new(Project::sponsor_id).options([
+                        (1, "North"),
+                        (2, "South"),
+                        (3, "West"),
+                    ])])
+            })
+            .pages([(
+                "index",
+                ListRecords::route("/").tabs([
+                    ("all", ListTab::new()),
+                    ("recent", ListTab::new().filter(Project::id.gt(12))),
+                ]),
+            )])
+    });
+    let app = app([panel().resources(resources)]);
+    app.scope(seed_projects).await?;
+    let member = member();
+    let client = acting_as(&app, &member);
+    let north = page(&client, "/app/north/projects")
+        .await
+        .assert_ok()
+        .assert_can_see_table_records([11, 13])
+        .assert_can_not_see_table_records([12])
+        .assert_table_column_exists_using(Project::sponsor_id, |props| props["sortable"] == true)
+        .sort_table_by_direction("sponsor", Direction::Desc)
+        .await
+        .assert_can_see_table_records_in_order([13, 11])
+        .assert_table_filter_exists(Project::sponsor_id)
+        .assert_table_filter_visible("sponsor_id")
+        .filter_table(Project::sponsor_id, 2)
+        .await
+        .assert_count_table_records(1)
+        .assert_can_see_table_records([11])
+        .reset_table_filters()
+        .await
+        .assert_count_table_records(2)
+        .assert_can_see_table_records_in_order([13, 11])
+        .sort_table("sponsor")
+        .await;
+    north.response.assert_json_path("result.sort", Value::Null);
+    north
+        .sort_table("sponsor_id")
+        .await
+        .assert_can_see_table_records_in_order([11, 13])
+        .sort_table("sponsor_id")
+        .await
+        .assert_can_see_table_records_in_order([13, 11])
+        .reset_table_sort()
+        .await
+        .assert_can_see_table_records_in_order([11, 13]);
+
+    page(&client, "/app/north/projects?tab=recent")
+        .await
+        .sort_table("sponsor_id")
+        .await
+        .assert_count_table_records(1)
+        .assert_can_see_table_records([13]);
+    page(&client, "/app/south/projects")
+        .await
+        .sort_table("sponsor_id")
+        .await
+        .assert_count_table_records(1)
+        .assert_can_see_table_records([12]);
+    page(&client, "/app/north/catalogue")
+        .await
+        .sort_table("sponsor_id")
+        .await
+        .assert_count_table_records(3)
+        .assert_can_see_table_records_in_order([12, 11, 13]);
+    page(&client, "/app/west/projects")
+        .await
+        .response
+        .assert_not_found();
+    Ok(())
+}
+
+#[laravel::test]
+async fn table_helpers_page_through_the_active_tenant_and_restart_when_sorted()
+-> laravel::Result<()> {
+    for mode in [
+        PaginationMode::Default,
+        PaginationMode::Simple,
+        PaginationMode::Cursor,
+    ] {
+        let projects = Resource::<_, User>::new(Project::query)
+            .table(move |table| {
+                table
+                    .columns([TextColumn::new(Project::sponsor_id).sortable(true)])
+                    .paginated([1])
+                    .pagination_mode(mode)
+            })
+            .pages([("index", ListRecords::route("/"))]);
+        let app = app([panel().resources([projects])]);
+        app.scope(seed_projects).await?;
+        let member = member();
+        let client = acting_as(&app, &member);
+        let mut projects = page(&client, "/app/north/projects")
+            .await
+            .assert_can_see_table_records([11])
+            .assert_can_not_see_table_records([12, 13]);
+        if mode == PaginationMode::Default {
+            projects = projects
+                .assert_count_table_records(2)
+                .go_to_table_page(2)
+                .await
+                .assert_can_see_table_records([13])
+                .go_to_table_page(1)
+                .await;
+        }
+        projects
+            .next_table_page()
+            .await
+            .assert_can_see_table_records([13])
+            .assert_can_not_see_table_records([11, 12])
+            .previous_table_page()
+            .await
+            .assert_can_see_table_records([11])
+            .next_table_page()
+            .await
+            .sort_table_by_direction("sponsor_id", Direction::Desc)
+            .await
+            .assert_can_see_table_records([13])
+            .next_table_page()
+            .await
+            .assert_can_see_table_records([11]);
+    }
+    Ok(())
 }
 
 #[laravel::test]

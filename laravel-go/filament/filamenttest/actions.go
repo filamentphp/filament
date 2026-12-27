@@ -234,7 +234,7 @@ func (p *TestPage) submitActionForm(current *form, data, arguments map[string]an
 	}
 	current.errors = nil
 
-	return p.call(p.mounted, current, current.Key, "submit", arguments, write)
+	return p.call(p.mounted, current, nil, current.Key, "submit", arguments, write)
 }
 
 func (p *TestPage) checkSubmission(path []*button) {
@@ -249,9 +249,10 @@ func (p *TestPage) checkSubmission(path []*button) {
 }
 
 func actionAddress(path []*button) string {
-	keys := make([]string, len(path))
-	for index, button := range path {
-		keys[index] = button.Key
+	keys := make([]string, 0, 2*len(path))
+	for _, button := range path {
+		selection, _ := button.table["selection"].(string)
+		keys = append(keys, button.Key, selection)
 	}
 
 	return strings.Join(keys, "\x00")
@@ -261,7 +262,7 @@ func (p *TestPage) openAction(button *button) bool {
 	p.t.Helper()
 
 	if button.Props["validateParentForm"] == true {
-		response := p.call(p.mounted, button.form, button.Key, "validateParentForm", nil, write)
+		response := p.call(p.mounted, button.form, button.table, button.Key, "validateParentForm", nil, write)
 		if response == nil || response.interrupted() || response.Outcome != "" {
 			p.recordAction(button, response, false)
 
@@ -314,7 +315,7 @@ func (p *TestPage) loadActionDialog(button *button) bool {
 func (p *TestPage) prepareAction(button *button, key string) *result {
 	p.t.Helper()
 
-	return p.call(p.mounted, button.form, button.Key, "prepareSurface", map[string]any{
+	return p.call(p.mounted, button.form, button.table, button.Key, "prepareSurface", map[string]any{
 		"surface": "modal", "key": key, "mount": button.arguments,
 	}, read)
 }
@@ -337,7 +338,7 @@ func (p *TestPage) callInModal(mounted *mountedAction, request map[string]any, m
 		method, outerMode = "readSurface", read
 	}
 
-	return p.call(mounted.owner.mounted, mounted.form, mounted.Key, method, map[string]any{
+	return p.call(mounted.owner.mounted, mounted.form, mounted.table, mounted.Key, method, map[string]any{
 		"surface": "modal", "key": mounted.modal.Key, "mount": arguments, "request": request,
 	}, outerMode)
 }
@@ -365,7 +366,7 @@ func (p *TestPage) executeAction(mounted *mountedAction, button *button, extra m
 		mode = read
 	}
 
-	return p.call(mounted, button.form, cmp.Or(component, button.Key), cmp.Or(method, "action"), arguments, mode)
+	return p.call(mounted, button.form, button.table, cmp.Or(component, button.Key), cmp.Or(method, "action"), arguments, mode)
 }
 
 func (p *TestPage) recordAction(button *button, response *result, mounted bool) {
@@ -390,6 +391,15 @@ func (p *TestPage) recordAction(button *button, response *result, mounted bool) 
 
 		return
 	}
+	currentTarget := true
+	if button.table != nil {
+		// Refresh the owning scope without replacing the action's HTTP response.
+		owner := *p
+		if mounted {
+			owner.scope = p.mounted.owner
+		}
+		currentTarget = owner.finishTableAction(button.table, response)
+	}
 	p.outcome = cmp.Or(response.Outcome, "success")
 	if p.outcome == "partialSuccess" || p.outcome == "unknown" || p.outcome == "accepted" {
 		p.blocked[actionAddress(p.last)] = true
@@ -409,12 +419,11 @@ func (p *TestPage) recordAction(button *button, response *result, mounted bool) 
 		return
 	}
 	// A halted apply form shows the message beside its fields instead of sending a popup.
-	if p.outcome == "halt" && mounted && button.modal.ApplyForm != "" {
-		return
+	if p.outcome != "halt" || !mounted || button.modal.ApplyForm == "" {
+		p.actionFeedback(button.Props, response)
 	}
-	p.actionFeedback(button.Props, response)
-	if p.outcome != "success" {
-		if mounted && (p.outcome == "cancel" || p.outcome == "accepted") {
+	if p.outcome != "success" || !currentTarget && (mounted || response.Replacement != nil) {
+		if mounted && (!currentTarget || p.outcome == "cancel" || p.outcome == "accepted") {
 			p.UnmountAction(false)
 		}
 
@@ -434,7 +443,13 @@ func (p *TestPage) recordAction(button *button, response *result, mounted bool) 
 	p.restoreScope(owner, button.Props["cancelParentActions"])
 	if replacement := response.Replacement; replacement != nil {
 		key := strings.TrimSuffix(button.Key, button.name) + replacement.Action
-		next := p.findAction(NewTestAction(key).Arguments(replacement.Arguments))
+		target := NewTestAction(key).Arguments(replacement.Arguments)
+		if record := button.table["key"]; record != nil {
+			target.Table(record)
+		} else if button.table["selection"] != nil {
+			target.Table().Bulk()
+		}
+		next := p.findAction(target)
 		if next != nil && !next.Hidden && next.Props["disabled"] != true && next.modal != nil {
 			p.openAction(next)
 		}
@@ -453,14 +468,29 @@ func (p *TestPage) formFeedback(current *form, failed bool) {
 	}
 }
 
-func (p *TestPage) actionFeedback(props map[string]any, response *result) {
-	translate := func(key string) string {
-		if text, ok := p.translations[key]; ok {
-			return text
-		}
-		return localization.Get(context.Background(), key)
+func (p *TestPage) translate(key string, pairs ...any) string {
+	text, translated := p.localization.Translations[key]
+	locale := cmp.Or(p.localization.PluralLocales[key], p.localization.Locale)
+	if !translated {
+		text = localization.Get(context.Background(), key)
+		locale = "en"
 	}
-	message := strings.TrimSpace(response.Message)
+	for index := 0; index < len(pairs); index += 2 {
+		if count, ok := pairs[index+1].(int); ok && pairs[index] == "count" {
+			text = choose(text, count, locale)
+
+			break
+		}
+	}
+
+	return localization.Replace(text, pairs...)
+}
+
+func (p *TestPage) actionFeedback(props map[string]any, response *result) {
+	var message string
+	if response.Message != nil {
+		message = strings.TrimSpace(*response.Message)
+	}
 	status := "danger"
 	switch p.outcome {
 	case "success":
@@ -477,8 +507,8 @@ func (p *TestPage) actionFeedback(props map[string]any, response *result) {
 	case "accepted":
 		if response.RequestID != "" {
 			p.notifications = append(p.notifications, map[string]any{
-				"title":  translate("filament-actions::status.notifications.accepted.title"),
-				"body":   translate("filament-actions::status.notifications.accepted.body"),
+				"title":  p.translate("filament-actions::status.notifications.accepted.title"),
+				"body":   p.translate("filament-actions::status.notifications.accepted.body"),
 				"status": "info",
 			})
 		}
@@ -489,7 +519,7 @@ func (p *TestPage) actionFeedback(props map[string]any, response *result) {
 		if p.outcome == "unknown" {
 			fallback = "filament-actions::feedback.unknown"
 		}
-		p.notifications = append(p.notifications, map[string]any{"title": cmp.Or(message, translate(fallback)), "status": "warning", "persistent": true})
+		p.notifications = append(p.notifications, map[string]any{"title": cmp.Or(message, p.translate(fallback)), "status": "warning", "persistent": true})
 
 		return
 	case "halt", "failure":
@@ -511,7 +541,7 @@ func (p *TestPage) actionFeedback(props map[string]any, response *result) {
 	} else if title := props[p.outcome+"NotificationTitle"]; title != nil && title != "" {
 		popup["title"] = title
 	} else if p.outcome == "failure" {
-		popup["title"] = translate("filament-actions::feedback.failure")
+		popup["title"] = p.translate("filament-actions::feedback.failure")
 	} else {
 		return
 	}

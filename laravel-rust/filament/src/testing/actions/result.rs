@@ -1,8 +1,43 @@
 use laravel::testing::MakesHttpRequests;
+use laravel_core::lang::replace;
 use serde_json::{Map, Value, json};
 
 use super::super::Form;
+use super::super::choice::choose;
 use super::{Button, Identity, TestAction, TestPage, cancellation, validation_errors};
+
+fn translate(translations: &Value, key: &str) -> String {
+    translations[key]
+        .as_str()
+        .map_or_else(|| crate::localization::english(key), str::to_owned)
+}
+
+fn bulk_message(localization: &Value, unknown: bool, completed: usize, total: usize) -> String {
+    let translations = &localization["translations"];
+    if unknown {
+        return translate(
+            translations,
+            "filament-tables::table.bulk_actions.feedback.unknown",
+        );
+    }
+
+    let key = "filament-tables::table.bulk_actions.feedback.incomplete";
+    let locale = if translations[key].is_string() {
+        localization["pluralLocales"][key]
+            .as_str()
+            .or_else(|| localization["locale"].as_str())
+            .unwrap_or("en")
+    } else {
+        "en"
+    };
+    replace(
+        choose(&translate(translations, key), total, locale),
+        &[
+            ("completed", completed.to_string()),
+            ("count", total.to_string()),
+        ],
+    )
+}
 
 #[derive(Debug, Default)]
 pub(in crate::testing) struct ActionResult {
@@ -30,11 +65,7 @@ impl ActionResult {
     }
 
     fn feedback(&mut self, props: &Value, result: &Value, outcome: &str, translations: &Value) {
-        let translate = |key: &str| {
-            translations[key]
-                .as_str()
-                .map_or_else(|| crate::localization::english(key), str::to_owned)
-        };
+        let translate = |key: &str| translate(translations, key);
         let message = result["message"]
             .as_str()
             .map(str::trim)
@@ -132,9 +163,10 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         let outcome = result["outcome"].as_str().unwrap_or("success");
         if matches!(outcome, "partialSuccess" | "unknown" | "accepted") {
             self.blocked
-                .insert(action.path.iter().map(|step| step.key.clone()).collect());
+                .insert(action.path.iter().map(Identity::submission_key).collect());
         }
         action.outcome = Some(outcome.to_owned());
+        let translations = &self.localization["translations"];
         // A submitter delegates feedback to the target form, not to the button.
         if button.submits()
             && let Some(key) = &action.error_form
@@ -152,7 +184,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
                     if message.is_empty() && !form.failure_notification.is_null() {
                         action.form_notification(form, false);
                     } else {
-                        action.feedback(&Value::Null, result, outcome, &self.translations);
+                        action.feedback(&Value::Null, result, outcome, translations);
                     }
                 }
                 _ => {}
@@ -161,7 +193,7 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         }
         // The form displays its own halt message inline.
         if !(mounted && button.modal["applyForm"].is_string() && outcome == "halt") {
-            action.feedback(&button.props, result, outcome, &self.translations);
+            action.feedback(&button.props, result, outcome, translations);
         }
     }
 
@@ -171,16 +203,58 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
         response: Option<Value>,
         mounted: bool,
     ) {
-        let Some(result) = response else { return };
+        let Some(mut result) = response else { return };
+        if button.identity.bulk
+            && result["outcome"].is_null()
+            && let Some(records) = result["result"]["bulkResults"].as_array()
+        {
+            let total = records.len();
+            let completed = records
+                .iter()
+                .filter(|record| record["status"] == "completed")
+                .count();
+            if total == 0 || completed < total {
+                let unknown = records.iter().any(|record| record["status"] == "unknown");
+                result["outcome"] = if unknown {
+                    "unknown"
+                } else if completed == 0 {
+                    "failure"
+                } else {
+                    "partialSuccess"
+                }
+                .into();
+                if result["message"].is_null() {
+                    result["message"] =
+                        bulk_message(&self.localization, unknown, completed, total).into();
+                }
+            }
+        }
         self.record_action(button, &result, mounted);
-        let outcome = self.action.outcome.as_deref();
-        if outcome != Some("success") {
-            if mounted && matches!(outcome, Some("cancel" | "accepted")) {
+        let Some(outcome) = self.action.outcome.as_deref() else {
+            return;
+        };
+        let replacement = &result["replacement"];
+        if let Some(table) = &button.identity.table
+            && (mounted || !replacement.is_null())
+        {
+            let owner = if mounted {
+                &self.mounted.last().unwrap().owner
+            } else {
+                &self.scope
+            };
+            if !table.is_current(owner) {
+                if mounted {
+                    self.scope = self.mounted.pop().unwrap().owner;
+                }
+                return;
+            }
+        }
+        if outcome != "success" {
+            if mounted && matches!(outcome, "cancel" | "accepted") {
                 self.scope = self.mounted.pop().unwrap().owner;
             }
             return;
         }
-        let replacement = &result["replacement"];
         if mounted {
             let close = result["completion"]["close"]
                 .as_bool()
@@ -198,6 +272,12 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
                 .strip_suffix(&button.identity.name)
                 .unwrap_or_default();
             let mut target = TestAction::new(format!("{prefix}{name}"));
+            if let Some(table) = &button.identity.table {
+                target = match &table.record {
+                    Some(key) => target.table(key),
+                    None => target.bulk(),
+                };
+            }
             if let Some(arguments) = replacement.get("arguments") {
                 target = target.arguments(arguments.clone());
             }
@@ -211,4 +291,29 @@ impl<C: MakesHttpRequests> TestPage<'_, C> {
             }
         }
     }
+}
+
+#[test]
+fn bulk_feedback_chooses_by_total_and_the_locale_that_supplied_the_line() {
+    let key = "filament-tables::table.bulk_actions.feedback.incomplete";
+    let mut localization = json!({
+        "locale": "ar-EG",
+        "translations": {
+            (key): "{1} One|[2,*] :completed of :count",
+            "filament-tables::table.bulk_actions.feedback.unknown": "Check :count|:completed",
+        },
+    });
+    assert_eq!(bulk_message(&localization, false, 0, 1), "One");
+    assert_eq!(bulk_message(&localization, false, 1, 2), "1 of 2");
+    assert_eq!(
+        bulk_message(&localization, true, 1, 2),
+        "Check :count|:completed"
+    );
+
+    localization["translations"][key] = "zero|one|two|few|many|other".into();
+    assert_eq!(bulk_message(&localization, false, 1, 2), "two");
+    localization["pluralLocales"][key] = "ru_RU".into();
+    localization["translations"][key] = "one|few|many".into();
+    assert_eq!(bulk_message(&localization, false, 1, 11), "many");
+    assert_eq!(bulk_message(&localization, false, 1, 22), "few");
 }

@@ -8,10 +8,11 @@ use Illuminate\Testing\Assert;
 
 /**
  * @phpstan-import-type Node from TestPage
+ * @phpstan-import-type TableAction from TestPage
  *
- * @phpstan-type Descriptor array{name:string, arguments?:array<string,mixed>, context?:array{schemaComponent?:string}}
+ * @phpstan-type Descriptor array{name:string, arguments?:array<string,mixed>, context?:array{schemaComponent?:string,table?:bool,recordKey?:string|int,bulk?:bool}}
  * @phpstan-type Target string|TestAction|Descriptor|list<string|TestAction|Descriptor>
- * @phpstan-type Button array{name:string,key:string,form:?string,hidden:bool,arguments:array<string,mixed>,props:array<string,mixed>,modal:?array{key:string,applyForm:?string,content?:array<string,mixed>,closeAfterSubmit:bool}}
+ * @phpstan-type Button array{name:string,key:string,form:?string,table?:TableAction|null,hidden:bool,arguments:array<string,mixed>,props:array<string,mixed>,modal:?array{key:string,applyForm:?string,content?:array<string,mixed>,closeAfterSubmit:bool}}
  */
 trait TestsActions
 {
@@ -36,7 +37,7 @@ trait TestsActions
     /** @var list<array<string,mixed>> */
     protected array $notifications = [];
 
-    /** @var list<list<string>> */
+    /** @var list<list<array{string, mixed}>> */
     protected array $blockedActions = [];
 
     /**
@@ -56,6 +57,8 @@ trait TestsActions
                 is_string($action) => TestAction::make($action),
                 is_array($action) => TestAction::make($action['name'])
                     ->schemaComponent($action['context']['schemaComponent'] ?? null)
+                    ->table($action['context']['recordKey'] ?? $action['context']['table'] ?? null)
+                    ->bulk($action['context']['bulk'] ?? false)
                     ->arguments($action['arguments'] ?? null),
                 default => clone $action,
             };
@@ -90,12 +93,20 @@ trait TestsActions
         $component = $target->getSchemaComponent();
         $schema = $target->getSchema();
         $sources = [null, ...array_keys($this->forms)];
+        $table = null;
+
+        if ($target->isBulk() || ! in_array($target->getTable(), [null, false], true)) {
+            [$actions, $table, $owner] = $this->tableActionSource($target);
+            $sources = [$owner];
+        }
 
         foreach ($sources as $form) {
             if (($schema !== null && $form !== $schema) || ($component === true && $form === null)) {
                 continue;
             }
-            $nodes = $form === null ? $this->components($this->schema, []) : $this->nodes($form);
+            $nodes = isset($actions)
+                ? $this->components($actions, $form === null ? [] : $this->shown($form))
+                : ($form === null ? $this->components($this->schema, []) : $this->nodes($form));
             $scope = is_string($component) && $form !== null ? $this->path($component, $this->forms[$form]) : $component;
 
             foreach ($nodes as $node) {
@@ -104,6 +115,10 @@ trait TestsActions
                 }
                 $key = $node['key'];
                 $props = $node['props'];
+
+                if ((($props['bulk'] ?? false) !== $target->isBulk()) && ! (($node['hidden'] ?? false) && ($props === []))) {
+                    continue;
+                }
                 $local = $props['actionName'] ?? str($key)->afterLast('.')->toString();
 
                 if ($key !== $name && $local !== $name) {
@@ -118,7 +133,8 @@ trait TestsActions
                 /** @var Button $button */
                 $button = [
                     'name' => $local, 'key' => $key, 'form' => $form, 'props' => $props,
-                    'hidden' => $node['hidden'] ?? false,
+                    'table' => $table,
+                    'hidden' => ($node['hidden'] ?? false) || ($target->isBulk() && ! isset($table['selection'])),
                     'arguments' => [...$defaults, ...($target->getArguments() ?? [])],
                     'modal' => $node['surfaces']['modal'] ?? null,
                 ];
@@ -219,7 +235,16 @@ trait TestsActions
     protected function checkSubmission(array $path): void
     {
         Assert::assertNull($this->failedStatus, "The last request failed with HTTP {$this->failedStatus}.");
-        Assert::assertNotContains(array_column($path, 'key'), $this->blockedActions, 'Reload the page before repeating this action.');
+        Assert::assertNotContains($this->actionAddress($path), $this->blockedActions, 'Reload the page before repeating this action.');
+    }
+
+    /**
+     * @param  list<Button>  $path
+     * @return list<array{string, mixed}>
+     */
+    protected function actionAddress(array $path): array
+    {
+        return array_map(static fn (array $button): array => [$button['key'], $button['table']['selection'] ?? null], $path);
     }
 
     /**
@@ -282,14 +307,14 @@ trait TestsActions
             'surface' => 'modal',
             'key' => $button['modal']['key'] ?? 'modal',
             'mount' => (object) $button['arguments'],
-        ], 'read');
+        ], 'read', $button['table'] ?? null);
     }
 
     /** @param Button $button */
     protected function openAction(array $button): bool
     {
         if ($button['props']['validateParentForm'] ?? false) {
-            $validation = $this->call($button['form'], $button['key'], 'validateParentForm');
+            $validation = $this->call($button['form'], $button['key'], 'validateParentForm', table: $button['table'] ?? null);
 
             if ($validation === null || isset($validation['outcome']) || ! empty($validation['errors']) || ! empty($validation['formErrors'])) {
                 $this->recordAction($button, $validation);
@@ -356,7 +381,7 @@ trait TestsActions
         $owner = $mounted['owner'];
         $response = $owner->call($button['form'], $button['key'], $apply ? 'applySurface' : ($mode === 'read' ? 'readSurface' : 'surface'), [
             'surface' => 'modal', 'key' => $button['modal']['key'], 'mount' => (object) $arguments, 'request' => $request,
-        ], $apply ? 'write' : ($mode === 'read' ? 'read' : 'isolated'));
+        ], $apply ? 'write' : ($mode === 'read' ? 'read' : 'isolated'), $button['table'] ?? null);
         $this->response = $owner->response;
 
         if ($response === null || isset($response['outcome']) || isset($response['conflict']) || ($response['savedWithoutReload'] ?? false) || ! empty($response['errors']) || ! empty($response['formErrors'])) {
@@ -414,7 +439,7 @@ trait TestsActions
         if ($button['props']['retryable'] ?? false) {
             $arguments['requestId'] = bin2hex(random_bytes(16));
         }
-        $result = $this->call($button['form'], $action['component'] ?? $button['key'], $action['method'] ?? 'action', $arguments, ($action['writing'] ?? true) ? 'write' : 'read');
+        $result = $this->call($button['form'], $action['component'] ?? $button['key'], $action['method'] ?? 'action', $arguments, ($action['writing'] ?? true) ? 'write' : 'read', $button['table'] ?? null);
 
         if (! $confirmation) {
             $this->recordAction($button, $result);
@@ -449,6 +474,8 @@ trait TestsActions
 
         $this->mountedAction = $owner->mountedAction;
         $this->schema = $owner->schema;
+        $this->tableKey = $owner->tableKey;
+        $this->tableSelections = $owner->tableSelections;
         $this->forms = $owner->forms;
         $this->changes = $owner->changes;
         $this->errors = $owner->errors;
@@ -481,6 +508,12 @@ trait TestsActions
         if ($result === null) {
             return;
         }
+
+        if (isset($button['table']) && ! isset($button['table']['key'])) {
+            $owner = $mounted && $this->mountedAction !== null ? $this->mountedAction['owner'] : $this;
+            $result = $owner->finishBulkAction($button['table'], $result);
+        }
+
         $this->lastAction = $this->mountedPath();
 
         if (! $mounted) {
@@ -516,7 +549,7 @@ trait TestsActions
         $props = $button['props'];
 
         if (in_array($outcome, ['partialSuccess', 'unknown', 'accepted'], true)) {
-            $this->blockedActions[] = array_column($this->lastAction, 'key');
+            $this->blockedActions[] = $this->actionAddress($this->lastAction);
         }
 
         $message = trim($result['message'] ?? '');
@@ -560,6 +593,22 @@ trait TestsActions
             $this->notifyAction($props, 'failure', $message !== '' ? $message : null);
         }
 
+        if (isset($button['table']) && ($mounted || isset($result['replacement']))) {
+            $owner = $mounted && $this->mountedAction !== null ? $this->mountedAction['owner'] : $this;
+            $table = $owner->findTable($button['table']['component']);
+            $current = isset($button['table']['key'])
+                ? in_array($button['table']['key'], array_column($table['props']['records'] ?? [], 'key'), true)
+                : ($table['props']['recordSelection']['token'] ?? null) === ($button['table']['selection'] ?? null);
+
+            if (! $current) {
+                if ($mounted) {
+                    $this->unmountAction(false);
+                }
+
+                return;
+            }
+        }
+
         if ($outcome !== 'success') {
             if ($mounted && in_array($outcome, ['cancel', 'accepted'], true)) {
                 $this->unmountAction(false);
@@ -582,7 +631,10 @@ trait TestsActions
 
         if ($replacement !== null) {
             $key = substr($button['key'], 0, -strlen($button['name'])) . $replacement['action'];
-            $next = $this->findAction(TestAction::make($key)->arguments($replacement['arguments'] ?? []));
+            $next = $this->findAction(TestAction::make($key)
+                ->table($button['table']['key'] ?? null)
+                ->bulk(isset($button['table']['selection']))
+                ->arguments($replacement['arguments'] ?? []));
 
             if ($next !== null && ! $next['hidden'] && ! ($next['props']['disabled'] ?? false) && $next['modal'] !== null) {
                 $this->openAction($next);

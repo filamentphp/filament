@@ -5,6 +5,7 @@ namespace Filament\Testing;
 use Closure;
 use Filament\Actions\Testing\TestsActions;
 use Filament\Localization;
+use Filament\Tables\Testing\TestsTables;
 use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\ViewErrorBag;
 use Illuminate\Testing\Assert;
@@ -14,11 +15,13 @@ use Orchestra\Testbench\TestCase as Testbench;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
+ * @phpstan-type TableAction array{component:string, key?:string, selection?:?string, ...<string, mixed>}
  * @phpstan-type Node array{type:string, key?:string, hidden?:bool, hiddenWhen?:array<string,mixed>, lazyLoaded?:array{target?:string, fields?:list<string>}, expressions?:array<string,array<string,mixed>>, props:array<string,mixed>, schema?:list<array<string,mixed>>, surfaces?:array<string,array<string,mixed>>}
  */
 class TestPage
 {
     use TestsActions;
+    use TestsTables;
 
     /** @var TestResponse<Response> */
     public TestResponse $response;
@@ -27,6 +30,9 @@ class TestPage
 
     /** @var array<string, string> */
     protected array $translations = [];
+
+    /** @var array<string, string> */
+    protected array $pluralLocales = [];
 
     /** @var list<Node> */
     protected array $schema = [];
@@ -56,11 +62,13 @@ class TestPage
             return;
         }
 
-        /** @var array{localization: array{translations: array<string, string>}, page: array{methodsUrl:string, schema:list<Node>, header?:list<Node>, headerActions?:list<Node>}} $props */
+        /** @var array{localization: array{locale: string, translations: array<string, string>, pluralLocales?: array<string, string>}, page: array{methodsUrl:string, schema:list<Node>, header?:list<Node>, headerActions?:list<Node>}} $props */
         $props = $this->response->headers->has('X-Inertia')
             ? $this->response->json('props')
             : AssertableInertia::fromTestResponse($this->response)->toArray()['props'];
-        $this->translations = $props['localization']['translations'] + Localization::getBrowserDefaults();
+        $localization = $props['localization'];
+        $this->pluralLocales = ($localization['pluralLocales'] ?? []) + array_fill_keys(array_keys($localization['translations']), $localization['locale']);
+        $this->translations = $localization['translations'] + Localization::getBrowserDefaults();
         $page = $props['page'];
         $this->methodsUrl = $page['methodsUrl'];
         $this->loadSchema([...($page['header'] ?? $page['headerActions'] ?? []), ...$page['schema']]);
@@ -70,6 +78,8 @@ class TestPage
     protected function loadSchema(array $schema): void
     {
         $this->schema = $schema;
+        $this->tableKey = null;
+        $this->tableSelections = [];
         $this->forms = $this->changes = $this->errors = [];
 
         foreach ($this->components($this->schema, []) as $component) {
@@ -182,7 +192,25 @@ class TestPage
         /** @var list<Node> $children */
         $children = $this->forms[$form]['schema'] ?? [];
 
-        return array_intersect_key($this->state($form), array_flip(iterator_to_array($this->fieldNames($children), false)));
+        return $this->shownValues($children, $this->state($form));
+    }
+
+    /**
+     * @param  list<Node>  $schema
+     * @param  array<array-key, mixed>  $values
+     * @return array<string, mixed>
+     */
+    protected function shownValues(array $schema, array $values): array
+    {
+        $shown = [];
+
+        foreach ($this->fieldNames($schema) as $name) {
+            if (array_key_exists($name, $values)) {
+                $shown[$name] = $values[$name];
+            }
+        }
+
+        return $shown;
     }
 
     /**
@@ -640,12 +668,14 @@ class TestPage
 
     /**
      * @param  array<string, mixed>  $arguments
+     * @param  TableAction|null  $table
      * @return array<string, mixed>|null
      */
-    protected function call(?string $form, string $component, string $method, array $arguments = [], string $mode = 'write'): ?array
+    protected function call(?string $form, string $component, string $method, array $arguments = [], string $mode = 'write', ?array $table = null): ?array
     {
         $this->actionRedirect = null;
         $old = $form === null ? [] : ($this->changes[$form] ?? []);
+
         if ($method === 'submit' && $form !== null && ($this->forms[$form]['props']['requiresRequestId'] ?? false)) {
             $arguments['requestId'] = bin2hex(random_bytes(16));
         }
@@ -656,6 +686,10 @@ class TestPage
             'arguments' => (object) $arguments,
             'state' => (object) ($form === null ? [] : $this->state($form)),
         ];
+
+        if ($table !== null) {
+            $request['table'] = $table;
+        }
 
         if ($form !== null && $mode === 'write') {
             $request['updated'] = array_keys($old);
@@ -688,7 +722,20 @@ class TestPage
 
         /** @var array<string, mixed> $result */
         if ($form !== null && $mode === 'write') {
+            // Completion refreshes this table with the selection the action leaves behind.
+            if ($table !== null && ! isset($table['key']) && is_array(data_get($result, $method === 'applySurface' ? 'result.result.bulkResults' : 'result.bulkResults'))) {
+                unset($this->tableSelections[$form][$table['component']]);
+            }
+
             $this->applyResponse($form, $method, $result);
+        }
+
+        if (isset($table['key']) && $mode === 'write' && in_array($method, ['action', 'applySurface'], true) && ! isset($result['schema'])) {
+            $action = $method === 'applySurface' ? $result['result'] : $result;
+
+            if (is_array($action) && array_key_exists('result', $action) && empty($action['errors']) && empty($action['formErrors']) && ! isset($action['conflict']) && in_array($action['outcome'] ?? 'success', ['success', 'partialSuccess'], true)) {
+                $this->refreshTableRecords($table);
+            }
         }
 
         return $result;
@@ -713,6 +760,7 @@ class TestPage
             $current['props']['state'] = $result['submitted']['state'];
             $current['schema'] = $result['submitted']['schema'];
             $current['props']['editBaseline'] = $result['submitted']['editBaseline'] ?? null;
+            $this->refreshFormTables($form);
 
             return;
         }
@@ -725,8 +773,12 @@ class TestPage
 
         if (isset($result['schema'])) {
             $current['schema'] = $result['schema'];
+            $this->refreshFormTables($form);
         } elseif (isset($result['nodes'])) {
-            $current['schema'] = $this->replaceNodes($current['schema'] ?? [], $result['nodes']);
+            /** @var list<Node> $children */
+            $children = $current['schema'] ?? [];
+            $current['schema'] = $this->replaceNodes($children, $result['nodes']);
+            $this->refreshFormTables($form, $result['nodes']);
         }
     }
 
@@ -762,14 +814,14 @@ class TestPage
     }
 
     /**
-     * @param  list<array<string, mixed>>  $schema
+     * @param  list<Node>  $schema
      * @param  array<string, Node>  $nodes
-     * @return list<array<string, mixed>>
+     * @return list<Node>
      */
     protected function replaceNodes(array $schema, array $nodes): array
     {
         foreach ($schema as $index => $component) {
-            if (is_string($component['key'] ?? null) && isset($nodes[$component['key']])) {
+            if (isset($component['key'], $nodes[$component['key']])) {
                 $schema[$index] = $nodes[$component['key']];
             } elseif (isset($component['schema'])) {
                 /** @var list<Node> $children */

@@ -2,13 +2,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::time::Duration;
 
-use filament::actions::{Action, ActionFailed, ActionGroup, BulkAction, BulkStatus};
-use filament::forms::TextInput;
+use filament::actions::{
+    Action, ActionFailed, ActionGroup, ActionGroupItem, BulkAction, BulkStatus,
+};
+use filament::forms::{Form, TextInput};
 use filament::query_builder::TextConstraint;
 use filament::resources::filters::{BaseFilter, Filter, QueryBuilder, SelectFilter, TextFilter};
 use filament::resources::{Attribute, Record, RecordList, Resource};
-use filament::schemas::{Modal, Trigger};
+use filament::schemas::{Method, Modal, Trigger};
 use filament::tables::{PaginationMode, TextColumn};
+use filament::testing::{TestAction, acting_as, page};
 use filament::{Context, Page, Panel};
 use laravel::cache::{self, MemoryStore, Store};
 use laravel::db::{self, Builder, values};
@@ -65,6 +68,161 @@ async fn archive_selected(user: &User, project: Project) -> laravel::Result<()> 
         return Err(laravel::abort(403));
     }
     archive(user, project, "archived".to_owned()).await
+}
+
+async fn review(user: &User, project: Project, data: Value) -> laravel::Result<()> {
+    archive(user, project, data["status"].as_str().unwrap().to_owned()).await
+}
+
+#[laravel::test]
+async fn page_tests_call_grouped_bulk_actions_on_records_selected_across_pages()
+-> laravel::Result<()> {
+    let archive = Action::new("archive").record_handler(archive_selected);
+    let projects = scoped_projects().actions([&archive]).table(move |table| {
+        table
+            .columns([TextColumn::new(Project::status)])
+            .filters([TextFilter::new(Project::status)])
+            .paginated([2])
+            .record_actions([Action::new("inspect").action(Method::write(
+                |context, _: Value| async move { Ok(context.subject::<Project>()?.unwrap().id) },
+            ))])
+            .toolbar_actions([ActionGroup::new("bulk").actions([BulkAction::new(&archive)])])
+    });
+    let settings =
+        Page::new("settings").content([projects.get_table(), projects.get_table().key("other")]);
+    let app = table_app(Panel::new("admin").resources([projects]).pages([settings]));
+    app.scope(seed).await?;
+
+    let archive = TestAction::new("archive").bulk();
+    let user = editor();
+    let client = acting_as(&app, &user);
+    let projects = page(&client, common::PAGE)
+        .await
+        .table("projects")
+        .assert_action_exists(&archive)
+        .assert_action_hidden(&archive)
+        .assert_action_does_not_exist("archive")
+        .filter_table(Project::status, "open")
+        .await
+        .select_table_records([1])
+        .await
+        .next_table_page()
+        .await
+        .call_action(TestAction::new("inspect").table(3))
+        .await
+        .assert_action_outcome("success")
+        .assert_action_visible(&archive)
+        .select_table_records([4])
+        .await
+        .assert_action_visible(&archive)
+        .call_action(&archive)
+        .await
+        .assert_action_outcome("partialSuccess")
+        .assert_notified(
+            "1 of 2 records completed. Review the results by record before continuing.",
+        )
+        .assert_action_hidden(&archive)
+        .assert_count_table_records(7)
+        .assert_can_see_table_records([4]);
+    projects.response.assert_json_path(
+        "result.bulkResults",
+        json!([
+            {"key":"1","status":"completed"}, {"key":"4","status":"rejected"}
+        ]),
+    );
+    projects
+        .previous_table_page()
+        .await
+        .select_table_records([3])
+        .await
+        .call_action(&archive)
+        .await
+        .assert_action_outcome("success")
+        .assert_count_table_records(6);
+    Ok(())
+}
+
+#[laravel::test]
+#[should_panic(expected = "this table has no visible bulk actions")]
+async fn page_tests_cannot_select_records_when_the_only_bulk_action_is_hidden() {
+    let archive = Action::new("archive").record_handler(archive_selected);
+    let projects = scoped_projects().actions([&archive]).table(move |table| {
+        table
+            .columns([TextColumn::new(Project::status)])
+            .toolbar_actions([
+                ActionGroupItem::from(BulkAction::new(&archive).hidden(true)),
+                Action::new("create").url("/admin/create").into(),
+            ])
+    });
+    let settings = Page::new("settings").content([projects.get_table()]);
+    let app = table_app(Panel::new("admin").resources([projects]).pages([settings]));
+    app.scope(seed).await.unwrap();
+
+    page(&acting_as(&app, &editor()), common::PAGE)
+        .await
+        .assert_action_hidden(TestAction::new("archive").bulk())
+        .assert_action_does_not_exist(TestAction::new("create").bulk())
+        .select_table_records([1])
+        .await;
+}
+
+#[laravel::test]
+async fn page_tests_submit_a_bulk_action_dialog_and_refresh_the_selected_table()
+-> laravel::Result<()> {
+    for keep in [true, false] {
+        let review = Action::new("review").handler(review);
+        let projects = scoped_projects().actions([&review]).table(move |table| {
+            table
+                .columns([TextColumn::new(Project::status)])
+                .toolbar_actions([BulkAction::new(&review)
+                    .schema([TextInput::new("status").required(true)])
+                    .modal(|modal: Modal| modal.close_after_submit(false))
+                    .deselect_records_after_completion(!keep)])
+        });
+        let form = Form::new("edit").schema((TextInput::new("note"), projects.get_table()));
+        let settings = Page::new("settings").content([form]);
+        let app = table_app(Panel::new("admin").resources([projects]).pages([settings]));
+        app.scope(seed).await?;
+
+        let review = TestAction::new("review").bulk();
+        let user = editor();
+        let client = acting_as(&app, &user);
+        let projects = page(&client, common::PAGE)
+            .await
+            .fill_form(json!({"note":"Draft"}))
+            .await
+            .select_table_records([1, 2])
+            .await
+            .select_table_records(Vec::<u64>::new())
+            .await
+            .assert_action_hidden(&review)
+            .select_table_records([1])
+            .await
+            .call_action_with_data(&review, json!({"status":""}))
+            .await
+            .assert_has_action_errors(json!(["status"]))
+            .assert_action_mounted(&review)
+            .fill_form(json!({"status":"reviewed"}))
+            .await
+            .call_mounted_action()
+            .await
+            .assert_action_outcome("success");
+        let projects = if keep {
+            projects
+                .assert_action_mounted(&review)
+                .unmount_action()
+                .assert_action_visible(&review)
+        } else {
+            projects
+                .assert_no_action_mounted()
+                .assert_action_hidden(&review)
+        };
+        projects
+            .assert_schema_state_set(json!({"note":"Draft"}))
+            .assert_table_column_state_set(Project::status, "reviewed", 1)
+            .assert_table_column_state_set(Project::status, "open", 2);
+    }
+    Ok(())
 }
 
 #[laravel::test]
@@ -254,9 +412,6 @@ async fn table_selection_inside_a_modal_uses_its_own_placement_and_keeps_outcome
 #[laravel::test]
 async fn table_selection_rechecks_eligibility_and_permissions_with_validated_modal_input()
 -> laravel::Result<()> {
-    async fn review(user: &User, project: Project, data: Value) -> laravel::Result<()> {
-        archive(user, project, data["status"].as_str().unwrap().to_owned()).await
-    }
     let review = Action::new("review")
         .handler(review)
         .requires_read_identifier(true);

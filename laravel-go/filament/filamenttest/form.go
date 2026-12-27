@@ -43,7 +43,7 @@ func (p *TestPage) FillForm[V map[string]any | func(map[string]any) map[string]a
 		current.updated = append(current.updated, name)
 		current.state[name] = value
 		if current.Props["submitDirectly"] != true && field.Props["live"] != nil && field.Props["live"] != false {
-			p.call(p.mounted, current, current.Key, "afterStateUpdated", nil, write)
+			p.call(p.mounted, current, nil, current.Key, "afterStateUpdated", nil, write)
 			if p.Response.Status != http.StatusOK {
 				break
 			}
@@ -78,7 +78,7 @@ func (p *TestPage) SubmitForm() *TestPage {
 	p.redirect = ""
 	current.errors = nil
 	if current.Props["submitDirectly"] != true {
-		p.call(p.mounted, current, current.Key, "submit", nil, write)
+		p.call(p.mounted, current, nil, current.Key, "submit", nil, write)
 
 		return p
 	}
@@ -182,7 +182,7 @@ func (p *TestPage) editRepeater(key, method string, position int) *TestPage {
 	} else if maximum, ok := field.Props["maxItems"].(float64); ok && len(items) >= int(maximum) {
 		p.fail("cannot add to repeater %q at its maximum of %d items", key, int(maximum))
 	}
-	p.call(p.mounted, current, field.Key, method, arguments, write)
+	p.call(p.mounted, current, nil, field.Key, method, arguments, write)
 	if updated, _ := current.state[name].([]any); p.Response.Status == http.StatusOK && len(updated) != want {
 		p.fail("repeater %q after %s: got %d items, want %d", key, method, len(updated), want)
 	}
@@ -198,11 +198,13 @@ type snapshot struct {
 
 type result struct {
 	snapshot
+	bulk          *bulkResult
+	refreshRow    bool
 	Result        json.RawMessage  `json:"result"`
 	Notifications []map[string]any `json:"notifications"`
 	Outcome       string           `json:"outcome"`
 	RequestID     string           `json:"requestId"`
-	Message       string           `json:"message"`
+	Message       *string          `json:"message"`
 	ActionSuccess *struct {
 		RedirectURL string `json:"redirectUrl"`
 	} `json:"actionSuccess"`
@@ -229,7 +231,7 @@ const (
 	isolated
 )
 
-func (p *TestPage) call(mounted *mountedAction, current *form, key, method string, arguments map[string]any, mode callMode) *result {
+func (p *TestPage) call(mounted *mountedAction, current *form, table map[string]any, key, method string, arguments map[string]any, mode callMode) *result {
 	p.t.Helper()
 
 	p.redirect = ""
@@ -237,6 +239,9 @@ func (p *TestPage) call(mounted *mountedAction, current *form, key, method strin
 		arguments = map[string]any{}
 	}
 	body := map[string]any{"component": key, "method": method, "arguments": arguments, "state": map[string]any{}}
+	if table["key"] != nil || table["selection"] != nil {
+		body["table"] = table
+	}
 	if current != nil {
 		body["state"] = current.state
 		if mode == write {
@@ -273,12 +278,39 @@ func (p *TestPage) call(mounted *mountedAction, current *form, key, method strin
 		if err := json.Unmarshal(owner.Result, &response); err != nil {
 			p.fail("decoding response for %q: %v", key, err)
 		}
+		response.bulk = owner.bulk
+		response.refreshRow = owner.refreshRow
 	}
 	if response.Result == nil {
 		p.fail("no method result for %q", key)
 	}
+	if table["key"] != nil {
+		response.refreshRow = mode == write && (method == "action" || method == "applySurface") && response.Schema == nil
+	} else if table != nil && (method == "action" || method == "applySurface") {
+		var surface struct {
+			Result bulkResult `json:"result"`
+		}
+		surface.Result.Deselect = true
+		var target any = &surface.Result
+		if method == "applySurface" {
+			target = &surface
+		}
+		if err := json.Unmarshal(response.Result, target); err != nil {
+			p.fail("decoding bulk action results for %q: %v", key, err)
+		}
+		if surface.Result.Results != nil {
+			response.bulk = &surface.Result
+			if current != nil {
+				// Completion reloads this table with the action's deselection policy.
+				delete(current.tableSelections, table["component"].(string))
+			}
+		}
+	}
 	if current != nil && mode == write {
 		current.apply(method, &response)
+		if len(current.tableSelections) > 0 && (response.Submitted != nil || response.Schema != nil || response.Nodes != nil) {
+			p.refreshFormTables(mounted, current, response.Nodes)
+		}
 	}
 
 	return &response

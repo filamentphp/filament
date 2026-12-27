@@ -33,6 +33,7 @@ use Filament\Resources\Api;
 use Filament\Resources\Attribute;
 use Filament\Resources\Filters\Filter;
 use Filament\Resources\Filters\QueryBuilder;
+use Filament\Resources\Filters\SelectFilter;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Resources\Pages\ListTab;
@@ -66,6 +67,8 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use LogicException;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+
+use function Filament\Testing\page;
 
 class Organization extends Model
 {
@@ -223,6 +226,66 @@ it('keeps menu, switching and automatic search independent', function (): void {
     $visit()->assertJsonMissingPath('props.panel.tenantMenu');
 });
 
+it('tests table records as the signed-in member in each tenant', function (): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer, name text)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    DB::table('projects')->where('id', 11)->update(['name' => 'Launch']);
+    $projects = Resource::make(Project::class)->table(Table::make()
+        ->columns([TextColumn::make('sponsor_id')->sortable(), TextColumn::make('name')])
+        ->sort('sponsor', static fn (Builder $query, string $direction) => $query->orderBy('sponsor_id', $direction))
+        ->filters([
+            SelectFilter::make('sponsor_id')->options([1 => 'North', 2 => 'South', 3 => 'West']),
+            QueryBuilder::make()->constraints([TextConstraint::make('name')->nullable()]),
+        ]))
+        ->pages(['index' => ListRecords::route('/')->tabs([
+            'all' => ListTab::make(),
+            'recent' => ListTab::make()->modifyQueryUsing(static fn (Builder $query) => $query->where('id', '>', 12)),
+        ])]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+
+    page($this, '/app/north/projects')
+        ->assertCanSeeTableRecords(Project::findMany([11, 13]))
+        ->assertCanNotSeeTableRecords([12])
+        ->sortTable('sponsor', 'desc')
+        ->assertCanSeeTableRecords([13, 11], inOrder: true)
+        ->assertTableFilterExists('sponsor_id')
+        ->assertTableFilterVisible('sponsor_id')
+        ->filterTable('sponsor_id', Organization::findOrFail(2))
+        ->assertCountTableRecords(1)
+        ->assertCanSeeTableRecords([11])
+        ->resetTableFilters()
+        ->assertCountTableRecords(2)
+        ->assertCanSeeTableRecords([13, 11], inOrder: true)
+        ->filterTable('queryBuilder', ['boolean' => 'and', 'rules' => [
+            ['constraint' => 'name', 'operator' => 'isFilled', 'settings' => (object) []],
+        ]])
+        ->assertCanSeeTableRecords([11])->assertCanNotSeeTableRecords([13])
+        ->sortTable()->assertCountTableRecords(1);
+
+    page($this, '/app/north/projects?tab=recent')->sortTable('sponsor_id')->assertCountTableRecords(1)->assertCanSeeTableRecords([13]);
+    page($this, '/app/south/projects')->sortTable('sponsor_id')->assertCountTableRecords(1)->assertCanSeeTableRecords([12]);
+    page($this, '/app/west/projects')->response->assertNotFound();
+});
+
+it('tests table records across pages in the active tenant', function (PaginationMode $mode): void {
+    DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
+    DB::table('projects')->insert($this->tenancy['projects']);
+    $projects = Resource::make(Project::class)->table(Table::make()
+        ->columns([TextColumn::make('sponsor_id')->sortable()])->paginated([1])->paginationMode($mode))
+        ->pages(['index' => ListRecords::route('/')]);
+    Panel::make('app')->tenant(Organization::class, 'slug')->resources([$projects])->register();
+
+    $page = page($this, '/app/north/projects')->assertCanSeeTableRecords([11])->assertCanNotSeeTableRecords([12, 13]);
+
+    if ($mode === PaginationMode::Default) {
+        $page->assertCountTableRecords(2)->goToTablePage(2)->assertCanSeeTableRecords([13])->goToTablePage(1);
+    }
+
+    $page->nextTablePage()->assertCanSeeTableRecords([13])->assertCanNotSeeTableRecords([11, 12])
+        ->previousTablePage()->assertCanSeeTableRecords([11])
+        ->nextTablePage()->sortTable('sponsor_id', 'desc')->assertCanSeeTableRecords([13]);
+})->with(PaginationMode::cases());
+
 it('binds a table cursor to the current tenant and tab even when the list is shared', function (): void {
     DB::statement('create table projects (id integer primary key, organization_id integer, sponsor_id integer)');
     DB::table('projects')->insert($this->tenancy['projects']);
@@ -340,7 +403,10 @@ it('serves the registered resource pages and rechecks access on every request', 
     }
 
     foreach ($cases['tables'] as $case) {
-        $url = $this->get($case['path'], ['X-Inertia' => 'true'])->assertOk()->json('props.page.methodsUrl');
+        $url = page($this, $case['path'])->assertOk()->table($case['key'])
+            ->assertCountTableRecords(count($case['records']))
+            ->assertCanSeeTableRecords($case['records'], inOrder: true)
+            ->response->json('props.page.methodsUrl');
         $records = $this->postJson($url, ['component' => $case['key'], 'method' => 'getRecords'])->assertOk()->json('result.records');
         expect(array_column($records, 'key'))->toBe($case['records']);
     }

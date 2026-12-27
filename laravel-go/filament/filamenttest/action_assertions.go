@@ -291,7 +291,11 @@ func (p *TestPage) matchesActions(target []any, buttons []*button) bool {
 	buttons = buttons[len(buttons)-len(path):]
 	for index, step := range path {
 		button := buttons[index]
-		if !step.matches(button.Key, button.name, button.form) {
+		var key any
+		if step.record != nil {
+			key = p.tableRecordKey(step.record)
+		}
+		if key != button.table["key"] || !step.matches(button.node, button.name, button.form) {
 			return false
 		}
 		if step.check != nil && !step.check(p.copyValues(button.arguments)) {

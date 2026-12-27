@@ -1,0 +1,155 @@
+<?php
+
+use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\Testing\TestAction;
+use Filament\Context;
+use Filament\Expression;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\Form;
+use Filament\Forms\Components\TextInput;
+use Filament\Page;
+use Filament\Panel;
+use Filament\Resources\Filters\Filter;
+use Filament\Resources\Record;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use PHPUnit\Framework\AssertionFailedError;
+
+use function Filament\Testing\page;
+
+it('targets the rendered record throughout an action dialog and refreshes the table', function (): void {
+    $projects = ['p.7' => ['name' => 'Oak'], 'p2' => ['name' => 'Ash']];
+    $table = Table::make()->key('projects')->columns([TextColumn::make('name')])
+        ->records(static function () use (&$projects): array {
+            return $projects;
+        })
+        ->recordActions([
+            Action::make('start')->action(static function (Action $action): void {
+                $action->replace('edit', ['source' => 'start']);
+            }),
+            Action::make('edit')->schema([TextInput::make('name')->required()])
+                ->fillForm(static fn (Record $record): array => $record->attributes)
+                ->action(static function (Record $record, array $data) use (&$projects): void {
+                    $projects[$record->key] = $data;
+                }),
+            ActionGroup::make('more')->actions([
+                Action::make('archive')->requiresConfirmation()
+                    ->hidden(static fn (Record $record): bool => $record->key === 'p2')
+                    ->action(static function (Record $record) use (&$projects): void {
+                        unset($projects[$record->key]);
+                    }),
+            ]),
+        ]);
+    Panel::make('admin')->pages([Page::make('projects')->content([$table])])->register();
+
+    $edit = TestAction::make('edit')->table('p.7');
+    page($this, '/admin/projects')
+        ->assertActionHidden(TestAction::make('archive')->table('p2'))
+        ->callAction(TestAction::make('start')->table('p.7'))
+        ->assertActionMounted($edit->arguments(['source' => 'start']))
+        ->assertActionNotMounted(TestAction::make('edit')->table('p2'))
+        ->assertSchemaStateSet(['name' => 'Oak'])
+        ->fillForm(['name' => 'Pine'])->callMountedAction()->assertActionOutcome('success')
+        ->assertTableColumnStateSet('name', 'Pine', record: 'p.7')
+        ->callAction(TestAction::make('archive')->table('p.7'), arguments: ['key' => 'p2'])
+        ->assertCanNotSeeTableRecords(['p.7'])->assertCanSeeTableRecords(['p2']);
+});
+
+it('checks exact record keys and their relative order on the current page', function (): void {
+    $table = Table::make()->key('open')->columns([
+        TextColumn::make('name')->formatStateUsing(static fn (string $state): string => strtoupper($state)),
+        TextColumn::make('tags')->state(['One', 'Skip', 'Two'])->formatStateUsing(static fn (string $state): string => $state === 'Skip' ? '' : $state),
+    ])->records(static fn (): array => [
+        '01' => ['name' => 'Launch'],
+        0 => ['name' => 'Launch'],
+        10 => ['name' => 'Review'],
+    ]);
+    $closed = Table::make()->key('closed')->columns([TextColumn::make('name')])->records(static fn (): array => []);
+    Panel::make('admin')->pages([Page::make('projects')->content([$table, $closed])])->register();
+
+    $page = page($this, '/admin/projects');
+    expect(fn () => $page->assertCountTableRecords(0))->toThrow(AssertionFailedError::class);
+
+    $page->table('closed')->assertCountTableRecords(0)
+        ->table('open')
+        ->assertTableColumnExists('name', static fn (array $props): bool => $props['label'] === 'Name')
+        ->assertTableColumnVisible('tags')
+        ->assertTableColumnDoesNotExist('budget')
+        ->assertTableColumnStateSet('name', 'REVIEW', record: 10)
+        ->assertTableColumnStateNotSet('name', 'Review', record: 10)
+        ->assertTableColumnStateSet('tags', ['One', 'Two'], record: '01')
+        ->assertCanSeeTableRecords([10, '01', 0])
+        ->assertCanSeeTableRecords(['01', 10], inOrder: true)
+        ->assertCanNotSeeTableRecords([1]);
+
+    expect(fn () => $page->assertCanSeeTableRecords([1]))->toThrow(AssertionFailedError::class)
+        ->and(fn () => $page->assertTableColumnStateNotSet('name', 'Review', record: 1))->toThrow(AssertionFailedError::class)
+        ->and(fn () => $page->assertTableColumnStateSet('name', 'Launch', record: '01'))->toThrow(AssertionFailedError::class)
+        ->and(fn () => $page->assertCanSeeTableRecords([10, 0], inOrder: true))->toThrow(AssertionFailedError::class)
+        ->and(fn () => $page->assertCanNotSeeTableRecords(['01']))->toThrow(AssertionFailedError::class);
+});
+
+it('distinguishes removing filters from restoring defaults inside a form', function (): void {
+    $table = Table::make()->columns([TextColumn::make('name')])->filters([
+        Filter::make('active')->default()->modifyFormFieldUsing(static fn (Checkbox $field) => $field->key('featured')),
+        Filter::make('private')->default()->modifyFormFieldUsing(static fn (Checkbox $field) => $field->hidden()),
+        Filter::make('public')->modifyFormFieldUsing(static fn (Checkbox $field) => $field->hidden(Expression::state('private')->is(true))),
+        Filter::make('cost')->form([TextInput::make('from')->integer(), TextInput::make('until')->integer()]),
+    ])->records(static function (array $filters, Context $context): array {
+        $rows = [1 => ['name' => $context->getString('name')], 2 => ['name' => 'Review']];
+
+        if ($filters['active'] ?? false) {
+            unset($rows[2]);
+        }
+
+        if (isset($filters['cost']['from'])) {
+            unset($rows[1]);
+        }
+
+        return $rows;
+    });
+    Panel::make('admin')->pages([Page::make('projects')->content([
+        Form::make('edit')->schema([
+            TextInput::make('name')->default('Launch')->live()->partiallyRenderComponentsAfterStateUpdated(['title']),
+            TextInput::make('title')->live(),
+            $table,
+        ]),
+    ])])->register();
+
+    $page = page($this, '/admin/projects')
+        ->assertTableFilterExists('active', static fn (array $props): bool => $props['label'] === 'Active')
+        ->assertTableFilterHidden('private')
+        ->assertTableFilterVisible('public')
+        ->assertCountTableRecords(1)
+        ->filterTable('cost', ['from' => 10, 'until' => 20])->assertCountTableRecords(0)
+        ->fillForm(['title' => 'Draft'])->assertCountTableRecords(0)
+        ->removeTableFilter('active')->assertCanSeeTableRecords([2])
+        ->removeTableFilter('cost', 'from')->assertCountTableRecords(2)
+        ->fillForm(['name' => 'Revised'])->assertTableColumnStateSet('name', 'Launch', record: 1)
+        ->filterTable('active')->assertCountTableRecords(1)
+        ->assertTableColumnStateSet('name', 'Revised', record: 1)
+        ->removeTableFilters()->assertCountTableRecords(2)
+        ->resetTableFilters()->assertCountTableRecords(1)
+        ->assertSchemaStateSet(['title' => 'Draft']);
+
+    expect(fn () => $page->assertTableFilterExists('featured'))->toThrow(AssertionFailedError::class)
+        ->and(fn () => $page->filterTable('private'))->toThrow(AssertionFailedError::class);
+    $page->filterTable('cost', ['from' => 'invalid'])->response->assertUnprocessable();
+    expect(fn () => $page->assertCountTableRecords(1))->toThrow(AssertionFailedError::class, 'HTTP 422');
+});
+
+it('keeps incomplete filter defaults in the draft when sorting', function (): void {
+    $table = Table::make()->columns([TextColumn::make('name')->sortable()])->filters([
+        Filter::make('active'),
+        Filter::make('cost')->form([TextInput::make('from')->required(), TextInput::make('until')->default('30')]),
+    ])->records(static fn (): array => [1 => ['name' => 'Launch']]);
+    Panel::make('admin')->pages([Page::make('projects')->content([
+        Form::make('edit')->schema([TextInput::make('title')->live(), $table]),
+    ])])->register();
+
+    page($this, '/admin/projects')->sortTable('name')->assertOk()
+        ->filterTable('active')->response->assertUnprocessable();
+    page($this, '/admin/projects')->sortTable('name')->fillForm(['title' => 'Draft'])->assertOk()
+        ->filterTable('active')->response->assertUnprocessable();
+});
