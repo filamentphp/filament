@@ -27,7 +27,7 @@
     }
 
     & .fi-fo-color-picker-controls {
-        @apply flex max-w-[200px] flex-wrap items-center gap-1.5;
+        @apply flex max-w-[200px] flex-wrap items-center gap-1;
     }
 
     & .fi-fo-color-picker-preset-colors {
