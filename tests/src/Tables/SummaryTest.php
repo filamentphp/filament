@@ -449,9 +449,8 @@ describe('group summary rendering', function (): void {
             $table->double('hours')->nullable();
         });
 
-        foreach ([[1, 3], [1.25, 5], [1.5, 7], [1.5, 11]] as [$hours, $rating]) {
-            Post::factory()->create(['hours' => $hours, 'rating' => $rating]);
-        }
+        $posts = collect([[1, 3], [1.25, 5], [1.5, 7], [1.5, 11]])
+            ->map(fn (array $post): Post => Post::factory()->create(['hours' => $post[0], 'rating' => $post[1]]));
 
         $livewire = livewire(PostsTable::class)->instance();
         $summarizer = Tables\Columns\Summarizers\Sum::make('sum');
@@ -467,10 +466,13 @@ describe('group summary rendering', function (): void {
             fn ($query) => $group->groupQuery($query, app(Post::class)),
         );
 
+        // Databases format decimals differently, so use the key that rendering looks up for each post.
+        $getPostState = fn (int $index): mixed => $summarizer->selectedState($state[$group->getStringKey($posts[$index]->fresh())])->getState();
+
         expect($state)->toHaveCount(3)
-            ->and($summarizer->selectedState($state['1'])->getState())->toEqual(3)
-            ->and($summarizer->selectedState($state['1.25'])->getState())->toEqual(5)
-            ->and($summarizer->selectedState($state['1.5'])->getState())->toEqual(18);
+            ->and($getPostState(0))->toEqual(3)
+            ->and($getPostState(1))->toEqual(5)
+            ->and($getPostState(2))->toEqual(18);
     });
 
     it('retains the current owner when grouping a `BelongsToMany` table by a relationship', function (): void {
