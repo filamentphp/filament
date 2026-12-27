@@ -17,7 +17,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Js;
 use Illuminate\View\ComponentAttributeBag;
-use League\Flysystem\UnableToCheckFileExistence;
+use League\Flysystem\FilesystemException;
 use Throwable;
 
 use function Filament\Support\generate_href_html;
@@ -233,7 +233,7 @@ class ImageColumn extends Column implements HasEmbeddedView
                 if (! $storage->exists($state)) {
                     return null;
                 }
-            } catch (UnableToCheckFileExistence $exception) {
+            } catch (FilesystemException) {
                 return null;
             }
         }
@@ -244,7 +244,7 @@ class ImageColumn extends Column implements HasEmbeddedView
                     $state,
                     now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                 );
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 // This driver does not support creating temporary URLs.
             }
         }

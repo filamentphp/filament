@@ -357,6 +357,9 @@ Select::make('author_id')
     ->relationship(name: 'author', titleAttribute: 'name')
 ```
 
+> [!NOTE]
+> The select, like a [`ModalTableSelect`](#selecting-options-from-a-table-in-a-modal) with a `BelongsTo` relationship, sets the selected foreign key on the record itself when the form's relationships are saved. Removing the key from the form's data, for example in `mutateFormDataBeforeSave()`, `mutateFormDataBeforeCreate()` or an action's `mutateDataUsing()`, does not stop it from being saved. To prevent a user from changing the key, use [`disabled()`](overview#disabling-a-field) or [`saved(false)`](overview#preventing-a-field-from-being-saved) on the select. If the foreign key is fillable on the model, you can instead set the key to the value you want in the data rather than removing it. When creating a record, an empty key is still filled from the select, so set a value that is not `null`. If the foreign key is not fillable, the value you set is discarded and the selected key is saved.
+
 The `multiple()` method may be used in combination with `relationship()` to use a `BelongsToMany` relationship. Filament will load the options from the relationship, and save them back to the relationship's pivot table when the form is submitted. If a `name` is not provided, Filament will use the field name as the relationship name:
 
 ```php
@@ -793,6 +796,8 @@ MorphToSelect::make('commentable')
     ->modifyTypeSelectUsing(fn (Select $select): Select => $select->native())
 ```
 
+The type and key are saved together. If the type select is not saved, for example because it is `disabled()` or `hidden()`, the key select uses the type stored on the record instead of the one in the form's state, or the type select's `default()` when there is no record yet. A type that is only filled into the form's state is ignored in that case. In a custom form, pass the record instance to `model()` for this to work. If the key select is not saved, for example because it is `disabled()`, the type can't be changed from the one stored on the record. A key select that you hide with `modifyKeySelectUsing()` is not saved, except that clearing the type also clears the key.
+
 #### Using toggle buttons for the type selector
 
 By default, the type selector is a select field. You may switch it to use inline [toggle buttons](toggle-buttons) using the `typeSelectToggleButtons()` method:
@@ -1095,6 +1100,9 @@ ModalTableSelect::make('categories')
 
 <AutoScreenshot name="forms/fields/modal-table-select/modal" alt="Modal table select with table open in a modal" />
 
+> [!NOTE]
+> The table identifies records by their primary key, so the relationship must use the related model's primary key, which is the default. A `BelongsTo` relationship with a custom owner key, such as `belongsTo(Category::class, 'category_slug', 'slug')`, or a `BelongsToMany` relationship with a custom related key is not supported.
+
 <UtilityInjection set="formFields">The `tableConfiguration()` method can inject various utilities into the function as parameters.</UtilityInjection>
 
 ### Customizing the modal table select actions
@@ -1270,6 +1278,21 @@ Select::make('author_id')
 ```
 
 The `getOptionLabelUsing()` method should return `null` if the option is not valid, to allow Filament to determine that the selected value is not in the list of options. If the option is valid, it should return the label of the option.
+
+A database lookup such as `Author::find($value)` can also find a record for a value that is not exactly its key, such as `'02'` for the key `2`. Filament then accepts that value, and a [`disableOptionWhen()`](#disabling-specific-options) check for `'2'` does not match it. If you disable options, only return a label when the key of the record you find is the selected value:
+
+```php
+use App\Models\Author;
+use Filament\Forms\Components\Select;
+
+Select::make('author_id')
+    // ...
+    ->getOptionLabelUsing(function (string $value): ?string {
+        $author = Author::find($value);
+
+        return ((string) $author?->getKey() === $value) ? $author->name : null;
+    }),
+```
 
 If you are using a `multiple()` select or multi-select, you should define `getOptionLabelsUsing()` instead of `getOptionLabelUsing()`. `$values` will be passed into the callback instead of `$value`, and you should return a `$key => $value` array of labels and their corresponding values:
 

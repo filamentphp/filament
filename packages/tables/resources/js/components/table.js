@@ -355,9 +355,14 @@ export default function table({
         getSelectedRecordsCountLabel(label, locale) {
             const count = this.getSelectedRecordsCount()
 
-            return window.pluralize(label, count, {
-                count: new Intl.NumberFormat(locale).format(count),
-            })
+            return window.pluralize(
+                label,
+                count,
+                {
+                    count: new Intl.NumberFormat(locale).format(count),
+                },
+                locale,
+            )
         },
 
         getRecordCheckboxes() {

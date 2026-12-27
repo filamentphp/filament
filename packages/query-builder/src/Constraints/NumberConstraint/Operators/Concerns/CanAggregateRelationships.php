@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasOneOrMany;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use LogicException;
 
+use function Filament\Support\is_database_driver_supported;
+
 trait CanAggregateRelationships
 {
     public static function getAggregateSelectName(): string
@@ -53,16 +55,34 @@ trait CanAggregateRelationships
         return match ($driver) {
             'sqlite' => 'real',
             'pgsql' => 'numeric',
-            default => 'decimal(10,2)',
+            'sqlsrv' => 'decimal(38,2)',
+            default => 'decimal(65,2)',
         };
     }
 
-    protected function applyAggregateComparison(Builder $query, string $operator, float $value): Builder
+    protected function applyAggregateComparison(Builder $query, string $operator, int | float $value): Builder
     {
         $relationshipName = $this->getConstraint()->getRelationshipName();
         $attributeForQuery = $this->getConstraint()->getAttributeForQuery();
         $aggregate = $this->getAggregate();
         $modifyRelationshipQueryUsing = $this->getConstraint()->getModifyRelationshipQueryUsing();
+        $whereRelationAggregateMethod = 'whereRelationAggregate';
+
+        if (
+            (! is_database_driver_supported($query->getConnection())) &&
+            method_exists($query, $whereRelationAggregateMethod)
+        ) {
+            return $query->{$whereRelationAggregateMethod}(
+                $relationshipName,
+                $attributeForQuery,
+                $aggregate,
+                $operator,
+                $value,
+                $modifyRelationshipQueryUsing
+                    ? fn (Builder $relationshipQuery): Builder => $this->evaluate($modifyRelationshipQueryUsing, ['query' => $relationshipQuery]) ?? $relationshipQuery
+                    : null,
+            );
+        }
 
         /** @var Relation $relationship */
         $relationship = Relation::noConstraints(
@@ -73,7 +93,7 @@ trait CanAggregateRelationships
         $castType = $this->getNumericCastType($query);
 
         if (! ($relationship instanceof BelongsToMany) && ! ($relationship instanceof HasOneOrMany)) {
-            throw new LogicException('Relationship type [' . get_class($relationship) . '] is not supported for aggregate queries.');
+            throw new LogicException('Relationship type [' . $relationship::class . '] is not supported for aggregate queries.');
         }
 
         $subQuery = $relationship->getRelationExistenceQuery(

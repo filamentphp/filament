@@ -5,13 +5,18 @@ namespace Filament\Tables\Concerns;
 use Closure;
 use Filament\Support\Components\Attributes\Unexposed;
 use Filament\Support\Services\RelationshipJoiner;
+use Filament\Support\Services\RelationshipOrderer;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\Paginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Expression;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use stdClass;
+
+use function Filament\Support\is_database_driver_supported;
 
 trait CanSummarizeRecords
 {
@@ -71,16 +76,26 @@ trait CanSummarizeRecords
     #[Unexposed]
     public function getAllTableSummaryQuery(): ?Builder
     {
-        return $this->getFilteredTableQuery();
+        return $this->selectPivotDataInTableSummaryQuery($this->getFilteredTableQuery());
     }
 
     #[Unexposed]
     public function getPageTableSummaryQuery(): ?Builder
     {
-        return $this->getFilteredSortedTableQuery()?->forPage(
+        return $this->selectPivotDataInTableSummaryQuery($this->getFilteredSortedTableQuery())?->forPage(
             page: $this->getTableRecords()->currentPage(),
             perPage: $this->getTableRecords()->perPage(),
         );
+    }
+
+    protected function selectPivotDataInTableSummaryQuery(?Builder $query): ?Builder
+    {
+        // With `allowDuplicates()`, the table query does not select the pivot columns until its records are loaded.
+        if (($query instanceof Builder) && $this->getTable()->hasPivotRecordKeys()) {
+            $this->getTable()->selectPivotDataInQuery($query);
+        }
+
+        return $query;
     }
 
     /**
@@ -89,7 +104,7 @@ trait CanSummarizeRecords
     #[Unexposed]
     public function getTableSummarySelectedState(?Builder $query = null, ?Closure $modifyQueryUsing = null): array
     {
-        if (! $query) {
+        if ((! $query instanceof Builder) || (! is_database_driver_supported($query->getConnection()))) {
             return [];
         }
 
@@ -160,11 +175,66 @@ trait CanSummarizeRecords
         $queryToJoin = $query->getModel()->newQuery();
         $joins = [];
 
+        $grouping = $modifyQueryUsing instanceof Closure ? $this->getTableGrouping() : null;
+        $groupingRelationshipName = $grouping?->getRelationshipName();
+        $groupingKeyColumn = null;
+
+        // The pivot table's wildcard was removed above, so its columns are only available by their aliases. On a
+        // record, a column of the related table takes precedence over a pivot column with the same name.
+        if (
+            $hasPivotColumns &&
+            $grouping &&
+            blank($groupingRelationshipName) &&
+            (! $grouping->hasGroupQueryUsingCallback()) &&
+            collect($query->getQuery()->getColumns())->contains(
+                static fn (string $column): bool => str($column)->endsWith(" as pivot_{$grouping->getColumn()}"),
+            ) &&
+            (! $query->getModel()->getConnection()->getSchemaBuilder()->hasColumn($query->getModel()->getTable(), $grouping->getColumn()))
+        ) {
+            $groupingKeyColumn = "pivot_{$grouping->getColumn()}";
+        }
+
+        // The group key is selected with the same relationship sub-query that the groups are ordered by,
+        // since a join would not apply the relationship's constraints or the related model's global scopes.
+        if (filled($groupingRelationshipName) && (! $grouping->hasGroupQueryUsingCallback())) {
+            try {
+                $groupingKeyQuery = app(RelationshipOrderer::class)->buildSubquery(
+                    $query,
+                    $groupingRelationshipName,
+                    $grouping->getRelationshipAttribute(),
+                );
+            } catch (InvalidArgumentException) {
+                // Relationships that return many records cannot be selected as one value, so they are joined instead.
+                $groupingKeyQuery = null;
+            }
+
+            if ($groupingKeyQuery) {
+                $groupingKeyColumn = 'filament_grouping_key';
+
+                $query = $query->clone();
+
+                // `addSelect()` would otherwise select only the columns of the query's own table.
+                $query->getQuery()->columns ??= ['*'];
+
+                $query->addSelect([$groupingKeyColumn => $groupingKeyQuery]);
+            }
+        }
+
         $query = $query->getModel()->resolveConnection($query->getModel()->getConnectionName())
             ->table($query->toBase(), $query->getModel()->getTable());
 
-        if ($modifyQueryUsing) {
+        if ($modifyQueryUsing instanceof Closure) {
             $query = $modifyQueryUsing($query) ?? $query;
+        }
+
+        if (filled($groupingKeyColumn) && filled($query->groups)) {
+            $query->groups = [
+                $grouping->isDate()
+                    ? new Expression($query->getGrammar() instanceof SqlServerGrammar
+                        ? "cast({$groupingKeyColumn} as date)"
+                        : "date({$groupingKeyColumn})")
+                    : $groupingKeyColumn,
+            ];
         }
 
         $group = $query->groups[0] ?? null;
@@ -173,13 +243,13 @@ trait CanSummarizeRecords
         if ($group !== null) {
             $groupSelectAlias = Str::random();
 
-            if ($group instanceof Expression) {
-                $group = $group->getValue($query->getGrammar());
-            }
+            $group = $group instanceof Expression
+                ? $group->getValue($query->getGrammar())
+                : $query->getGrammar()->wrap($group);
 
             $selects[] = "{$group} as \"{$groupSelectAlias}\"";
 
-            if (filled($groupingRelationshipName = $this->getTableGrouping()?->getRelationshipName())) {
+            if (blank($groupingKeyColumn) && filled($groupingRelationshipName = $this->getTableGrouping()?->getRelationshipName())) {
                 $joins = app(RelationshipJoiner::class)->getLeftJoinsForRelationship(
                     query: $queryToJoin,
                     relationship: $groupingRelationshipName,
@@ -187,10 +257,10 @@ trait CanSummarizeRecords
             }
         }
 
-        $query->joins = [
-            ...($query->joins ?? []),
-            ...$joins,
-        ];
+        foreach ($joins as $join) {
+            $query->joins[] = $join;
+            $query->addBinding($join->getBindings(), 'join');
+        }
 
         return $query
             ->selectRaw(implode(', ', $selects))
@@ -198,6 +268,11 @@ trait CanSummarizeRecords
             ->mapWithKeys(function (stdClass $state, $key) use ($groupSelectAlias): array {
                 if ($groupSelectAlias !== null) {
                     $key = $state->{$groupSelectAlias};
+
+                    // PHP truncates a float array key to an integer, which can be the key of another group.
+                    if (is_float($key)) {
+                        $key = strval($key);
+                    }
 
                     unset($state->{$groupSelectAlias});
                 }

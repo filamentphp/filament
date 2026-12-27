@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'column_manager' => [
@@ -193,7 +195,7 @@ return [
 
         'heading' => 'No se encontraron registros',
 
-        'description' => 'Cree un :model para empezar.',
+        'description' => 'Cree un registro para empezar.',
 
     ],
 

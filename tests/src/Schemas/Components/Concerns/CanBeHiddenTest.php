@@ -29,7 +29,7 @@ describe('basic visibility', function (): void {
             ->statePath('data')
             ->components([
                 (new Component)
-                    ->visible(fn (callable $get) => $get($statePath) === false),
+                    ->visible(fn (callable $get): bool => $get($statePath) === false),
             ])
             ->fill([
                 $statePath => true,
@@ -84,11 +84,11 @@ describe('basic visibility', function (): void {
     test('hidden components are not returned from container', function (): void {
         $components = [];
 
-        foreach (range(1, $visibleCount = rand(2, 10)) as $index) {
+        foreach (range(1, $visibleCount = random_int(2, 10)) as $index) {
             $components[] = new Component;
         }
 
-        foreach (range(1, rand(2, 10)) as $index) {
+        foreach (range(1, random_int(2, 10)) as $index) {
             $components[] = (new Component)->hidden();
         }
 
@@ -214,7 +214,8 @@ describe('visibility caching', function (): void {
     });
 
     test('visibility cache releases discarded components and callbacks after completion', function (bool $throwException): void {
-        $componentReference = $conditionReference = null;
+        $componentReference = null;
+        $conditionReference = null;
 
         try {
             Component::withVisibilityCache(function () use (&$componentReference, &$conditionReference, $throwException): void {
@@ -283,7 +284,7 @@ describe('`hiddenOn()` and `visibleOn()`', function (): void {
             ->each(
                 fn ($component) => $component
                     ->toBeInstanceOf(TextInput::class)
-                    ->isHidden()->toBeFalse()
+                    ->isHidden()->toBeFalse(),
             );
 
         $components = Schema::make(Bar::make())
@@ -322,7 +323,7 @@ describe('`hiddenOn()` and `visibleOn()`', function (): void {
             ->each(
                 fn ($component) => $component
                     ->toBeInstanceOf(TextInput::class)
-                    ->isHidden()->toBeFalse()
+                    ->isHidden()->toBeFalse(),
             );
 
         $components = Schema::make(Bar::make())
@@ -371,7 +372,7 @@ describe('`hiddenOn()` and `visibleOn()`', function (): void {
             ->each(
                 fn ($component) => $component
                     ->toBeInstanceOf(TextInput::class)
-                    ->isHidden()->toBeFalse()
+                    ->isHidden()->toBeFalse(),
             );
 
         $components = Schema::make(Bar::make())
@@ -410,7 +411,7 @@ describe('`hiddenOn()` and `visibleOn()`', function (): void {
             ->each(
                 fn ($component) => $component
                     ->toBeInstanceOf(TextInput::class)
-                    ->isHidden()->toBeFalse()
+                    ->isHidden()->toBeFalse(),
             );
 
         $components = Schema::make(Bar::make())

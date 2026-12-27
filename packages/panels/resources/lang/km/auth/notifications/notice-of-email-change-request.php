@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'subject' => 'អាសយដ្ឋានអ៊ីមែលរបស់អ្នកត្រូវបានផ្លាស់ប្តូរ',

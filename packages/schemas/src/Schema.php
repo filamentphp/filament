@@ -118,7 +118,7 @@ class Schema extends ViewComponent implements HasEmbeddedView
     /**
      * @param  array<Component | Action | ActionGroup | string | Htmlable> | Schema | Component | Action | ActionGroup | string | Htmlable | Closure  $components
      */
-    public static function start(array | Schema | Component | Action | ActionGroup | string | Htmlable | Closure $components): static
+    public static function start(array | self | Component | Action | ActionGroup | string | Htmlable | Closure $components): static
     {
         return static::make()
             ->components($components)
@@ -128,7 +128,7 @@ class Schema extends ViewComponent implements HasEmbeddedView
     /**
      * @param  array<Component | Action | ActionGroup | string | Htmlable> | Schema | Component | Action | ActionGroup | string | Htmlable | Closure  $components
      */
-    public static function end(array | Schema | Component | Action | ActionGroup | string | Htmlable | Closure $components): static
+    public static function end(array | self | Component | Action | ActionGroup | string | Htmlable | Closure $components): static
     {
         return static::make()
             ->components($components)
@@ -138,7 +138,7 @@ class Schema extends ViewComponent implements HasEmbeddedView
     /**
      * @param  array<Component | Action | ActionGroup | string | Htmlable> | Schema | Component | Action | ActionGroup | string | Htmlable | Closure  $components
      */
-    public static function center(array | Schema | Component | Action | ActionGroup | string | Htmlable | Closure $components): static
+    public static function center(array | self | Component | Action | ActionGroup | string | Htmlable | Closure $components): static
     {
         return static::make()
             ->components($components)
@@ -148,7 +148,7 @@ class Schema extends ViewComponent implements HasEmbeddedView
     /**
      * @param  array<Component | Action | ActionGroup | string | Htmlable> | Schema | Component | Action | ActionGroup | string | Htmlable | Closure  $components
      */
-    public static function between(array | Schema | Component | Action | ActionGroup | string | Htmlable | Closure $components): static
+    public static function between(array | self | Component | Action | ActionGroup | string | Htmlable | Closure $components): static
     {
         return static::make()
             ->components($components)
@@ -252,6 +252,7 @@ class Schema extends ViewComponent implements HasEmbeddedView
             ->class([
                 'fi-sc',
                 'fi-inline' => $isInline,
+                'fi-sc-has-alignment' => $isInline && filled($alignment),
                 ($alignment instanceof Alignment) ? "fi-align-{$alignment->value}" : $alignment,
                 'fi-sc-has-gap' => $this->hasGap(),
                 'fi-sc-dense' => $this->isDense(),

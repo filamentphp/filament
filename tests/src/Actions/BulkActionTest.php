@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Actions\BulkAction;
 use Filament\Tests\Actions\TestCase;
 

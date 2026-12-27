@@ -57,7 +57,10 @@ class RichContentAttribute implements Htmlable
      */
     protected ?array $linkProtocols = null;
 
-    public function __construct(protected Model $model, protected string $name) {}
+    public function __construct(
+        protected Model $model,
+        protected string $name,
+    ) {}
 
     public static function make(Model $model, string $name): static
     {
@@ -118,7 +121,7 @@ class RichContentAttribute implements Htmlable
 
     public function getFileAttachmentProvider(): ?FileAttachmentProvider
     {
-        if ($this->fileAttachmentProvider) {
+        if ($this->fileAttachmentProvider instanceof FileAttachmentProvider) {
             return $this->fileAttachmentProvider;
         }
 
@@ -126,7 +129,7 @@ class RichContentAttribute implements Htmlable
             if ($plugin instanceof HasFileAttachmentProvider) {
                 $provider = $plugin->getFileAttachmentProvider();
 
-                if ($provider) {
+                if ($provider instanceof FileAttachmentProvider) {
                     return $this->fileAttachmentProvider = $provider->attribute($this);
                 }
             }

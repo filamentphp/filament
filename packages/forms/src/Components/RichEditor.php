@@ -158,6 +158,8 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
     protected bool | Closure | null $hasResizableImages = null;
 
+    protected bool $isDehydratedToNewRecord = false;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -363,14 +365,14 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                 ->iconAlias(FormsIconAlias::COMPONENTS_RICH_EDITOR_TOOLBAR_ATTACH_FILES),
             RichEditorTool::make('customBlocks')
                 ->label(__('filament-forms::components.rich_editor.tools.custom_blocks'))
-                ->jsHandler('togglePanel(\'customBlocks\')')
-                ->activeJsExpression('isPanelActive(\'customBlocks\')')
+                ->jsHandler("togglePanel('customBlocks')")
+                ->activeJsExpression("isPanelActive('customBlocks')")
                 ->icon(Heroicon::SquaresPlus)
                 ->iconAlias(FormsIconAlias::COMPONENTS_RICH_EDITOR_TOOLBAR_CUSTOM_BLOCKS),
             RichEditorTool::make('mergeTags')
                 ->label(__('filament-forms::components.rich_editor.tools.merge_tags'))
-                ->jsHandler('togglePanel(\'mergeTags\')')
-                ->activeJsExpression('isPanelActive(\'mergeTags\')')
+                ->jsHandler("togglePanel('mergeTags')")
+                ->activeJsExpression("isPanelActive('mergeTags')")
                 ->icon('fi-o-merge-tag')
                 ->iconAlias(FormsIconAlias::COMPONENTS_RICH_EDITOR_TOOLBAR_MERGE_TAGS),
             RichEditorTool::make('horizontalRule')
@@ -492,11 +494,27 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                 return;
             }
 
+            // An existing record's unused file attachments are only removed once it is saved, in `saveRelationshipsUsing()`.
+            if ($component->getRecord()?->exists) {
+                $component->resolveFileAttachmentIds();
+
+                return;
+            }
+
             $component->saveFileAttachments();
         }, shouldUpdateValidatedStateAfter: true);
 
         $this->saveRelationshipsUsing(static function (RichEditor $component): void {
-            $component->saveFileAttachmentsToRecord();
+            if ($component->getRecord()->wasRecentlyCreated) {
+                // Content left out until the record was created is only saved if the field would have been dehydrated.
+                if ($component->isDehydratedToNewRecord) {
+                    $component->saveFileAttachmentsToRecord();
+                }
+
+                return;
+            }
+
+            $component->cleanUpFileAttachments();
         });
 
         $this->rule(static function (RichEditor $component): Closure {
@@ -506,26 +524,69 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                 }
 
                 $originalPaths = $component->getOriginalFileAttachmentPaths();
-                $attachmentIds = [];
 
-                $component->getTipTapEditor()
-                    ->setContent(app(RichEditorDocumentNormalizer::class)($value))
-                    ->descendants(function (object $node) use (&$attachmentIds): void {
-                        if ($node->type !== 'image') {
-                            return;
-                        }
+                $failTampered = static fn () => $fail(__($component->getValidationMessages()['tampered'] ?? 'filament-forms::validation.tampered_file_path', ['attribute' => $component->getValidationAttribute()]));
 
-                        $id = $node->attrs->id ?? null;
+                $getAttachmentIds = static function (mixed $content) use ($component): array {
+                    if (blank($content)) {
+                        return [];
+                    }
 
-                        if (blank($id)) {
-                            return;
-                        }
+                    $attachmentIds = [];
 
-                        $attachmentIds[] = $id;
-                    });
+                    app(RichEditorDocumentNormalizer::class)->setEditorContent($component->getTipTapEditor(), $content)
+                        ->descendants(function (object $node) use (&$attachmentIds): void {
+                            if ($node->type !== 'image') {
+                                return;
+                            }
 
-                foreach ($attachmentIds as $id) {
-                    if ($component->getUploadedFileAttachment($id) !== null) {
+                            $id = $node->attrs->id ?? null;
+
+                            if (blank($id)) {
+                                return;
+                            }
+
+                            $attachmentIds[] = $id;
+                        });
+
+                    return $attachmentIds;
+                };
+
+                // The state is cast twice before it is saved, once when the validated state is
+                // updated after `beforeStateDehydrated()` and once when it is dehydrated, and HTML
+                // is parsed again whenever it is loaded. Since serializing a document and parsing
+                // the result could produce images that the submitted document did not contain,
+                // the content is also checked as it will be saved.
+                $castState = static function (mixed $state) use ($component): mixed {
+                    foreach ($component->getStateCasts() as $stateCast) {
+                        $state = $stateCast->get($state);
+                    }
+
+                    return $state;
+                };
+
+                $savedValue = $castState($value);
+                $savedValue = filled($savedValue) ? $castState($savedValue) : null;
+
+                // The key of an uploaded file is chosen by the client, so it can equal the path
+                // of an existing file. An upload may only stand in for an image ID in the
+                // submitted document while the editor is enabled, since saving then replaces that
+                // ID with the stored upload's path. `beforeStateDehydrated()` skips this while the
+                // editor is disabled, and an ID that only appears once the content is serialized
+                // and parsed again is never replaced.
+                $canUploadsReplaceIds = ! $component->isDisabled();
+                $replacedIds = [];
+
+                foreach ($getAttachmentIds($value) as $id) {
+                    if (! is_string($id)) {
+                        $failTampered();
+
+                        return;
+                    }
+
+                    if ($canUploadsReplaceIds && ($component->getUploadedFileAttachment($id) instanceof TemporaryUploadedFile)) {
+                        $replacedIds[] = $id;
+
                         continue;
                     }
 
@@ -533,7 +594,25 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                         continue;
                     }
 
-                    $fail(__($component->getValidationMessages()['tampered'] ?? 'filament-forms::validation.tampered_file_path', ['attribute' => $component->getValidationAttribute()]));
+                    $failTampered();
+
+                    return;
+                }
+
+                foreach ($getAttachmentIds($savedValue) as $id) {
+                    $replacedIdIndex = array_search($id, $replacedIds, strict: true);
+
+                    if ($replacedIdIndex !== false) {
+                        unset($replacedIds[$replacedIdIndex]);
+
+                        continue;
+                    }
+
+                    if (is_string($id) && $component->isFileAttachmentPathAuthorized($id, $originalPaths)) {
+                        continue;
+                    }
+
+                    $failTampered();
 
                     return;
                 }
@@ -549,11 +628,10 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         $fileAttachmentIds = [];
 
         $this->rawState(
-            $this->getTipTapEditor()
-                ->setContent(app(RichEditorDocumentNormalizer::class)($this->getRawState() ?? [
-                    'type' => 'doc',
-                    'content' => [],
-                ]))
+            app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $this->getRawState() ?? [
+                'type' => 'doc',
+                'content' => [],
+            ])
                 ->descendants(function (object &$node) use (&$fileAttachmentIds): void {
                     if ($node->type !== 'image') {
                         return;
@@ -565,7 +643,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
                     $attachment = $this->getUploadedFileAttachment($node->attrs->id);
 
-                    if ($attachment) {
+                    if ($attachment instanceof TemporaryUploadedFile) {
                         $node->attrs->id = $this->saveUploadedFileAttachment($attachment);
                         $node->attrs->src = $this->getFileAttachmentUrl($node->attrs->id);
 
@@ -621,7 +699,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
             return true;
         }
 
-        if ($this->allowFileAttachmentPathUsing) {
+        if ($this->allowFileAttachmentPathUsing instanceof Closure) {
             return (bool) $this->evaluate($this->allowFileAttachmentPathUsing, [
                 'file' => $file,
             ]);
@@ -654,16 +732,21 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                 : $record->getOriginal($attribute, $record->getAttribute($attribute)),
         ];
 
-        $originalContent = Arr::get($originalState, $statePath);
+        return $this->getFileAttachmentIdsFromContent(Arr::get($originalState, $statePath));
+    }
 
-        if (blank($originalContent)) {
+    /**
+     * @return array<mixed>
+     */
+    protected function getFileAttachmentIdsFromContent(mixed $content): array
+    {
+        if (blank($content)) {
             return [];
         }
 
         $ids = [];
 
-        $this->getTipTapEditor()
-            ->setContent(app(RichEditorDocumentNormalizer::class)($originalContent))
+        app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $content)
             ->descendants(function (object $node) use (&$ids): void {
                 if ($node->type !== 'image') {
                     return;
@@ -692,11 +775,26 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         $fileAttachmentProvider?->cleanUpFileAttachments(exceptIds: $fileAttachmentIds);
     }
 
+    /**
+     * Removes the file attachments that the content saved to the record no longer uses. Uploaded file attachments
+     * were already stored and given their IDs in the content before it was dehydrated.
+     */
+    public function cleanUpFileAttachments(): void
+    {
+        if ($this->isDisabled() || (! $this->isDehydratedWithRecordData())) {
+            return;
+        }
+
+        $this->getFileAttachmentProvider()?->cleanUpFileAttachments(
+            exceptIds: $this->getFileAttachmentIdsFromContent($this->getRawState()),
+        );
+    }
+
     public function saveFileAttachmentsToRecord(): void
     {
         $fileAttachmentProvider = $this->getFileAttachmentProvider();
 
-        if (! $fileAttachmentProvider) {
+        if (! $fileAttachmentProvider instanceof FileAttachmentProvider) {
             return;
         }
 
@@ -710,12 +808,40 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
             return;
         }
 
+        $rawState = $this->getRawState();
+        $connection = $record->getConnection();
+
+        // Rolling back the record's creation can also undo the storage of its file attachments, so the content gets back
+        // the IDs of its uploads, and they are stored again when it is submitted again.
+        if (method_exists($connection, 'afterRollBack') && $connection->transactionLevel()) { /** @phpstan-ignore function.alreadyNarrowedType */
+            $connection->afterRollBack(fn () => $this->rawState($rawState));
+        }
+
         $fileAttachmentIds = $this->resolveFileAttachmentIds();
 
-        $record->setAttribute($this->getContentAttribute()->getName(), $this->getState());
+        $state = $this->getStateToDehydrate($this->getRawState())[$this->getStatePath()];
+
+        if ($this->mutatesDehydratedState()) {
+            $state = $this->mutateDehydratedState($state);
+        }
+
+        $record->setAttribute($this->getContentAttribute()->getName(), $state);
         $record->save();
 
         $fileAttachmentProvider->cleanUpFileAttachments(exceptIds: $fileAttachmentIds);
+    }
+
+    /**
+     * @param  array<string, mixed>  $state
+     */
+    public function dehydrateState(array &$state, bool $isDehydrated = true): void
+    {
+        // When the file attachment provider needs an existing record, the state is left out
+        // until the record has been created, and then saved to it if it would have been
+        // dehydrated. The decision is made now, when parent components pass on theirs.
+        $this->isDehydratedToNewRecord = $isDehydrated && parent::isDehydrated();
+
+        parent::dehydrateState($state, $isDehydrated);
     }
 
     public function isDehydrated(): bool
@@ -725,6 +851,16 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
         }
 
         return parent::isDehydrated();
+    }
+
+    public function isNeitherDehydratedNorValidated(): bool
+    {
+        // State that is left out until the record has been created is still saved, so it is validated.
+        if (parent::isDehydrated()) {
+            return false;
+        }
+
+        return parent::isNeitherDehydratedNorValidated();
     }
 
     /**
@@ -979,7 +1115,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
     public function getFileAttachmentUrl(mixed $file): ?string
     {
-        if ($this->getFileAttachmentUrlUsing || (! $this->getFileAttachmentProvider())) {
+        if ($this->getFileAttachmentUrlUsing instanceof Closure || (! $this->getFileAttachmentProvider() instanceof FileAttachmentProvider)) {
             return $this->getBaseFileAttachmentUrl($file);
         }
 
@@ -1136,6 +1272,11 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
      */
     public function getDefaultActions(): array
     {
+        // The editor's actions change its content, so they cannot be mounted while it is disabled.
+        if ($this->isDisabled()) {
+            return [];
+        }
+
         return [
             AttachFilesAction::make(),
             CustomBlockAction::make(),
@@ -1226,7 +1367,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
     #[Renderless]
     public function getMentionSearchResultsForJs(?string $search = null, ?string $triggerCharacter = '@'): array
     {
-        $triggerCharacter = $triggerCharacter ?? '@';
+        $triggerCharacter ??= '@';
 
         $providers = $this->getMentionProviders();
 
@@ -1325,7 +1466,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
     public function hasMentions(): bool
     {
-        return isset($this->mentions);
+        return $this->mentions !== null;
     }
 
     public function noMergeTagSearchResultsMessage(string | Closure | null $message): static
@@ -1522,7 +1663,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
 
         $result = collect();
 
-        if (! empty($ungrouped)) {
+        if ($ungrouped !== []) {
             $result->put('', collect($ungrouped));
         }
 
@@ -1568,8 +1709,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = Str::length($this->getTipTapEditor()
-                    ->setContent(app(RichEditorDocumentNormalizer::class)($value))
+                $textLength = Str::length(app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $value)
                     ->getText());
 
                 if ($textLength > $maxLength) {
@@ -1586,8 +1726,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = Str::length($this->getTipTapEditor()
-                    ->setContent(app(RichEditorDocumentNormalizer::class)($value))
+                $textLength = Str::length(app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $value)
                     ->getText());
 
                 if ($textLength < $minLength) {
@@ -1604,8 +1743,7 @@ class RichEditor extends Field implements Contracts\CanBeLengthConstrained, HasE
                     return;
                 }
 
-                $textLength = Str::length($this->getTipTapEditor()
-                    ->setContent(app(RichEditorDocumentNormalizer::class)($value))
+                $textLength = Str::length(app(RichEditorDocumentNormalizer::class)->setEditorContent($this->getTipTapEditor(), $value)
                     ->getText());
 
                 if ($textLength !== $length) {

@@ -34,7 +34,7 @@ class MarkdownEditor extends Field implements Contracts\CanBeLengthConstrained, 
     {
         parent::setUp();
 
-        $this->string();
+        $this->textualState();
     }
 
     /**

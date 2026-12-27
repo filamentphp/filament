@@ -28,7 +28,7 @@ trait CanModifyActions
 
     public function modifyAction(Action $action): Action
     {
-        if (! $this->modifyActionsUsing) {
+        if (! $this->modifyActionsUsing instanceof Closure) {
             return $action;
         }
 
@@ -37,7 +37,7 @@ trait CanModifyActions
 
     public function modifyActionGroup(ActionGroup $actionGroup): ActionGroup
     {
-        if (! $this->modifyActionGroupsUsing) {
+        if (! $this->modifyActionGroupsUsing instanceof Closure) {
             return $actionGroup;
         }
 

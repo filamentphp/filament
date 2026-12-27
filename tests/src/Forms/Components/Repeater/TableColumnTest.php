@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Forms\Components\Repeater\TableColumn;
 use Filament\Tests\TestCase;
 

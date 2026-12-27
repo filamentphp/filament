@@ -1,0 +1,499 @@
+.fi-in-repeatable {
+    @apply gap-fi-group m-0 list-none p-0;
+
+    &.fi-contained > li {
+        @apply rounded-fi-surface bg-fi-surface p-fi-group;
+
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        box-shadow: var(--fi-surface-shadow);
+    }
+}
+
+.fi-in-entry {
+    @apply gap-fi-field text-fi-body text-fi-text grid min-w-0 grid-cols-1 items-start wrap-anywhere;
+
+    /* Like a field's, an inline label stacks above its value on narrow screens. */
+    &.fi-in-entry-has-inline-label {
+        @media (width >= 40rem) {
+            @apply gap-x-4;
+
+            grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+        }
+    }
+}
+
+.fi-in-entry-label-col,
+.fi-in-entry-content-col {
+    @apply gap-fi-field grid min-w-0 grid-cols-1;
+}
+
+.fi-in-entry-label-ctn,
+.fi-in-entry-content-ctn {
+    @apply flex min-w-0 items-start gap-3;
+
+    & > .fi-sc {
+        @apply min-w-0;
+
+        &:is([data-alignment], :has(> .fi-sc-item > .fi-sc[data-alignment])) {
+            @apply grow;
+        }
+    }
+
+    &:has(
+        > .fi-sc[data-alignment],
+        > .fi-sc > .fi-sc-item > .fi-sc[data-alignment]
+    ) {
+        & > .fi-in-entry-label,
+        & > .fi-in-entry-content {
+            @apply grow-0;
+        }
+    }
+}
+
+/* A link or button covers block content instead of wrapping it, like a clickable table row's button. It's sized to the content, so a failed action's message below stays outside it. */
+.fi-in-entry-value-ctn {
+    @apply relative min-w-0;
+
+    anchor-scope: --fi-in-entry-value;
+
+    & > .fi-in-entry-value {
+        anchor-name: --fi-in-entry-value;
+    }
+
+    & > a,
+    & > .fi-copyable,
+    & .fi-in-entry-action {
+        @apply rounded-fi absolute inset-0;
+
+        position-anchor: --fi-in-entry-value;
+        inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    }
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+}
+
+.fi-in-entry-label {
+    @apply text-fi-label grow;
+
+    font-weight: var(--font-weight-medium, 500);
+}
+
+.fi-in-entry-content {
+    @apply min-w-0 grow text-start;
+
+    &.fi-align-center {
+        @apply text-center;
+
+        & ul {
+            @apply justify-center;
+        }
+    }
+
+    &.fi-align-end {
+        @apply text-end;
+
+        & ul {
+            @apply justify-end;
+        }
+    }
+
+    &.fi-align-left {
+        @apply text-left;
+
+        & ul {
+            justify-content: left;
+        }
+    }
+
+    &.fi-align-right {
+        @apply text-right;
+
+        & ul {
+            justify-content: right;
+        }
+    }
+
+    &.fi-align-justify,
+    &.fi-align-between {
+        @apply text-justify;
+
+        & ul {
+            @apply justify-between;
+        }
+    }
+
+    & a {
+        @apply underline underline-offset-4;
+
+        color: var(--fi-selected-indicator-color);
+
+        &:hover {
+            @apply decoration-2;
+        }
+    }
+
+    & .fi-in-entry-action {
+        @apply cursor-pointer border-0 bg-transparent p-0 text-start;
+
+        color: inherit;
+        font: inherit;
+
+        &:hover {
+            @apply underline underline-offset-4;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+
+        &:disabled {
+            @apply cursor-default no-underline;
+        }
+    }
+
+    & span[tabindex] {
+        @apply cursor-help underline decoration-dotted underline-offset-4;
+    }
+
+    & :is(a, button, span[tabindex]):focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+}
+
+.fi-in-placeholder {
+    color: var(--fi-placeholder-color);
+}
+
+.fi-in-text {
+    @apply relative min-w-0;
+
+    /* Keep comma-separated values together and anchor feedback outside the clipping box. */
+    &:is(:not(.fi-wrapped), .fi-in-text-line-clamped)
+        > div:first-child
+        .fi-in-text-item {
+        @apply static inline;
+    }
+
+    /* Covered content clips itself, so the link or button covering it keeps its focus ring. */
+    &:not(.fi-wrapped) > div:first-child,
+    &:not(.fi-wrapped)
+        > .fi-in-text-item
+        > :first-child:not(.fi-in-entry-value-ctn),
+    &:not(.fi-wrapped)
+        li
+        > .fi-in-text-item
+        > :first-child:not(.fi-in-entry-value-ctn),
+    &:not(.fi-wrapped)
+        .fi-in-text-item
+        > .fi-in-entry-value-ctn
+        > .fi-in-entry-value {
+        @apply block truncate;
+    }
+
+    &.fi-size-xs {
+        @apply text-fi-caption;
+    }
+
+    &.fi-size-md {
+        @apply text-fi-title;
+    }
+
+    &.fi-size-lg {
+        font-size: var(--fi-font-size-lg);
+        line-height: var(--fi-line-height-lg);
+    }
+
+    &.fi-size-xl {
+        font-size: var(--fi-font-size-xl);
+        line-height: var(--fi-line-height-xl);
+    }
+
+    &.fi-font-thin {
+        font-weight: var(--font-weight-thin, 100);
+    }
+
+    &.fi-font-extralight {
+        font-weight: var(--font-weight-extralight, 200);
+    }
+
+    &.fi-font-light {
+        font-weight: var(--font-weight-light, 300);
+    }
+
+    &.fi-font-normal {
+        font-weight: var(--font-weight-normal, 400);
+    }
+
+    &.fi-font-medium {
+        font-weight: var(--font-weight-medium, 500);
+    }
+
+    &.fi-font-semibold {
+        font-weight: var(--font-weight-semibold, 600);
+    }
+
+    &.fi-font-bold {
+        font-weight: var(--font-weight-bold, 700);
+    }
+
+    &.fi-font-extrabold {
+        font-weight: var(--font-weight-extrabold, 800);
+    }
+
+    &.fi-font-black {
+        font-weight: var(--font-weight-black, 900);
+    }
+
+    &.fi-font-sans {
+        font-family: var(--font-sans, ui-sans-serif, system-ui, sans-serif);
+    }
+
+    &.fi-font-serif {
+        font-family: var(
+            --font-serif,
+            ui-serif,
+            Georgia,
+            Cambria,
+            'Times New Roman',
+            Times,
+            serif
+        );
+    }
+
+    &.fi-font-mono {
+        font-family: var(
+            --font-mono,
+            ui-monospace,
+            SFMono-Regular,
+            Menlo,
+            Monaco,
+            Consolas,
+            'Liberation Mono',
+            'Courier New',
+            monospace
+        );
+    }
+
+    &.fi-in-text-line-clamped > div:first-child,
+    &.fi-in-text-line-clamped
+        > .fi-in-text-item
+        > :first-child:not(.fi-in-entry-value-ctn),
+    &.fi-in-text-line-clamped
+        li
+        > .fi-in-text-item
+        > :first-child:not(.fi-in-entry-value-ctn),
+    &.fi-in-text-line-clamped
+        .fi-in-text-item
+        > .fi-in-entry-value-ctn
+        > .fi-in-entry-value {
+        @apply overflow-hidden;
+
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: var(--line-clamp);
+    }
+
+    & > div:first-child:focus-within {
+        @apply overflow-visible whitespace-normal;
+
+        -webkit-line-clamp: unset;
+    }
+
+    & ul {
+        @apply m-0 list-none p-0;
+    }
+
+    &.fi-in-text-has-line-breaks ul {
+        @apply grid gap-1;
+    }
+
+    &.fi-in-text-has-badges ul {
+        @apply flex flex-wrap gap-1.5;
+    }
+
+    &.fi-in-text-has-badges.fi-in-text-has-line-breaks ul {
+        @apply flex-col items-start;
+    }
+
+    &.fi-bulleted ul {
+        @apply list-disc ps-5;
+    }
+
+    & .fi-badge {
+        font-size: inherit;
+        line-height: inherit;
+    }
+
+    &.fi-prose .fi-in-text-html {
+        @apply grid gap-3;
+
+        & :is(h1, h2, h3, h4, h5, h6, p, ul, ol, pre, blockquote) {
+            @apply m-0;
+        }
+
+        & :is(ul, ol) {
+            @apply ps-5;
+        }
+
+        & ul {
+            @apply list-disc;
+        }
+
+        & ol {
+            @apply list-decimal;
+        }
+
+        & :is(h1, h2, h3, h4, h5, h6) {
+            font-weight: var(--font-weight-semibold, 600);
+        }
+
+        & code {
+            font-family: var(
+                --font-mono,
+                ui-monospace,
+                SFMono-Regular,
+                Menlo,
+                Monaco,
+                Consolas,
+                'Liberation Mono',
+                'Courier New',
+                monospace
+            );
+        }
+    }
+}
+
+.fi-in-text-item {
+    @apply relative inline-flex max-w-full items-center gap-1.5 align-top;
+
+    /* The value's tooltip shows the copy feedback, which stays a live region for screen readers. */
+    & > .fi-clipboard-feedback {
+        @apply sr-only;
+    }
+
+    /* A colored value keeps its color as a link, as in Classic. */
+    .fi-in-entry-content &.fi-color a {
+        color: inherit;
+    }
+
+    /* Covered rich content looks like the link or button covering it. */
+    & > .fi-in-entry-value-ctn {
+        &:has(> a) > .fi-in-entry-value {
+            @apply underline underline-offset-4;
+        }
+
+        &:has(> a:hover) > .fi-in-entry-value {
+            @apply decoration-2;
+        }
+
+        &:has(
+                .fi-in-entry-action:not(
+                        :disabled,
+                        [data-disabled],
+                        [aria-disabled='true']
+                    ):hover
+            )
+            > .fi-in-entry-value {
+            @apply underline underline-offset-4;
+        }
+    }
+
+    &:not(.fi-color) > .fi-in-entry-value-ctn:has(> a) > .fi-in-entry-value {
+        color: var(--fi-selected-indicator-color);
+    }
+
+    .fi-prose & {
+        @apply block;
+    }
+}
+
+.fi-in-text-item-icon {
+    @apply inline-flex shrink-0 align-middle;
+
+    /* The value flows as inline text, where a badge's gap doesn't reach. */
+    &:not(.fi-badge > *) {
+        &.fi-icon-before {
+            @apply me-1.5;
+        }
+
+        &.fi-icon-after {
+            @apply ms-1.5;
+        }
+    }
+}
+
+.fi-in-text-list-limited-message {
+    @apply text-fi-caption mt-1;
+
+    color: var(--fi-placeholder-color);
+
+    & > button {
+        @apply m-0 cursor-pointer border-0 bg-transparent p-0 underline underline-offset-4;
+
+        font: inherit;
+        color: var(--fi-selected-indicator-color);
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+}
+
+.fi-in-text-affixed {
+    @apply flex min-w-0 items-center gap-3;
+}
+
+.fi-in-text-affixed-content {
+    @apply min-w-0 grow;
+}
+
+.fi-in-text-affix {
+    @apply flex shrink-0 items-center gap-3;
+}
+
+.fi-copyable {
+    @apply m-0 cursor-pointer border-0 bg-transparent p-0 text-start;
+
+    font: inherit;
+    color: inherit;
+}
+
+/* A deferred entry's state while it loads or after it fails, in place of its value. */
+.fi-lazy-loaded-state-loading,
+.fi-lazy-loaded-state-error {
+    @apply gap-fi-control-gap text-fi-body inline-flex flex-wrap items-center align-top;
+
+    & .fi-sr-only {
+        @apply sr-only;
+    }
+}
+
+.fi-lazy-loaded-state-loading {
+    @apply text-fi-muted;
+
+    & > span[aria-hidden],
+    & > .fi-loading-placeholder-content {
+        animation: fi-sc-loading-in var(--fi-motion-duration) 250ms both;
+    }
+
+    & > span[aria-hidden] {
+        @apply inline-flex items-center gap-2;
+
+        &::before {
+            @apply size-4 rounded-full motion-safe:animate-spin;
+
+            content: '';
+            border: 1.5px solid currentColor;
+            border-inline-end-color: transparent;
+        }
+    }
+}
+
+.fi-lazy-loaded-state-error {
+    @apply text-fi-danger;
+}

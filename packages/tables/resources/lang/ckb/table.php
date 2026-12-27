@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'column_manager' => [
@@ -288,7 +290,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 ڕیز هەڵبژێردراوە|:count ڕیز هەڵبژێردراوە',
+        'selected_count' => ':count ڕیز هەڵبژێردراوە',
 
         'actions' => [
 

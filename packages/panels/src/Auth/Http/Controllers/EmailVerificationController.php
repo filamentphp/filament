@@ -2,8 +2,8 @@
 
 namespace Filament\Auth\Http\Controllers;
 
+use Filament\Auth\Http\Requests\EmailVerificationRequest;
 use Filament\Auth\Http\Responses\Contracts\EmailVerificationResponse;
-use Illuminate\Foundation\Auth\EmailVerificationRequest;
 
 class EmailVerificationController
 {

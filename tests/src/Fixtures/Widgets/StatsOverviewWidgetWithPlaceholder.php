@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Widgets;
 
 use Filament\Widgets\StatsOverviewWidget;
@@ -11,6 +13,9 @@ class StatsOverviewWidgetWithPlaceholder extends StatsOverviewWidget
 
     protected ?string $pollingInterval = null;
 
+    /**
+     * @return array<Stat>
+     */
     protected function getStats(): array
     {
         return [

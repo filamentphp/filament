@@ -7,6 +7,7 @@ use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Contracts\CanEntangleWithSingularRelationships;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
+use Filament\Support\Contracts\TranslatableContentDriver;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -17,6 +18,12 @@ use Livewire\Component as LivewireComponent;
 trait EntanglesStateWithSingularRelationship
 {
     protected ?Model $cachedExistingRecord = null;
+
+    /**
+     * The parent record that `$cachedExistingRecord` was loaded for. A component object can be reused
+     * by schemas for different records, such as the forms of two actions that share components.
+     */
+    protected ?Model $cachedExistingRecordParentRecord = null;
 
     protected ?string $relationship = null;
 
@@ -56,7 +63,7 @@ trait EntanglesStateWithSingularRelationship
                     foreach ($childComponent->getChildSchemas() as $schema) {
                         $found = $findFirstComponentWithThisRelationship($schema);
 
-                        if ($found) {
+                        if ($found instanceof CanEntangleWithSingularRelationships) {
                             return $found;
                         }
                     }
@@ -67,7 +74,7 @@ trait EntanglesStateWithSingularRelationship
 
             $firstComponentWithThisRelationship = $findFirstComponentWithThisRelationship($component->getModelRootContainer());
 
-            $isFirstComponent = ($firstComponentWithThisRelationship === null) || ($firstComponentWithThisRelationship === $component);
+            $isFirstComponent = (! $firstComponentWithThisRelationship instanceof CanEntangleWithSingularRelationships) || ($firstComponentWithThisRelationship === $component);
 
             if ($isFirstComponent) {
                 $component->fillFromRelationship();
@@ -101,10 +108,6 @@ trait EntanglesStateWithSingularRelationship
                     }
 
                     foreach ($childComponent->getChildSchemasForRelationshipSaving() as $schema) {
-                        if ($schema->isDisabled() && (! $childComponent->shouldSaveRelationshipsWhenDisabled())) {
-                            continue;
-                        }
-
                         $findComponentsWithThisRelationship($schema);
                     }
                 }
@@ -136,12 +139,12 @@ trait EntanglesStateWithSingularRelationship
 
             $translatableContentDriver = $livewire->makeFilamentTranslatableContentDriver();
 
-            if ($record) {
+            if ($record instanceof Model) {
                 foreach ($componentsWithThisRelationship as $componentWithThisRelationship) {
                     $data = $componentWithThisRelationship->mutateRelationshipDataBeforeSave($data);
                 }
 
-                $translatableContentDriver ?
+                $translatableContentDriver instanceof TranslatableContentDriver ?
                     $translatableContentDriver->updateRecord($record, $data) :
                     $record->fill($data)->save();
 
@@ -159,7 +162,7 @@ trait EntanglesStateWithSingularRelationship
                 $data = $componentWithThisRelationship->mutateRelationshipDataBeforeCreate($data);
             }
 
-            if ($translatableContentDriver) {
+            if ($translatableContentDriver instanceof TranslatableContentDriver) {
                 $record = $translatableContentDriver->makeRecord($relatedModel, $data);
             } else {
                 $record = new $relatedModel;
@@ -188,7 +191,7 @@ trait EntanglesStateWithSingularRelationship
     {
         $record = $this->getCachedExistingRecord();
 
-        if (! $record) {
+        if (! $record instanceof Model) {
             // State casts are skipped here; the surrounding `Component::hydrateState()`
             // recurses into child schemas and applies them exactly once.
             $this->getChildSchema()->fill(shouldCallHydrationHooks: false, shouldFillStateWithNull: false, shouldApplyStateCasts: false);
@@ -251,6 +254,27 @@ trait EntanglesStateWithSingularRelationship
         return $this->relationship;
     }
 
+    /**
+     * @internal
+     */
+    public function shouldSaveRelationships(): bool
+    {
+        if (! parent::shouldSaveRelationships()) {
+            return false;
+        }
+
+        if (blank($this->getRelationshipName())) {
+            return true;
+        }
+
+        // The related record is saved from the child schema's state, which is excluded from
+        // saving while that schema is directly hidden, or directly disabled without an opt-in.
+        $childSchema = $this->getChildSchema();
+
+        return (! $childSchema?->isDirectlyHidden())
+            && ($this->shouldSaveRelationshipsWhenDisabled() || (! $childSchema?->isDirectlyDisabled()));
+    }
+
     public function hasRelationship(): bool
     {
         return $this->evaluate($this->hasRelationship) && filled($this->getRelationshipName());
@@ -267,6 +291,7 @@ trait EntanglesStateWithSingularRelationship
     public function cachedExistingRecord(?Model $record): static
     {
         $this->cachedExistingRecord = $record;
+        $this->cachedExistingRecordParentRecord = $record instanceof Model ? $this->getRecord() : null;
 
         $this->clearCachedChildSchemas();
 
@@ -275,8 +300,14 @@ trait EntanglesStateWithSingularRelationship
 
     public function getCachedExistingRecord(): ?Model
     {
-        if ($this->cachedExistingRecord) {
-            return $this->cachedExistingRecord;
+        if ($this->cachedExistingRecord instanceof Model) {
+            if ($this->isCachedExistingRecordForCurrentParentRecord()) {
+                return $this->cachedExistingRecord;
+            }
+
+            // This record was loaded for a different parent record, so load it again.
+            $this->clearCachedExistingRecord();
+            $this->clearCachedChildSchemas();
         }
 
         $parentRecord = $this->getRecord();
@@ -301,12 +332,28 @@ trait EntanglesStateWithSingularRelationship
             return null;
         }
 
+        $this->cachedExistingRecordParentRecord = $parentRecord;
+
         return $this->cachedExistingRecord = $record;
     }
 
     public function clearCachedExistingRecord(): void
     {
         $this->cachedExistingRecord = null;
+        $this->cachedExistingRecordParentRecord = null;
+    }
+
+    /**
+     * The child schema carries the cached related record as its model, so it is stale once the parent changes.
+     */
+    protected function areCachedDefaultChildSchemasFresh(): bool
+    {
+        return (! $this->cachedExistingRecord) || $this->isCachedExistingRecordForCurrentParentRecord();
+    }
+
+    protected function isCachedExistingRecordForCurrentParentRecord(): bool
+    {
+        return $this->cachedExistingRecordParentRecord === $this->getRecord();
     }
 
     public function mutateRelationshipDataBeforeCreateUsing(?Closure $callback): static

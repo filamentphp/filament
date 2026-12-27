@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Forms\RichEditor;
 
 use Filament\Actions\Action;
@@ -12,7 +14,7 @@ use Tiptap\Core\Extension;
 class PluginWithFileAttachmentProvider implements HasFileAttachmentProvider, RichContentPlugin
 {
     public function __construct(
-        protected ?FileAttachmentProvider $fileAttachmentProvider = null
+        protected ?FileAttachmentProvider $fileAttachmentProvider = null,
     ) {
         $this->fileAttachmentProvider ??= new FileAttachmentProviderStub;
     }

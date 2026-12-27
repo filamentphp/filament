@@ -1,0 +1,90 @@
+.fi-empty-state {
+    @apply px-fi-section;
+
+    padding-block: calc(var(--fi-section-padding) * 2);
+
+    &:not(.fi-empty-state-not-contained) {
+        @apply rounded-fi-surface bg-fi-surface;
+
+        outline: var(--fi-border-width) solid var(--fi-surface-ring-color);
+        box-shadow: var(--fi-surface-shadow);
+    }
+
+    &.fi-compact {
+        padding-block: var(--fi-section-padding);
+    }
+}
+
+.fi-empty-state-content {
+    @apply mx-auto grid max-w-lg justify-items-center gap-4;
+
+    .fi-compact > & {
+        @apply mx-0 flex max-w-none items-start;
+    }
+}
+
+.fi-empty-state-icon-bg {
+    @apply flex shrink-0 rounded-full p-3;
+}
+
+.fi-empty-state-text-ctn {
+    @apply grid w-full min-w-0 justify-items-center text-center;
+
+    overflow-wrap: anywhere;
+
+    .fi-compact > .fi-empty-state-content > & {
+        @apply flex-1 justify-items-start text-start;
+    }
+
+    & > :is(.fi-empty-state-heading, .fi-empty-state-description) a {
+        @apply rounded-fi-small underline underline-offset-2;
+
+        color: inherit;
+
+        &:hover {
+            @apply decoration-2;
+        }
+
+        &:focus-visible {
+            outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+            outline-offset: var(--fi-focus-offset);
+        }
+    }
+}
+
+.fi-empty-state-heading {
+    @apply text-fi-title text-fi-text m-0;
+
+    font-weight: var(--font-weight-semibold, 600);
+    letter-spacing: var(--fi-letter-spacing-title);
+    text-wrap: balance;
+}
+
+.fi-empty-state-description {
+    @apply text-fi-tight text-fi-muted m-0 mt-1;
+
+    text-wrap: pretty;
+}
+
+.fi-empty-state-footer {
+    @apply mt-fi-section w-full min-w-0;
+
+    & > .fi-sc > .fi-sc-item > .fi-sc:not([data-columns], [data-alignment]) {
+        @apply flex flex-wrap items-center justify-center;
+
+        &:not([data-gap]) {
+            @apply gap-fi-action;
+        }
+    }
+
+    .fi-compact > .fi-empty-state-content > .fi-empty-state-text-ctn > & {
+        @apply mt-4;
+
+        &
+            > .fi-sc
+            > .fi-sc-item
+            > .fi-sc:not([data-columns], [data-alignment]) {
+            @apply justify-start;
+        }
+    }
+}

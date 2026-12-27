@@ -15,7 +15,7 @@ class DenyResponse extends Response
     {
         $static = static::deny(is_string($message) ? $message : null);
 
-        if ($static instanceof DenyResponse) {
+        if ($static instanceof self) {
             $static->key($key);
 
             if ($message instanceof Closure) {
@@ -47,7 +47,7 @@ class DenyResponse extends Response
 
     public function message(int $count = 1, int $total = 1): ?string
     {
-        if ($this->getMessageUsing) {
+        if ($this->getMessageUsing instanceof Closure) {
             return app()->call($this->getMessageUsing, [
                 'count' => $count,
                 'failureCount' => $count,

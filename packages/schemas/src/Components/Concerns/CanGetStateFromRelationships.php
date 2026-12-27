@@ -14,12 +14,12 @@ trait CanGetStateFromRelationships
 
     public function hasStateRelationship(Model $record): bool
     {
-        return $this->getStateRelationship($record) !== null;
+        return $this->getStateRelationship($record) instanceof Relation;
     }
 
     public function getStateRelationship(Model $record, ?string $statePath = null): ?Relation
     {
-        if ($this->cachedStateRelationship) {
+        if ($this->cachedStateRelationship instanceof Relation) {
             return $this->cachedStateRelationship;
         }
 
@@ -144,7 +144,7 @@ trait CanGetStateFromRelationships
     {
         $statePath ??= $this->getStateRelationshipPath();
 
-        if ($record && filled($relationshipName = $this->getStateRelationshipName($statePath, $record))) {
+        if ($record instanceof Model && filled($relationshipName = $this->getStateRelationshipName($statePath, $record))) {
             return (string) str($statePath)->after("{$relationshipName}.");
         }
 
@@ -163,7 +163,7 @@ trait CanGetStateFromRelationships
             return null;
         }
 
-        if (! $record) {
+        if (! $record instanceof Model) {
             return (string) str($statePath)->beforeLast('.');
         }
 

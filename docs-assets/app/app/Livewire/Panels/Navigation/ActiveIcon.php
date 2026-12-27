@@ -11,7 +11,7 @@ class ActiveIcon extends Page
 {
     protected string $view = 'livewire.panels.navigation.empty';
 
-    public function mount()
+    public function mount(): void
     {
         filament()
             ->getCurrentPanel()
@@ -20,7 +20,7 @@ class ActiveIcon extends Page
                     NavigationItem::make('Dashboard')
                         ->icon(Heroicon::OutlinedHome)
                         ->activeIcon(Heroicon::Home)
-                        ->isActiveWhen(static fn () => true)
+                        ->isActiveWhen(static fn (): bool => true)
                         ->url('#'),
                     NavigationItem::make('Orders')
                         ->icon(Heroicon::OutlinedShoppingCart)

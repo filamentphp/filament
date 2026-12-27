@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Livewire\Infolists\Entries;
 
 use Filament\Infolists\Components\IconEntry;
@@ -10,6 +12,9 @@ use Filament\Schemas\Components\Group;
 
 class RepeatableSchema
 {
+    /**
+     * @return array<Group>
+     */
     public static function schema(): array
     {
         return [

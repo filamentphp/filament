@@ -3,6 +3,7 @@
 namespace Filament\Support\Concerns;
 
 use Closure;
+use Filament\Support\Components\Component;
 use Filament\Support\Enums\VerticalAlignment;
 
 trait HasVerticalAlignment
@@ -18,17 +19,17 @@ trait HasVerticalAlignment
 
     public function verticallyAlignStart(bool | Closure $condition = true): static
     {
-        return $this->verticalAlignment(fn (): ?VerticalAlignment => $this->evaluate($condition) ? VerticalAlignment::Start : null);
+        return $this->verticalAlignment(static fn (Component $component): ?VerticalAlignment => $component->evaluate($condition) ? VerticalAlignment::Start : null);
     }
 
     public function verticallyAlignCenter(bool | Closure $condition = true): static
     {
-        return $this->verticalAlignment(fn (): ?VerticalAlignment => $this->evaluate($condition) ? VerticalAlignment::Center : null);
+        return $this->verticalAlignment(static fn (Component $component): ?VerticalAlignment => $component->evaluate($condition) ? VerticalAlignment::Center : null);
     }
 
     public function verticallyAlignEnd(bool | Closure $condition = true): static
     {
-        return $this->verticalAlignment(fn (): ?VerticalAlignment => $this->evaluate($condition) ? VerticalAlignment::End : null);
+        return $this->verticalAlignment(static fn (Component $component): ?VerticalAlignment => $component->evaluate($condition) ? VerticalAlignment::End : null);
     }
 
     public function getVerticalAlignment(): VerticalAlignment | string | null

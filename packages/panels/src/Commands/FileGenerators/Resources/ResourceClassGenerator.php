@@ -308,7 +308,7 @@ class ResourceClassGenerator extends ClassGenerator implements HasSkippedColumns
                 return [
                     //
                 ];
-                PHP
+                PHP,
             );
 
         $this->configureGetRelationsMethod($method);
@@ -340,7 +340,7 @@ class ResourceClassGenerator extends ClassGenerator implements HasSkippedColumns
                 return [
                     {$pagesOutput}
                 ];
-                PHP
+                PHP,
             );
 
         $this->configureGetPagesMethod($method);
@@ -364,7 +364,7 @@ class ResourceClassGenerator extends ClassGenerator implements HasSkippedColumns
                     ->withoutGlobalScopes([
                         {$this->simplifyFqn(SoftDeletingScope::class)}::class,
                     ]);
-                PHP
+                PHP,
             );
         $this->configureGetRecordRouteBindingEloquentQueryMethod($method);
     }

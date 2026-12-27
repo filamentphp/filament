@@ -692,6 +692,38 @@ describe('recovery codes', function (): void {
         $this->assertGuest();
     });
 
+    it('will not authenticate the user with a recovery code when they do not have any', function (): void {
+        $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
+
+        // Users who set up app authentication on a panel that is not recoverable do not have recovery codes.
+        $userToAuthenticate = User::factory()
+            ->hasAppAuthentication()
+            ->state(['app_authentication_recovery_codes' => null])
+            ->create();
+
+        livewire(Login::class)
+            ->fillForm([
+                'email' => $userToAuthenticate->email,
+                'password' => 'password',
+            ])
+            ->call('authenticate')
+            ->assertNotSet('userUndertakingMultiFactorAuthentication', null)
+            ->callAction(TestAction::make('useRecoveryCode')
+                ->schemaComponent("{$appAuthentication->getId()}.code", schema: 'multiFactorChallengeForm'))
+            ->fillForm([
+                $appAuthentication->getId() => [
+                    'recoveryCode' => 'invalid-recovery-code',
+                ],
+            ], 'multiFactorChallengeForm')
+            ->call('authenticate')
+            ->assertHasFormErrors([
+                "{$appAuthentication->getId()}.recoveryCode",
+            ], 'multiFactorChallengeForm')
+            ->assertNoRedirect();
+
+        $this->assertGuest();
+    });
+
     it('will not authenticate the user with a valid recovery code if recovery is disabled', function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders())
             ->recoverable(false);
@@ -1467,7 +1499,7 @@ class NonLockingCacheStore implements Store
      */
     public function many(array $keys): array
     {
-        return array_map(fn (string $key): mixed => $this->get($key), array_combine($keys, $keys));
+        return array_map($this->get(...), array_combine($keys, $keys));
     }
 
     public function put($key, $value, $seconds): bool

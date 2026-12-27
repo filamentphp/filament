@@ -45,7 +45,7 @@ class EnumStateCast implements StateCast
     {
         $state = $this->get($state);
 
-        if ($state === null) {
+        if (! $state instanceof BackedEnum) {
             return null;
         }
 

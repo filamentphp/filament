@@ -1,0 +1,30 @@
+.fi-discussion-composer,
+.fi-discussion-message {
+    @apply text-fi-body text-fi-text grid min-w-0 gap-3;
+}
+
+.fi-discussion-composer textarea.fi-input {
+    @apply w-full resize-y;
+}
+
+.fi-discussion-actions {
+    @apply flex flex-wrap items-center gap-2;
+}
+
+.fi-discussion-actions .fi-discussion-submit {
+    @apply ms-auto;
+}
+
+.fi-discussion-message-body {
+    @apply m-0 whitespace-pre-wrap;
+
+    overflow-wrap: anywhere;
+}
+
+.fi-discussion-meta {
+    @apply text-fi-muted text-fi-caption flex flex-wrap items-center gap-2;
+}
+
+.fi-discussion-author {
+    @apply text-fi-text text-fi-tight font-medium;
+}

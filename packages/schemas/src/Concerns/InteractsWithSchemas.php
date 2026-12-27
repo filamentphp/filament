@@ -26,6 +26,10 @@ use LogicException;
 use ReflectionAttribute;
 use ReflectionMethod;
 use ReflectionNamedType;
+use ReflectionProperty;
+use ReflectionType;
+
+use function Livewire\store;
 
 trait InteractsWithSchemas
 {
@@ -44,6 +48,8 @@ trait InteractsWithSchemas
      * @var array<string, mixed>
      */
     protected array $oldSchemaState = [];
+
+    protected bool $hasStateChangedSinceMountedActionsCheck = false;
 
     /**
      * @var array<string>
@@ -93,6 +99,8 @@ trait InteractsWithSchemas
         // to `#[Exposed]` methods on schema components.
         // Only methods marked with that attribute are allowed.
 
+        $this->unmountUnavailableActionsBeforeSchemaAccess($componentKey);
+
         $component = $this->getSchemaComponent($componentKey);
 
         if (! $component) {
@@ -141,9 +149,21 @@ trait InteractsWithSchemas
         return $component->{$method}(...$arguments);
     }
 
+    /**
+     * Checks the mounted actions again before one of their modal schemas is used.
+     */
+    protected function unmountUnavailableActionsBeforeSchemaAccess(string $key): void
+    {
+        if (str_starts_with($key, 'mountedActionSchema') && method_exists($this, 'unmountUnavailableActions')) {
+            $this->unmountUnavailableActions();
+        }
+    }
+
     #[Exposed]
     public function partiallyRenderSchemaComponent(string $componentKey): void
     {
+        $this->unmountUnavailableActionsBeforeSchemaAccess($componentKey);
+
         $this->getSchemaComponent($componentKey)?->partiallyRender();
     }
 
@@ -159,9 +179,11 @@ trait InteractsWithSchemas
             return;
         }
 
+        $this->unmountUnavailableActionsBeforeSchemaAccess($schemaKey);
+
         $rootSchema = $this->getCachedSchema((string) str($schemaKey)->before('.'));
 
-        if (! $rootSchema) {
+        if (! $rootSchema instanceof Schema) {
             app(PartialsComponentHook::class)->skipPartialRender($this);
 
             return;
@@ -200,7 +222,7 @@ trait InteractsWithSchemas
                         continue;
                     }
 
-                    if ($foundSchema = $findSchema($childSchema)) {
+                    if (($foundSchema = $findSchema($childSchema)) instanceof Schema) {
                         return $foundSchema;
                     }
                 }
@@ -211,7 +233,7 @@ trait InteractsWithSchemas
 
         $schema = $findSchema($rootSchema);
 
-        if (! $schema) {
+        if (! $schema instanceof Schema) {
             app(PartialsComponentHook::class)->skipPartialRender($this);
 
             return;
@@ -220,7 +242,7 @@ trait InteractsWithSchemas
         $this->loadedLazySchemas[$schemaKey] = true;
 
         app(PartialsComponentHook::class)->renderPartial($this, function () use ($schema, $schemaKey): array {
-            for ($ancestorSchema = $schema; $ancestorSchema !== null; $ancestorSchema = $ancestorSchema->getParentComponent()?->getContainer()) {
+            for ($ancestorSchema = $schema; $ancestorSchema instanceof Schema; $ancestorSchema = $ancestorSchema->getParentComponent()?->getContainer()) {
                 if ($ancestorSchema->isHidden()) {
                     return [];
                 }
@@ -325,7 +347,14 @@ trait InteractsWithSchemas
     #[Unexposed]
     public function updatingInteractsWithSchemas(string $statePath): void
     {
+        $this->hasStateChangedSinceMountedActionsCheck = true;
+
         $statePath = (string) str($statePath)->before('.');
+
+        // Livewire leaves typed properties uninitialized when hydrating a null value.
+        if (property_exists($this, $statePath) && (! (new ReflectionProperty($this, $statePath))->isInitialized($this))) {
+            return;
+        }
 
         try {
             $this->oldSchemaState[$statePath] ??= $this->getPropertyValue($statePath);
@@ -341,8 +370,36 @@ trait InteractsWithSchemas
             return;
         }
 
+        // Updates to an action modal's fields run that modal's hooks, so check its action first. Livewire applies all
+        // of a request's property updates before it runs their `updated` hooks, so one check covers all of them. The
+        // `updated` hooks of other properties and fields' `afterStateUpdated()` hooks can change state too, so the next
+        // modal field checks again after them.
+        if (
+            $this->hasStateChangedSinceMountedActionsCheck &&
+            str_starts_with($statePath, 'mountedActions.') &&
+            method_exists($this, 'unmountUnavailableActions')
+        ) {
+            $this->hasStateChangedSinceMountedActionsCheck = false;
+
+            $this->unmountUnavailableActions();
+        }
+
         foreach ($this->getCachedSchemas() as $schema) {
             $schema->callAfterStateUpdated($statePath);
+        }
+
+        // Livewire runs the component's own `updated{Property}()` hooks after this one, and its `updated()` hook
+        // before the next update's.
+        if (
+            (! str_starts_with($statePath, 'mountedActions.')) ||
+            store($this)->get('hasRunAfterStateUpdatedHooks') ||
+            method_exists($this, 'updated') ||
+            method_exists($this, 'updatedMountedActions') ||
+            method_exists($this, 'updated' . str($statePath)->replace('.', '_')->studly())
+        ) {
+            store($this)->set('hasRunAfterStateUpdatedHooks', false);
+
+            $this->hasStateChangedSinceMountedActionsCheck = true;
         }
     }
 
@@ -422,7 +479,7 @@ trait InteractsWithSchemas
             if (! $parameterReflection) {
                 $returnTypeReflection = $methodReflection->getReturnType();
 
-                if (! $returnTypeReflection) {
+                if (! $returnTypeReflection instanceof ReflectionType) {
                     unset($this->cachedSchemas[$name]);
 
                     return null;
@@ -593,7 +650,7 @@ trait InteractsWithSchemas
      */
     protected function prepareForValidation($attributes): array
     {
-        if ($this->currentlyValidatingSchema) {
+        if ($this->currentlyValidatingSchema instanceof Schema) {
             $attributes = $this->currentlyValidatingSchema->mutateStateForValidation($attributes);
         } else {
             foreach ($this->getCachedSchemas() as $schema) {
@@ -803,7 +860,7 @@ trait InteractsWithSchemas
             $name = substr($name, strlen('componentFileAttachments.'));
         }
 
-        if ($this->getSchemaComponentForFileUpload($name) !== null) {
+        if ($this->getSchemaComponentForFileUpload($name) instanceof Component) {
             return true;
         }
 
@@ -813,7 +870,7 @@ trait InteractsWithSchemas
             return false;
         }
 
-        return $this->getSchemaComponentForFileUpload(substr($name, 0, $lastDotPosition)) !== null;
+        return $this->getSchemaComponentForFileUpload(substr($name, 0, $lastDotPosition)) instanceof Component;
     }
 
     protected function getSchemaComponentForFileUpload(string $statePath): ?Component

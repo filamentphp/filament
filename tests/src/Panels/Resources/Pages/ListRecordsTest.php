@@ -13,6 +13,7 @@ use Filament\Actions\RestoreBulkAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ToggleColumn;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Models\Department;
@@ -246,7 +247,7 @@ it('can sort posts by author', function (): void {
             User::query()
                 ->select('name')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -256,7 +257,7 @@ it('can sort posts by author', function (): void {
             User::query()
                 ->select('name')
                 ->whereColumn('users.id', 'posts.author_id')
-                ->limit(1)
+                ->limit(1),
         )
         ->orderBy('posts.id')
         ->get();
@@ -351,7 +352,7 @@ test('table actions will not interfere with database transactions on an error', 
     try {
         livewire(ListPosts::class)
             ->callTableAction('randomize_title', $post);
-    } catch (Exception $exception) {
+    } catch (Exception) {
         // Inspect the transaction level after the action exception is handled.
     }
 
@@ -758,6 +759,34 @@ it('cannot access record for action after record no longer matches tab without `
         ->mountTableAction(DeleteAction::class, $post)
         ->assertTableActionNotMounted(DeleteAction::class);
 });
+
+it('recalculates tab-dependent column visibility in the column manager when the active tab changes', function (): void {
+    $component = livewire(ListPostsWithTabDependentColumn::class);
+    $isDraftColumnHidden = fn (): bool => collect($component->get('tableColumns'))->firstWhere('name', 'draft')['isHidden'];
+
+    expect($isDraftColumnHidden())->toBeTrue();
+
+    $component->set('activeTab', 'draft');
+
+    expect($isDraftColumnHidden())->toBeFalse();
+
+    $component->call('$refresh');
+
+    expect($isDraftColumnHidden())->toBeFalse();
+});
+
+class ListPostsWithTabDependentColumn extends ListPostsWithTabs
+{
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->pushColumns([
+                TextColumn::make('draft')
+                    ->state('Draft')
+                    ->hidden(fn (): bool => $this->activeTab !== 'draft'),
+            ]);
+    }
+}
 
 class ListTicketsWithEditableColumns extends ListTickets
 {

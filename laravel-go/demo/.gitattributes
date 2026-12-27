@@ -1,0 +1,6 @@
+* text=auto eol=lf
+
+*.css diff=css
+*.go diff=golang
+*.html diff=html
+*.md diff=markdown

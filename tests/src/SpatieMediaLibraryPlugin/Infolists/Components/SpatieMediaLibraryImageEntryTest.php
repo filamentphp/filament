@@ -117,7 +117,7 @@ describe('media filter', function (): void {
     it('can filter a media collection with `filterMedia()`', function (): void {
         $entry = SpatieMediaLibraryImageEntry::make('media')
             ->filterMediaUsing(static fn (Collection $media): Collection => $media->filter(
-                static fn ($item): bool => $item['type'] === 'image'
+                static fn ($item): bool => $item['type'] === 'image',
             ));
 
         $media = new Collection([
@@ -155,7 +155,7 @@ describe('state from media', function (): void {
             ->collection('avatars')
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         $state = $entry->getState();
@@ -172,7 +172,7 @@ describe('state from media', function (): void {
         $entry = SpatieMediaLibraryImageEntry::make('media')
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         expect($entry->toEmbeddedHtml())->not->toContain('<img');
@@ -193,7 +193,7 @@ describe('state from media', function (): void {
             ->alt(static fn (string $state, Media $relatedRecord): string => "media-{$relatedRecord->getKey()}-{$state}")
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         expect($entry->toEmbeddedHtml())->toContain('alt="media-' . $media->getKey() . '-' . $media->fresh()->uuid . '"');
@@ -216,7 +216,7 @@ describe('state from media', function (): void {
             ->collection('avatars')
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         $state = $entry->getState();
@@ -242,7 +242,7 @@ describe('state from media', function (): void {
             ->allCollections()
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         $state = $entry->getState();
@@ -258,7 +258,7 @@ describe('state from media', function (): void {
             ->collection('avatars')
             ->container(
                 Schema::make(Livewire::make())
-                    ->record($record)
+                    ->record($record),
             );
 
         $state = $entry->getState();

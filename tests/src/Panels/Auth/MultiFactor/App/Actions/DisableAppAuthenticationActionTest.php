@@ -66,6 +66,35 @@ describe('disabling authentication', function (): void {
             ->toBeNull();
     });
 
+    it('removes recovery codes when recovery is disabled', function (): void {
+        // Recovery codes are stored on the user, so they may have been issued by another panel that is recoverable.
+        $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders())
+            ->recoverable(false);
+
+        $user = auth()->user();
+
+        expect($user->getAppAuthenticationRecoveryCodes())
+            ->toBeArray()
+            ->toHaveCount(8);
+
+        livewire(EditProfile::class)
+            ->callAction(
+                TestAction::make('disableAppAuthentication')
+                    ->schemaComponent('app', schema: 'content'),
+                [
+                    'code' => $appAuthentication->getCurrentCode($user),
+                    'password' => 'password',
+                ],
+            )
+            ->assertHasNoFormErrors();
+
+        expect($user->getAppAuthenticationSecret())
+            ->toBeEmpty();
+
+        expect($user->getAppAuthenticationRecoveryCodes())
+            ->toBeNull();
+    });
+
     it('can disable authentication when a valid recovery code is used', function (): void {
         $user = auth()->user();
 
@@ -200,7 +229,7 @@ describe('disabling authentication', function (): void {
 });
 
 describe('validation', function (): void {
-    test('the user\'s current password is required', function (): void {
+    test("the user's current password is required", function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
 
         $user = auth()->user();
@@ -219,7 +248,7 @@ describe('validation', function (): void {
             ->toBeTrue();
     });
 
-    test('the user\'s current password must be valid', function (): void {
+    test("the user's current password must be valid", function (): void {
         $appAuthentication = Arr::first(Filament::getCurrentOrDefaultPanel()->getMultiFactorAuthenticationProviders());
 
         $user = auth()->user();
@@ -241,7 +270,7 @@ describe('validation', function (): void {
             ->toBeTrue();
     });
 
-    test('a recovery code is not consumed when the user\'s current password is invalid', function (): void {
+    test("a recovery code is not consumed when the user's current password is invalid", function (): void {
         $user = auth()->user();
 
         $recoveryCode = Arr::first($this->recoveryCodes);

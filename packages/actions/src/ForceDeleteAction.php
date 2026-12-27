@@ -23,7 +23,7 @@ class ForceDeleteAction extends Action
 
         $this->label(__('filament-actions::force-delete.single.label'));
 
-        $this->modalHeading(fn (): string => __('filament-actions::force-delete.single.modal.heading', ['label' => $this->getRecordTitle()]));
+        $this->modalHeading(static fn (ForceDeleteAction $action): string => __('filament-actions::force-delete.single.modal.heading', ['label' => $action->getRecordTitle()]));
 
         $this->modalSubmitActionLabel(__('filament-actions::force-delete.single.modal.actions.delete.label'));
 
@@ -38,16 +38,16 @@ class ForceDeleteAction extends Action
 
         $this->modalIcon(FilamentIcon::resolve(ActionsIconAlias::FORCE_DELETE_ACTION_MODAL) ?? Heroicon::OutlinedTrash);
 
-        $this->action(function (): void {
-            $result = $this->process(static fn (Model $record): ?bool => $record->forceDelete());
+        $this->action(static function (ForceDeleteAction $action): void {
+            $result = $action->process(static fn (Model $record): ?bool => $record->forceDelete());
 
             if (! $result) {
-                $this->failure();
+                $action->failure();
 
                 return;
             }
 
-            $this->success();
+            $action->success();
         });
 
         $this->visible(static function (Model $record): bool {

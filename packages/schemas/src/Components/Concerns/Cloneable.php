@@ -26,11 +26,12 @@ trait Cloneable
         $clone->flushCachedAbsoluteInheritanceKey();
         $clone->flushCachedParentRepeaterItem();
         $clone->cloneChildComponents();
+        $clone->cloneActions();
 
         foreach ($this->afterCloned as $callback) {
             $clone->evaluate(
                 value: $callback->bindTo($clone),
-                namedInjections: ['clone' => $clone, 'original' => $this]
+                namedInjections: ['clone' => $clone, 'original' => $this],
             );
         }
 

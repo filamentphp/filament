@@ -1,14 +1,16 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'management_schema' => [
 
         'actions' => [
 
-            'label' => 'Aplicació d\'autenticació',
+            'label' => "Aplicació d'autenticació",
 
-            'below_content' => 'Fes servir una aplicació segura per generar un codi temporal per verificar l\'inici de sessió.',
+            'below_content' => "Fes servir una aplicació segura per generar un codi temporal per verificar l'inici de sessió.",
 
             'messages' => [
                 'enabled' => 'Activada',
@@ -21,11 +23,11 @@ return [
 
     'login_form' => [
 
-        'label' => 'Fes servir un codi de la teva aplicació d\'autenticació',
+        'label' => "Fes servir un codi de la teva aplicació d'autenticació",
 
         'code' => [
 
-            'label' => 'Introdueix el codi de 6 dígits de la teva aplicació d\'autenticació',
+            'label' => "Introdueix el codi de 6 dígits de la teva aplicació d'autenticació",
 
             'validation_attribute' => 'codi',
 

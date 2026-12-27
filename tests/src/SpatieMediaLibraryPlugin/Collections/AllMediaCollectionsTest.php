@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\SpatieLaravelMediaLibraryPlugin\Collections\AllMediaCollections;
 use Filament\Tests\TestCase;
 

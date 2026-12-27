@@ -26,7 +26,7 @@ class PostsTableWithGroupPersistedInSession extends Component implements HasActi
     {
         return $table
             ->query(Post::query())
-            ->groups(static fn () => [
+            ->groups(static fn (): array => [
                 Tables\Grouping\Group::make('title'),
                 Tables\Grouping\Group::make('author.name'),
             ])

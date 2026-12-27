@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Exportă :label',
@@ -74,7 +76,7 @@ return [
 
         'max_rows' => [
             'title' => 'Exportul este prea mare',
-            'body' => 'Nu puteți exporta mai mult de 1 rând odată.|Nu puteți exporta mai mult de :count rânduri odată.',
+            'body' => 'Nu puteți exporta mai mult de 1 rând odată.|Nu puteți exporta mai mult de :count rânduri odată.|Nu puteți exporta mai mult de :count de rânduri odată.',
         ],
 
         'no_columns' => [
@@ -84,7 +86,7 @@ return [
 
         'started' => [
             'title' => 'Exportul a început',
-            'body' => 'Exportul dvs. a început și 1 rând va fi procesat în fundal.|Exportul dvs. a început și :count rânduri vor fi procesate în fundal.',
+            'body' => 'Exportul dvs. a început și 1 rând va fi procesat în fundal.|Exportul dvs. a început și :count rânduri vor fi procesate în fundal.|Exportul dvs. a început și :count de rânduri vor fi procesate în fundal.',
         ],
 
     ],

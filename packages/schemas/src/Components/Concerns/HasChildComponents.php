@@ -226,7 +226,7 @@ trait HasChildComponents
                         return $carry;
                     }
 
-                    if ($container = $this->getChildSchema($key)) {
+                    if (($container = $this->getChildSchema($key)) instanceof Schema) {
                         $carry[$key] = $container;
                     }
 

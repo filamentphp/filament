@@ -12,6 +12,7 @@ use PhpParser\Node\AttributeGroup;
 use PhpParser\Node\Name\FullyQualified;
 use PhpParser\Node\Stmt\Class_;
 use PhpParser\Node\Stmt\Trait_;
+use PHPStan\Reflection\ClassReflection;
 use PHPStan\Reflection\ReflectionProvider;
 use Rector\Contract\Rector\ConfigurableRectorInterface;
 use Rector\PHPStan\ScopeFetcher;
@@ -20,6 +21,9 @@ use Symplify\RuleDocGenerator\ValueObject\RuleDefinition;
 
 use function Filament\Support\is_path_within_directory;
 
+/**
+ * @see AddUnexposedToLivewireMethodsRectorTest
+ */
 class AddUnexposedToLivewireMethodsRector extends AbstractRector implements ConfigurableRectorInterface
 {
     /** @var array<string> */
@@ -55,7 +59,7 @@ class AddUnexposedToLivewireMethodsRector extends AbstractRector implements Conf
 
         $class = ScopeFetcher::fetch($node)->getClassReflection();
 
-        if (! $class) {
+        if (! $class instanceof ClassReflection) {
             return null;
         }
 

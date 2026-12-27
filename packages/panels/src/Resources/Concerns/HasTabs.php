@@ -56,10 +56,6 @@ trait HasTabs
     public function updatedActiveTab(): void
     {
         $this->resetPage();
-
-        $this->cachedDefaultTableColumnState = null;
-
-        $this->applyTableColumnManager();
     }
 
     #[Unexposed]

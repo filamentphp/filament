@@ -108,3 +108,44 @@ it('scopes row and bulk `ActionGroup` menu attributes and keyboard interactions'
         ->assertPresent($bulkItem . ':focus')
         ->assertNoAccessibilityIssues();
 });
+
+it('keeps a mixed toolbar `ActionGroup` visible without a selection only when its non-bulk action is visible', function (bool $isNonBulkActionHidden): void {
+    Artisan::call('filament:assets');
+
+    $this->actingAs(User::factory()->create());
+
+    Post::factory()->create(['title' => 'First record']);
+
+    $trigger = '[data-testid="mixed-group"] [aria-haspopup="menu"]';
+    $visibilityAssertion = $isNonBulkActionHidden ? 'assertMissing' : 'assertVisible';
+
+    $page = visit('/table-action-groups-browser-test?hasMixedToolbarActions=1&isNonBulkActionHidden=' . (int) $isNonBulkActionHidden);
+
+    $page->assertVisible('thead input[type="checkbox"]');
+
+    // Check the containers too, so an empty header cannot remain visible.
+    foreach (['.fi-ta-header-ctn', '.fi-ta-header-toolbar', $trigger] as $selector) {
+        $page->{$visibilityAssertion}($selector);
+    }
+
+    $page->click('thead input[type="checkbox"]')
+        ->assertVisible('.fi-ta-header-ctn')
+        ->assertVisible('.fi-ta-header-toolbar')
+        ->assertVisible($trigger)
+        ->click($trigger)
+        ->click('[data-testid="count-item"]')
+        ->assertSeeIn('[data-testid="last-action"]', 'Selected 1')
+        ->click('thead input[type="checkbox"]');
+
+    foreach (['.fi-ta-header-ctn', '.fi-ta-header-toolbar', $trigger] as $selector) {
+        $page->{$visibilityAssertion}($selector);
+    }
+
+    if ($isNonBulkActionHidden) {
+        $page->assertNoAccessibilityIssues();
+        $page->inDarkMode()->assertNoAccessibilityIssues();
+    }
+})->with([
+    'visible non-bulk action' => false,
+    'hidden non-bulk action' => true,
+]);

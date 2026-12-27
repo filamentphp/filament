@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Filament\Pages;
 
 use Filament\Forms\Components\DatePicker;
@@ -18,6 +20,9 @@ class DashboardWithFilterAction extends BaseDashboard
 
     protected static bool $shouldRegisterNavigation = false;
 
+    /**
+     * @return array<FilterAction>
+     */
     protected function getHeaderActions(): array
     {
         return [

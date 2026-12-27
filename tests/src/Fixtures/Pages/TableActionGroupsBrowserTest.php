@@ -16,6 +16,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Filament\Tests\Fixtures\Models\Post;
 use Illuminate\Database\Eloquent\Collection;
+use Livewire\Attributes\Url;
 
 class TableActionGroupsBrowserTest extends Page implements HasTable
 {
@@ -24,6 +25,12 @@ class TableActionGroupsBrowserTest extends Page implements HasTable
     protected static bool $shouldRegisterNavigation = false;
 
     public string $lastAction = 'None';
+
+    #[Url]
+    public bool $hasMixedToolbarActions = false;
+
+    #[Url]
+    public bool $isNonBulkActionHidden = false;
 
     public function table(Table $table): Table
     {
@@ -43,7 +50,15 @@ class TableActionGroupsBrowserTest extends Page implements HasTable
                     Action::make('link')->extraAttributes(['data-testid' => 'link-item'])->url('#top'),
                 ])->label('More actions')->extraDropdownAttributes(fn (Post $record): array => ['data-testid' => "more-{$record->id}"]),
             ])
-            ->toolbarActions([
+            ->toolbarActions($this->hasMixedToolbarActions ? [
+                ActionGroup::make([
+                    BulkAction::make('count')->extraAttributes(['data-testid' => 'count-item'])->action(function (Collection $records): void {
+                        $this->lastAction = "Selected {$records->count()}";
+                    }),
+                    Action::make('nonBulk')
+                        ->hidden(fn (): bool => $this->isNonBulkActionHidden),
+                ])->label('Mixed actions')->button()->extraDropdownAttributes(['data-testid' => 'mixed-group']),
+            ] : [
                 Action::make('refreshRecords')
                     ->extraAttributes(['data-testid' => 'refresh-records'])
                     ->action(function (): void {

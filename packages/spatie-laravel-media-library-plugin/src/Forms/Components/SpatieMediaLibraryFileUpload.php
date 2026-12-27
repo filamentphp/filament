@@ -5,6 +5,7 @@ namespace Filament\Forms\Components;
 use Closure;
 use Filament\Support\Concerns\HasMediaFilter;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use League\Flysystem\UnableToCheckFileExistence;
@@ -98,7 +99,7 @@ class SpatieMediaLibraryFileUpload extends FileUpload
                         now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                         (filled($conversion) && $media->hasGeneratedConversion($conversion)) ? $conversion : '',
                     );
-                } catch (Throwable $exception) {
+                } catch (Throwable) {
                     // This driver does not support creating temporary URLs.
                 }
             }
@@ -118,6 +119,14 @@ class SpatieMediaLibraryFileUpload extends FileUpload
         });
 
         $this->saveRelationshipsUsing(static function (SpatieMediaLibraryFileUpload $component): void {
+            if ($component->isDisabled()) {
+                // A disabled field can't receive new uploads, so only files that already exist are kept.
+                $component->rawState(array_filter(
+                    Arr::wrap($component->getRawState()),
+                    static fn (mixed $file): bool => is_string($file) && filled($file),
+                ));
+            }
+
             $component->deleteAbandonedFiles();
             $component->saveUploadedFiles();
         });
@@ -131,7 +140,7 @@ class SpatieMediaLibraryFileUpload extends FileUpload
                 if (! $file->exists()) {
                     return null;
                 }
-            } catch (UnableToCheckFileExistence $exception) {
+            } catch (UnableToCheckFileExistence) {
                 return null;
             }
 
@@ -167,11 +176,11 @@ class SpatieMediaLibraryFileUpload extends FileUpload
                 static fn (string $uuid): bool => array_key_exists($uuid, $recordMediaUuids),
             ));
 
-            if (empty($uuids)) {
+            if ($uuids === []) {
                 return $rawState;
             }
 
-            $mediaClass = ($record && method_exists($record, 'getMediaModel')) ? $record->getMediaModel() : null;
+            $mediaClass = ($record instanceof Model && method_exists($record, 'getMediaModel')) ? $record->getMediaModel() : null;
             $mediaClass ??= config('media-library.media_model', Media::class);
 
             $mappedIds = array_change_key_case($mediaClass::query()
@@ -260,16 +269,53 @@ class SpatieMediaLibraryFileUpload extends FileUpload
         return $this;
     }
 
+    /**
+     * @return array<mixed>
+     */
+    public function getValidationRules(): array
+    {
+        $rules = parent::getValidationRules();
+
+        if (blank($maxFiles = $this->getMaxFiles())) {
+            return $rules;
+        }
+
+        $rules[] = function (string $attribute, mixed $value, Closure $fail) use ($maxFiles): void {
+            if (! is_array($value)) {
+                return;
+            }
+
+            // Count the files that saving will store: every new upload, whatever its key, and
+            // the existing media that is kept, which is all of it when files cannot be deleted.
+            $keyLookup = array_fill_keys(array_map(static fn (int | string $key): string => strtolower((string) $key), array_keys($value)), true);
+            $keptMediaCount = $this->getScopedMedia()
+                ->filter(fn (Media $media): bool => (! $this->isDeletable()) || isset($keyLookup[strtolower($media->uuid)]))
+                ->count();
+            $newFilesCount = count(array_filter($value, static fn (mixed $file): bool => $file instanceof TemporaryUploadedFile));
+
+            if (($keptMediaCount + $newFilesCount) <= $maxFiles) {
+                return;
+            }
+
+            $fail(__($this->getValidationMessages()['max'] ?? 'validation.max.array', [
+                'attribute' => $this->getValidationAttribute(),
+                'max' => $maxFiles,
+            ]));
+        };
+
+        return $rules;
+    }
+
     public function deleteAbandonedFiles(): void
     {
         if (! $this->isDeletable()) {
             return;
         }
 
-        $uuids = array_map(strtolower(...), array_keys($this->getRawState() ?? []));
+        $uuidLookup = array_fill_keys(array_map(strtolower(...), array_keys($this->getRawState() ?? [])), true);
 
         $this->getScopedMedia()
-            ->reject(static fn (Media $media): bool => in_array(strtolower($media->uuid), $uuids, strict: true))
+            ->reject(static fn (Media $media): bool => isset($uuidLookup[strtolower($media->uuid)]))
             ->each(fn (Media $media) => $media->delete());
     }
 

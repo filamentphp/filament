@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'column_manager' => [
@@ -23,7 +25,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Действие|Действия',
+            'label' => 'Действие|Действия|Действия',
         ],
 
         'select' => [
@@ -224,7 +226,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => 'Выбрана 1 запись|Выбрано :count записей',
+        'selected_count' => 'Выбрана :count запись|Выбраны :count записи|Выбрано :count записей',
 
         'actions' => [
 

@@ -65,6 +65,7 @@ trait CanFormatState
     public function date(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
         $this->isDate = true;
+        $this->isTime = false;
 
         $this->formatStateUsing(static function (TextColumn $column, $state, ?Model $relatedRecord) use ($format, $timezone): ?string {
             if (blank($state)) {
@@ -83,7 +84,7 @@ trait CanFormatState
     {
         $this->isDateTime = true;
 
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultDateTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultDateTimeDisplayFormat();
 
         $this->date($format, $timezone);
 
@@ -93,8 +94,9 @@ trait CanFormatState
     public function isoDate(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
         $this->isDate = true;
+        $this->isTime = false;
 
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateDisplayFormat();
 
         $this->formatStateUsing(static function (TextColumn $column, $state, ?Model $relatedRecord) use ($format, $timezone): ?string {
             if (blank($state)) {
@@ -113,7 +115,7 @@ trait CanFormatState
     {
         $this->isDateTime = true;
 
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateTimeDisplayFormat();
 
         $this->isoDate($format, $timezone);
 
@@ -154,7 +156,7 @@ trait CanFormatState
 
     public function dateTimeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultDateTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultDateTimeDisplayFormat();
 
         $this->dateTooltip($format, $timezone);
 
@@ -163,7 +165,7 @@ trait CanFormatState
 
     public function timeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultTimeDisplayFormat();
 
         $this->dateTooltip($format, $timezone);
 
@@ -187,7 +189,7 @@ trait CanFormatState
 
     public function isoDateTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateDisplayFormat();
 
         $this->tooltip(static function (TextColumn $column, mixed $state, ?Model $relatedRecord) use ($format, $timezone): ?string {
             if (blank($state)) {
@@ -204,7 +206,7 @@ trait CanFormatState
 
     public function isoDateTimeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoDateTimeDisplayFormat();
 
         $this->isoDateTooltip($format, $timezone);
 
@@ -213,7 +215,7 @@ trait CanFormatState
 
     public function isoTimeTooltip(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoTimeDisplayFormat();
 
         $this->isoDateTooltip($format, $timezone);
 
@@ -255,7 +257,7 @@ trait CanFormatState
         return $this;
     }
 
-    public function numeric(int | Closure | null $decimalPlaces = null, string | Closure | null | ArgumentValue $decimalSeparator = ArgumentValue::Default, string | Closure | null | ArgumentValue $thousandsSeparator = ArgumentValue::Default, int | Closure | null $maxDecimalPlaces = null, string | BackedEnum | Closure | null $locale = null): static
+    public function numeric(int | Closure | null $decimalPlaces = null, string | Closure | ArgumentValue | null $decimalSeparator = ArgumentValue::Default, string | Closure | ArgumentValue | null $thousandsSeparator = ArgumentValue::Default, int | Closure | null $maxDecimalPlaces = null, string | BackedEnum | Closure | null $locale = null): static
     {
         $this->isNumeric = true;
 
@@ -276,11 +278,17 @@ trait CanFormatState
                 ($decimalSeparator !== ArgumentValue::Default) ||
                 ($thousandsSeparator !== ArgumentValue::Default)
             ) {
-                return number_format(
-                    $state,
-                    $decimalPlaces,
-                    $decimalSeparator === ArgumentValue::Default ? '.' : $decimalSeparator,
-                    $thousandsSeparator === ArgumentValue::Default ? ',' : $thousandsSeparator,
+                $decimalSeparator = $decimalSeparator === ArgumentValue::Default ? '.' : $decimalSeparator;
+                $thousandsSeparator = $thousandsSeparator === ArgumentValue::Default ? ',' : $thousandsSeparator;
+
+                if ($decimalPlaces !== null) {
+                    return number_format($state, $decimalPlaces, $decimalSeparator, $thousandsSeparator);
+                }
+
+                // Keep the same decimal places as `Number::format()` would, then swap in the custom separators.
+                return strtr(
+                    Number::format($state, maxPrecision: $column->evaluate($maxDecimalPlaces, ['state' => $state, 'relatedRecord' => $relatedRecord]), locale: 'en'),
+                    [',' => $thousandsSeparator ?? ',', '.' => $decimalSeparator ?? '.'],
                 );
             }
 
@@ -298,22 +306,22 @@ trait CanFormatState
 
     public function time(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $this->isTime = true;
-
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultTimeDisplayFormat();
 
         $this->date($format, $timezone);
+
+        $this->isTime = true;
 
         return $this;
     }
 
     public function isoTime(string | Closure | null $format = null, string | Closure | null $timezone = null): static
     {
-        $this->isTime = true;
-
-        $format ??= fn (TextColumn $column): string => $column->getTable()->getDefaultIsoTimeDisplayFormat();
+        $format ??= static fn (TextColumn $column): string => $column->getTable()->getDefaultIsoTimeDisplayFormat();
 
         $this->isoDate($format, $timezone);
+
+        $this->isTime = true;
 
         return $this;
     }
@@ -382,7 +390,7 @@ trait CanFormatState
                 return $state->getLabel();
             }
 
-            return $state;
+            return ($state instanceof BackedEnum) && (! $state instanceof Htmlable) ? $state->value : $state;
         }
 
         $stateItem = $state;
@@ -395,6 +403,10 @@ trait CanFormatState
 
         if (is_array($state)) {
             $state = json_encode($state);
+        }
+
+        if (($state instanceof BackedEnum) && (! $state instanceof LabelInterface) && (! $state instanceof Htmlable)) {
+            $state = $state->value;
         }
 
         // Preserve existing `Stringable` rendering and plain-mode label handling.
@@ -497,7 +509,7 @@ trait CanFormatState
 
     public function getTimezone(mixed $state = null, ?Model $relatedRecord = null): string
     {
-        return $this->evaluate($this->timezone, $this->getStateEvaluationParameters($state, $relatedRecord, hasState: func_num_args() > 0)) ?? ($this->isDateTime() ? FilamentTimezone::get() : config('app.timezone'));
+        return $this->evaluate($this->timezone, $this->getStateEvaluationParameters($state, $relatedRecord, hasState: func_num_args() > 0)) ?? (($this->isDateTime() || $this->isTime()) ? FilamentTimezone::get() : config('app.timezone'));
     }
 
     public function isHtml(mixed $state = null, ?Model $relatedRecord = null): bool
@@ -554,7 +566,7 @@ trait CanFormatState
      */
     public function hasStateFormatting(): bool
     {
-        return $this->formatStateUsing !== null
+        return $this->formatStateUsing instanceof Closure
             || $this->characterLimit !== null
             || $this->wordLimit !== null
             || $this->prefix !== null

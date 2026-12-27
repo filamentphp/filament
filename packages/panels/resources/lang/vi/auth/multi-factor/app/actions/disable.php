@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Tắt',
@@ -34,6 +36,8 @@ return [
 
                     'invalid' => 'Mã bạn vừa nhập không hợp lệ.',
 
+                    'rate_limited' => 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.',
+
                 ],
 
             ],
@@ -47,6 +51,8 @@ return [
                 'messages' => [
 
                     'invalid' => 'Mã khôi phục bạn vừa nhập không hợp lệ.',
+
+                    'rate_limited' => 'Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.',
 
                 ],
 

@@ -3,12 +3,16 @@
 namespace Filament\Tests\Forms\Components;
 
 use Filament\Forms\Components\OneTimeCodeInput;
+use Filament\Forms\Components\Repeater;
 use Filament\Schemas\Schema;
+use Filament\Tests\Fixtures\Enums\IntegerBackedEnum;
 use Filament\Tests\Fixtures\Livewire\Livewire;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 
 use function Filament\Tests\livewire;
 
@@ -34,7 +38,7 @@ it('rejects array state by default', function (): void {
     $validator = Validator::make(['value' => ['unexpected']], ['value' => $field->getValidationRules()]);
 
     expect($validator->fails())->toBeTrue()
-        ->and($validator->failed()['value'])->toHaveKey('String');
+        ->and($validator->errors()->first('value'))->toBe('The value field must be a string.');
 });
 
 it('accepts string and nullable state by default', function (): void {
@@ -65,6 +69,87 @@ it('passes validation with valid code', function (string $code): void {
         ->call('save')
         ->assertHasNoFormErrors();
 })->with(['123456', '012345', '000000']);
+
+it('validates numeric state without changing its type', function (mixed $state): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([OneTimeCodeInput::make('value')->default($state)])
+        ->fill();
+
+    expect($schema->validate()['data']['value'])->toBe($state)
+        ->and($schema->getState()['value'])->toBe($state);
+})->with([
+    [123456],
+    [123456.0],
+    ['012345'],
+]);
+
+it('validates integer-backed enum state before digit validation', function (string $source): void {
+    $field = OneTimeCodeInput::make('value');
+
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([
+            ($source === 'repeater')
+                ? Repeater::make('items')->schema([$field])->default([['value' => IntegerBackedEnum::Two]])
+                : $field->default(($source === 'default') ? IntegerBackedEnum::Two : null),
+        ])
+        ->fill(($source === 'fill') ? ['value' => IntegerBackedEnum::Two] : null);
+
+    $rules = [];
+
+    try {
+        $schema->validate();
+    } catch (ValidationException $exception) {
+        $rules = array_keys(Arr::first($exception->validator->failed()));
+    }
+
+    expect($rules)->toBe(['Digits']);
+})->with(['default', 'fill', 'repeater']);
+
+it('validates integer-backed enum state without changing the saved type', function (IntegerBackedEnum $state, int $expected): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([OneTimeCodeInput::make('value')->length(1)])
+        ->fill(['value' => $state]);
+
+    expect($schema->validate()['data']['value'])->toBe($expected)
+        ->and($schema->getState()['value'])->toBe($state);
+})->with([
+    [IntegerBackedEnum::Zero, 0],
+    [IntegerBackedEnum::Two, 2],
+]);
+
+it('preserves integer-backed enum state passed to `mutateStateForValidationUsing()`', function (): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([
+            OneTimeCodeInput::make('value')
+                ->length(1)
+                ->mutateStateForValidationUsing(static fn (IntegerBackedEnum $state): string => (string) ($state->value + 1)),
+        ])
+        ->fill(['value' => IntegerBackedEnum::Two]);
+
+    expect($schema->validate()['data']['value'])->toBe('3')
+        ->and($schema->getState()['value'])->toBe(IntegerBackedEnum::Two);
+});
+
+it('retains numeric and digit validation for non-string state', function (mixed $state): void {
+    $schema = Schema::make(Livewire::make())
+        ->statePath('data')
+        ->components([OneTimeCodeInput::make('value')->default($state)])
+        ->fill();
+
+    expect(fn (): array => $schema->getState())->toThrow(ValidationException::class);
+})->with([
+    'fraction' => [1234.5],
+    'short integer' => [12345],
+    'long integer' => [1234567],
+    'not numeric' => ['abcdef'],
+    'array' => [['123456']],
+    'true' => [true],
+    'false' => [false],
+]);
 
 describe('length', function (): void {
     it('defaults `getLength()` to `6`', function (): void {

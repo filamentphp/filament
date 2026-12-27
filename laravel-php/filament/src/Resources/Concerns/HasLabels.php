@@ -1,0 +1,60 @@
+<?php
+
+namespace Filament\Resources\Concerns;
+
+use Illuminate\Support\Str;
+
+trait HasLabels
+{
+    protected ?string $modelLabel = null;
+
+    protected ?string $pluralModelLabel = null;
+
+    protected bool $hasTitleCaseModelLabel = true;
+
+    public function modelLabel(?string $label): static
+    {
+        $this->modelLabel = $label;
+
+        return $this;
+    }
+
+    public function getModelLabel(): string
+    {
+        return $this->modelLabel ?? str_replace('-', ' ', Str::kebab(class_basename($this->getModel())));
+    }
+
+    public function getTitleCaseModelLabel(): string
+    {
+        return $this->hasTitleCaseModelLabel() ? Str::ucwords($this->getModelLabel()) : $this->getModelLabel();
+    }
+
+    public function pluralModelLabel(?string $label): static
+    {
+        $this->pluralModelLabel = $label;
+
+        return $this;
+    }
+
+    public function getPluralModelLabel(): string
+    {
+        return filled($this->pluralModelLabel) ? $this->pluralModelLabel : Str::plural($this->getModelLabel());
+    }
+
+    public function getTitleCasePluralModelLabel(): string
+    {
+        return $this->hasTitleCaseModelLabel() ? Str::ucwords($this->getPluralModelLabel()) : $this->getPluralModelLabel();
+    }
+
+    public function titleCaseModelLabel(bool $condition = true): static
+    {
+        $this->hasTitleCaseModelLabel = $condition;
+
+        return $this;
+    }
+
+    public function hasTitleCaseModelLabel(): bool
+    {
+        return $this->hasTitleCaseModelLabel;
+    }
+}

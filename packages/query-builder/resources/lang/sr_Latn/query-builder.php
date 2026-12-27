@@ -1,6 +1,9 @@
 <?php
 
+declare(strict_types=1);
+
 return [
+
     'label' => 'Izrada upita',
 
     'form' => [
@@ -13,8 +16,13 @@ return [
 
             'label' => 'Grupa',
 
+            'group' => [
+                'label' => 'Grupa',
+            ],
+
             'block' => [
                 'label' => 'Ili (OR)',
+                'picker_group' => 'Logika',
                 'or' => 'OR',
             ],
 
@@ -33,6 +41,8 @@ return [
     ],
 
     'no_rules' => '(Bez pravila)',
+
+    'max_rules_reached_tooltip' => 'Dostigli ste najveći broj pravila (:count).',
 
     'item_separators' => [
         'and' => 'AND',
@@ -145,6 +155,50 @@ return [
 
             ],
 
+            'unit_labels' => [
+                'second' => 'Sekunde',
+                'minute' => 'Minuti',
+                'hour' => 'Sati',
+                'day' => 'Dani',
+                'week' => 'Nedelje',
+                'month' => 'Meseci',
+                'quarter' => 'Kvartali',
+                'year' => 'Godine',
+            ],
+
+            'presets' => [
+                'past_decade' => 'Poslednja decenija',
+                'past_5_years' => 'Poslednjih 5 godina',
+                'past_2_years' => 'Poslednje 2 godine',
+                'past_year' => 'Poslednja godina',
+                'past_6_months' => 'Poslednjih 6 meseci',
+                'past_quarter' => 'Poslednji kvartal',
+                'past_month' => 'Poslednji mesec',
+                'past_2_weeks' => 'Poslednje 2 nedelje',
+                'past_week' => 'Poslednja nedelja',
+                'past_hour' => 'Poslednji sat',
+                'past_minute' => 'Poslednji minut',
+                'this_decade' => 'Ova decenija',
+                'this_year' => 'Ova godina',
+                'this_quarter' => 'Ovaj kvartal',
+                'this_month' => 'Ovaj mesec',
+                'today' => 'Danas',
+                'this_hour' => 'Ovaj sat',
+                'this_minute' => 'Ovaj minut',
+                'next_minute' => 'Sledeći minut',
+                'next_hour' => 'Sledeći sat',
+                'next_week' => 'Sledeća nedelja',
+                'next_2_weeks' => 'Sledeće 2 nedelje',
+                'next_month' => 'Sledeći mesec',
+                'next_quarter' => 'Sledeći kvartal',
+                'next_6_months' => 'Sledećih 6 meseci',
+                'next_year' => 'Sledeća godina',
+                'next_2_years' => 'Sledeće 2 godine',
+                'next_5_years' => 'Sledećih 5 godina',
+                'next_decade' => 'Sledeća decenija',
+                'custom' => 'Prilagođeno',
+            ],
+
             'form' => [
 
                 'date' => [
@@ -157,6 +211,40 @@ return [
 
                 'year' => [
                     'label' => 'Godina',
+                ],
+
+                'mode' => [
+
+                    'label' => 'Vrsta datuma',
+
+                    'options' => [
+                        'absolute' => 'Određeni datum',
+                        'relative' => 'Pokretni period',
+                    ],
+
+                ],
+
+                'preset' => [
+                    'label' => 'Vremenski period',
+                ],
+
+                'relative_value' => [
+                    'label' => 'Koliko',
+                ],
+
+                'relative_unit' => [
+                    'label' => 'Jedinica vremena',
+                ],
+
+                'tense' => [
+
+                    'label' => 'Smer',
+
+                    'options' => [
+                        'past' => 'Prošlost',
+                        'future' => 'Budućnost',
+                    ],
+
                 ],
 
             ],

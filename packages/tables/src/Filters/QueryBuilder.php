@@ -44,7 +44,7 @@ class QueryBuilder extends BaseFilter
 
         $this->label(__('filament-query-builder::query-builder.label'));
 
-        $this->form(fn (QueryBuilder $filter): array => [
+        $this->form(static fn (QueryBuilder $filter): array => [
             RuleBuilder::make('rules')
                 ->label($filter->getLabel())
                 ->hiddenLabel()
@@ -55,32 +55,32 @@ class QueryBuilder extends BaseFilter
                 ->maxNestingDepth($filter->getMaxNestingDepth()),
         ]);
 
-        $this->query(function (Builder $query, array $data): void {
+        $this->query(static function (QueryBuilder $filter, Builder $query, array $data): void {
             // Security: Rule trees are stored in tamperable Livewire state with no upstream payload limits, so an authenticated user could submit an enormous or deeply-nested tree to exhaust CPU/memory. If it exceeds the configured `maxRules()` or `maxNestingDepth()` bounds, fail safe by applying no constraints rather than processing it.
-            if ($this->exceedsRuleLimits($data['rules'])) {
+            if ($filter->exceedsRuleLimits($data['rules'])) {
                 return;
             }
 
-            $this->applyRulesToQuery($query, $data['rules'], $this->getRuleBuilder());
+            $filter->applyRulesToQuery($query, $data['rules'], $filter->getRuleBuilder());
         });
 
-        $this->baseQuery(function (Builder $query, array $data): void {
+        $this->baseQuery(static function (QueryBuilder $filter, Builder $query, array $data): void {
             // Security: See the note in `query()` above — bound the rule tree so a tampered Livewire payload cannot exhaust CPU/memory, failing safe by applying no constraints when it exceeds the configured limits.
-            if ($this->exceedsRuleLimits($data['rules'])) {
+            if ($filter->exceedsRuleLimits($data['rules'])) {
                 return;
             }
 
-            $this->applyRulesToBaseQuery($query, $data['rules'], $this->getRuleBuilder());
+            $filter->applyRulesToBaseQuery($query, $data['rules'], $filter->getRuleBuilder());
         });
 
-        $this->indicateUsing(function (array $state): array {
+        $this->indicateUsing(static function (QueryBuilder $filter, array $state): array {
             // Security: See the note in `query()` above — an over-limit tree is treated as no active filter here too, rather than traversing the whole tampered tree to build indicators.
-            if ($this->exceedsRuleLimits($state['rules'])) {
+            if ($filter->exceedsRuleLimits($state['rules'])) {
                 return [];
             }
 
             // The summaries describe the applied rules, so the rule builder must be resolved from the applied state too. Otherwise a rule that has been removed from the filters form without applying it has no matching block.
-            return $this->getTable()->withAppliedFiltersFormState(fn (): array => $this->getRuleSummaries($state['rules'], $this->getRuleBuilder()));
+            return $filter->getTable()->withAppliedFiltersFormState(static fn (): array => $filter->getRuleSummaries($state['rules'], $filter->getRuleBuilder()));
         });
 
         $this->columnSpanFull();
@@ -97,16 +97,16 @@ class QueryBuilder extends BaseFilter
         foreach ($rules as $ruleIndex => $rule) {
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
-            if (! $ruleBuilderBlockContainer) {
-                throw new LogicException('No query builder block found for [' . ($rule['type'] ?? $ruleIndex) . '].');
+            if (! $ruleBuilderBlockContainer instanceof Schema) {
+                continue;
             }
 
             if ($rule['type'] === RuleBuilder::OR_BLOCK_NAME) {
                 $orSummaries = [];
 
-                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] as $orGroupIndex => $orGroup) {
+                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] ?? [] as $orGroupIndex => $orGroup) {
                     $orGroupSummaries = $this->getRuleSummaries(
-                        $orGroup['rules'],
+                        $orGroup['rules'] ?? [],
                         $this->getNestedRuleBuilder($ruleBuilderBlockContainer, $orGroupIndex),
                         $iteration + 1,
                     );
@@ -173,14 +173,14 @@ class QueryBuilder extends BaseFilter
         foreach ($rules as $ruleIndex => $rule) {
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
-            if (! $ruleBuilderBlockContainer) {
-                throw new LogicException('No query builder block found for [' . ($rule['type'] ?? $ruleIndex) . '].');
+            if (! $ruleBuilderBlockContainer instanceof Schema) {
+                continue;
             }
 
             if ($rule['type'] === RuleBuilder::OR_BLOCK_NAME) {
-                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] as $orGroupIndex => $orGroup) {
+                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] ?? [] as $orGroupIndex => $orGroup) {
                     $count += $this->countRules(
-                        $orGroup['rules'],
+                        $orGroup['rules'] ?? [],
                         $this->getNestedRuleBuilder($ruleBuilderBlockContainer, $orGroupIndex),
                     );
                 }
@@ -210,19 +210,19 @@ class QueryBuilder extends BaseFilter
         foreach ($rules as $ruleIndex => $rule) {
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
-            if (! $ruleBuilderBlockContainer) {
-                throw new LogicException('No query builder block found for [' . ($rule['type'] ?? $ruleIndex) . '].');
+            if (! $ruleBuilderBlockContainer instanceof Schema) {
+                continue;
             }
 
             if ($rule['type'] === RuleBuilder::OR_BLOCK_NAME) {
                 $query->where(function (Builder $query) use ($rule, $ruleBuilderBlockContainer): void {
                     $isFirst = true;
 
-                    foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] as $orGroupIndex => $orGroup) {
+                    foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] ?? [] as $orGroupIndex => $orGroup) {
                         $query->{$isFirst ? 'where' : 'orWhere'}(function (Builder $query) use ($orGroup, $orGroupIndex, $ruleBuilderBlockContainer): void {
                             $this->applyRulesToQuery(
                                 $query,
-                                $orGroup['rules'],
+                                $orGroup['rules'] ?? [],
                                 $this->getNestedRuleBuilder($ruleBuilderBlockContainer, $orGroupIndex),
                             );
                         });
@@ -237,7 +237,7 @@ class QueryBuilder extends BaseFilter
             $this->tapOperatorFromRule(
                 $rule,
                 $ruleBuilderBlockContainer,
-                fn (Operator $operator) => $operator->applyToBaseQuery($query),
+                fn (Operator $operator): Builder => $operator->applyToBaseQuery($query),
             );
         }
 
@@ -256,15 +256,15 @@ class QueryBuilder extends BaseFilter
         foreach ($rules as $ruleIndex => $rule) {
             $ruleBuilderBlockContainer = $ruleBuilder->getChildSchema($ruleIndex);
 
-            if (! $ruleBuilderBlockContainer) {
-                throw new LogicException('No query builder block found for [' . ($rule['type'] ?? $ruleIndex) . '].');
+            if (! $ruleBuilderBlockContainer instanceof Schema) {
+                continue;
             }
 
             if ($rule['type'] === RuleBuilder::OR_BLOCK_NAME) {
-                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] as $orGroupIndex => $orGroup) {
+                foreach ($rule['data'][RuleBuilder::OR_BLOCK_GROUPS_REPEATER_NAME] ?? [] as $orGroupIndex => $orGroup) {
                     $this->applyRulesToBaseQuery(
                         $query,
-                        $orGroup['rules'],
+                        $orGroup['rules'] ?? [],
                         $this->getNestedRuleBuilder($ruleBuilderBlockContainer, $orGroupIndex),
                     );
                 }
@@ -275,7 +275,7 @@ class QueryBuilder extends BaseFilter
             $this->tapOperatorFromRule(
                 $rule,
                 $ruleBuilderBlockContainer,
-                fn (Operator $operator) => $operator->applyToBaseFilterQuery($query),
+                fn (Operator $operator): Builder => $operator->applyToBaseFilterQuery($query),
             );
         }
 
@@ -447,13 +447,13 @@ class QueryBuilder extends BaseFilter
     {
         $constraint = $this->getConstraint($rule['type']);
 
-        if (! $constraint) {
+        if (! $constraint instanceof Constraint) {
             return;
         }
 
-        $operator = $rule['data'][$constraint::OPERATOR_SELECT_NAME];
+        $operator = $rule['data'][$constraint::OPERATOR_SELECT_NAME] ?? null;
 
-        if (blank($operator)) {
+        if (blank($operator) || (! is_string($operator))) {
             return;
         }
 
@@ -461,7 +461,7 @@ class QueryBuilder extends BaseFilter
 
         $operator = $constraint->getOperator($operatorName);
 
-        if (! $operator) {
+        if (! $operator instanceof Operator) {
             return;
         }
 
@@ -469,7 +469,7 @@ class QueryBuilder extends BaseFilter
             return;
         }
 
-        $settings = $shouldUseRawSettings ? $rule['data']['settings'] : ($schema->getStateSnapshot()['settings'] ?? []);
+        $settings = $shouldUseRawSettings ? ($rule['data']['settings'] ?? []) : ($schema->getStateSnapshot()['settings'] ?? []);
 
         $constraint
             ->settings($settings)

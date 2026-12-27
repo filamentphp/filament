@@ -1,8 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'direction' => 'ltr',
+
+    'skip_to_content' => [
+        'label' => 'Pređi na sadržaj',
+    ],
 
     'actions' => [
 
@@ -16,6 +22,7 @@ return [
 
         'open_database_notifications' => [
             'label' => 'Otvori obaveštenja',
+            'label_with_unread_count' => 'Obaveštenja, nepročitanih: :count',
         ],
 
         'open_user_menu' => [
@@ -36,6 +43,8 @@ return [
 
         'theme_switcher' => [
 
+            'label' => 'Tema',
+
             'dark' => [
                 'label' => 'Omogući tamnu temu',
             ],
@@ -50,6 +59,13 @@ return [
 
         ],
 
+    ],
+    'navigation' => [
+        'label' => 'Bočna navigacija',
+    ],
+
+    'topbar' => [
+        'label' => 'Gornja traka',
     ],
 
     'avatar' => [
@@ -68,4 +84,5 @@ return [
         ],
 
     ],
+
 ];

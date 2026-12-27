@@ -1,8 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
-    'title' => 'Parolni qayta o\'rnatish',
+    'title' => "Parolni qayta o'rnatish",
 
     'heading' => 'Parolni unutdingizmi?',
 
@@ -33,8 +35,8 @@ return [
     'notifications' => [
 
         'throttled' => [
-            'title' => 'Urinishlar soni juda ko\'p',
-            'body' => 'Iltimos, :seconds soniyadan keyin qayta urinib ko\'ring.',
+            'title' => "Urinishlar soni juda ko'p",
+            'body' => "Iltimos, :seconds soniyadan keyin qayta urinib ko'ring.",
         ],
 
     ],

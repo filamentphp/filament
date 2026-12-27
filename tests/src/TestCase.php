@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests;
 
 use BladeUI\Heroicons\BladeHeroiconsServiceProvider;
@@ -211,6 +213,14 @@ abstract class TestCase extends BaseTestCase
             ],
         ]);
 
+        $app['config']->set('database.connections.mariadb', [
+            ...$app['config']->get('database.connections.mysql'),
+            'driver' => 'mariadb',
+            'port' => env('MARIADB_PORT', env('DB_PORT', '3307')),
+            'username' => env('MARIADB_USERNAME', env('DB_USERNAME', 'root')),
+            'password' => env('MARIADB_PASSWORD', env('DB_PASSWORD', '')),
+        ]);
+
         $app['config']->set('database.connections.pgsql', [
             'driver' => 'pgsql',
             'host' => env('DB_HOST', '127.0.0.1'),
@@ -244,7 +254,7 @@ abstract class TestCase extends BaseTestCase
         $connection = env('DB_CONNECTION', 'testing');
 
         // Auto-create test databases for parallel workers, including the initial SQL Server database.
-        if ((($databaseSuffix !== '') && in_array($connection, ['mysql', 'pgsql'])) || ($connection === 'sqlsrv')) {
+        if ((($databaseSuffix !== '') && in_array($connection, ['mysql', 'mariadb', 'pgsql'])) || ($connection === 'sqlsrv')) {
             $this->ensureDatabaseExists($connection, $databaseName, $app['config']->get("database.connections.{$connection}"));
         }
 
@@ -252,15 +262,18 @@ abstract class TestCase extends BaseTestCase
         $app['config']->set('database.connections.testing', $app['config']->get('database.connections.sqlite'));
     }
 
+    /**
+     * @param  array<string, mixed>  $configuration
+     */
     protected function ensureDatabaseExists(string $driver, string $databaseName, array $configuration): void
     {
         try {
-            if ($driver === 'mysql') {
+            if (in_array($driver, ['mysql', 'mariadb'], true)) {
                 $pdo = new PDO(
                     "mysql:host={$configuration['host']};port={$configuration['port']}",
                     $configuration['username'],
                     $configuration['password'],
-                    $configuration['options']
+                    $configuration['options'],
                 );
                 $pdo->exec("create database if not exists `{$databaseName}` character set {$configuration['charset']} collate {$configuration['collation']}");
             } elseif ($driver === 'pgsql') {
@@ -268,9 +281,10 @@ abstract class TestCase extends BaseTestCase
                     "pgsql:host={$configuration['host']};port={$configuration['port']};dbname=postgres",
                     $configuration['username'],
                     $configuration['password'],
-                    $configuration['options']
+                    $configuration['options'],
                 );
                 $result = $pdo->query("select 1 from pg_database where datname = '{$databaseName}'");
+
                 if ($result->fetchColumn() === false) {
                     $pdo->exec("create database \"{$databaseName}\"");
                 }

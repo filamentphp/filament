@@ -5,12 +5,14 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\DetachBulkAction;
 use Filament\Actions\Testing\TestAction;
+use Filament\Support\Authorization\DenyResponse;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\TrashedFilter;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
+use Filament\Tests\Fixtures\Livewire\CustomDataTable;
 use Filament\Tests\Fixtures\Livewire\PostsTable;
 use Filament\Tests\Fixtures\Livewire\SelectablePostsTable;
 use Filament\Tests\Fixtures\Livewire\TicketDepartmentsReorderableTable;
@@ -19,6 +21,7 @@ use Filament\Tests\Fixtures\Models\Post;
 use Filament\Tests\Fixtures\Models\Ticket;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\Tables\TestCase;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Pivot;
 use Illuminate\Database\Schema\Blueprint;
@@ -90,7 +93,7 @@ describe('action lifecycle and configuration', function (): void {
             static fn (Table $table): Table => $table->toolbarActions([
                 BulkAction::make('updateSelected')
                     ->requiresConfirmation()
-                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize']) ? $records->every('is_published') : ! $records->every('is_published'))
+                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize'], true) ? $records->every('is_published') : ! $records->every('is_published'))
                     ->before(static fn (PostsTable $livewire) => $livewire->dispatch('before-called'))
                     ->action(static function (Collection $records, array $arguments, PostsTable $livewire): void {
                         $livewire->dispatch('action-called', records: $records->modelKeys(), arguments: $arguments);
@@ -123,6 +126,73 @@ describe('action lifecycle and configuration', function (): void {
             },
         );
     })->with(['authorize', 'visible', 'hidden', 'disabled'])->with([false, true]);
+
+    it('does not render a mounted bulk action modal for a selection that makes it unavailable', function (string $condition): void {
+        $original = Post::factory()->create(['is_published' => true, 'title' => 'Original title']);
+        $replacement = Post::factory()->create(['is_published' => false, 'title' => 'Replacement title']);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->toolbarActions([
+                BulkAction::make('updateSelected')
+                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize'], true) ? $records->every('is_published') : ! $records->every('is_published'))
+                    ->modalDescription(static fn (Collection $records): string => 'Selected: ' . $records->pluck('title')->implode(', '))
+                    ->action(static fn () => null),
+            ]),
+            during: function () use ($original, $replacement): void {
+                $component = livewire(BundledBulkActionsTable::class)
+                    ->selectTableRecords([$original])
+                    ->mountAction(TestAction::make('updateSelected')->table()->bulk())
+                    ->assertMountedActionModalSee('Original title')
+                    ->set('selectedTableRecords', [(string) $replacement->getKey()])
+                    ->assertSet('mountedActions', []);
+
+                expect(json_encode($component->effects))->not->toContain('Replacement title');
+            },
+        );
+    })->with(['authorize', 'visible', 'hidden', 'disabled']);
+
+    it('does not run mount hooks for a selection made in the same request that makes a bulk action unavailable', function (string $condition, bool $isNested): void {
+        $original = Post::factory()->create(['is_published' => true]);
+        $replacement = Post::factory()->create(['is_published' => false]);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->toolbarActions([
+                BulkAction::make('updateSelected')
+                    ->requiresConfirmation()
+                    ->{$condition}(static fn (Collection $records): bool => in_array($condition, ['visible', 'authorize'], true) ? $records->every('is_published') : ! $records->every('is_published'))
+                    ->mountUsing(static fn (PostsTable $livewire) => $livewire->dispatch('parent-mounted'))
+                    ->registerModalActions([
+                        Action::make('child')
+                            ->requiresConfirmation()
+                            ->mountUsing(static fn (PostsTable $livewire) => $livewire->dispatch('child-mounted'))
+                            ->action(static fn () => null),
+                    ])
+                    ->action(static fn () => null),
+            ]),
+            during: function () use ($original, $replacement, $isNested): void {
+                $component = livewire(BundledBulkActionsTable::class)
+                    ->selectTableRecords([$original])
+                    ->mountAction(TestAction::make('updateSelected')->table()->bulk())
+                    ->assertActionMounted(TestAction::make('updateSelected')->table()->bulk())
+                    ->update(
+                        updates: ['selectedTableRecords' => [(string) $replacement->getKey()]],
+                        calls: $isNested
+                            ? [['method' => 'mountAction', 'params' => ['child'], 'path' => '']]
+                            : [
+                                ['method' => 'unmountAction', 'params' => [], 'path' => ''],
+                                ['method' => 'mountAction', 'params' => ['updateSelected', [], ['table' => true, 'bulk' => true]], 'path' => ''],
+                            ],
+                    );
+
+                $component
+                    ->assertNotDispatched($isNested ? 'child-mounted' : 'parent-mounted')
+                    ->assertSet('mountedActions', []);
+            },
+        );
+    })->with(['authorize', 'visible', 'hidden', 'disabled'])->with([
+        'nested action' => true,
+        'remounted bulk action' => false,
+    ]);
 
     it('authorizes individual records from the final bundled selection', function (): void {
         $original = Post::factory()->create(['is_published' => true, 'title' => 'Original']);
@@ -194,7 +264,7 @@ describe('action lifecycle and configuration', function (): void {
             ]);
     });
 
-    it('can validate a bulk action\'s data', function (): void {
+    it("can validate a bulk action's data", function (): void {
         $posts = Post::factory()->count(10)->create();
 
         livewire(PostsTable::class)
@@ -410,6 +480,30 @@ describe('selection limits', function (): void {
         expect(User::query()->where('name', 'Selected')->pluck('id')->all())->toEqualCanonicalizing($expectedKeys);
     })->with(['eager', 'ids', 'chunked'])->with([false, true])->with([false, true])->with([false, true]);
 
+    it('only selects each aggregate once when default sorting a toggled-hidden column in bulk selections', function (bool $isAggregateColumnSortable, bool $shouldFetchSelectedRecords): void {
+        $users = User::factory()->count(3)->create();
+        Post::factory()->count(2)->for($users[1], 'author')->create();
+        Post::factory()->for($users[2], 'author')->create();
+
+        $component = livewire(AggregateBulkSelectionTable::class, [
+            'hidesAggregate' => true,
+            'isAggregateColumnSortable' => $isAggregateColumnSortable,
+        ])->set('isTrackingDeselectedTableRecords', true)->instance();
+
+        $component->getTable()
+            ->defaultSort('posts_count', 'desc')
+            ->maxSelectableRecords(1)
+            ->deselectAllRecordsWhenFiltered();
+
+        $query = $component->getSelectedTableRecordsQuery($shouldFetchSelectedRecords);
+
+        foreach (['posts_count', 'published_posts_count'] as $aggregate) {
+            expect(substr_count($query->toSql(), ' as ' . $query->getQuery()->getGrammar()->wrap($aggregate)))->toBe(1);
+        }
+
+        expect($query->get()->modelKeys())->toBe([$users[1]->getKey()]);
+    })->with([false, true])->with([false, true]);
+
     it('only selects record keys for unbounded selections when not fetching records', function (bool $sortsByAggregate, bool $tracksDeselectedRecords): void {
         $users = User::factory()->count(3)->create();
         Post::factory()->count(2)->create(['author_id' => $users[1]->getKey()]);
@@ -547,6 +641,35 @@ describe('selection limits', function (): void {
         expect(Department::query()->where('name', 'Other')->count())->toBe(1);
         expect(Department::onlyTrashed()->where('name', 'Trashed')->count())->toBe(1);
     })->with(['update', 'delete'])->with([false, true])->with([false, true])->with([null, 7]);
+
+    it('keeps query-based bulk writes within the `GROUP BY` and `HAVING` clauses of the table query', function (string $restriction, bool $tracksDeselectedRecords): void {
+        if (in_array(DB::connection()->getDriverName(), ['mariadb', 'sqlsrv'], true)) {
+            $this->markTestSkipped('MariaDB and SQL Server require every selected column to be grouped.');
+        }
+
+        $listedPosts = Post::factory()->count(3)->create(['rating' => 1]);
+        $excludedPost = Post::factory()->create(['rating' => 5]);
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table->modifyQueryUsing(
+                static fn (Builder $query): Builder => match ($restriction) {
+                    'raw' => $query->groupBy('posts.id')->havingRaw('max(posts.rating) < 5'),
+                    'joined' => $query->select('posts.*')->join('users', 'users.id', '=', 'posts.author_id')->groupBy('posts.id')->havingRaw('max(posts.rating) < 5'),
+                },
+            ),
+            during: static fn () => DeleteBulkAction::configureUsing(
+                static fn (DeleteBulkAction $action): DeleteBulkAction => $action->fetchSelectedRecords(false),
+                during: static fn () => livewire(PostsTable::class)
+                    ->assertCanSeeTableRecords($listedPosts)
+                    ->assertCanNotSeeTableRecords([$excludedPost])
+                    ->set('isTrackingDeselectedTableRecords', $tracksDeselectedRecords)
+                    ->callTableBulkAction(DeleteBulkAction::class, $tracksDeselectedRecords ? [] : [...$listedPosts, $excludedPost]),
+            ),
+        );
+
+        expect(Post::onlyTrashed()->orderBy('id')->pluck('id')->all())->toBe($listedPosts->modelKeys());
+        expect($excludedPost->refresh()->trashed())->toBeFalse();
+    })->with(['raw', 'joined'])->with([false, true]);
 
     it('processes bounded string-key selections beyond SQL Server parameter limits', function (bool $pivotKeys, bool $checksSelectability, int $limit): void {
         if (DB::connection()->getDriverName() !== 'sqlsrv') {
@@ -702,6 +825,7 @@ describe('duplicate relationship selection', function (): void {
         $ticket = Ticket::factory()->create();
         $sales = Department::factory()->create(['name' => 'Sales']);
         $engineering = Department::factory()->create(['name' => 'Engineering']);
+
         foreach ([1, 5, 7, 9] as $quantity) {
             $ticket->departments()->attach($sales, ['quantity' => $quantity]);
         }
@@ -722,7 +846,7 @@ describe('duplicate relationship selection', function (): void {
                     ])->deferFilters(false);
                 } elseif ($constraint === 'scope') {
                     $table->modifyQueryUsing(static fn (Builder $query): Builder => (clone $query)->where('department_ticket.quantity', '>', 1));
-                } elseif (in_array($constraint, ['max', 'scopeLimit', 'scopeOffset', 'globalScopeLimit', 'globalScopeOffset', 'largerGlobalScopeLimit'])) {
+                } elseif (in_array($constraint, ['max', 'scopeLimit', 'scopeOffset', 'globalScopeLimit', 'globalScopeOffset', 'largerGlobalScopeLimit'], true)) {
                     $table
                         ->maxSelectableRecords(3)
                         ->defaultSort('department_ticket.quantity', 'desc')
@@ -821,7 +945,7 @@ describe('duplicate relationship selection', function (): void {
         $ticket->departments()->attach($sales, ['quantity' => 3]);
         $ticket->departments()->attach($sales, ['quantity' => 7]);
         $ticket->departments()->attach($engineering, ['quantity' => 9]);
-        $selectsCurrentPageOnly = in_array($selection, ['page', 'groupPage']);
+        $selectsCurrentPageOnly = in_array($selection, ['page', 'groupPage'], true);
 
         Table::configureUsing(
             static fn (Table $table): Table => $table
@@ -842,11 +966,11 @@ describe('duplicate relationship selection', function (): void {
                     'isPaginated' => $selectsCurrentPageOnly,
                 ])->searchTable('Sales');
 
-                if (in_array($selection, ['group', 'groupPage'])) {
+                if (in_array($selection, ['group', 'groupPage'], true)) {
                     $component->set('tableGrouping', 'name:asc');
                 }
 
-                $keys = in_array($selection, ['group', 'groupPage']) ?
+                $keys = in_array($selection, ['group', 'groupPage'], true) ?
                     $component->instance()->getGroupedSelectableTableRecordKeys('Sales') :
                     $component->instance()->getAllSelectableTableRecordKeys();
 
@@ -998,6 +1122,46 @@ describe('selectability and individual authorization', function (): void {
         PostsTable::$authorizedRecordKeys = [];
     });
 
+    it('keeps distinct numeric authorization messages while grouping identical messages', function (): void {
+        $posts = Post::factory()->count(3)->sequence(['title' => '01'], ['title' => '1'], ['title' => '01'])->create();
+        $messages = collect();
+
+        DeleteBulkAction::configureUsing(
+            static fn (DeleteBulkAction $action): DeleteBulkAction => $action
+                ->authorizeIndividualRecords(static fn (Post $record): Response => Response::deny($record->title))
+                ->failureNotificationTitle(static function (array $authorizationFailureMessages) use ($messages): string {
+                    $messages->push(...$authorizationFailureMessages);
+
+                    return 'Deletion denied';
+                }),
+            during: static fn () => livewire(PostsTable::class)->callTableBulkAction(DeleteBulkAction::class, $posts),
+        );
+
+        expect($messages->all())->toBe(['01', '1'])
+            ->and(Post::count())->toBe(3);
+    });
+
+    it('keeps plain authorization messages separate from keyed response counts', function (): void {
+        $posts = Post::factory()->count(3)->sequence(['title' => 'Keyed'], ['title' => 'Keyed'], ['title' => 'Plain'])->create();
+        $messages = collect();
+
+        DeleteBulkAction::configureUsing(
+            static fn (DeleteBulkAction $action): DeleteBulkAction => $action
+                ->authorizeIndividualRecords(static fn (Post $record): Response => $record->title === 'Plain'
+                    ? Response::deny('Denied 1')
+                    : DenyResponse::make('policy', static fn (int $count): string => "Denied {$count}"))
+                ->failureNotificationTitle(static function (array $authorizationFailureMessages) use ($messages): string {
+                    $messages->push(...$authorizationFailureMessages);
+
+                    return 'Deletion denied';
+                }),
+            during: static fn () => livewire(PostsTable::class)->callTableBulkAction(DeleteBulkAction::class, $posts),
+        );
+
+        expect($messages->all())->toBe(['Denied 2', 'Denied 1'])
+            ->and(Post::count())->toBe(3);
+    });
+
     it('returns `true` from `checksIfRecordIsSelectable()` when a selectability closure is set', function (): void {
         $table = livewire(SelectablePostsTable::class)->instance()->getTable();
 
@@ -1042,6 +1206,12 @@ describe('selectability and individual authorization', function (): void {
         );
     });
 
+    it('returns string keys from `getAllSelectableTableRecordKeys()` for custom data', function (): void {
+        $keys = livewire(CustomDataTable::class)->instance()->getAllSelectableTableRecordKeys();
+
+        expect($keys)->toBe(['1', '2', '3']);
+    });
+
     it('only counts selectable records in `getAllSelectableTableRecordsCount()`', function (): void {
         // 2 published (selectable) and 1 unpublished (non-selectable)
         Post::factory()->count(2)->create(['is_published' => true]);
@@ -1084,6 +1254,14 @@ describe('selectable records query', function (): void {
 
         expect($table->modifySelectableRecordsQuery(Post::query())->pluck('id')->all())
             ->toEqualCanonicalizing($this->publishedKeys);
+    });
+
+    it('uses a query returned from the selectable records query callback', function (): void {
+        $table = livewire(PostsTable::class)->instance()->getTable()
+            ->selectableRecordsQuery(static fn (Builder $query): Builder => $query->clone()->where('is_published', true)->orWhere('rating', '<', 5));
+
+        expect($table->modifySelectableRecordsQuery(Post::query()->where('rating', '>=', 5))->pluck('id')->all())
+            ->toEqualCanonicalizing($this->selectablePosts->modelKeys());
     });
 
     it('keeps disjunctive selectability within table and selection constraints', function (bool $selectsAll, string $action): void {
@@ -1509,6 +1687,8 @@ class AggregateBulkSelectionTable extends PostsTable
 {
     public bool $hidesAggregate = false;
 
+    public bool $isAggregateColumnSortable = true;
+
     public function table(Table $table): Table
     {
         return $table
@@ -1516,7 +1696,7 @@ class AggregateBulkSelectionTable extends PostsTable
             ->columns([
                 TextColumn::make('posts_count')
                     ->counts(['posts', 'posts as published_posts_count' => static fn (Builder $query): Builder => $query->where('is_published', true)])
-                    ->sortable()
+                    ->when($this->isAggregateColumnSortable, static fn (TextColumn $column): TextColumn => $column->sortable())
                     ->toggleable(isToggledHiddenByDefault: $this->hidesAggregate),
             ])
             ->toolbarActions([BulkAction::make('inspect')]);

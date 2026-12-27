@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Profil',
@@ -47,12 +49,17 @@ return [
     'notifications' => [
 
         'email_change_verification_sent' => [
-            'title' => 'Demande de modification de l\'adresse email envoyée',
+            'title' => "Demande de modification de l'adresse email envoyée",
             'body' => 'Une demande de modification de votre adresse email a été envoyée à :email. Veuillez vérifier votre email pour vérifier la modification.',
         ],
 
         'saved' => [
             'title' => 'Sauvegardé',
+        ],
+
+        'throttled' => [
+            'title' => 'Trop de requêtes. Veuillez réessayer dans :seconds secondes.',
+            'body' => 'Veuillez réessayer dans :seconds secondes.',
         ],
 
     ],

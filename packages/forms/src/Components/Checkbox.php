@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Forms\Components;
 
 use Filament\Schemas\Components\StateCasts\BooleanStateCast;
@@ -30,7 +32,7 @@ class Checkbox extends Field implements HasEmbeddedView
     public function shouldRenderRequiredMarkDescription(): bool
     {
         return parent::shouldRenderRequiredMarkDescription()
-            && (! ($this->isRequired() && (! $this->isDisabled())));
+            && (! $this->isRequired() || $this->isDisabled());
     }
 
     public function toEmbeddedHtml(): string
@@ -62,8 +64,8 @@ class Checkbox extends Field implements HasEmbeddedView
         if ($this->isInline()) {
             return $this->wrapEmbeddedHtml(
                 '',
-                labelPrefix: new HtmlString($inputHtml),
                 inlineLabelVerticalAlignment: VerticalAlignment::Center,
+                labelPrefix: new HtmlString($inputHtml),
             );
         }
 

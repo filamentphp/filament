@@ -66,7 +66,6 @@ class MakeThemeCommand extends Command
         return [
             new InputOption(
                 name: 'panel',
-                shortcut: null,
                 mode: InputOption::VALUE_REQUIRED,
                 description: 'The panel to create the resource in',
             ),
@@ -165,7 +164,7 @@ class MakeThemeCommand extends Command
             'classDirectory' => filled($classDirectory) ? $classDirectory : '',
             'filamentThemeCssPath' => $this->escapeCssString(
                 $this->getRelativePath(
-                    (string) InstalledVersions::getInstallPath('filament/filament') . '/resources/css/theme.css',
+                    InstalledVersions::getInstallPath('filament/filament') . '/resources/css/theme.css',
                     dirname($cssFilePath),
                 ),
             ),
@@ -223,6 +222,7 @@ class MakeThemeCommand extends Command
 
         // Look for ->id('panelId') to confirm we're in the right file
         $idPattern = '/(->id\s*\(\s*[\'"]' . preg_quote($panelId, '/') . '[\'"]\s*\))(\s*\n)/';
+
         if (! preg_match($idPattern, $contents)) {
             return false;
         }

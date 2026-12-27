@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Schemas\Components\StateCasts;
 
 use Filament\Schemas\Components\StateCasts\Contracts\StateCast;
@@ -13,8 +15,8 @@ class BooleanStateCast implements StateCast
 
     public function get(mixed $state): ?bool
     {
-        if ($this->isNullable && blank($state)) {
-            return null;
+        if (blank($state)) {
+            return $this->isNullable ? null : false;
         }
 
         return boolval($state);
@@ -22,8 +24,8 @@ class BooleanStateCast implements StateCast
 
     public function set(mixed $state): bool | int | null
     {
-        if ($this->isNullable && blank($state)) {
-            return null;
+        if (blank($state)) {
+            return $this->isNullable ? null : ($this->isStoredAsInt ? 0 : false);
         }
 
         if ($this->isStoredAsInt) {

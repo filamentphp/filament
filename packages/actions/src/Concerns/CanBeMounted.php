@@ -15,11 +15,7 @@ trait CanBeMounted
      */
     public function mount(array $parameters): mixed
     {
-        try {
-            return $this->evaluate($this->getMountUsing(), $parameters);
-        } finally {
-            $this->clearVisibilityCache();
-        }
+        return $this->evaluate($this->getMountUsing(), $parameters);
     }
 
     public function mountUsing(?Closure $callback): static
@@ -44,7 +40,7 @@ trait CanBeMounted
     public function getMountUsing(): Closure
     {
         return $this->mountUsing ?? static function (?Schema $schema = null): void {
-            if (! $schema) {
+            if (! $schema instanceof Schema) {
                 return;
             }
 

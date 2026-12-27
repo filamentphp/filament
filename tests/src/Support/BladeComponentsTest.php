@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\View\Concerns\CanGenerateBadgeHtml;
 use Filament\Support\View\Concerns\CanGenerateButtonHtml;
 use Filament\Support\View\Concerns\CanGenerateDropdownItemHtml;
@@ -7,6 +8,7 @@ use Filament\Support\View\Concerns\CanGenerateIconButtonHtml;
 use Filament\Support\View\Concerns\CanGenerateLinkHtml;
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Blade;
@@ -32,7 +34,7 @@ it('can submit a form after its button is re-enabled', function (string $rendere
 
     $this->actingAs(User::factory()->create());
 
-    $page = visit('/form-button-browser-test?' . http_build_query(compact('renderer', 'disabledMode')));
+    $page = visit('/form-button-browser-test?' . http_build_query(['renderer' => $renderer, 'disabledMode' => $disabledMode]));
 
     $page->assertDisabled('[data-testid="send"]')
         ->click('[data-testid="set-token"]')
@@ -94,6 +96,24 @@ it('keeps a re-enabled form button unavailable until all processing finishes', f
         ->assertSee('Submissions: 1')
         ->assertNoJavaScriptErrors();
 })->with(['embedded', 'blade']);
+
+it('does not follow a disabled link when pressing `Enter`', function (): void {
+    Artisan::call('filament:assets');
+
+    $this->actingAs(User::factory()->create());
+
+    FilamentView::registerRenderHook(PanelsRenderHook::PAGE_START, static fn (): string => Blade::render(<<<'BLADE'
+        <x-filament::link href="#previous" data-testid="previous">Previous</x-filament::link>
+        <x-filament::link href="#next" data-testid="next" disabled>Next</x-filament::link>
+        BLADE));
+
+    visit('/')
+        ->keys('[data-testid="previous"]', 'Enter')
+        ->assertFragmentIs('previous')
+        ->keys('[data-testid="next"]', 'Enter')
+        ->assertFragmentIs('previous')
+        ->assertNoJavaScriptErrors();
+});
 
 it('uses the `fi-disabled` class instead of the `disabled` attribute on loading Blade buttons', function (): void {
     $htmlOutputs = [
@@ -183,7 +203,7 @@ it('preserves specialized dropdown item roles', function () use ($embeddedHtmlGe
 
 it('serializes dropdown image URLs as CSS strings before HTML escaping', function (mixed $image, string $expected): void {
     $document = new DOMDocument;
-    @$document->loadHTML(Blade::render('<x-filament::dropdown.list.item :image="$image">Image</x-filament::dropdown.list.item>', compact('image')));
+    @$document->loadHTML(Blade::render('<x-filament::dropdown.list.item :image="$image">Image</x-filament::dropdown.list.item>', ['image' => $image]));
 
     expect($document->getElementsByTagName('div')->item(0)->getAttribute('style'))
         ->toBe("background-image: url('{$expected}')");
@@ -310,6 +330,36 @@ it('does not double-encode entities in the embedded icon-button generator `aria-
     expect($html)
         ->toContain('aria-label="Terms &amp; conditions"')
         ->not->toContain('&amp;amp;');
+});
+
+it('renders an `Htmlable` icon-button label as text in the `title` attribute', function (string $renderer) use ($embeddedHtmlGenerator): void {
+    $label = new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>');
+
+    $html = match ($renderer) {
+        'blade' => Blade::render('<x-filament::icon-button icon="heroicon-o-pencil" :label="$label" />', ['label' => $label]),
+        'embedded' => $embeddedHtmlGenerator()->generateIconButtonHtml(
+            attributes: new ComponentAttributeBag,
+            icon: 'heroicon-o-pencil',
+            label: $label,
+        ),
+    };
+
+    expect($html)
+        ->toContain('title="Q3 &amp; plan"')
+        ->not->toContain('title="<a');
+})->with([
+    'Blade component' => ['blade'],
+    'embedded generator' => ['embedded'],
+]);
+
+it('renders an `Htmlable` tabs label as text in the `aria-label` attribute', function (): void {
+    $html = Blade::render('<x-filament::tabs :label="$label" />', [
+        'label' => new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>'),
+    ]);
+
+    expect($html)
+        ->toContain('aria-label="Q3 &amp; plan"')
+        ->not->toContain('aria-label="<a');
 });
 
 it('escapes the sr-only `aria-label` in the embedded button generator against attribute breakout', function () use ($embeddedHtmlGenerator): void {

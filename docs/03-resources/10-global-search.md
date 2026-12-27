@@ -87,6 +87,23 @@ public static function getGlobalSearchResultUrl(Model $record): string
 
 For [nested resources](nesting), you must override this method to provide a URL with the required parent record parameters. Nested resource records are excluded from global search results by default.
 
+### Scoping nested resource results to their parent records
+
+Global search only includes a nested resource if the user can access every parent resource, but it queries nested records using only the nested resource's own `getGlobalSearchEloquentQuery()`. It does not apply the `getRecordRouteBindingEloquentQuery()` that nested resource pages use to resolve each parent record. If a parent resource hides some of its records, results belonging to those parents still appear in global search, but their URLs fail to load. To avoid this, apply the parent resource's query to the nested records:
+
+```php
+use App\Filament\Resources\Courses\CourseResource;
+use Illuminate\Database\Eloquent\Builder;
+
+public static function getGlobalSearchEloquentQuery(): Builder
+{
+    return parent::getGlobalSearchEloquentQuery()
+        ->whereIn('course_id', CourseResource::getRecordRouteBindingEloquentQuery()->reorder()->select('courses.id'));
+}
+```
+
+If the parent resource is itself nested, constrain the parent query in the same way using the grandparent resource's query.
+
 ## Adding actions to global search results
 
 Global search supports actions, which are buttons that render below each search result. They can open a URL or dispatch a Livewire event.

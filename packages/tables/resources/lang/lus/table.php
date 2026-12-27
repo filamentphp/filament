@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'column_manager' => [
@@ -248,7 +250,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => 'Record 1 select ani|Records :count select ani',
+        'selected_count' => '{1} Record 1 select ani|[2,*] Records :count select ani',
 
         'actions' => [
 

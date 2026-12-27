@@ -1,5 +1,8 @@
 <?php
 
+use Illuminate\Support\Arr;
+use Illuminate\Translation\MessageSelector;
+
 it('does not mix alphabets in a word of a translation', function (): void {
     $invalid = [];
 
@@ -26,6 +29,58 @@ it('does not mix alphabets in a word of a translation', function (): void {
                 }
             }
         });
+    }
+
+    expect($invalid)->toBe([]);
+});
+
+it('has every plural form of its locale in a translation that is chosen by a count', function (): void {
+    $selector = new MessageSelector;
+    $invalid = [];
+
+    foreach (glob(__DIR__ . '/../../../packages/*/resources/lang/*/*.php') as $file) {
+        $locale = basename(dirname($file));
+        $englishFile = dirname($file, 2) . '/en/' . basename($file);
+
+        if (($locale === 'en') || (! file_exists($englishFile))) {
+            continue;
+        }
+
+        // `trans_choice()` falls back to the first form when the form of a number is missing
+        $formsCount = max(array_map(
+            fn (int $number): int => $selector->getPluralIndex($locale, $number),
+            range(0, 199),
+        )) + 1;
+
+        $englishTranslations = Arr::dot(require $englishFile);
+
+        foreach (Arr::dot(require $file) as $key => $translation) {
+            if ((! is_string($translation)) || (! str_contains($englishTranslations[$key] ?? '', '|'))) {
+                continue;
+            }
+
+            // Arabic writes 2 as a word, so start at 3
+            if (str_contains($englishTranslations[$key], ':count')) {
+                foreach (range(3, 199) as $number) {
+                    if (! str_contains($selector->choose($translation, $number, $locale), ':count')) {
+                        $invalid[] = basename(dirname($file, 4)) . "/{$locale}/" . basename($file, '.php') . ": {$key} ({$number})";
+
+                        break;
+                    }
+                }
+            }
+
+            $forms = explode('|', $translation);
+
+            // A single form is used for every number, and forms with conditions such as `{1}` or `[2,*]` are chosen by them
+            if ((count($forms) === 1) || preg_match('/^\s*[\{\[]/', $forms[0])) {
+                continue;
+            }
+
+            if (count($forms) < $formsCount) {
+                $invalid[] = basename(dirname($file, 4)) . "/{$locale}/" . basename($file, '.php') . ": {$key}";
+            }
+        }
     }
 
     expect($invalid)->toBe([]);

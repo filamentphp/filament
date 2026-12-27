@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Rector\Rules;
 
 use Rector\Testing\PHPUnit\AbstractRectorTestCase;
 
-class NamingConsistencyUpgradeTest extends AbstractRectorTestCase
+final class NamingConsistencyUpgradeTest extends AbstractRectorTestCase
 {
     public function test(): void
     {

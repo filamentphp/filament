@@ -18,11 +18,11 @@ trait CanGeneratePanels
     public function generatePanel(?string $id = null, string $defaultId = '', string $placeholderId = '', bool $isForced = false): void
     {
         $id = Str::lcfirst($id ?? text(
-            label: 'What is the panel\'s ID?',
+            label: "What is the panel's ID?",
             placeholder: $placeholderId,
             default: $defaultId,
             required: true,
-            validate: fn (string $value) => match (true) {
+            validate: fn (string $value): ?string => match (true) {
                 preg_match('/^[a-zA-Z].*/', $value) !== false => null,
                 default => 'The ID must start with a letter, and not a number or special character.',
             },

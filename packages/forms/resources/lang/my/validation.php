@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'distinct' => [
         'must_be_selected' => 'အနည်းဆုံး :attribute တစ်ခု ရွေးချယ်ရန် လိုအပ်ပါသည်',

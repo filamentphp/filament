@@ -22,7 +22,7 @@ trait CanBeDisabled
         // via Model Policies) for sensitive fields.
 
         $this->isDisabled = $condition;
-        $this->saved(fn (Component $component): bool => ! $component->evaluate($condition));
+        $this->saved(static fn (Component $component): bool => ! $component->evaluate($condition));
 
         return $this;
     }

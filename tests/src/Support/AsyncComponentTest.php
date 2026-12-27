@@ -2,6 +2,8 @@
 
 use Filament\Tests\Fixtures\Models\User;
 use Filament\Tests\TestCase;
+use Illuminate\Contracts\Routing\ResponseFactory;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Route;
 
@@ -16,8 +18,8 @@ beforeEach(function (): void {
         headers: ['Content-Type' => 'text/javascript'],
     ));
 
-    Route::get('/async-component/{component}.js', static function (string $component) {
-        abort_unless(in_array($component, ['color-picker', 'date-time-picker', 'file-upload', 'key-value', 'tags-input']), 404);
+    Route::get('/async-component/{component}.js', static function (string $component): ResponseFactory | Response {
+        abort_unless(in_array($component, ['color-picker', 'date-time-picker', 'file-upload', 'key-value', 'tags-input'], true), 404);
 
         return response(
             'await new Promise(resolve => { window.releaseAsyncDownload = resolve });' .

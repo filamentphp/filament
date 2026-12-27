@@ -25,6 +25,22 @@ trait BelongsToSchemaComponent
         return $this;
     }
 
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public function getBoundSchemaComponent(): ?Component
+    {
+        return $this->schemaComponent;
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public function getBoundSchemaContainer(): ?Schema
+    {
+        return $this->schemaContainer;
+    }
+
     public function getSchemaComponent(): ?Component
     {
         return $this->schemaComponent ?? $this->getSchemaContainer()?->getParentComponent() ?? $this->getGroup()?->getSchemaComponent();

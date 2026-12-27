@@ -27,8 +27,11 @@ use Filament\Tests\Fixtures\Pages\TableRenderHooksBrowserTest;
 use Filament\Tests\TestCase;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -347,6 +350,84 @@ describe('empty state', function (): void {
 
         expect($table->getEmptyStateDescription())->toBe('Create your first post.');
     });
+
+    it('returns a default `getEmptyStateDescription()` when the `create` action is enabled', function (): void {
+        $table = livewire(TableTestComponent::class)->instance()->getTable()
+            ->headerActions([Action::make('create')]);
+
+        expect($table->getEmptyStateDescription())->toBe('Create a post to get started.');
+    });
+
+    it('returns no default `getEmptyStateDescription()` without a `create` action', function (): void {
+        $table = livewire(TableTestComponent::class)->instance()->getTable();
+
+        expect($table->getEmptyStateDescription())->toBeNull();
+    });
+
+    it('returns no default `getEmptyStateDescription()` when the `create` action is hidden or disabled', function (Action $action): void {
+        $table = livewire(TableTestComponent::class)->instance()->getTable()
+            ->headerActions([$action]);
+
+        expect($table->getEmptyStateDescription())->toBeNull();
+    })->with([
+        'hidden' => fn (): Action => Action::make('create')->hidden(),
+        'not visible' => fn (): Action => Action::make('create')->visible(false),
+        'unauthorized' => fn (): Action => Action::make('create')->authorize(false),
+        'disabled' => fn (): Action => Action::make('create')->disabled(),
+        'unauthorized with tooltip' => fn (): Action => Action::make('create')->authorize(false)->authorizationTooltip()->authorizationMessage('You cannot create posts.'),
+    ]);
+});
+
+describe('replaced actions', function (): void {
+    it('does not mount column and empty state actions that were replaced', function (string $name): void {
+        Post::factory()->create();
+
+        livewire(ReplacedActionsTableTestComponent::class)
+            ->call('mountAction', $name, [], ['table' => true])
+            ->assertNotDispatched('replaced-called')
+            ->assertSet('mountedActions', []);
+    })->with(['replacedColumn', 'replacedLayoutColumn', 'replacedEmptyState', 'replacedGroupedEmptyState']);
+
+    it('resolves an empty state action that replaced one with the same name', function (): void {
+        $table = livewire(ReplacedActionsTableTestComponent::class)->instance()->getTable();
+
+        expect($table->getAction('sharedEmptyState'))->toBe(Arr::first($table->getEmptyStateActions()));
+
+        livewire(ReplacedActionsTableTestComponent::class)
+            ->call('mountAction', 'sharedEmptyState', [], ['table' => true])
+            ->assertNotDispatched('replaced-called')
+            ->assertSet('mountedActions', []);
+    });
+
+    it('keeps the actions of the new columns and other action lists', function (): void {
+        $table = livewire(ReplacedActionsTableTestComponent::class)->instance()->getTable();
+
+        expect($table->getAction('newColumn'))->toBeInstanceOf(Action::class)
+            ->and($table->getAction('header'))->toBeInstanceOf(Action::class)
+            ->and($table->getAction('record'))->toBeInstanceOf(Action::class);
+    });
+
+    it('keeps column actions when the columns are set again', function (): void {
+        $table = livewire(TableTestComponent::class)->instance()->getTable();
+        $column = Tables\Columns\TextColumn::make('title')->action($action = Action::make('column'));
+
+        $table->columns([$column])->columns([$column]);
+
+        expect($table->getAction('column'))->toBe($action);
+    });
+
+    it('keeps an action used in more than one list when one of the lists is replaced', function (string $replacedList): void {
+        $table = livewire(TableTestComponent::class)->instance()->getTable();
+        $action = Action::make('create');
+
+        $table
+            ->headerActions([$action])
+            ->toolbarActions([ActionGroup::make([$action])])
+            ->emptyStateActions([$action])
+            ->{$replacedList}([]);
+
+        expect($table->getAction('create'))->toBe($action);
+    })->with(['headerActions', 'toolbarActions', 'emptyStateActions']);
 });
 
 describe('query string identifier', function (): void {
@@ -611,7 +692,7 @@ describe('sorting', function (): void {
             ->assertCanSeeTableRecords([$firstPost, $secondPost], inOrder: true);
     });
 
-    it('applies `defaultSort()` to a toggled-hidden aggregate column', function (bool $usesDefaultSortClosure, string $direction): void {
+    it('applies `defaultSort()` to a toggled-hidden aggregate column', function (bool $usesDefaultSortClosure, string $direction, bool $isAggregateColumnSortable): void {
         $firstUser = User::factory()->create(['name' => 'Charlie']);
         $secondUser = User::factory()->create(['name' => 'Alpha']);
         $thirdUser = User::factory()->create(['name' => 'Bravo']);
@@ -626,6 +707,7 @@ describe('sorting', function (): void {
         $component = livewire(ToggleableSortableTableTestComponent::class, [
             'defaultSortColumn' => 'posts_count',
             'defaultSortDirection' => $direction,
+            'isAggregateColumnSortable' => $isAggregateColumnSortable,
             'usesDefaultSortClosure' => $usesDefaultSortClosure,
         ]);
 
@@ -640,7 +722,7 @@ describe('sorting', function (): void {
         'string descending' => [false, 'desc'],
         'Closure ascending' => [true, 'asc'],
         'Closure descending' => [true, 'desc'],
-    ]);
+    ])->with([false, true]);
 
     it('preserves the selected direction when a `defaultSort()` aggregate column is toggled off', function (string $direction): void {
         $firstUser = User::factory()->create(['name' => 'Charlie']);
@@ -665,6 +747,72 @@ describe('sorting', function (): void {
             ->call('applyTableColumnManager', $tableColumns)
             ->assertCanSeeTableRecords($expectedUsers, inOrder: true);
     })->with(['asc', 'desc']);
+
+    it('uses `getOrders()` to preserve custom-driver key sorting without changing its native order representation', function (array $orders, string $defaultDirection, array $expectedOrders): void {
+        $databaseConnection = new Connection(null, config: ['driver' => 'custom']);
+        $baseQuery = new class($databaseConnection) extends QueryBuilder
+        {
+            public function orderBy($column, $direction = 'asc'): self
+            {
+                $this->orders[$column] = $direction === 'desc' ? -1 : 1;
+
+                return $this;
+            }
+        };
+
+        $query = new class($baseQuery) extends Builder
+        {
+            /**
+             * @return array<array{column: string, direction: string}>
+             */
+            public function getOrders(): array
+            {
+                $orders = [];
+
+                foreach ($this->getQuery()->orders ?? [] as $column => $direction) {
+                    $orders[] = ['column' => $column, 'direction' => $direction === -1 ? 'desc' : 'asc'];
+                }
+
+                return $orders;
+            }
+        };
+        $query->setModel(new Post);
+
+        foreach ($orders as $column => $direction) {
+            $query->orderBy($column, $direction === -1 ? 'desc' : 'asc');
+        }
+
+        $livewire = livewire(TableTestComponent::class)->instance();
+        $livewire->getTable()->query($query)->defaultSort(null, $defaultDirection);
+
+        expect($livewire->getFilteredSortedTableQuery()->getQuery()->orders)->toBe($expectedOrders);
+    })->with([
+        'unqualified descending key' => [['id' => -1], 'asc', ['id' => -1]],
+        'qualified descending key' => [['posts.id' => -1], 'asc', ['posts.id' => -1]],
+        'secondary descending key' => [['title' => 1, 'posts.id' => -1], 'asc', ['title' => 1, 'posts.id' => -1]],
+        'ascending key with descending default' => [['posts.id' => 1], 'desc', ['posts.id' => 1]],
+        'missing key' => [['title' => -1], 'asc', ['title' => -1, 'posts.id' => 1]],
+        'no orders' => [[], 'desc', ['posts.id' => -1]],
+    ]);
+
+    it('does not use `getOrders()` for a supported database driver', function (): void {
+        $firstPost = Post::factory()->create();
+        $secondPost = Post::factory()->create();
+
+        $query = new class(Post::query()->getQuery()) extends Builder
+        {
+            public function getOrders(): array
+            {
+                throw new LogicException('Supported database drivers must use their native order clauses.');
+            }
+        };
+        $query->setModel(new Post)->orderBy('id', 'desc');
+
+        $livewire = livewire(TableTestComponent::class)->instance();
+        $livewire->getTable()->query($query);
+
+        expect($livewire->getFilteredSortedTableQuery()->get()->modelKeys())->toBe([$secondPost->getKey(), $firstPost->getKey()]);
+    });
 });
 
 describe('pagination', function (): void {
@@ -868,6 +1016,7 @@ describe('pagination', function (): void {
     it('respects scoped bounds when selecting the current page with `allowDuplicates()`', function (bool $usesOffset): void {
         $ticket = Ticket::factory()->create();
         $department = Department::factory()->create();
+
         foreach ([3, 5, 7] as $quantity) {
             $ticket->departments()->attach($department, ['quantity' => $quantity]);
         }
@@ -903,6 +1052,7 @@ describe('pagination', function (): void {
         $department = Department::factory()->create();
         $otherTicket->departments()->attach($department);
         $otherTicket->departments()->attach($department);
+
         foreach ([3, 5, 7] as $quantity) {
             $ticket->departments()->attach($department, ['quantity' => $quantity]);
         }
@@ -931,6 +1081,49 @@ describe('pagination', function (): void {
             },
         );
     })->with([false, true]);
+
+    it('displays every pivot record once across pages with `allowDuplicates()`', function (string | Closure $sortColumn, string $sortDirection): void {
+        $ticket = Ticket::factory()->create();
+        $department = Department::factory()->create();
+
+        foreach (range(1, 30) as $quantity) {
+            $ticket->departments()->attach($department, ['quantity' => $quantity]);
+        }
+
+        Table::configureUsing(
+            static fn (Table $table): Table => $table
+                ->paginationPageOptions([10])
+                ->defaultSort($sortColumn, $sortDirection),
+            during: function () use ($ticket, $sortDirection): void {
+                $component = livewire(TicketDepartmentsReorderableTable::class, [
+                    'ticketKey' => $ticket->getKey(),
+                    'duplicates' => true,
+                    'isPaginated' => true,
+                ]);
+
+                $quantities = [];
+
+                foreach ([1, 2, 3] as $page) {
+                    $component->call('gotoPage', $page);
+
+                    $quantities = [...$quantities, ...$component->instance()->getTableRecords()->pluck('quantity')->all()];
+                }
+
+                expect($quantities)->toBe($sortDirection === 'desc' ? range(30, 1) : range(1, 30));
+            },
+        );
+    })->with([
+        'name ascending' => ['name', 'asc'],
+        'name descending' => ['name', 'desc'],
+        'related key descending' => ['departments.id', 'desc'],
+        'subquery descending' => [
+            fn (): Closure => fn (Builder $query, string $direction): Builder => $query->orderBy(
+                DB::table('departments as sort_departments')->select('sort_departments.name')->whereColumn('sort_departments.id', 'departments.id'),
+                $direction,
+            ),
+            'desc',
+        ],
+    ]);
 });
 
 dataset('malformed persisted table state', [
@@ -1502,6 +1695,34 @@ describe('session persistence', function (): void {
     });
 });
 
+describe('action visibility caching', function (): void {
+    it('evaluates record action visibility once per row while rendering, and again outside of rendering', function (): void {
+        Post::factory()->count(3)->create();
+
+        $component = livewire(CountedVisibilityTableTestComponent::class);
+
+        CountedVisibilityTableTestComponent::$evaluations = 0;
+
+        $component->call('$refresh');
+
+        expect(CountedVisibilityTableTestComponent::$evaluations)->toBe(3);
+
+        $action = $component->instance()->getTable()->getAction('counted');
+        $action->record(Post::query()->first());
+
+        CountedVisibilityTableTestComponent::$evaluations = 0;
+
+        $action->isVisible();
+
+        $evaluationsPerCheck = CountedVisibilityTableTestComponent::$evaluations;
+
+        $action->isVisible();
+
+        expect($evaluationsPerCheck)->toBeGreaterThan(0)
+            ->and(CountedVisibilityTableTestComponent::$evaluations)->toBe($evaluationsPerCheck * 2);
+    });
+});
+
 describe('rendering', function (): void {
     it('can render the table', function (): void {
         Post::factory()->count(3)->create();
@@ -1799,6 +2020,35 @@ class TableTestComponent extends Component implements HasActions, HasSchemas, Ta
     }
 }
 
+class ReplacedActionsTableTestComponent extends TableTestComponent
+{
+    public function table(Table $table): Table
+    {
+        $replaced = fn () => $this->dispatch('replaced-called');
+
+        return parent::table($table)
+            ->columns([
+                Tables\Columns\TextColumn::make('title')->action(Action::make('replacedColumn')->action($replaced)),
+                Tables\Columns\Layout\Stack::make([
+                    Tables\Columns\TextColumn::make('content')->action(Action::make('replacedLayoutColumn')->action($replaced)),
+                ]),
+            ])
+            ->headerActions([Action::make('header')->action(static fn () => null)])
+            ->recordActions([Action::make('record')->action(static fn () => null)])
+            ->emptyStateActions([
+                Action::make('replacedEmptyState')->action($replaced),
+                ActionGroup::make([Action::make('replacedGroupedEmptyState')->action($replaced)]),
+                Action::make('sharedEmptyState')->action($replaced),
+            ])
+            ->columns([
+                Tables\Columns\TextColumn::make('title')->action(Action::make('newColumn')->action(static fn () => null)),
+            ])
+            ->emptyStateActions([
+                Action::make('sharedEmptyState')->visible(false)->action($replaced),
+            ]);
+    }
+}
+
 class StripedTableTestComponent extends TableTestComponent
 {
     public function table(Table $table): Table
@@ -1852,6 +2102,8 @@ class ToggleableSortableTableTestComponent extends TableTestComponent
 
     public string $defaultSortDirection = 'asc';
 
+    public bool $isAggregateColumnSortable = true;
+
     public bool $usesDefaultSortClosure = false;
 
     public function table(Table $table): Table
@@ -1864,7 +2116,7 @@ class ToggleableSortableTableTestComponent extends TableTestComponent
                     ->toggleable(),
                 Tables\Columns\TextColumn::make('posts_count')
                     ->counts('posts')
-                    ->sortable()
+                    ->when($this->isAggregateColumnSortable, static fn (Tables\Columns\TextColumn $column) => $column->sortable())
                     ->toggleable(),
             ])
             ->defaultSort(
@@ -2025,6 +2277,9 @@ class PersistedStateUrlTableTestComponent extends PersistedTableTestComponent
             ->deferFilters($this->defersFilters);
     }
 
+    /**
+     * @return array<int, string>
+     */
     protected function queryString(): array
     {
         return ['tableColumnSearches', 'tableSort', 'tableGrouping', 'tableFilters'];
@@ -2056,5 +2311,26 @@ class RecordUrlTableTestComponent extends TableTestComponent
     {
         return parent::table($table)
             ->recordUrl(static fn (Post $record): string => "/posts/{$record->getKey()}");
+    }
+}
+
+class CountedVisibilityTableTestComponent extends TableTestComponent
+{
+    public static int $evaluations = 0;
+
+    public function table(Table $table): Table
+    {
+        return parent::table($table)
+            ->recordActions([
+                ActionGroup::make([
+                    Action::make('counted')
+                        ->visible(static function (): bool {
+                            CountedVisibilityTableTestComponent::$evaluations++;
+
+                            return true;
+                        })
+                        ->action(static fn () => null),
+                ]),
+            ]);
     }
 }

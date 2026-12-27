@@ -1,8 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'notifications' => [
+
+        'rejected' => [
+            'title' => 'メールアドレスを変更できませんでした',
+            'body' => 'メールアドレスの変更を完了できませんでした。もう一度メールアドレスを変更してください。',
+        ],
 
         'unavailable' => [
             'title' => 'そのメールアドレスは既に使用できません。',

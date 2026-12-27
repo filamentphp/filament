@@ -117,6 +117,21 @@ it('uses `csvEncoding()` for column mapping and imported values', function (?str
     'custom detection falling back to automatic detection' => [null, ['Intitulé', 'Résumé'], [['Félix', '3個']], true],
 ]);
 
+it('leaves importer columns unmapped when no CSV header matches their guesses', function (string $csv): void {
+    $this->withoutDeprecationHandling();
+
+    // Report a whole kilobyte so Laravel 11 doesn't pass a float to `brick/math` during upload validation.
+    $file = UploadedFile::fake()->createWithContent('articles.csv', $csv)->size(1);
+
+    livewire(ImportActionSubmissionPage::class)
+        ->mountAction('import')
+        ->fillForm(['file' => $file])
+        ->assertSet('mountedActions.0.data.columnMap', ['title' => 'Title', 'content' => null], strict: true);
+})->with([
+    'no matching header' => ["Title,Article body\nFirst article,First body\n"],
+    'empty header cell' => ["Title,\nFirst article,First body\n"],
+]);
+
 it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', function (string $source, ?string $delimiter): void {
     Bus::swap($this->busDispatcher);
     app()->bind(Authenticatable::class, User::class);
@@ -127,7 +142,7 @@ it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', 
     $csvRows = array_map(static fn (array $row): array => array_combine(array_values($headers), array_values($row)), $expected);
 
     ImportColumn::configureUsing(
-        static fn (ImportColumn $column) => $column
+        static fn (ImportColumn $column): ImportColumn => $column
             ->exampleHeader($headers[$column->getName()])
             ->label($headers[$column->getName()])
             ->examples($column->getName() === 'title' ? $values : array_fill(0, count($values), 'NEIGHBOR_MARKER')),
@@ -138,12 +153,14 @@ it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', 
         $separator = $delimiter ?? ',';
         $content = "title{$separator}\"Body\\\"\",;HEADER_MARKER\"\r\n\"quote\\\"\",;CELL_MARKER\"{$separator}NEIGHBOR_MARKER\r\n\"trailing,;slash\\\"{$separator}NEIGHBOR_MARKER\r\n\"line one\r\nline two\"{$separator}NEIGHBOR_MARKER\r\nordinary{$separator}NEIGHBOR_MARKER\r\n";
     } elseif ($source === 'example') {
-        $response = ImportAction::make()
+        $action = ImportAction::make()
             ->importer(SubmissionPostImporter::class)
-            ->csvDelimiter($delimiter)
-            ->livewire(new class extends Component {})
-            ->getModalAction('downloadExample')
-            ->call();
+            ->livewire(new class extends Component {});
+        $download = $action->getClone()->csvDelimiter($delimiter)->getModalAction('downloadExample');
+
+        expect($download)->not->toBe($action->getModalAction('downloadExample'));
+
+        $response = $download->call();
         ob_start();
         $response->sendContent();
         $content = ob_get_clean();
@@ -155,6 +172,7 @@ it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', 
             'total_rows' => count($values),
             'user_id' => auth()->id(),
         ]);
+
         foreach ($csvRows as $data) {
             $import->failedRows()->create(['data' => $data, 'validation_error' => 'INERT_ERROR']);
         }
@@ -174,7 +192,7 @@ it('preserves CSV cells when importing RFC CSV and re-importing generated CSV', 
     ));
 
     ImportAction::configureUsing(
-        static fn (ImportAction $action) => $action->csvDelimiter($source === 'failure' ? null : $delimiter),
+        static fn (ImportAction $action): ImportAction => $action->csvDelimiter($source === 'failure' ? null : $delimiter),
         during: fn () => livewire(ImportActionSubmissionPage::class)
             ->mountAction('import')
             ->fillForm(['file' => UploadedFile::fake()->createWithContent('articles.csv', $content)])
@@ -277,6 +295,32 @@ it('does not start an import when a required mapping is discarded by its selecti
     'false' => [false],
 ]);
 
+it('does not describe or accept an existing file path submitted to the file field', function (): void {
+    Storage::fake('local');
+    Storage::disk('local')->put('filament_exports/1/0000000000000001.csv', "Name\nConfidential\n");
+
+    $component = livewire(ImportActionSubmissionPage::class)
+        ->mountAction('import')
+        // Setting the parent path skips the field's `afterStateUpdated()` hook.
+        ->set('mountedActions.0.data', [
+            'file' => ['existing' => 'filament_exports/1/0000000000000001.csv'],
+            'columnMap' => null,
+            'mode' => 'append',
+            'region' => 'Europe',
+        ])
+        ->call('callSchemaComponentMethod', 'mountedActionSchema0.file', 'getUploadedFiles');
+
+    expect($component->effects['returns'][0])->toBe(['existing' => null]);
+
+    $component
+        ->call('callMountedAction')
+        ->assertHasFormErrors(['file']);
+
+    Event::assertNotDispatched(ImportStarted::class);
+    Bus::assertBatchCount(0);
+    assertDatabaseCount('imports', 0);
+});
+
 class ImportActionSubmissionPage extends Actions
 {
     public bool $canImport = true;
@@ -289,6 +333,9 @@ class ImportActionSubmissionPage extends Actions
 
     public bool $shouldDetectCsvEncoding = false;
 
+    /**
+     * @return array<ImportAction>
+     */
     protected function getHeaderActions(): array
     {
         return [
@@ -315,6 +362,9 @@ class SubmissionPostImporter extends Importer
 {
     protected static ?string $model = Post::class;
 
+    /**
+     * @return array<ImportColumn>
+     */
     public static function getColumns(): array
     {
         return [
@@ -323,6 +373,9 @@ class SubmissionPostImporter extends Importer
         ];
     }
 
+    /**
+     * @return array<TextInput>
+     */
     public static function getOptionsFormComponents(): array
     {
         return [

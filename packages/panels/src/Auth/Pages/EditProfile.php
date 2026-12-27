@@ -43,6 +43,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Js;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use League\Uri\Components\Query;
 use LogicException;
 use SensitiveParameter;
@@ -208,13 +209,16 @@ class EditProfile extends Page
 
             $this->callHook('beforeValidate');
 
-            $data = $this->form->getState();
+            $data = [];
 
-            $this->callHook('afterValidate');
+            // Relationships are saved after this callback returns, so they are not saved when it halts.
+            $this->form->getState(afterValidate: function (#[SensitiveParameter] array $state) use (&$data): void {
+                $this->callHook('afterValidate');
 
-            $data = $this->mutateFormDataBeforeSave($data);
+                $data = $this->mutateFormDataBeforeSave($state);
 
-            $this->callHook('beforeSave');
+                $this->callHook('beforeSave');
+            });
 
             $this->handleRecordUpdate($user, $data);
 
@@ -224,14 +228,23 @@ class EditProfile extends Page
                 $this->rollBackDatabaseTransaction() :
                 $this->commitDatabaseTransaction();
 
+            $this->discardUnsavedRecordChanges($user);
+
             return;
         } catch (Throwable $exception) {
             $this->rollBackDatabaseTransaction();
+
+            // Livewire runs the rest of the request's calls after a validation error, but not after other exceptions.
+            if ($exception instanceof ValidationException) {
+                $this->discardUnsavedRecordChanges($user);
+            }
 
             throw $exception;
         }
 
         $this->commitDatabaseTransaction();
+
+        $this->discardUnsavedRecordChanges($user, hasSucceeded: true);
 
         if (request()->hasSession() && array_key_exists('password', $data)) {
             request()->session()->put([
@@ -290,6 +303,20 @@ class EditProfile extends Page
             $record->refresh();
 
             throw (new Halt)->rollBackDatabaseTransaction();
+        }
+
+        if (
+            $shouldInvalidateEmailVerification &&
+            $record->wasChanged('email') &&
+            ($record->getAttributeValue('email_verified_at') === null)
+        ) {
+            // The record was loaded when the request started, so if another request has verified the previous email
+            // address since then, `email_verified_at` was not dirty, was not saved, and needs to be cleared now.
+            $record->newModelQuery()
+                ->whereKey($record->getKey())
+                ->where('email', $record->getRawOriginal('email'))
+                ->whereNotNull('email_verified_at')
+                ->update(['email_verified_at' => null]);
         }
 
         if (
@@ -478,7 +505,7 @@ class EditProfile extends Page
             ->rule(Password::default())
             ->showAllValidationMessages()
             ->autocomplete('new-password')
-            ->dehydrated(fn (#[SensitiveParameter] $state): bool => filled($state))
+            ->dehydrated(fn (TextInput $component, #[SensitiveParameter] $state): bool => filled($state) && $component->isSaved())
             ->dehydrateStateUsing(fn (#[SensitiveParameter] $state): string => Hash::make($state))
             ->live(debounce: 500)
             ->same('passwordConfirmation');
@@ -505,6 +532,9 @@ class EditProfile extends Page
             ->belowContent(__('filament-panels::auth/pages/edit-profile.form.current_password.below_content'))
             ->password()
             ->autocomplete('current-password')
+            // Stop before `current_password` hashes state that failed type validation.
+            ->rule('bail')
+            ->string()
             ->currentPassword(guard: Filament::getAuthGuard())
             ->revealable(filament()->arePasswordsRevealable())
             ->required()

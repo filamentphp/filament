@@ -7,8 +7,10 @@ use Filament\Actions\Contracts\HasActions;
 use Filament\Actions\Enums\ActionStatus;
 use Filament\Actions\Testing\TestAction;
 use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Form;
 use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
@@ -36,8 +38,10 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Renderless;
 use Livewire\Component;
 use Livewire\Livewire;
+use PHPUnit\Framework\ExpectationFailedException;
 
 use function Filament\Tests\livewire;
 
@@ -1674,6 +1678,91 @@ describe('authorization enforcement', function (): void {
             ->assertDispatched('enforcement-authorized-called');
     });
 });
+
+describe('actions defined by methods', function (): void {
+    it('mounts an action from a method by the name of the action', function (): void {
+        $post = Post::factory()->create(['rating' => 1]);
+
+        livewire(MethodNamedActions::class, ['postId' => $post->getKey()])
+            ->mountAction('edit')
+            ->assertActionMounted('edit')
+            ->set('mountedActions.0.data.title', 'Edited')
+            ->set('mountedActions.0.data.rating', 5)
+            ->callMountedAction()
+            ->assertHasNoErrors();
+
+        expect($post->refresh())
+            ->title->toBe('Edited')
+            ->rating->toBe(1);
+    });
+
+    it('does not mount an action by the name of the method that returns it', function (string $name): void {
+        $post = Post::factory()->create(['rating' => 1]);
+
+        livewire(MethodNamedActions::class, ['postId' => $post->getKey()])
+            ->call('mountAction', $name)
+            ->assertSet('mountedActions', [])
+            ->set('mountedActions.0', ['name' => $name, 'arguments' => [], 'context' => []])
+            ->set('mountedActions.0.data.rating', 5)
+            ->call('callMountedAction')
+            ->assertNotDispatched('delete-called');
+
+        expect($post->refresh())
+            ->trashed()->toBeFalse()
+            ->rating->toBe(1);
+    })->with(['getDeleteAction', 'getDelete', 'GETDELETEACTION', 'editAction', 'EDIT', 'Edit', 'cacheAction', 'resolveActionFromMethod', 'getMountedAction', 'getMounted']);
+
+    it('does not replace a registered action with the action returned by another method', function (): void {
+        $post = Post::factory()->create();
+
+        livewire(MethodNamedActions::class, ['postId' => $post->getKey()])
+            ->update(calls: [
+                ['method' => 'mountAction', 'params' => ['getDeleteAction'], 'path' => ''],
+                ['method' => 'mountAction', 'params' => ['delete'], 'path' => ''],
+                ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+            ])
+            ->assertNotDispatched('delete-called');
+
+        expect($post->refresh()->trashed())->toBeFalse();
+    });
+
+    it('can read an action by the name of its method while another action is mounted', function (): void {
+        livewire(MethodNamedActions::class, ['postId' => Post::factory()->create()->getKey()])
+            ->mountAction('readsEditAction')
+            ->assertActionMounted('readsEditAction')
+            ->call('callMountedAction')
+            ->assertDispatched('reads-edit-action-called');
+    });
+
+    it('can still render an action by the name of its method', function (): void {
+        $component = livewire(MethodNamedActions::class, ['postId' => Post::factory()->create()->getKey()])->instance();
+
+        expect($component->editAction)
+            ->toBeInstanceOf(Action::class)
+            ->getName()->toBe('edit');
+    });
+
+    it('can render an action from a method that returns an action with another name, without mounting it', function (): void {
+        $livewire = livewire(MethodNamedActions::class, ['postId' => Post::factory()->create()->getKey()]);
+        $component = $livewire->instance();
+
+        expect($component->docsLinkAction)
+            ->toBeInstanceOf(Action::class)
+            ->getName()->toBe('docs')
+            ->getUrl()->toBe('https://filamentphp.com/docs');
+
+        expect($component->docsLink)->getName()->toBe('docs');
+
+        expect($component->getAction('docs'))->toBeNull();
+        expect($component->getAction('docsLink'))->toBeNull();
+        expect($component->getAction('docsLinkAction'))->toBeNull();
+
+        $livewire
+            ->call('mountAction', 'docsLinkAction')
+            ->assertSet('mountedActions', []);
+    });
+});
+
 describe('mounted action restoration', function (): void {
     it('rechecks every mounted parent using final Livewire state before running a child', function (string $restriction, bool $isTableAction): void {
         $post = Post::factory()->create();
@@ -1764,6 +1853,159 @@ describe('mounted action restoration', function (): void {
             ->and($component->instance()->getSchema('mountedActionSchema1'))->toBeNull();
     })->with(['hidden', 'invisible', 'disabled', 'unauthorized', 'notification', 'tooltip'])->with([false, true]);
 
+    it('rejects unavailable restored actions left on the stack by a failed mount', function (string $restriction, string $name): void {
+        $livewire = livewire(RestoredActions::class, ['restriction' => $restriction])->instance();
+
+        // Server code can mount an action without going through a Livewire call, which would recheck the stack first.
+        $livewire->mountedActions = [['name' => 'restricted', 'arguments' => [], 'context' => []]];
+        $livewire->mountAction($name);
+
+        expect($livewire->getMountedActions())->toBe([])
+            ->and($livewire->getSchema('mountedActionSchema0'))->toBeNull()
+            ->and($livewire->getSchema('mountedActionSchema1'))->toBeNull();
+    })->with(['hidden', 'invisible', 'disabled', 'unauthorized', 'notification', 'tooltip'])->with(['missing', 'registered']);
+
+    it("sends the authorization notification before validating the action's `Form` component", function (): void {
+        livewire(RestoredFormComponentActions::class)
+            ->call('mountAction', 'secret', [], ['schemaComponent' => 'form.details'])
+            ->assertNotified('Access revoked')
+            ->assertSet('mountedActions', [])
+            ->assertHasNoErrors();
+    });
+
+    it('rejects restored stacks that are not lists', function (array $keys): void {
+        livewire(RestoredActions::class)
+            ->set('mountedActions', [
+                $keys[0] => ['name' => 'restricted', 'arguments' => [], 'context' => []],
+                $keys[1] => ['name' => 'registered', 'arguments' => [], 'context' => []],
+            ])
+            ->call('callMountedAction')
+            ->assertNotDispatched('child-called')
+            ->assertSet('mountedActions', []);
+    })->with([
+        'negative key' => [[-1, 0]],
+        'offset keys' => [[1, 2]],
+        'reordered keys' => [[1, 0]],
+    ]);
+
+    it('unmounts actions that a request makes unavailable before their modals or schemas are used', function (string $restriction, string $request): void {
+        $component = livewire(RestoredActions::class)
+            ->mountAction('restricted')
+            ->mountAction('registered');
+
+        match ($request) {
+            'property update' => $component->set('restriction', $restriction),
+            'property update with a schema method call' => $component
+                ->update(
+                    updates: ['restriction' => $restriction],
+                    calls: [['method' => 'callSchemaComponentMethod', 'params' => ['mountedActionSchema0.choice', 'getOptionsForJs'], 'path' => '']],
+                ),
+            'renderless call' => $component->call('restrictWithoutRendering', $restriction),
+            'call that forces a full render' => $component->call('restrictAndForceRender', $restriction),
+        };
+
+        $component
+            ->assertSet('mountedActions', [])
+            ->assertDispatched('sync-action-modals', newActionNestingIndex: null);
+
+        expect(json_encode($component->effects))
+            ->not->toContain('Restricted modal contents')
+            ->not->toContain('Restricted option');
+    })->with(['hidden', 'invisible', 'disabled', 'unauthorized', 'notification', 'tooltip'])->with(['property update', 'property update with a schema method call', 'renderless call', 'call that forces a full render']);
+
+    it('unmounts a mounted action when a request hides its containing schema component', function (string $restriction): void {
+        livewire(RestoredActions::class)
+            ->mountAction('restricted')
+            ->mountAction(TestAction::make('schemaChild')->schemaComponent('value'))
+            ->assertCount('mountedActions', 2)
+            ->set('restriction', $restriction)
+            ->assertSet('mountedActions', []);
+    })->with(['container', 'ancestorContainer']);
+
+    it('does not run modal field update hooks after a request makes the action unavailable', function (array $updates): void {
+        livewire(RestoredActions::class)
+            ->mountAction('restricted')
+            ->update(updates: $updates)
+            ->assertNotDispatched('value-updated')
+            ->assertSet('mountedActions', []);
+    })->with([
+        'restricted before the field update' => [['restriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+        'restricted after the field update' => [['mountedActions.0.data.value' => 'changed', 'restriction' => 'unauthorized']],
+        "restricted by another property's update hook between field updates" => [['mountedActions.0.data.note' => 'changed', 'nextRestriction' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+        "restricted by an earlier field's update hook" => [['mountedActions.0.data.choice' => 'unauthorized', 'mountedActions.0.data.value' => 'changed']],
+    ]);
+
+    it("does not run modal field update hooks after the component's own update hook makes the action unavailable", function (string $component): void {
+        livewire($component)
+            ->mountAction('restricted')
+            ->update(updates: [
+                'mountedActions.0.data.note' => 'unauthorized',
+                'mountedActions.0.data.value' => 'changed',
+            ])
+            ->assertNotDispatched('value-updated')
+            ->assertSet('mountedActions', []);
+    })->with([
+        '`updated()`' => RestoredActionsWithUpdatedHook::class,
+        '`updatedMountedActions()`' => RestoredActionsWithUpdatedMountedActionsHook::class,
+        '`updatedMountedActions0DataNote()`' => RestoredActionsWithUpdatedModalFieldHook::class,
+    ]);
+
+    it("does not run modal field update hooks after the component's `updated()` hook makes the action unavailable between modal field updates", function (): void {
+        livewire(RestoredActionsWithUpdatedHook::class)
+            ->mountAction('restricted')
+            ->update(updates: [
+                'mountedActions.0.data.items' => ['first'],
+                'mountedActions.0.data.note' => 'unauthorized',
+                'mountedActions.0.data.value' => 'changed',
+            ])
+            ->assertNotDispatched('value-updated')
+            ->assertSet('mountedActions', []);
+    });
+
+    it("checks the mounted actions once for all of a request's modal field updates", function (): void {
+        $component = livewire(RestoredActions::class)->mountAction('restricted');
+
+        $countAuthorizationChecks = fn (array $data): int => $component
+            ->update(updates: [
+                'authorizationCount' => 0,
+                ...collect($data)->mapWithKeys(fn (mixed $value, string $field): array => ["mountedActions.0.data.{$field}" => $value])->all(),
+            ])
+            ->get('authorizationCount');
+
+        expect($countAuthorizationChecks(['items' => ['one']]))
+            ->toBe($countAuthorizationChecks(['items' => ['two'], 'note' => 'changed']));
+    });
+
+    it('does not run a parent action when a request makes its mounted child unavailable before calling it', function (): void {
+        livewire(RestoredActions::class)
+            ->mountAction('restricted')
+            ->mountAction('registered')
+            ->update(
+                updates: ['restriction' => 'injected'],
+                calls: [['method' => 'callMountedAction', 'params' => [], 'path' => '']],
+            )
+            ->assertNotDispatched('restricted-called')
+            ->assertNotDispatched('child-called')
+            ->assertSet('mountedActions', []);
+    });
+
+    it('validates an action written to the stack by the client with its own schema', function (): void {
+        livewire(ReplacedMountedActions::class)
+            ->mountAction('create')
+            ->update(
+                updates: [
+                    'mountedActions.0' => ['name' => 'edit', 'arguments' => [], 'context' => [], 'data' => ['title' => 'Edited']],
+                    'mountedActions.1' => ['name' => 'cancel', 'arguments' => [], 'context' => []],
+                ],
+                calls: [
+                    ['method' => 'unmountAction', 'params' => [false], 'path' => ''],
+                    ['method' => 'callMountedAction', 'params' => [], 'path' => ''],
+                ],
+            )
+            ->assertHasErrors(['mountedActions.0.data.code' => 'required'])
+            ->assertNotDispatched('edit-called');
+    });
+
     it('rejects partially resolvable stacks and forgets earlier schemas', function (array $stack): void {
         $component = livewire(RestoredActions::class)
             ->set('mountedActions', array_map(static fn (string $name): array => [
@@ -1843,6 +2085,30 @@ describe('mounted action restoration', function (): void {
 
         expect($component->instance()->getMountedActions())->toHaveCount($isNested ? 2 : 1);
     })->with([false, true]);
+
+    it('does not restore a stack of mounted actions deeper than the limit', function (int $depth, bool $isRestored): void {
+        // Every action has a default `submit` modal action, so a stack of any depth can be sent.
+        $component = livewire(RestoredActions::class)
+            ->set('mountedActions', [
+                ['name' => 'restricted', 'arguments' => [], 'context' => []],
+                ...array_fill(0, $depth - 1, ['name' => 'submit', 'arguments' => [], 'context' => []]),
+            ]);
+
+        if ($isRestored) {
+            expect($component->instance()->getMountedActions())->toHaveCount($depth);
+
+            return;
+        }
+
+        expect($component->instance()->getMountedActions())->toBe([])
+            ->and($component->instance()->getMountedAction())->toBeNull()
+            ->and($component->instance()->getSchema('mountedActionSchema0'))->toBeNull();
+
+        $component->call('$refresh')->assertSet('mountedActions', []);
+    })->with([
+        'at the limit' => [20, true],
+        'beyond the limit' => [21, false],
+    ]);
 });
 
 describe('table action registration context', function (): void {
@@ -1880,12 +2146,34 @@ describe('table action registration context', function (): void {
             ->assertDispatched('column-called', recordKey: $post->getKey());
     });
 
+    it('can call non-record table actions with their own record from the context they are rendered with', function (string $name): void {
+        Post::factory()->create();
+        $ownRecord = Post::factory()->create(['title' => 'Own record']);
+
+        $component = livewire(TableActionTestComponent::class);
+
+        $component
+            ->call('mountAction', $name, [], $component->instance()->getTable()->getAction($name)->getContext())
+            ->assertDispatched("{$name}-called", recordKey: $ownRecord->getKey());
+    })->with(['headerOwnRecord', 'toolbarOwnRecord']);
+
     it('does not resolve a page action as a table record action', function (): void {
         $post = Post::factory()->create();
 
         livewire(TableActionTestComponent::class)
             ->mountAction(TestAction::make('overview')->table($post))
             ->assertActionNotMounted();
+    });
+});
+
+describe('schema actions with their own record', function (): void {
+    it('mounts a schema action whose own record changed since it was rendered', function (): void {
+        [$original, $selected] = Post::factory()->count(2)->create()->all();
+
+        livewire(OwnRecordSchemaActions::class, ['postId' => $original->getKey()])
+            ->set('postId', $selected->getKey())
+            ->call('mountAction', 'touch', [], ['schemaComponent' => 'infolist.details', 'recordKey' => (string) $original->getKey()])
+            ->assertDispatched('touched', key: $selected->getKey());
     });
 });
 
@@ -2069,7 +2357,7 @@ describe('actions mounted from a URL query parameter', function (): void {
 });
 
 describe('validation', function (): void {
-    it('can validate an action\'s data', function (): void {
+    it("can validate an action's data", function (): void {
         livewire(Actions::class)
             ->callAction('data', data: [
                 'payload' => null,
@@ -2112,7 +2400,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
     });
 
@@ -2130,7 +2418,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
     });
 
@@ -2148,7 +2436,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make('notification_with_id')
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
     });
 
@@ -2161,7 +2449,7 @@ describe('notifications', function (): void {
             ->callAction('two-notifications')
             ->assertNotified('First notification');
 
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('A notification was not sent');
 
         livewire(Actions::class)
@@ -2180,7 +2468,7 @@ describe('notifications', function (): void {
             ->assertNotNotified(
                 Notification::make()
                     ->title('An incorrect notification')
-                    ->success()
+                    ->success(),
             );
 
         livewire(Actions::class)
@@ -2194,18 +2482,18 @@ describe('notifications', function (): void {
             ->assertNotNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
-            ))->toThrow('PHPUnit\Framework\ExpectationFailedException', 'The notification with the given configuration was sent');
+                    ->success(),
+            ))->toThrow(ExpectationFailedException::class, 'The notification with the given configuration was sent');
     });
 
     it('rejects `assertNotNotified()` when a matching notification title was sent', function (): void {
         expect(fn () => livewire(Actions::class)
             ->callAction('shows-notification-with-id')
-            ->assertNotNotified('A notification'))->toThrow('PHPUnit\Framework\ExpectationFailedException', 'The notification with the given title was sent');
+            ->assertNotNotified('A notification'))->toThrow(ExpectationFailedException::class, 'The notification with the given title was sent');
     });
 
     it('will raise an exception if a notification was not sent checking notification object', function (): void {
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('A notification was not sent');
 
         livewire(Actions::class)
@@ -2213,12 +2501,12 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
     });
 
     it('will raise an exception if a notification was not sent checking notification title', function (): void {
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('A notification was not sent');
 
         livewire(Actions::class)
@@ -2227,7 +2515,7 @@ describe('notifications', function (): void {
     });
 
     it('will raise an exception if a notification was sent checking with a different notification title', function (): void {
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('A notification was not sent');
 
         livewire(Actions::class)
@@ -2235,7 +2523,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A different title')
-                    ->success()
+                    ->success(),
             );
     });
 
@@ -2245,10 +2533,10 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
 
-        $this->expectException('PHPUnit\Framework\ExpectationFailedException');
+        $this->expectException(ExpectationFailedException::class);
         $this->expectExceptionMessage('A notification was not sent');
 
         livewire(Actions::class)
@@ -2256,7 +2544,7 @@ describe('notifications', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->title('A notification')
-                    ->success()
+                    ->success(),
             );
     });
 });
@@ -2532,6 +2820,28 @@ describe('unmounting actions', function (): void {
     });
 });
 describe('extra modal footer actions', function (): void {
+    it('keeps modal actions on their own parent when cloning after resolution', function (): void {
+        $first = Post::factory()->create();
+        $second = Post::factory()->create();
+        $parent = Action::make('parent')
+            ->livewire(new class extends Component {})
+            ->record($first)
+            ->registerModalActions([Action::make('registered')])
+            ->extraModalFooterActions([Action::make('footer'), ActionGroup::make([Action::make('grouped')])]);
+
+        $originals = $parent->getModalActions();
+        $clone = $parent->getClone()->record($second);
+
+        foreach (['registered', 'footer', 'grouped'] as $name) {
+            $child = $clone->getModalAction($name);
+
+            expect($child->getParentAction())->toBe($clone)
+                ->and($child->getRecord())->toBeSameModel($second)
+                ->and($originals[$name]->getParentAction())->toBe($parent)
+                ->and($originals[$name]->getRecord())->toBeSameModel($first);
+        }
+    });
+
     it('can mount an action that has a group in `extraModalFooterActions()`', function (): void {
         livewire(Actions::class)
             ->mountAction('withGroupedExtraActions')
@@ -2684,6 +2994,9 @@ class AuthorizationFeedbackUrlActions extends Actions
 
     public bool $shouldPostToUrl = false;
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [$this->downloadAction()];
@@ -2709,17 +3022,44 @@ class AuthorizationFeedbackUrlActions extends Actions
 
 class RestoredActions extends Actions
 {
+    protected string $view = 'pages.actions-with-modals';
+
     public string $restriction = '';
+
+    public string $nextRestriction = '';
+
+    public function updatedNextRestriction(): void
+    {
+        $this->restriction = $this->nextRestriction;
+    }
+
+    #[Renderless]
+    public function restrictWithoutRendering(string $restriction): void
+    {
+        $this->restriction = $restriction;
+    }
+
+    public function restrictAndForceRender(string $restriction): void
+    {
+        $this->restriction = $restriction;
+
+        $this->forceRender();
+    }
 
     public int $fillCount = 0;
 
     public int $mountCount = 0;
+
+    public int $authorizationCount = 0;
 
     public function updateParentArguments(array $arguments): void
     {
         $this->getMountedAction(0)->mergeArguments($arguments);
     }
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [
@@ -2731,12 +3071,17 @@ class RestoredActions extends Actions
                     ($this->restriction === 'injected') &&
                     ((($mountedActions[0]->getArguments()['deny'] ?? false) === true) || (($mountedActions[0]->getRawData()['value'] ?? null) === 'denied'))
                 ))
-                ->authorize(fn (): Response => in_array($this->restriction, ['unauthorized', 'notification', 'tooltip']) ? Response::deny('Access revoked') : Response::allow())
+                ->authorize(function (): Response {
+                    $this->authorizationCount++;
+
+                    return in_array($this->restriction, ['unauthorized', 'notification', 'tooltip'], true) ? Response::deny('Access revoked') : Response::allow();
+                })
                 ->authorizationNotification(fn (): bool => $this->restriction === 'notification')
                 ->authorizationTooltip(fn (): bool => $this->restriction === 'tooltip')
                 ->afterFormFilled(function (): void {
                     $this->fillCount++;
                 })
+                ->action(fn () => $this->dispatch('restricted-called'))
                 ->mountUsing(function (Schema $schema): void {
                     $this->mountCount++;
                     $schema->fill();
@@ -2747,6 +3092,7 @@ class RestoredActions extends Actions
                         ->schema([
                             TextInput::make('value')
                                 ->hidden(fn (): bool => $this->restriction === 'container')
+                                ->afterStateUpdated(fn () => $this->dispatch('value-updated'))
                                 ->registerActions([
                                     Action::make('schemaChild')
                                         ->requiresConfirmation()
@@ -2756,6 +3102,10 @@ class RestoredActions extends Actions
                                 ]),
                         ]),
                     Repeater::make('items')->simple(TextInput::make('item')),
+                    TextInput::make('note'),
+                    Select::make('choice')
+                        ->options(['restricted' => 'Restricted option'])
+                        ->afterStateUpdated(fn (?string $state): ?string => ($state === 'unauthorized') ? $this->restriction = $state : null),
                 ])
                 ->extraModalFooterActions([
                     Action::make('footer')->action(fn () => $this->dispatch('child-called')),
@@ -2768,6 +3118,92 @@ class RestoredActions extends Actions
                         ->action(fn () => $this->dispatch('child-called'))
                         ->after(fn () => $this->dispatch('child-after')),
                 ]),
+        ];
+    }
+}
+
+class RestoredActionsWithUpdatedHook extends RestoredActions
+{
+    public function updated(string $name, mixed $value): void
+    {
+        if ($value === 'unauthorized') {
+            $this->restriction = $value;
+        }
+    }
+}
+
+class RestoredActionsWithUpdatedMountedActionsHook extends RestoredActions
+{
+    public function updatedMountedActions(mixed $value): void
+    {
+        if ($value === 'unauthorized') {
+            $this->restriction = $value;
+        }
+    }
+}
+
+class RestoredActionsWithUpdatedModalFieldHook extends RestoredActions
+{
+    public function updatedMountedActions0DataNote(mixed $value): void
+    {
+        if ($value === 'unauthorized') {
+            $this->restriction = $value;
+        }
+    }
+}
+
+class RestoredFormComponentActions extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public ?array $data = [];
+
+    public function mount(): void
+    {
+        $this->form->fill();
+    }
+
+    public function form(Schema $form): Schema
+    {
+        return $form
+            ->components([
+                Form::make([
+                    TextInput::make('name')->required(),
+                ])
+                    ->key('details')
+                    ->registerActions([
+                        Action::make('secret')
+                            ->authorize(static fn (): Response => Response::deny('Access revoked'))
+                            ->authorizationNotification()
+                            ->modalDescription('Secret modal contents'),
+                    ]),
+            ])
+            ->statePath('data');
+    }
+
+    public function render(): View
+    {
+        return view('livewire.form');
+    }
+}
+
+class ReplacedMountedActions extends Actions
+{
+    /**
+     * @return array<Action>
+     */
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('create')
+                ->schema([TextInput::make('title')]),
+            Action::make('edit')
+                ->schema([
+                    TextInput::make('title'),
+                    TextInput::make('code')->required(),
+                ])
+                ->action(fn () => $this->dispatch('edit-called')),
         ];
     }
 }
@@ -2786,6 +3222,9 @@ class FormLifecycleActions extends Actions
 {
     public array $observedState = [];
 
+    /**
+     * @return array<Action>
+     */
     protected function getHeaderActions(): array
     {
         return [
@@ -2808,6 +3247,36 @@ class FormLifecycleActions extends Actions
                     $this->observedState['saved'] = $data;
                 }),
         ];
+    }
+}
+
+class OwnRecordSchemaActions extends Component implements HasActions, HasSchemas
+{
+    use InteractsWithActions;
+    use InteractsWithSchemas;
+
+    public int $postId;
+
+    public function infolist(Schema $schema): Schema
+    {
+        return $schema->components([
+            Section::make()
+                ->key('details')
+                ->headerActions([
+                    Action::make('touch')
+                        ->record(fn (): ?Post => Post::find($this->postId))
+                        ->action(fn (Post $record) => $this->dispatch('touched', key: $record->getKey())),
+                ]),
+        ]);
+    }
+
+    public function render(): string
+    {
+        return <<<'BLADE'
+        <div>
+            {{ $this->infolist }}
+        </div>
+        BLADE;
     }
 }
 
@@ -2852,8 +3321,14 @@ class TableActionTestComponent extends Component implements HasActions, HasSchem
             ActionGroup::make([
                 Action::make('groupedHeader')->action(fn () => $this->dispatch('groupedHeader-called')),
             ]),
+            Action::make('headerOwnRecord')
+                ->record(static fn (): ?Post => Post::query()->where('title', 'Own record')->first())
+                ->action(fn (Post $record) => $this->dispatch('headerOwnRecord-called', recordKey: $record->getKey())),
         ])->toolbarActions([
             Action::make('toolbar')->action(fn () => $this->dispatch('toolbar-called')),
+            Action::make('toolbarOwnRecord')
+                ->record(static fn (): ?Post => Post::query()->where('title', 'Own record')->first())
+                ->action(fn (Post $record) => $this->dispatch('toolbarOwnRecord-called', recordKey: $record->getKey())),
             ActionGroup::make([
                 Action::make('groupedToolbar')->action(fn () => $this->dispatch('groupedToolbar-called')),
             ]),
@@ -2869,4 +3344,51 @@ class TableActionTestComponent extends Component implements HasActions, HasSchem
 enum ActionUnitAbility
 {
     case publish;
+}
+
+class MethodNamedActions extends Actions
+{
+    public int $postId;
+
+    /**
+     * @return array<Action>
+     */
+    protected function getHeaderActions(): array
+    {
+        return [
+            $this->getDeleteAction()->visible(false),
+            $this->editAction(),
+            Action::make('readsEditAction')
+                ->requiresConfirmation()
+                ->visible(fn (): bool => $this->editAction->isVisible())
+                ->action(fn () => $this->dispatch('reads-edit-action-called')),
+        ];
+    }
+
+    protected function getDeleteAction(): Action
+    {
+        return Action::make('delete')
+            ->requiresConfirmation()
+            ->action(function (): void {
+                Post::find($this->postId)->delete();
+
+                $this->dispatch('delete-called');
+            });
+    }
+
+    public function docsLinkAction(): Action
+    {
+        return Action::make('docs')->url('https://filamentphp.com/docs');
+    }
+
+    public function editAction(): Action
+    {
+        return Action::make('edit')
+            ->fillForm(fn (): array => Post::find($this->postId)->only(['title', 'rating']))
+            ->schema([
+                TextInput::make('title'),
+                TextInput::make('rating')->numeric()->disabledOn('edit'),
+            ])
+            ->action(fn (array $data) => Post::find($this->postId)->update($data));
+    }
 }

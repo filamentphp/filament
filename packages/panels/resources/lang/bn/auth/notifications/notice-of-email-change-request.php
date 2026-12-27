@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'subject' => 'ইমেইল ঠিকানা পরিবর্তনের অনুরোধ',

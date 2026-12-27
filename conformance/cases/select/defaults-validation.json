@@ -1,0 +1,28 @@
+{
+    "description": "Fixed, callback and remote defaults use the same enabled-option validation as loaded and submitted choices. Disabled and unknown defaults are rejected rather than silently selected or dropped.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/select-defaults",
+                "json": {
+                    "component": "invalid",
+                    "method": "submit",
+                    "state": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "result": null,
+                    "errors": {
+                        "disabled": "The selected disabled is invalid.",
+                        "unknown": "The selected unknown is invalid.",
+                        "remote": "The selected remote is invalid."
+                    }
+                }
+            }
+        }
+    ]
+}

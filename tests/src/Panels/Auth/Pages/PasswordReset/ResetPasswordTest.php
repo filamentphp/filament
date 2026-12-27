@@ -73,7 +73,7 @@ describe('resetting password', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->success()
-                    ->title(__('passwords.reset'))
+                    ->title(__('passwords.reset')),
             )
             ->assertRedirect(Filament::getLoginUrl());
 
@@ -105,7 +105,7 @@ describe('resetting password', function (): void {
             ->assertNotified(
                 Notification::make()
                     ->danger()
-                    ->title(__('passwords.user'))
+                    ->title(__('passwords.user')),
             );
 
         Event::assertNotDispatched(PasswordReset::class);
@@ -321,7 +321,7 @@ it('scopes reset password rate limits by password broker', function (): void {
             $resetPassword->assertHasErrors(['password' => ['required']]);
         } else {
             $resetPassword->assertHasNoErrors()->assertNotified(
-                __('filament-panels::auth/pages/password-reset/reset-password.notifications.throttled.title')
+                __('filament-panels::auth/pages/password-reset/reset-password.notifications.throttled.title'),
             );
         }
     }

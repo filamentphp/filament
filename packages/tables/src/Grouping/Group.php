@@ -14,13 +14,14 @@ use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 use Illuminate\Support\Arr;
 
 class Group extends Component
 {
     use Concerns\BelongsToTable;
 
-    protected ?string $column;
+    protected ?string $column = null;
 
     protected ?Closure $getDescriptionFromRecordUsing = null;
 
@@ -139,6 +140,11 @@ class Group extends Component
         return $this;
     }
 
+    public function hasGroupQueryUsingCallback(): bool
+    {
+        return $this->groupQueryUsing instanceof Closure;
+    }
+
     public function orderQueryUsing(?Closure $callback): static
     {
         $this->orderQueryUsing = $callback;
@@ -202,7 +208,7 @@ class Group extends Component
      */
     public function getDescription(Model | array $record, string | Htmlable | null $title): string | Htmlable | null
     {
-        if (! $this->getDescriptionFromRecordUsing) {
+        if (! $this->getDescriptionFromRecordUsing instanceof Closure) {
             return null;
         }
 
@@ -252,7 +258,7 @@ class Group extends Component
     {
         $column = $this->getColumn();
 
-        if ($this->getKeyFromRecordUsing) {
+        if ($this->getKeyFromRecordUsing instanceof Closure) {
             return $this->evaluate(
                 $this->getKeyFromRecordUsing,
                 namedInjections: [
@@ -274,7 +280,7 @@ class Group extends Component
      */
     public function getTitle(Model | array $record, ?string $key = null): string | Htmlable | null
     {
-        if ($this->getTitleFromRecordUsing) {
+        if ($this->getTitleFromRecordUsing instanceof Closure) {
             return $this->resolveTitle($record);
         }
 
@@ -294,7 +300,7 @@ class Group extends Component
     {
         $column = $this->getColumn();
 
-        if ($this->getTitleFromRecordUsing) {
+        if ($this->getTitleFromRecordUsing instanceof Closure) {
             $title = $this->evaluate(
                 $this->getTitleFromRecordUsing,
                 namedInjections: [
@@ -312,6 +318,8 @@ class Group extends Component
 
         if ($title instanceof LabelInterface) {
             $title = $title->getLabel();
+        } elseif ($title instanceof BackedEnum) {
+            $title = (string) $title->value;
         }
 
         if ($title instanceof Htmlable) {
@@ -331,21 +339,25 @@ class Group extends Component
 
     public function groupQuery(Builder $query, Model $model): Builder
     {
-        if ($this->groupQueryUsing) {
+        if ($this->groupQueryUsing instanceof Closure) {
             return $this->evaluate($this->groupQueryUsing, [
                 'column' => $this->getColumn(),
                 'query' => $query,
             ]) ?? $query;
         }
 
-        if ($relationship = $this->getRelationship($model)) {
+        if (($relationship = $this->getRelationship($model)) instanceof Relation) {
             $column = $relationship->getRelated()->qualifyColumn($this->getRelationshipAttribute());
         } else {
             $column = $this->getColumn();
         }
 
         if ($this->isDate()) {
-            return $query->groupByRaw("date({$column})");
+            $column = $query->getGrammar()->wrap($column);
+
+            return $query->groupByRaw($query->getGrammar() instanceof SqlServerGrammar
+                ? "cast({$column} as date)"
+                : "date({$column})");
         }
 
         return $query->groupBy($column);
@@ -353,7 +365,7 @@ class Group extends Component
 
     public function orderQuery(EloquentBuilder $query, string $direction): EloquentBuilder
     {
-        if ($this->orderQueryUsing) {
+        if ($this->orderQueryUsing instanceof Closure) {
             return $this->evaluate($this->orderQueryUsing, [
                 'column' => $this->getColumn(),
                 'direction' => $direction,
@@ -362,9 +374,11 @@ class Group extends Component
         }
 
         if (filled($relationshipName = $this->getRelationshipName())) {
-            return $query->orderBy(
-                app(RelationshipOrderer::class)->buildSubquery($query, $relationshipName, $this->getRelationshipAttribute()),
-                $direction
+            return app(RelationshipOrderer::class)->orderQuery(
+                $query,
+                $relationshipName,
+                $this->getRelationshipAttribute(),
+                $direction,
             );
         }
 
@@ -376,7 +390,7 @@ class Group extends Component
      */
     public function scopeQuery(EloquentBuilder $query, Model | array $record): EloquentBuilder
     {
-        if ($this->scopeQueryUsing) {
+        if ($this->scopeQueryUsing instanceof Closure) {
             return $this->evaluate(
                 $this->scopeQueryUsing,
                 namedInjections: [
@@ -400,7 +414,7 @@ class Group extends Component
     {
         $column = $this->getColumn();
 
-        if ($this->scopeQueryByKeyUsing) {
+        if ($this->scopeQueryByKeyUsing instanceof Closure) {
             return $this->evaluate(
                 $this->scopeQueryByKeyUsing,
                 namedInjections: [
@@ -416,7 +430,7 @@ class Group extends Component
                 fn (EloquentBuilder $query) => $query
                     ->whereHas(
                         $relationshipName,
-                        fn (EloquentBuilder $query) => $this->applyDefaultScopeToQuery($query, $this->getRelationshipAttribute(), $key),
+                        fn (EloquentBuilder $query): EloquentBuilder => $this->applyDefaultScopeToQuery($query, $this->getRelationshipAttribute(), $key),
                     )
                     ->when(blank($key), fn (EloquentBuilder $query) => $query->orWhereDoesntHave($relationshipName)),
             );
@@ -427,7 +441,7 @@ class Group extends Component
 
     protected function applyDefaultScopeToQuery(EloquentBuilder $query, string $column, mixed $value): EloquentBuilder
     {
-        if ($this->isDate()) {
+        if (filled($value) && $this->isDate()) {
             return $query->whereDate($column, $value);
         }
 
@@ -491,7 +505,7 @@ class Group extends Component
 
     public function applyEagerLoading(EloquentBuilder $query): EloquentBuilder
     {
-        if (! $this->getRelationship($query->getModel())) {
+        if (! $this->getRelationship($query->getModel()) instanceof Relation) {
             return $query;
         }
 

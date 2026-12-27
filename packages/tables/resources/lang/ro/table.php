@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'column_manager' => [
@@ -23,7 +25,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Acțiune|Acțiuni',
+            'label' => 'Acțiune|Acțiuni|Acțiuni',
         ],
 
         'select' => [
@@ -223,7 +225,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 înregistrare selectată|:count înregistrări selectate',
+        'selected_count' => '1 înregistrare selectată|:count înregistrări selectate|:count de înregistrări selectate',
 
         'actions' => [
 

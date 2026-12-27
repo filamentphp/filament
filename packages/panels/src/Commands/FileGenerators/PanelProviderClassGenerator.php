@@ -53,9 +53,9 @@ class PanelProviderClassGenerator extends ClassGenerator
             EncryptCookies::class,
             AddQueuedCookiesToResponse::class,
             StartSession::class,
-            AuthenticateSession::class,
             ShareErrorsFromSession::class,
             $this->getCsrfMiddlewareClass(),
+            AuthenticateSession::class,
             SubstituteBindings::class,
             DisableBladeIconComponents::class,
             DispatchServingFilamentEvent::class,
@@ -134,14 +134,14 @@ class PanelProviderClassGenerator extends ClassGenerator
                         {$this->simplifyFqn(FilamentInfoWidget::class)}::class,
                     ])
                     ->middleware([
+                        {$this->simplifyFqn(DisableBladeIconComponents::class)}::class,
                         {$this->simplifyFqn(EncryptCookies::class)}::class,
                         {$this->simplifyFqn(AddQueuedCookiesToResponse::class)}::class,
                         {$this->simplifyFqn(StartSession::class)}::class,
-                        {$this->simplifyFqn(AuthenticateSession::class)}::class,
                         {$this->simplifyFqn(ShareErrorsFromSession::class)}::class,
                         {$this->simplifyFqn($this->getCsrfMiddlewareClass())}::class,
+                        {$this->simplifyFqn(AuthenticateSession::class)}::class,
                         {$this->simplifyFqn(SubstituteBindings::class)}::class,
-                        {$this->simplifyFqn(DisableBladeIconComponents::class)}::class,
                         {$this->simplifyFqn(DispatchServingFilamentEvent::class)}::class,
                     ])
                     ->authMiddleware([

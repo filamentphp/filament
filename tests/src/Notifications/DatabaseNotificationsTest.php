@@ -257,7 +257,7 @@ describe('user isolation', function (): void {
         expect(DatabaseNotification::query()->whereKeyNot($this->ownedNotification->getKey())->orderBy('id')->get()->toArray())->toBe($before);
     })->with('database notification components')->with(['clearNotifications', 'markAllNotificationsAsRead']);
 
-    it('does not return another user\'s notification data through `getNotification()`', function (string $component): void {
+    it("does not return another user's notification data through `getNotification()`", function (string $component): void {
         livewire($component)
             ->call('getNotification', $this->foreignNotification->getKey())
             ->assertForbidden();
@@ -285,7 +285,7 @@ describe('user isolation', function (): void {
     it('resolves matching private broadcast channels without confusing guards or model keys', function (string $component): void {
         Notifications::authGuard('notifications');
 
-        if (in_array($component, [PanelDatabaseNotifications::class, PanelNotifications::class])) {
+        if (in_array($component, [PanelDatabaseNotifications::class, PanelNotifications::class], true)) {
             DatabaseNotifications::authGuard('web');
             Notifications::authGuard('web');
         }

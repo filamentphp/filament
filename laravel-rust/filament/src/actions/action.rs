@@ -1,0 +1,1851 @@
+#[cfg(feature = "database")]
+mod inspection;
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::future::Future;
+use std::marker::PhantomData;
+use std::mem;
+use std::sync::Arc;
+#[cfg(feature = "database")]
+use std::sync::Weak;
+
+#[cfg(feature = "database")]
+use laravel::db::{self, TransactionOutcome};
+#[cfg(feature = "database")]
+use laravel::model::Model;
+use laravel::rate_limit::{self, Limit};
+use serde::Serialize;
+use serde_json::{Map, Value, json};
+
+#[cfg(feature = "database")]
+pub(crate) use self::inspection::ActionExposure;
+#[cfg(feature = "database")]
+use super::approval::{ApprovalBinding, ApprovalConfig};
+#[cfg(feature = "database")]
+use super::delete_action;
+#[cfg(feature = "database")]
+use super::handle::RecordBinding;
+use super::handle::Signature;
+#[cfg(feature = "database")]
+use super::receipts::BoundReceipts;
+#[cfg(feature = "database")]
+use super::resource_action::Prebuilt;
+use super::{ActionHandle, Actions, Handler, RegisteredAction};
+#[cfg(feature = "database")]
+use crate::context::{ActionState, ActionStop, UNCOMMITTED};
+use crate::expression::Operand;
+use crate::forms::Form;
+#[cfg(feature = "database")]
+use crate::forms::{InputDescription, describe_input};
+use crate::notifications::Notification;
+use crate::props::{Prop, Props, default_label, non_empty};
+use crate::schemas::{
+    Component, ComponentSchema, CustomComponent, Method, MethodMode, ModalConfiguration, NodeProps,
+    RefreshForm, Responsive, ResultSerializationError, Schema, Span, Triggers,
+};
+#[cfg(feature = "database")]
+use crate::schemas::{Inner, Modal};
+use crate::tree::lock;
+use crate::{Color, Context};
+
+#[derive(Clone, Debug, Default)]
+struct Lifecycle {
+    before: Option<Method>,
+    after: Option<Method>,
+    limit: Option<(Prop<String>, Limit)>,
+    validate_parent: bool,
+    #[cfg(feature = "database")]
+    transaction: bool,
+    #[cfg(feature = "database")]
+    receipts: Option<BoundReceipts>,
+    #[cfg(feature = "database")]
+    approvals: Option<ApprovalBinding>,
+}
+
+impl Lifecycle {
+    fn wrap(self, method: Method, validated: bool, call: Call, approvals: bool) -> Method {
+        let lifecycle = Arc::new(self);
+        Method {
+            mode: match method.mode {
+                MethodMode::Write => MethodMode::Action,
+                mode => mode,
+            },
+            validate_parent: lifecycle.validate_parent,
+            function: Arc::new(move |context, arguments| {
+                let lifecycle = Arc::clone(&lifecycle);
+                let method = method.clone();
+                let call = call.clone();
+                Box::pin(async move {
+                    if let Call::Shared(is_registered) = &call
+                        && !is_registered(&context.panel.shared_actions)
+                    {
+                        return Err(laravel::abort(404));
+                    }
+                    let mut context = if validated {
+                        context
+                    } else {
+                        context.with_arguments(arguments.clone())
+                    };
+                    // Only an action that requires approval may be run with one.
+                    if !approvals && context.arguments().contains_key("approvalId") {
+                        return Err(laravel::abort(409));
+                    }
+                    // A shared handler only receives form data, never browser method arguments.
+                    let arguments = if matches!(call, Call::Shared(_)) && !validated {
+                        Map::new()
+                    } else {
+                        arguments
+                    };
+                    if let Some((key, limit)) = &lifecycle.limit {
+                        rate_limit::attempt(&key.resolve(&context).await?, *limit).await??;
+                    }
+                    let action = Arc::default();
+                    context.action = Some(Arc::clone(&action));
+                    let execute = async {
+                        if let Some(before) = &lifecycle.before {
+                            before.call(context.clone(), Map::new()).await?;
+                        }
+                        let response = method.call(context.clone(), arguments).await?;
+                        if let Some(after) = &lifecycle.after {
+                            after.call(context.clone(), Map::new()).await?;
+                        }
+
+                        Ok::<_, laravel::Error>((response, mem::take(&mut *lock(&action))))
+                    };
+                    #[cfg(feature = "database")]
+                    let execute = lifecycle.execute(execute);
+                    let (mut response, state) = execute.await?;
+                    #[cfg(feature = "database")]
+                    if let Some(receipt) = &context.receipt
+                        && let Some(pending) = &lock(receipt).pending
+                        && pending.accepted()
+                    {
+                        return Err(ActionStop::Accepted(pending.request_id().to_owned()).into());
+                    }
+                    let Some(feedback) = state.feedback else {
+                        // Only direct actions need this fallback; a submitted form tracks its own save.
+                        if !validated && method.mode.writes() {
+                            context.mark_terminal_action(None);
+                        }
+                        if let Some(error) = state.serialization_error {
+                            return Err(ResultSerializationError(error).into());
+                        }
+                        response.replacement = state.replacement;
+                        return Ok(response);
+                    };
+                    Err(feedback.into())
+                })
+            }),
+        }
+    }
+
+    #[cfg(feature = "database")]
+    fn settle(method: &mut Method) {
+        // Check for an enclosing transaction only after both the action and freshness
+        // transactions have finished. A pending outer commit still makes feedback uncertain.
+        let execute = Arc::clone(&method.function);
+        method.function = Arc::new(move |context, arguments| {
+            let result = execute(context, arguments);
+            Box::pin(async move {
+                let result = result.await;
+                if let Err(error) = &result
+                    && error
+                        .downcast_ref::<ActionStop>()
+                        .is_some_and(ActionStop::is_terminal)
+                    && let Some(transaction) = db::observe_transaction()
+                {
+                    match transaction.outcome() {
+                        Some(TransactionOutcome::Committed) => {}
+                        None => {
+                            #[cfg(feature = "database")]
+                            if let Some(ActionStop::Accepted(id)) = error.downcast_ref() {
+                                return Err(ActionStop::Uncommitted(id.clone()).into());
+                            }
+                            return Err(ActionStop::Unknown(UNCOMMITTED.to_owned()).into());
+                        }
+                        Some(outcome) => {
+                            return Err(laravel::Error::msg(format!(
+                                "cannot report action feedback after transaction outcome {outcome:?}"
+                            )));
+                        }
+                    }
+                }
+                result
+            })
+        });
+    }
+
+    #[cfg(feature = "database")]
+    async fn execute<R: Send>(
+        &self,
+        execute: impl Future<Output = laravel::Result<(R, ActionState)>> + Send,
+    ) -> laravel::Result<(R, ActionState)> {
+        if self.transaction {
+            let mut completed = false;
+            let result = db::transaction(async |_| {
+                let (response, state) = execute.await?;
+                // Roll back only if the action needs the unencodable result.
+                if state.feedback.is_none()
+                    && let Some(error) = state.serialization_error
+                {
+                    return Err(error.into());
+                }
+                completed = true;
+                Ok((response, state))
+            })
+            .await;
+            // Report commit errors at the submitting surface, not its owner.
+            if completed && let Err(error) = result {
+                laravel::report(error);
+                return Err(
+                    ActionStop::Unknown("Check the result before continuing.".to_owned()).into(),
+                );
+            }
+            result
+        } else {
+            execute.await
+        }
+    }
+}
+
+/// Which ancestor action drafts to discard on success or dismissal.
+#[derive(Clone, Debug, Serialize)]
+#[serde(untagged)]
+pub enum ParentActions {
+    /// Cancel all ancestors when true, none when false.
+    All(bool),
+    /// Cancel through the nearest ancestor with this local action key.
+    Through(String),
+}
+
+impl From<bool> for ParentActions {
+    fn from(enabled: bool) -> Self {
+        Self::All(enabled)
+    }
+}
+
+impl From<String> for ParentActions {
+    fn from(key: String) -> Self {
+        Self::Through(key)
+    }
+}
+
+impl From<&str> for ParentActions {
+    fn from(key: &str) -> Self {
+        Self::Through(key.to_owned())
+    }
+}
+
+/// The local form that owns an action or group in a modal footer.
+#[derive(Clone, Debug)]
+pub enum ParentForm {
+    /// Use the primary form when true, or stay independent when false.
+    Inherit(bool),
+    /// Use this exact local form key, including any layout prefix.
+    Named(String),
+}
+
+impl From<bool> for ParentForm {
+    fn from(inherit: bool) -> Self {
+        Self::Inherit(inherit)
+    }
+}
+
+impl From<String> for ParentForm {
+    fn from(key: String) -> Self {
+        Self::Named(key)
+    }
+}
+
+impl From<&str> for ParentForm {
+    fn from(key: &str) -> Self {
+        Self::Named(key.to_owned())
+    }
+}
+
+#[derive(Clone)]
+enum Call {
+    Method,
+    Shared(Arc<dyn Fn(&Actions) -> bool + Send + Sync>),
+    Repeater(&'static str),
+}
+
+impl fmt::Debug for Call {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Method => formatter.write_str("Method"),
+            Self::Shared(_) => formatter.write_str("Shared"),
+            Self::Repeater(operation) => {
+                formatter.debug_tuple("Repeater").field(operation).finish()
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Operation {
+    Unbound,
+    Call(Method, Call),
+    Navigate(Prop<String>),
+    Submit(Option<String>),
+    Close,
+}
+
+/// Initial values passed to [`Action::fill_form`]: browser bindings by editable field path,
+/// or a loader in the opening owner's context. `Kind` is inferred.
+pub struct FormFill<Kind>(Fill, PhantomData<fn() -> Kind>);
+
+impl<Kind> fmt::Debug for FormFill<Kind> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl<I, P, V> From<I> for FormFill<()>
+where
+    I: IntoIterator<Item = (P, V)>,
+    P: Into<String>,
+    V: Into<Operand>,
+{
+    fn from(values: I) -> Self {
+        Self(
+            Fill::Browser(
+                values
+                    .into_iter()
+                    .map(|(path, value)| (path.into(), value.into()))
+                    .collect(),
+            ),
+            PhantomData,
+        )
+    }
+}
+
+impl<F, Fut, T> From<F> for FormFill<(Fut, T)>
+where
+    T: Serialize,
+    F: Fn(Context) -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = laravel::Result<T>> + Send + 'static,
+{
+    fn from(fill: F) -> Self {
+        Self(
+            Fill::Server(Box::new(Form::new("form").fill_using(move |context| {
+                fill(if context.is_mounted() {
+                    context.mount_owner()
+                } else {
+                    context
+                })
+            }))),
+            PhantomData,
+        )
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Fill {
+    Browser(BTreeMap<String, Operand>),
+    Server(Box<Form>),
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Feedback {
+    Title(Prop<String>),
+    Message(Prop<Notification>),
+}
+
+async fn render_feedback(
+    mut props: Props,
+    feedback: &BTreeMap<&'static str, Feedback>,
+    context: &Context,
+) -> laravel::Result<Props> {
+    for (name, value) in feedback {
+        props = match value {
+            Feedback::Title(title) => props.prop(&format!("{name}Title"), title, context).await?,
+            Feedback::Message(message) => {
+                props.insert(*name, message.resolve(context).await?.popup()?)
+            }
+        };
+    }
+    Ok(props)
+}
+
+#[cfg(feature = "database")]
+impl Fill {
+    fn apply_to_create(self, form: &mut Form, modal: Option<&mut crate::schemas::Modal>) {
+        let persistence = form.persistence.as_mut().expect("create mapping");
+        match self {
+            Self::Server(loader) => {
+                let fill = loader.fill_using.expect("action form loader");
+                persistence.load = Arc::new(move |context, _| fill(context));
+            }
+            Self::Browser(mut bindings) => {
+                if let Some(modal) = modal {
+                    // Owner expressions read the live browser draft, even for eager dialogs.
+                    // Fixed values remain server defaults, including for hidden fields and resets.
+                    let expressions = bindings
+                        .extract_if(.., |_, operand| {
+                            !matches!(operand.0, crate::expression::Node::Value(_))
+                        })
+                        .collect::<BTreeMap<_, _>>();
+                    if !expressions.is_empty() {
+                        modal.surface.fill.insert(form.key.clone(), expressions);
+                    }
+                }
+                persistence.load = Arc::new(move |context, _| {
+                    let mut values = Map::new();
+                    for (path, operand) in &bindings {
+                        crate::forms::set_path(&mut values, path, operand.0.evaluate(&context));
+                    }
+                    Box::pin(async move { Ok(Value::Object(values)) })
+                });
+            }
+        }
+    }
+}
+
+/// What inspection reports runs a registered action.
+#[cfg(feature = "database")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum HandlerKind {
+    /// An application function or closure, by its type name.
+    Function(&'static str),
+    /// A built-in resource operation, by name, and the resource policy it checks.
+    BuiltIn(&'static str, ResourceAbility),
+    /// A built-in action whose `using()` callback replaces its operation.
+    Using(ResourceAbility),
+}
+
+/// The resource policy a built-in action checks.
+#[cfg(feature = "database")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum ResourceAbility {
+    Create,
+    Delete,
+}
+
+/// A named schema button. Its trigger, operation and modal settings are independent.
+#[derive(Clone, Debug)]
+#[cfg_attr(
+    feature = "database",
+    expect(
+        clippy::struct_excessive_bools,
+        reason = "record locks, read identifiers, retries and trigger visibility are independent settings"
+    )
+)]
+pub struct Action {
+    #[cfg(feature = "database")]
+    pub(crate) api: Option<crate::subject::Instance>,
+    #[cfg(feature = "database")]
+    pub(crate) approval: Option<Arc<ApprovalConfig>>,
+    #[cfg(feature = "database")]
+    pub(crate) result_guard: Option<crate::subject::Instance>,
+    #[cfg(feature = "database")]
+    pub(super) result_projection: Option<crate::subject::Instance>,
+    #[cfg(feature = "database")]
+    pub(super) record: Option<RecordBinding>,
+    #[cfg(feature = "database")]
+    pub(crate) requires_read_identifier: bool,
+    #[cfg(feature = "database")]
+    pub(crate) requires_record_lock: bool,
+    #[cfg(feature = "database")]
+    pub(super) prebuilt: Option<Box<Prebuilt>>,
+    /// The registered definition this is a placement of.
+    #[cfg(feature = "database")]
+    pub(crate) registration: Option<Weak<Action>>,
+    #[cfg(feature = "database")]
+    pub(crate) handler_kind: Option<HandlerKind>,
+    pub(crate) tenant_menu_page: Option<&'static str>,
+    component: CustomComponent,
+    #[cfg(feature = "database")]
+    pub(crate) retryable: bool,
+    triggers: Box<Triggers>,
+    settings: Box<ActionSettings>,
+    feedback: BTreeMap<&'static str, Feedback>,
+    lifecycle: Box<Lifecycle>,
+    arguments: Option<Map<String, Value>>,
+    reset_form_after_submit: Option<Vec<String>>,
+    label: Prop<String>,
+    pub(crate) sort: Prop<i32>,
+    icon: Prop<String>,
+    color: Option<Prop<Color>>,
+    hidden_trigger: bool,
+    operation: Option<Operation>,
+    #[cfg(feature = "database")]
+    submit_form: Option<Box<(Form, Option<Action>)>>,
+    pub(crate) schema: Option<Prop<Schema>>,
+    #[cfg(feature = "database")]
+    pub(crate) form_persistence: Option<Arc<crate::persistence::model::ActionForm>>,
+    fill: Option<Fill>,
+    requires_confirmation: Option<Prop<bool>>,
+    modal_label: Option<&'static str>,
+    cancel_parent_actions: ParentActions,
+    cancel_parent_actions_on_close: ParentActions,
+}
+
+crate::schemas::optional_settings!(Action, ActionSettings,
+    /// Replaces keyboard shortcuts.
+    key_bindings: Vec<String> => "keyBindings",
+    /// Opens navigation in a new tab.
+    open_url_in_new_tab: bool => "openUrlInNewTab",
+    /// Submits a POST instead of following the URL.
+    post_to_url: bool => "postToUrl",
+    /// Allows opening the dialog from the action query parameter.
+    open_from_url: bool => "openFromUrl",
+    /// Navigates after success.
+    success_redirect_url: String => "successRedirectUrl",
+    /// Navigates after a failure other than invalid input.
+    failure_redirect_url: String => "failureRedirectUrl",
+);
+
+super::trigger_methods!(Action);
+crate::component_builders!(@scope Action);
+
+impl Action {
+    /// Shows a popup after success, replacing any title-only setting.
+    #[must_use]
+    pub fn success_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
+        self.feedback.insert(
+            "successNotification",
+            Feedback::Message(notification.into()),
+        );
+        self
+    }
+
+    /// Shows a popup after failure, replacing any title-only setting.
+    #[must_use]
+    pub fn failure_notification(mut self, notification: impl Into<Prop<Notification>>) -> Self {
+        self.feedback.insert(
+            "failureNotification",
+            Feedback::Message(notification.into()),
+        );
+        self
+    }
+
+    /// Shows just this title after success.
+    #[must_use]
+    pub fn success_notification_title(mut self, title: impl Into<Prop<String>>) -> Self {
+        self.feedback
+            .insert("successNotification", Feedback::Title(title.into()));
+        self
+    }
+
+    /// Shows just this title after failure.
+    #[must_use]
+    pub fn failure_notification_title(mut self, title: impl Into<Prop<String>>) -> Self {
+        self.feedback
+            .insert("failureNotification", Feedback::Title(title.into()));
+        self
+    }
+
+    /// Creates a button with a label inferred from its local key.
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        let name = name.into();
+        Self {
+            #[cfg(feature = "database")]
+            api: None,
+            #[cfg(feature = "database")]
+            approval: None,
+            #[cfg(feature = "database")]
+            result_guard: None,
+            #[cfg(feature = "database")]
+            result_projection: None,
+            #[cfg(feature = "database")]
+            record: None,
+            #[cfg(feature = "database")]
+            requires_read_identifier: false,
+            #[cfg(feature = "database")]
+            requires_record_lock: false,
+            #[cfg(feature = "database")]
+            prebuilt: None,
+            #[cfg(feature = "database")]
+            registration: None,
+            #[cfg(feature = "database")]
+            handler_kind: None,
+            tenant_menu_page: None,
+            label: default_label(&name).into(),
+            #[cfg(feature = "database")]
+            retryable: false,
+            sort: 0.into(),
+            component: CustomComponent::new("button", ())
+                .key(name)
+                .with_action_behavior(),
+            triggers: Box::default(),
+            settings: Box::default(),
+            feedback: BTreeMap::new(),
+            lifecycle: Box::default(),
+            arguments: None,
+            reset_form_after_submit: None,
+            icon: "".into(),
+            color: None,
+            hidden_trigger: false,
+            operation: None,
+            #[cfg(feature = "database")]
+            submit_form: None,
+            schema: None,
+            #[cfg(feature = "database")]
+            form_persistence: None,
+            fill: None,
+            requires_confirmation: None,
+            modal_label: None,
+            cancel_parent_actions: ParentActions::All(false),
+            cancel_parent_actions_on_close: ParentActions::All(false),
+        }
+        .parent_form(true)
+    }
+
+    /// Sets the position in a menu. Negative values precede the tenant switcher.
+    #[must_use]
+    pub fn sort(mut self, sort: impl Into<Prop<i32>>) -> Self {
+        self.sort = sort.into();
+        self
+    }
+
+    pub(crate) fn name(&self) -> &str {
+        self.component.key.as_deref().unwrap_or_default()
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) async fn resolve_label(&self, context: &Context) -> laravel::Result<String> {
+        self.label.resolve(context).await
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) async fn run_confirmation(
+        &self,
+        context: &Context,
+        label: &str,
+        model_label: &str,
+    ) -> laravel::Result<Value> {
+        let default;
+        let modal = if let Some(modal) = self.component.surfaces.configured_modal() {
+            modal
+        } else {
+            default = match self.handler_kind {
+                Some(
+                    HandlerKind::BuiltIn(_, ResourceAbility::Delete)
+                    | HandlerKind::Using(ResourceAbility::Delete),
+                ) => Modal::new().heading(delete_action::heading(model_label)),
+                _ => Modal::new(),
+            };
+            &default
+        };
+        let mut presentation = modal.presentation(context, Some(label)).await?;
+        if let Some(color) = &self.color {
+            presentation = presentation.prop("color", color, context).await?;
+        }
+        Ok(Value::Object(presentation.values))
+    }
+
+    // The labels of the action form's fields at the top of its state, which name their inputs
+    // elsewhere. Layout components such as sections and grids don't add to an input's path.
+    #[cfg(feature = "database")]
+    pub(super) async fn input_labels(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<BTreeMap<String, String>> {
+        use crate::schemas::Inner;
+
+        let mut labels = BTreeMap::new();
+        let Some(schema) = &self.schema else {
+            return Ok(labels);
+        };
+        let mut pending: Vec<_> = schema
+            .resolve(context)
+            .await?
+            .components
+            .iter()
+            .rev()
+            .cloned()
+            .collect();
+        while let Some(component) = pending.pop() {
+            match &*component.0 {
+                Inner::Field(field) => {
+                    let label = field.base().label.resolve(context).await?;
+                    labels.entry(field.name().to_owned()).or_insert(label);
+                }
+                Inner::Node(node) if node.nested_state_path().is_none_or(str::is_empty) => {
+                    let children = node.schema.resolve(context).await?;
+                    pending.extend(children.components.iter().rev().cloned());
+                }
+                Inner::Node(_) | Inner::Form(_) => {}
+            }
+        }
+        Ok(labels)
+    }
+
+    // Send the action's success popup and return its redirect outside the modal.
+    #[cfg(feature = "database")]
+    pub(super) async fn approved_run_feedback(
+        &self,
+        context: &Context,
+    ) -> laravel::Result<Option<String>> {
+        if let Some(feedback) = self.feedback.get("successNotification") {
+            let notification = match feedback {
+                Feedback::Title(title) => Notification::new()
+                    .title(title.resolve(context).await?)
+                    .success(),
+                Feedback::Message(message) => message.resolve(context).await?,
+            };
+            notification.send(context.request())?;
+        }
+        if let Some(url) = &self.settings.success_redirect_url {
+            return url.resolve(context).await.map(Some);
+        }
+        match self
+            .prebuilt
+            .as_ref()
+            .and_then(|defaults| defaults.redirect.as_ref())
+        {
+            Some(url) => url.resolve(context).await,
+            None => Ok(None),
+        }
+    }
+
+    pub(super) fn placement(&self) -> Self {
+        #[cfg(not(feature = "database"))]
+        return self.clone();
+        #[cfg(feature = "database")]
+        Self {
+            api: None,
+            approval: None,
+            result_guard: None,
+            result_projection: None,
+            requires_read_identifier: false,
+            ..self.clone()
+        }
+    }
+
+    fn replace_operation(&mut self, operation: Option<Operation>) {
+        #[cfg(feature = "database")]
+        {
+            self.api = None;
+            self.approval = None;
+            self.result_guard = None;
+            self.result_projection = None;
+            self.record = None;
+            self.requires_read_identifier = false;
+            self.requires_record_lock = false;
+            self.prebuilt = None;
+            self.registration = None;
+            self.handler_kind = None;
+        }
+        self.operation = operation;
+    }
+
+    /// Attaches a typed handler for application code. This doesn't expose a browser method.
+    #[must_use]
+    pub fn handler<S: Signature, F: Handler<S>>(mut self, handler: F) -> ActionHandle<F, S> {
+        self.replace_operation(Some(Operation::Unbound));
+        ActionHandle::new(self, handler)
+    }
+
+    /// Enables durable attempts for a registered handler with explicit result authorization.
+    ///
+    /// # Panics
+    /// Panics when called on a bound placement instead of the original action.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn retryable(mut self, enabled: bool) -> Self {
+        assert!(
+            !matches!(self.operation, Some(Operation::Call(_, Call::Shared(_)))),
+            "configure retries on the registered action, not a placement"
+        );
+        self.retryable = enabled;
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn with_receipts(mut self, receipts: BoundReceipts) -> Self {
+        self.lifecycle.receipts = Some(receipts);
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn with_approvals(mut self, approvals: ApprovalBinding) -> Self {
+        self.lifecycle.approvals = Some(approvals);
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn default_submit_label(&self, label: &'static str) -> Prop<String> {
+        self.lifecycle
+            .approvals
+            .as_ref()
+            .map_or_else(|| label.into(), |approval| approval.submit_label(label))
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn review_form(&mut self, form: Form, readable: Prop<bool>) {
+        let authorized = self.component.authorized.take();
+        self.component.authorized = Some(Arc::new(Prop::from(move |context: Context| {
+            let authorized = authorized.clone();
+            let readable = readable.clone();
+            async move {
+                if let Some(guard) = authorized
+                    && !guard.resolve(&context).await?
+                {
+                    return Ok(false);
+                }
+                readable.resolve(&context).await
+            }
+        })));
+        self.fill = Some(Fill::Server(Box::new(form)));
+        self.component.surfaces.modal().surface.lazy = Some(true);
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) async fn allows_review<M: Model>(
+        &self,
+        context: &Context,
+        record: &M,
+    ) -> laravel::Result<bool> {
+        let context = context.clone().with_fresh_record(record.clone());
+        if let Some(guard) = &self.component.authorized
+            && !guard.resolve(&context).await?
+        {
+            return Ok(false);
+        }
+        Ok(!self.component.hidden.resolve(&context).await?
+            && !self.component.disabled.resolve(&context).await?)
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn resource_action(mut self, requires_record_lock: bool) -> Self {
+        self.replace_operation(Some(Operation::Unbound));
+        self.requires_record_lock = requires_record_lock;
+        self
+    }
+
+    /// The JSON Schema properties and required field names of the input inferred from the
+    /// fixed settings of the action's fields, keyed by field name, or `None` unless they're a
+    /// fixed, flat list. Every interface maps them to its own names and validates input
+    /// separately.
+    #[cfg(feature = "database")]
+    pub(crate) fn input_json_schema(&self) -> Option<(Map<String, Value>, Vec<String>)> {
+        let schema = match self.schema.as_ref().map(Prop::value) {
+            Some(None) => return None,
+            schema => schema.flatten(),
+        };
+        let mut properties = Map::new();
+        let mut required = Vec::new();
+        for component in schema.iter().flat_map(|schema| schema.components.iter()) {
+            let Inner::Field(field) = &*component.0 else {
+                return None;
+            };
+            let name = field.name();
+            if field.base().kind == "hidden" || field.item_schema().is_some() || name.contains('.')
+            {
+                return None;
+            }
+
+            // The API accepts and ignores values that the field doesn't submit.
+            let Some(InputDescription {
+                mut schema,
+                required: is_required,
+                nullable,
+            }) = describe_input(&**field)
+            else {
+                continue;
+            };
+            if is_required {
+                required.push(name.to_owned());
+            }
+            if nullable && let Some(kind) = schema.get_mut("type") {
+                let nullable = Value::from("null");
+                match kind {
+                    Value::Array(kinds) if !kinds.contains(&nullable) => kinds.push(nullable),
+                    Value::Array(_) => {}
+                    kind if *kind != nullable => *kind = Value::Array(vec![kind.take(), nullable]),
+                    _ => {}
+                }
+                if let Some(Value::Array(values)) = schema.get_mut("enum") {
+                    values.push(Value::Null);
+                }
+            }
+            properties.insert(name.to_owned(), schema);
+        }
+        Some((properties, required))
+    }
+
+    /// Suppresses the success notification, including a prebuilt action's default.
+    #[must_use]
+    pub fn without_success_notification_title(mut self) -> Self {
+        self.feedback.remove("successNotification");
+        self
+    }
+
+    /// Attaches a handler whose second argument is a scoped record, not application input.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn record_handler<A, M: Model, R, F>(
+        mut self,
+        handler: F,
+    ) -> ActionHandle<F, ((A, M), (), R)>
+    where
+        F: AsyncFn(&A, M) -> laravel::Result<R>,
+    {
+        self.replace_operation(Some(Operation::Unbound));
+        ActionHandle::new(self, handler)
+    }
+
+    /// A placement of this registered definition, which inspection traces back to it.
+    pub(super) fn registered_placement(self: &Arc<Self>) -> Self {
+        #[cfg_attr(
+            not(feature = "database"),
+            expect(unused_mut, reason = "only inspection reads the registration")
+        )]
+        let mut action = self.placement();
+        #[cfg(feature = "database")]
+        {
+            action.registration = Some(Arc::downgrade(self));
+        }
+        action
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn with_handler_kind(mut self, kind: HandlerKind) -> Self {
+        self.handler_kind = Some(kind);
+        self
+    }
+
+    pub(super) fn bind(
+        self: &Arc<Self>,
+        method: Method,
+        is_registered: impl Fn(&Actions) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let mut action = self.registered_placement();
+        #[cfg(feature = "database")]
+        {
+            action.requires_read_identifier = self.requires_read_identifier;
+        }
+        action.operation = Some(Operation::Call(
+            method,
+            Call::Shared(Arc::new(is_registered)),
+        ));
+        action
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn with_submit_form(mut self, mut form: Form, another: Option<Self>) -> Self {
+        // Start the placement with the definition's defaults so an explicit removal
+        // is distinct from leaving the placement unchanged.
+        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
+        match action.notification.take() {
+            Some(notification) => self.feedback.insert("successNotification", notification),
+            None => self.feedback.remove("successNotification"),
+        };
+        self.settings.success_redirect_url = action.redirect.take();
+        self.submit_form = Some(Box::new((form, another)));
+        self
+    }
+
+    #[cfg(feature = "database")]
+    pub(super) fn fill_create_form(&self, form: &mut Form) {
+        if let Some(fill) = self.fill.clone() {
+            fill.apply_to_create(form, None);
+        }
+    }
+
+    /// Sets public defaults sent back by the browser. Never trust their values.
+    #[must_use]
+    pub fn arguments(
+        mut self,
+        arguments: impl IntoIterator<Item = (impl Into<String>, impl Into<Value>)>,
+    ) -> Self {
+        self.arguments = Some(
+            arguments
+                .into_iter()
+                .map(|(key, value)| (key.into(), value.into()))
+                .collect(),
+        );
+        self
+    }
+
+    /// Resets the form to its opening state after success, retaining the listed field paths.
+    #[must_use]
+    pub fn reset_form_after_submit<'a>(
+        mut self,
+        retain: impl IntoIterator<Item = &'a str>,
+    ) -> Self {
+        self.reset_form_after_submit = Some(retain.into_iter().map(str::to_owned).collect());
+        self
+    }
+
+    /// Hides the action and prevents dispatch unless authorized on the server.
+    #[must_use]
+    pub fn authorize(mut self, authorized: impl Into<Prop<bool>>) -> Self {
+        self.component.authorized = Some(Arc::new(authorized.into()));
+        self
+    }
+
+    /// Limits executions using a trusted Laravel rate limiter key.
+    #[must_use]
+    pub fn rate_limit(mut self, key: impl Into<Prop<String>>, limit: Limit) -> Self {
+        self.lifecycle.limit = Some((key.into(), limit));
+        self
+    }
+
+    /// Selects the local form for this modal footer action, or `false` to stay independent.
+    /// Submit and close actions never inherit a form.
+    #[must_use]
+    pub fn parent_form(mut self, form: impl Into<ParentForm>) -> Self {
+        self.component.action_node().parent_form = Some(form.into());
+        self
+    }
+
+    /// Blocks even read-only methods, such as opening a modal, while the owner is disabled.
+    #[must_use]
+    pub fn requires_enabled_owner(mut self, condition: bool) -> Self {
+        self.component.action_node().requires_enabled_owner = condition;
+        self
+    }
+
+    /// Validates the owner before opening a modal and before execution, without saving it.
+    #[must_use]
+    pub fn validate_parent_form(mut self, enabled: bool) -> Self {
+        self.lifecycle.validate_parent = enabled;
+        self
+    }
+
+    /// Runs both hooks and the action in a transaction on the default connection.
+    #[cfg(feature = "database")]
+    #[must_use]
+    pub fn database_transaction(mut self, enabled: bool) -> Self {
+        self.lifecycle.transaction = enabled;
+        self
+    }
+
+    /// Runs immediately before the handler, after validation.
+    #[must_use]
+    pub fn before<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.lifecycle.before = Some(Method::write(move |context, _: Map<String, Value>| {
+            hook(context)
+        }));
+        self
+    }
+
+    /// Runs before committing whenever the handler returns `Ok`, even if it reports a failure.
+    #[must_use]
+    pub fn after<F, Fut>(mut self, hook: F) -> Self
+    where
+        F: Fn(Context) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = laravel::Result<()>> + Send + 'static,
+    {
+        self.lifecycle.after = Some(Method::write(move |context, _: Map<String, Value>| {
+            hook(context)
+        }));
+        self
+    }
+
+    pub(crate) fn modal_button(key: &'static str, label: &'static str) -> Self {
+        let mut action = Self::new(key).label(label);
+        action.modal_label = Some(key);
+        action
+    }
+
+    /// Addresses this placement by a different key without changing its label.
+    #[must_use]
+    pub fn key(mut self, key: impl Into<String>) -> Self {
+        self.component = self.component.key(key);
+        self
+    }
+
+    /// Sets the button's span in its parent schema.
+    #[must_use]
+    pub fn column_span(mut self, span: impl Into<Responsive<Span>>) -> Self {
+        self.component = self.component.column_span(span);
+        self
+    }
+
+    /// Spans the whole row by default, retaining larger breakpoints.
+    #[must_use]
+    pub fn column_span_full(mut self) -> Self {
+        self.component = self.component.column_span_full();
+        self
+    }
+
+    /// Sets the visible label or icon button's accessible name.
+    #[must_use]
+    pub fn label(mut self, label: impl Into<Prop<String>>) -> Self {
+        self.label = label.into();
+        self.modal_label = None;
+        self
+    }
+
+    /// Sets the icon name. An empty string clears it.
+    #[must_use]
+    pub fn icon(mut self, icon: impl Into<Prop<String>>) -> Self {
+        self.icon = icon.into();
+        self
+    }
+
+    /// Sets the action color using a [`Color`], a closure or a browser expression.
+    #[must_use]
+    pub fn color(mut self, color: impl Into<Prop<Color>>) -> Self {
+        self.color = Some(color.into());
+        self
+    }
+
+    /// Restores the default color for this action's context.
+    #[must_use]
+    pub fn without_color(mut self) -> Self {
+        self.color = None;
+        self
+    }
+
+    /// Hides only the button, so another action can still open the dialog.
+    #[must_use]
+    pub fn hidden_trigger(mut self, hidden: bool) -> Self {
+        self.hidden_trigger = hidden;
+        self
+    }
+
+    /// Sets HTML attributes for the button, replacing those set before, as
+    /// [`CustomComponent::extra_attributes`] takes them.
+    #[must_use]
+    pub fn extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        self.component = self.component.extra_attributes(attributes);
+        self
+    }
+
+    /// Adds HTML attributes for the button to those set before, as
+    /// [`CustomComponent::merge_extra_attributes`] does.
+    #[must_use]
+    pub fn merge_extra_attributes(
+        mut self,
+        attributes: impl Into<Prop<BTreeMap<String, Value>>>,
+    ) -> Self {
+        self.component = self.component.merge_extra_attributes(attributes);
+        self
+    }
+
+    /// Hides the action and prevents dispatch when true.
+    #[must_use]
+    pub fn hidden(mut self, hidden: impl Into<Prop<bool>>) -> Self {
+        self.component = self.component.hidden(hidden);
+        self
+    }
+
+    /// Shows the action when true.
+    #[must_use]
+    pub fn visible(mut self, visible: impl Into<Prop<bool>>) -> Self {
+        self.component = self.component.visible(visible);
+        self
+    }
+
+    /// Sets whether the action grows inside a flex layout. Actions keep their natural width by
+    /// default.
+    #[must_use]
+    pub fn grow(mut self, condition: impl Into<Prop<bool>>) -> Self {
+        self.component = self.component.grow(condition);
+        self
+    }
+
+    /// Restores the default, so the action keeps its natural width inside a flex layout.
+    #[must_use]
+    pub fn without_grow(mut self) -> Self {
+        self.component = self.component.without_grow();
+        self
+    }
+
+    /// Disables the action and prevents writes when true.
+    #[must_use]
+    pub fn disabled(mut self, disabled: impl Into<Prop<bool>>) -> Self {
+        self.component = self.component.disabled(disabled);
+        self
+    }
+
+    /// Replaces the operation with navigation.
+    #[must_use]
+    pub fn url(mut self, url: impl Into<Prop<String>>) -> Self {
+        self.replace_operation(Some(Operation::Navigate(url.into())));
+        self
+    }
+
+    /// Restricts a standalone trigger to navigation, without a component method endpoint.
+    pub(crate) fn url_only(mut self) -> Self {
+        let navigates = matches!(
+            &self.operation,
+            Some(Operation::Navigate(url)) if url.value().is_none_or(|url| !url.trim().is_empty())
+        );
+        self.component = self.component.validate_using(move |component| {
+            if navigates && component.methods.is_empty() && component.surfaces.is_empty() {
+                Ok(())
+            } else {
+                Err(vec![
+                    "use a URL action without methods or modals".to_owned(),
+                ])
+            }
+        });
+        self
+    }
+
+    /// Replaces the operation. With a form, the method receives validated data
+    /// instead of untrusted method arguments and must be a [`Method::write`].
+    #[must_use]
+    pub fn action(mut self, method: Method) -> Self {
+        self.replace_operation(Some(Operation::Call(method, Call::Method)));
+        self
+    }
+
+    /// Clears the operation and any form refresh configured on it.
+    #[must_use]
+    pub fn without_action(mut self) -> Self {
+        self.replace_operation(None);
+        self.component.action_node().refresh_form = None;
+        self
+    }
+
+    pub(crate) fn repeater_action(mut self, method: Method, operation: &'static str) -> Self {
+        self.replace_operation(Some(Operation::Call(method, Call::Repeater(operation))));
+        self
+    }
+
+    /// Submits the enclosing form. In a modal footer, submits the primary form
+    /// or confirms the opening operation.
+    #[must_use]
+    pub fn submit(mut self) -> Self {
+        self.replace_operation(Some(Operation::Submit(None)));
+        self
+    }
+
+    /// Submits the form with this exact local key.
+    #[must_use]
+    pub fn submit_form(mut self, key: impl Into<String>) -> Self {
+        self.replace_operation(Some(Operation::Submit(Some(key.into()))));
+        self
+    }
+
+    /// Refreshes the enclosing or primary modal form without submitting it. With an
+    /// `action()` handler, refreshes only after it succeeds. Unsaved edits are kept.
+    #[must_use]
+    pub fn refresh(mut self) -> Self {
+        self.component.action_node().refresh_form = Some(RefreshForm::default());
+        self
+    }
+
+    /// Refreshes the protected edit form with this exact local key.
+    #[must_use]
+    pub fn refresh_form(mut self, key: impl Into<String>) -> Self {
+        self.component.action_node().refresh_form = Some(RefreshForm {
+            form: Some(key.into()),
+            only: None,
+        });
+        self
+    }
+
+    /// Limits the refresh to these state paths and their children. Without an explicit
+    /// target, uses the enclosing form or the modal's primary form.
+    #[must_use]
+    pub fn refresh_form_only(mut self, paths: impl IntoIterator<Item = impl Into<String>>) -> Self {
+        self.component
+            .action_node()
+            .refresh_form
+            .get_or_insert_default()
+            .only = Some(paths.into_iter().map(Into::into).collect());
+        self
+    }
+
+    /// Dismisses the current surface.
+    #[must_use]
+    pub fn close(mut self) -> Self {
+        self.replace_operation(Some(Operation::Close));
+        self
+    }
+
+    /// Asks before running a simple operation. Content and form modals always open.
+    #[must_use]
+    pub fn requires_confirmation(mut self, required: impl Into<Prop<bool>>) -> Self {
+        self.requires_confirmation = Some(required.into());
+        self
+    }
+
+    /// Discards ancestor drafts without prompting after this action succeeds.
+    #[must_use]
+    pub fn cancel_parent_actions(mut self, target: impl Into<ParentActions>) -> Self {
+        self.cancel_parent_actions = target.into();
+        self
+    }
+
+    /// Discards ancestor drafts without prompting when this modal is explicitly dismissed.
+    #[must_use]
+    pub fn cancel_parent_actions_on_close(mut self, target: impl Into<ParentActions>) -> Self {
+        self.cancel_parent_actions_on_close = target.into();
+        self
+    }
+
+    /// Pass a [`Modal`](crate::schemas::Modal) to replace the dialog, or a closure such as
+    /// `|modal: Modal| modal.heading("Leave?")` to customize the current or default dialog.
+    /// Each closure runs once, immediately. The action's operation, confirmation condition,
+    /// schema and fill are independent of these settings.
+    #[must_use]
+    pub fn modal(mut self, modal: impl ModalConfiguration) -> Self {
+        let current = self.component.surfaces.take_modal();
+        self.component
+            .surfaces
+            .set("modal".into(), Some(modal.configure(current)));
+        self
+    }
+
+    /// Removes the dialog without changing the action's schema, fill, operation or
+    /// confirmation condition.
+    #[must_use]
+    pub fn without_modal(mut self) -> Self {
+        self.component.surfaces.set("modal".into(), None);
+        self
+    }
+
+    /// Sets modal content, or an isolated input schema for a writing action. A closure
+    /// receives the opening [`Context`] and returns the schema.
+    #[must_use]
+    pub fn schema<Kind>(self, schema: impl Into<ComponentSchema<Kind>>) -> Self {
+        self.form_schema(schema.into().0)
+    }
+
+    /// Removes the action schema without changing the form fill or modal settings.
+    #[must_use]
+    pub fn without_schema(mut self) -> Self {
+        self.schema = None;
+        self
+    }
+
+    pub(crate) fn form_schema(mut self, schema: Prop<Schema>) -> Self {
+        self.schema = Some(schema);
+        self
+    }
+
+    /// Replaces the initial fill with browser bindings applied on opening, or with a loader
+    /// in the opening owner's context.
+    #[must_use]
+    pub fn fill_form<Kind>(mut self, fill: impl Into<FormFill<Kind>>) -> Self {
+        self.fill = Some(fill.into().0);
+        self
+    }
+
+    /// Removes the initial form fill without changing the action schema.
+    #[must_use]
+    pub fn without_fill_form(mut self) -> Self {
+        self.fill = None;
+        self
+    }
+
+    fn validate(&self) -> Result<(), &'static str> {
+        if self.component.key.as_deref().is_none_or(str::is_empty) {
+            return Err("an action needs a key");
+        }
+        if matches!(self.operation, Some(Operation::Unbound)) {
+            return Err(
+                "bind a shared action with for_subject() or for_user() before placing it in a schema",
+            );
+        }
+        if self.reset_form_after_submit.is_some()
+            && !matches!(self.operation, Some(Operation::Submit(_)))
+        {
+            return Err("reset_form_after_submit() requires a submit action");
+        }
+        if (self.lifecycle.before.is_some() || self.lifecycle.after.is_some())
+            && !matches!(self.operation, Some(Operation::Call(..)))
+        {
+            return Err("before() and after() require an action handler");
+        }
+        if self.lifecycle.validate_parent
+            && !matches!(&self.operation, Some(Operation::Call(method, _)) if method.mode.writes())
+        {
+            return Err("validate_parent_form() requires a writing action");
+        }
+        for target in [
+            &self.cancel_parent_actions,
+            &self.cancel_parent_actions_on_close,
+        ] {
+            if matches!(target, ParentActions::Through(key) if key.is_empty()) {
+                return Err("a parent action key cannot be empty");
+            }
+        }
+        if !matches!(self.cancel_parent_actions, ParentActions::All(false))
+            && matches!(
+                self.operation,
+                Some(Operation::Submit(_) | Operation::Close | Operation::Navigate(_))
+            )
+        {
+            return Err("only an independent action can cancel parent actions on success");
+        }
+        let has_form = self.schema.is_some();
+        #[cfg(feature = "database")]
+        let has_form = has_form || self.submit_form.is_some();
+        if self.fill.is_some() && (!has_form || self.operation.is_none()) {
+            return Err("filling an action form requires a schema and a writing action");
+        }
+        Ok(())
+    }
+
+    fn configure(&mut self) -> Result<Props, &'static str> {
+        self.validate()?;
+        #[cfg(feature = "database")]
+        if let Some(prebuilt) = &self.prebuilt {
+            prebuilt.configure(&mut self.component, self.requires_confirmation.as_ref());
+        }
+        let validate_parent = self.lifecycle.validate_parent;
+        let mut props = Props::new();
+        if let Some(arguments) = self.arguments.take() {
+            props = props.insert("arguments", arguments);
+        }
+        if let Some(paths) = self.reset_form_after_submit.take() {
+            props = props.insert("resetFormAfterSubmit", paths);
+        }
+        #[cfg(feature = "database")]
+        {
+            if matches!(self.operation, Some(Operation::Call(_, Call::Shared(_))))
+                && let Some(receipts) = &self.lifecycle.receipts
+            {
+                self.component
+                    .methods
+                    .insert("actionResult".to_owned(), receipts.result.clone());
+                if self.retryable {
+                    props = props.insert("retryable", true);
+                }
+            } else if self.retryable {
+                return Err(
+                    "retryable actions require a registered resource handler with authorize_result_using()",
+                );
+            }
+        }
+        if let Some(refresh) = &self.component.action_node().refresh_form {
+            if matches!(
+                self.operation,
+                Some(Operation::Submit(_) | Operation::Close | Operation::Navigate(_))
+            ) {
+                return Err(
+                    "refresh() and refresh_form() cannot be combined with submit(), close() or url()",
+                );
+            }
+            if self.schema.is_some()
+                && !matches!(&self.operation, Some(Operation::Call(method, _)) if method.mode.writes())
+            {
+                return Err("refresh_form() with an action schema requires a writing action");
+            }
+            let mut target =
+                json!({"form": refresh.form.as_deref().map_or(Value::Bool(true), Value::from)});
+            if let Some(paths) = &refresh.only {
+                if paths.iter().any(|path| path.trim().is_empty()) {
+                    return Err("refresh_form_only() requires non-empty state paths");
+                }
+                target["only"] = json!(paths);
+            }
+            props = props.insert("refreshForm", target);
+        }
+        #[cfg(feature = "database")]
+        let approvals = self.lifecycle.approvals.clone();
+        self.configure_operation()?;
+        if matches!(
+            self.operation,
+            Some(Operation::Submit(_) | Operation::Close)
+        ) {
+            self.component.action_node().parent_form = None;
+        }
+
+        if validate_parent {
+            props = props.insert("validateParentForm", true);
+        }
+        if self.component.surfaces.has_modal() {
+            let modal = self.component.surfaces.modal();
+            #[cfg(feature = "database")]
+            if let Some(approval) = approvals {
+                modal.with_submit_defaults(approval.submit_label(modal.submit_label()), None);
+            }
+            #[cfg(feature = "database")]
+            if let Some(heading) = self
+                .prebuilt
+                .as_ref()
+                .and_then(|defaults| defaults.heading.as_ref())
+            {
+                modal.with_default_heading(heading);
+            }
+            modal.with_default_heading(&self.label);
+            props = props.insert("surface", "modal");
+            if self.hidden_trigger {
+                props = props.insert("hiddenTrigger", true);
+            }
+            if validate_parent {
+                self.component.methods.insert(
+                    "validateParentForm".to_owned(),
+                    Method {
+                        mode: MethodMode::Write,
+                        validate_parent: true,
+                        function: Arc::new(|_, _| Box::pin(async { Ok(Value::Null.into()) })),
+                    },
+                );
+            }
+        }
+        Ok(props)
+    }
+
+    fn modal_props(&self, mut props: Props) -> Props {
+        if self.component.surfaces.has_modal() || self.name().contains('.') {
+            props = props.insert("actionName", &self.component.key);
+        }
+        if let Some(label) = self.modal_label {
+            props = props.insert("modalLabel", label);
+        }
+        for (name, target) in [
+            ("cancelParentActions", &self.cancel_parent_actions),
+            (
+                "cancelParentActionsOnClose",
+                &self.cancel_parent_actions_on_close,
+            ),
+        ] {
+            if !matches!(target, ParentActions::All(false)) {
+                props = props.insert(name, target);
+            }
+        }
+        props
+    }
+
+    /// A repeater collapses and expands its items in the browser, which never calls the
+    /// handler, so those actions can't open a modal.
+    fn reject_browser_modal(&self) -> Result<(), &'static str> {
+        let Some(Operation::Call(_, Call::Repeater(operation))) = &self.operation else {
+            return Ok(());
+        };
+        let opens_modal = self.schema.is_some()
+            || self.component.surfaces.has_modal()
+            || self
+                .requires_confirmation
+                .as_ref()
+                .is_some_and(|required| required.value() != Some(&false));
+        if !opens_modal {
+            return Ok(());
+        }
+        match *operation {
+            "collapse" => {
+                Err("a repeater's collapse action runs in the browser, so it can't open a modal")
+            }
+            "expand" => {
+                Err("a repeater's expand action runs in the browser, so it can't open a modal")
+            }
+            "collapseAll" => {
+                Err("a repeater's collapseAll action runs in the browser, so it can't open a modal")
+            }
+            "expandAll" => {
+                Err("a repeater's expandAll action runs in the browser, so it can't open a modal")
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn configure_call(&mut self) {
+        if let Some(Operation::Call(method, call)) = &mut self.operation {
+            let validated = self.schema.is_some();
+            #[cfg(feature = "database")]
+            let receipts = self.lifecycle.receipts.take();
+            #[cfg(feature = "database")]
+            let approvals = self.lifecycle.approvals.take();
+            #[cfg(feature = "database")]
+            let requires_approval = approvals.is_some();
+            #[cfg(not(feature = "database"))]
+            let requires_approval = false;
+            // Check the limit before a receipt is claimed or an approval is reserved.
+            #[cfg(feature = "database")]
+            let limit = (receipts.is_some() || requires_approval)
+                .then(|| self.lifecycle.limit.take())
+                .flatten();
+            *method = mem::take(&mut self.lifecycle).wrap(
+                method.clone(),
+                validated,
+                call.clone(),
+                requires_approval,
+            );
+            #[cfg(feature = "database")]
+            if let Some(prebuilt) = &self.prebuilt {
+                prebuilt.guard(method);
+            }
+            #[cfg(feature = "database")]
+            if let Some(record) = &self.record {
+                *method = (record.wrap)(method.clone(), validated);
+            }
+            #[cfg(feature = "database")]
+            if let Some(approvals) = &approvals {
+                approvals.wrap_run(method, validated);
+            }
+            #[cfg(feature = "database")]
+            if let Call::Shared(registered) = call {
+                BoundReceipts::wrap(
+                    method,
+                    receipts,
+                    self.retryable,
+                    validated,
+                    Arc::clone(registered),
+                    limit,
+                );
+                ApprovalBinding::wrap(method, approvals, validated, Arc::clone(registered));
+            }
+            #[cfg(feature = "database")]
+            if let Some(prebuilt) = &self.prebuilt {
+                prebuilt.report_failure(method);
+            }
+            #[cfg(feature = "database")]
+            Lifecycle::settle(method);
+        }
+    }
+
+    #[cfg(feature = "database")]
+    fn configure_create_form(
+        &mut self,
+        mut form: Form,
+        another: Option<Self>,
+    ) -> Result<(), &'static str> {
+        let Some(Operation::Call(method, Call::Shared(_))) = self.operation.take() else {
+            return Err("a bound create action requires its registered handler");
+        };
+        // Persistence writes before the modal handoff, so wrapping the handoff would
+        // run a halting hook after commit. Hooks belong to the registered transaction.
+        if self.lifecycle.before.is_some() || self.lifecycle.after.is_some() {
+            return Err("configure before() and after() on CreateAction before registration");
+        }
+        if self.lifecycle.validate_parent || self.lifecycle.transaction {
+            return Err("a create action owns its validation and database transaction");
+        }
+        if self.requires_confirmation.is_some() {
+            return Err("a create action always opens its form, so it cannot require confirmation");
+        }
+        let modal = self.component.surfaces.modal();
+        if self.schema.is_some()
+            || modal.surface.has_body()
+            || modal.surface.apply.is_some()
+            || !modal.surface.fill.is_empty()
+        {
+            return Err("configure the form, fill and handler on CreateAction before registration");
+        }
+        if let Some(fill) = self.fill.take() {
+            fill.apply_to_create(&mut form, Some(modal));
+        }
+        let action = Arc::make_mut(form.action.as_mut().expect("bound create form"));
+        action.limit = self.lifecycle.limit.take();
+        action.notification = self.feedback.remove("successNotification");
+        action.redirect = self.settings.success_redirect_url.take();
+        modal.surface.apply = Some(("form".to_owned(), method));
+        modal.surface.schema = Prop::fixed(Schema::new([form.submit_action(false)]));
+        modal.with_submit_defaults("Create", another);
+        Ok(())
+    }
+
+    fn configure_operation(&mut self) -> Result<(), &'static str> {
+        self.reject_browser_modal()?;
+        #[cfg(feature = "database")]
+        if let Some(bound) = self.submit_form.take() {
+            let (form, another) = *bound;
+            return self.configure_create_form(form, another);
+        }
+        self.configure_call();
+        if let Some(schema) = self.schema.take() {
+            self.requires_confirmation = None;
+            let modal = self.component.surfaces.modal();
+            if modal.surface.has_body()
+                || modal.surface.apply.is_some()
+                || !modal.surface.fill.is_empty()
+            {
+                return Err(
+                    "configure the form, fill and handler on the action or the modal, not both",
+                );
+            }
+            let Some(operation) = self.operation.take() else {
+                modal.surface.schema = schema;
+                return Ok(());
+            };
+            let Operation::Call(method, _) = operation else {
+                return Err("an action form requires a writing action");
+            };
+            if !method.mode.writes() {
+                return Err("an action form requires a writing action");
+            }
+            let form = match self.fill.take() {
+                Some(Fill::Server(form)) => *form,
+                bindings => {
+                    if let Some(Fill::Browser(values)) = bindings
+                        && !values.is_empty()
+                    {
+                        modal.surface.fill.insert("form".to_owned(), values);
+                    }
+                    Form::new("form")
+                }
+            };
+            modal.surface.apply = Some(("form".to_owned(), method));
+            #[cfg(feature = "database")]
+            let form = {
+                let mut form = form;
+                form.action_persistence = self.form_persistence.take();
+                form
+            };
+            let form = form.submit_action(false);
+            modal.surface.schema = match schema.value() {
+                Some(fixed) => Prop::fixed(Schema::new([form.schema(fixed.clone())])),
+                None => Prop::from(move |context: Context| {
+                    let (form, schema) = (form.clone(), schema.clone());
+                    async move { Ok(Schema::new([form.schema(schema.resolve(&context).await?)])) }
+                }),
+            };
+            return Ok(());
+        }
+        if self
+            .requires_confirmation
+            .as_ref()
+            .is_some_and(|required| required.value() != Some(&false))
+        {
+            self.component.surfaces.modal();
+        }
+        if self.operation.is_some() || self.component.action_node().refresh_form.is_some() {
+            if self.component.surfaces.has_modal() {
+                let modal = self.component.surfaces.modal();
+                if modal.surface.has_body() {
+                    self.requires_confirmation = None;
+                }
+                if modal.surface.apply.is_some() {
+                    return Err(
+                        "configure the operation on the action or the modal form, not both",
+                    );
+                }
+                modal.operation = true;
+            } else {
+                self.requires_confirmation = None;
+            }
+            if let Some(Operation::Call(method, _)) = &self.operation {
+                self.component
+                    .methods
+                    .insert("action".to_owned(), method.clone());
+            }
+        } else {
+            self.requires_confirmation = None;
+        }
+        Ok(())
+    }
+}
+
+impl<Owner> RegisteredAction<Owner> for Action {
+    fn definition(&self) -> Arc<Action> {
+        assert!(
+            !matches!(
+                self.operation,
+                Some(Operation::Unbound | Operation::Call(_, Call::Shared(_)))
+            ),
+            "register the shared handler, not a bound placement"
+        );
+        Arc::new(self.clone())
+    }
+}
+
+#[cfg(feature = "database")]
+impl RecordBinding {
+    async fn add_read_identifier(
+        &self,
+        props: &mut Props,
+        context: &Context,
+    ) -> laravel::Result<()> {
+        if let Some(identifier) = (self.identifier)(context).await? {
+            let arguments = props.values.entry("arguments").or_insert_with(|| json!({}));
+            arguments["readIdentifier"] = Value::String(identifier);
+        }
+        Ok(())
+    }
+}
+
+impl From<Action> for Component {
+    fn from(mut action: Action) -> Self {
+        let base = match action.configure() {
+            Ok(props) => action.modal_props(props),
+            Err(error) => {
+                action.component.props = NodeProps::Invalid(error);
+                return action.component.into();
+            }
+        };
+        #[cfg(feature = "database")]
+        let record = action.record.filter(|_| action.requires_read_identifier);
+        #[cfg(feature = "database")]
+        let redirect = action.prebuilt.and_then(|defaults| defaults.redirect);
+        #[cfg(feature = "database")]
+        if let Some(registration) = action.registration {
+            action.component.action_node().registration = Some(registration);
+        }
+        let settings = Arc::new((
+            action.label,
+            action.icon,
+            action.color,
+            action.operation,
+            action.requires_confirmation,
+            base,
+            action.triggers,
+            (action.settings, action.feedback),
+        ));
+        action
+            .component
+            .props(move |context: Context| {
+                let settings = Arc::clone(&settings);
+                #[cfg(feature = "database")]
+                let record = record.clone();
+                #[cfg(feature = "database")]
+                let redirect = redirect.clone();
+                async move {
+                    let (label, icon, color, operation, confirmation, base, triggers, options) =
+                        &*settings;
+                    let (optional, feedback) = options;
+                    let mut props = base
+                        .clone()
+                        .prop("label", label, &context)
+                        .await?
+                        .prop_map("icon", icon, &context, non_empty)
+                        .await?
+                        .insert("action", ())
+                        .insert("url", ());
+                    #[cfg(feature = "database")]
+                    if let Some(record) = record {
+                        record.add_read_identifier(&mut props, &context).await?;
+                    }
+                    let trigger;
+                    (props, trigger) = triggers.render(props, &context, false).await?;
+                    if trigger == "iconButton" && props.values["icon"].is_null() {
+                        return Err(laravel::Error::msg("an icon button needs an icon"));
+                    }
+                    if let Some(color) = color {
+                        props = props.prop("color", color, &context).await?;
+                    }
+                    if let Some(confirmation) = confirmation {
+                        props = props
+                            .prop("requiresConfirmation", confirmation, &context)
+                            .await?;
+                    }
+                    props = optional.render(props, &context).await?;
+                    #[cfg(feature = "database")]
+                    if optional.success_redirect_url.is_none()
+                        && let Some(redirect) = redirect
+                        && let Some(url) = redirect.resolve(&context).await?
+                    {
+                        props = props.insert("successRedirectUrl", url);
+                    }
+                    props = render_feedback(props, feedback, &context).await?;
+                    Ok(match operation {
+                        Some(Operation::Unbound) => unreachable!("validated before rendering"),
+                        Some(Operation::Call(method, call)) => {
+                            let mut action =
+                                json!({"method":"action", "writing":method.mode.writes()});
+                            if let Call::Repeater(operation) = call {
+                                action["repeaterOperation"] = json!(operation);
+                            }
+                            props.insert("action", action)
+                        }
+                        Some(Operation::Navigate(url)) => props.prop("url", url, &context).await?,
+                        Some(Operation::Submit(Some(key))) => props.insert("submit", key),
+                        Some(Operation::Submit(None)) => props.insert("submit", true),
+                        Some(Operation::Close) => props.insert("close", true),
+                        None => props,
+                    })
+                }
+            })
+            .into()
+    }
+}

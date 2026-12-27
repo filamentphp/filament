@@ -1,10 +1,12 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
-    'title' => 'Giriş Yap',
+    'title' => 'Giriş yap',
 
-    'heading' => 'Oturum Aç',
+    'heading' => 'Giriş yap',
 
     'actions' => [
 

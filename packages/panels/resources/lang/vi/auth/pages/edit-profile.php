@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Hồ sơ',
@@ -53,6 +55,11 @@ return [
 
         'saved' => [
             'title' => 'Đã lưu',
+        ],
+
+        'throttled' => [
+            'title' => 'Quá nhiều yêu cầu. Vui lòng thử lại sau :seconds giây.',
+            'body' => 'Vui lòng thử lại sau :seconds giây.',
         ],
 
     ],

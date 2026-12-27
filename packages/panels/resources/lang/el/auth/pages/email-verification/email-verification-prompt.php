@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Επαληθεύστε τη διεύθυνση ηλεκτρονικού ταχυδρομείου σας',
@@ -16,13 +18,13 @@ return [
 
     'messages' => [
         'notification_not_received' => 'Not received the email we sent?',
-        'notification_sent' => 'We\'ve sent an email to :email containing instructions on how to verify your email address.',
+        'notification_sent' => "We've sent an email to :email containing instructions on how to verify your email address.",
     ],
 
     'notifications' => [
 
         'notification_resent' => [
-            'title' => 'We\'ve resent the email.',
+            'title' => "We've resent the email.",
         ],
 
         'notification_resend_throttled' => [

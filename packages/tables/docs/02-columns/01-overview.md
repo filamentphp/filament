@@ -372,6 +372,9 @@ TextColumn::make('full_name')
 
 In this instance, the `full_name` column is not a real column in the database, but the `first_name` and `last_name` columns are. When the `full_name` column is searched, Filament will search the table by the `first_name` and `last_name` columns.
 
+> [!NOTE]
+> On PostgreSQL, JSON search selectors such as `meta->tags[0]` and `meta->tags->0` use integer array indices. To search literal object keys named `0` or `tags[0]`, explicitly single-quote the path segment: `meta->'0'` or `meta->'tags[0]'`. If you previously used unquoted numeric or bracket-containing segments for literal object keys, update those search columns to use quotes. This quoting syntax is specific to PostgreSQL search columns, not query-builder filter constraint names.
+
 You may also directly interact with the Eloquent query to customize how searching is applied for that column:
 
 ```php

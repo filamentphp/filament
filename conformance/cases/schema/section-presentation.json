@@ -1,0 +1,352 @@
+{
+    "description": "Sections share fixed, callback and expression presentation and styling settings, preserve default props and replace settings without running old callbacks.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/sections",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Default",
+                                        "description": null
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": null,
+                                        "description": "Description only"
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Billing",
+                                        "description": null,
+                                        "headingLevel": "h3",
+                                        "aside": true
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Reset",
+                                        "description": null
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Styled",
+                                        "description": null,
+                                        "label": "Account",
+                                        "icon": "heroicon-credit-card",
+                                        "iconColor": "primary",
+                                        "iconSize": "md",
+                                        "aside": true,
+                                        "contentBefore": true,
+                                        "compact": true,
+                                        "secondary": true,
+                                        "divided": true,
+                                        "contained": false
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Unstyled",
+                                        "description": null
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Blank",
+                                        "description": null,
+                                        "icon": null
+                                    }
+                                },
+                                {
+                                    "type": "section",
+                                    "props": {
+                                        "heading": "Server",
+                                        "description": null,
+                                        "icon": "heroicon-credit-card",
+                                        "iconColor": "indigo",
+                                        "iconSize": "sm",
+                                        "compact": true,
+                                        "contained": false
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "positions",
+                                    "props": {
+                                        "heading": "Positions",
+                                        "description": null,
+                                        "label": "Owner"
+                                    },
+                                    "schema": [
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.afterHeader",
+                                            "props": { "slot": "afterHeader" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "After header"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.footer",
+                                            "props": { "slot": "footer" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Footer"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.beforeLabel",
+                                            "props": { "slot": "beforeLabel" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Before label"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.afterLabel",
+                                            "props": { "slot": "afterLabel" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "After label"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.aboveContent",
+                                            "props": { "slot": "aboveContent" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Above content"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        {
+                                            "$etc": true,
+                                            "key": "positions.belowContent",
+                                            "props": { "slot": "belowContent" },
+                                            "schema": [
+                                                {
+                                                    "$etc": true,
+                                                    "type": "text",
+                                                    "props": {
+                                                        "$etc": true,
+                                                        "content": "Below content"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    ]
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "presentation",
+                                    "schema": [
+                                        { "$etc": true, "type": "text-input" },
+                                        {
+                                            "$etc": true,
+                                            "key": "presentation.expression",
+                                            "props": {
+                                                "heading": "Billing",
+                                                "description": null,
+                                                "headingLevel": "h3",
+                                                "aside": false
+                                            },
+                                            "expressions": {
+                                                "heading": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "layout"
+                                                                },
+                                                                {
+                                                                    "value": "headerless"
+                                                                }
+                                                            ]
+                                                        },
+                                                        { "value": "" },
+                                                        { "value": "Billing" }
+                                                    ]
+                                                },
+                                                "headingLevel": {
+                                                    "if": [
+                                                        {
+                                                            "eq": [
+                                                                {
+                                                                    "state": "layout"
+                                                                },
+                                                                {
+                                                                    "value": "aside"
+                                                                }
+                                                            ]
+                                                        },
+                                                        { "value": "h4" },
+                                                        { "value": "h3" }
+                                                    ]
+                                                },
+                                                "aside": {
+                                                    "eq": [
+                                                        { "state": "layout" },
+                                                        { "value": "aside" }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "section",
+                                            "key": "presentation.callback",
+                                            "props": {
+                                                "heading": "Notes",
+                                                "description": null,
+                                                "headingLevel": "h2",
+                                                "aside": false
+                                            }
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/sections",
+                "json": {
+                    "component": "presentation",
+                    "method": "afterStateUpdated",
+                    "updated": ["layout"],
+                    "old": { "layout": "card" },
+                    "state": { "layout": "aside", "name": "Grace" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        { "$etc": true, "type": "text-input" },
+                        {
+                            "$etc": true,
+                            "key": "presentation.expression",
+                            "props": {
+                                "heading": "Billing",
+                                "description": null,
+                                "headingLevel": "h4",
+                                "aside": true
+                            }
+                        },
+                        {
+                            "type": "section",
+                            "key": "presentation.callback",
+                            "props": {
+                                "heading": "Notes",
+                                "description": null,
+                                "headingLevel": "h5",
+                                "aside": true
+                            }
+                        }
+                    ]
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/sections",
+                "json": {
+                    "component": "presentation",
+                    "method": "afterStateUpdated",
+                    "updated": ["layout"],
+                    "old": { "layout": "aside" },
+                    "state": { "layout": "headerless", "name": "Grace" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "schema": [
+                        { "$etc": true, "type": "text-input" },
+                        {
+                            "$etc": true,
+                            "key": "presentation.expression",
+                            "props": {
+                                "heading": null,
+                                "description": null,
+                                "headingLevel": "h3",
+                                "aside": false
+                            }
+                        },
+                        {
+                            "type": "section",
+                            "key": "presentation.callback",
+                            "props": {
+                                "heading": "Notes",
+                                "description": null,
+                                "headingLevel": "h2",
+                                "aside": false
+                            }
+                        }
+                    ]
+                }
+            }
+        }
+    ]
+}

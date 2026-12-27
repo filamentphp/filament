@@ -7,6 +7,8 @@ use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Grammars\SqlServerGrammar;
 
+use function Filament\Support\get_query_orders;
+
 trait CanSortRecords
 {
     public ?string $tableSort = null;
@@ -142,6 +144,15 @@ trait CanSortRecords
             is_string($defaultSort) &&
             $defaultSort !== $tableSortColumn
         ) {
+            if (
+                $this->shouldApplyTableColumnRelationshipAggregates &&
+                ($sortColumn = $this->getTable()->getColumn($defaultSort)) &&
+                (! $sortColumn->getCloneForRecord(null)->isHidden()) &&
+                $sortColumn->isToggledHidden()
+            ) {
+                $sortColumn->applyRelationshipAggregates($query);
+            }
+
             $query->orderBy($defaultSort, $sortDirection);
         }
 
@@ -166,15 +177,12 @@ trait CanSortRecords
 
         $qualifiedKeyName = $query->getModel()->getQualifiedKeyName();
 
-        foreach ($query->getQuery()->orders ?? [] as $order) {
-            if (($order['column'] ?? null) === $qualifiedKeyName) {
-                return $query;
-            }
-
+        foreach (get_query_orders($query) as $order) {
             if (
-                is_string($order['column'] ?? null) &&
-                str($order['column'] ?? null)->afterLast('.')->is(
-                    str($qualifiedKeyName)->afterLast('.')
+                in_array($order['column'] ?? null, [$query->getModel()->getKeyName(), $qualifiedKeyName], true) ||
+                (
+                    is_string($order['column'] ?? null) &&
+                    str_ends_with($order['column'], ".{$qualifiedKeyName}")
                 )
             ) {
                 return $query;

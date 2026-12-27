@@ -1,0 +1,4 @@
+/vendor/
+/.phpunit.cache/
+/.phpstan.cache/
+/.pint.cache

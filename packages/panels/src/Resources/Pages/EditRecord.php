@@ -10,6 +10,8 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Builder;
+use Filament\Forms\Components\Repeater;
 use Filament\Notifications\Notification;
 use Filament\Pages\Concerns\CanUseDatabaseTransactions;
 use Filament\Pages\Concerns\HasUnsavedDataChangesAlert;
@@ -34,6 +36,7 @@ use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Js;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
@@ -177,13 +180,16 @@ class EditRecord extends Page
 
             $this->callHook('beforeValidate');
 
-            $data = $this->form->getState(afterValidate: function (): void {
+            $data = [];
+
+            // Relationships are saved after this callback returns, so they are not saved when it halts.
+            $this->form->getState(afterValidate: function (array $state) use (&$data): void {
                 $this->callHook('afterValidate');
 
                 $this->callHook('beforeSave');
-            });
 
-            $data = $this->mutateFormDataBeforeSave($data);
+                $data = $this->mutateFormDataBeforeSave($state);
+            });
 
             $this->handleRecordUpdate($this->getRecord(), $data);
 
@@ -195,14 +201,23 @@ class EditRecord extends Page
                 $this->rollBackDatabaseTransaction() :
                 $this->commitDatabaseTransaction();
 
+            $this->discardUnsavedRecordChanges($this->getRecord());
+
             return;
         } catch (Throwable $exception) {
             $this->rollBackDatabaseTransaction();
+
+            // Livewire runs the rest of the request's calls after a validation error, but not after other exceptions.
+            if ($exception instanceof ValidationException) {
+                $this->discardUnsavedRecordChanges($this->getRecord());
+            }
 
             throw $exception;
         }
 
         $this->commitDatabaseTransaction();
+
+        $this->discardUnsavedRecordChanges($this->getRecord(), hasSucceeded: true);
 
         $this->rememberData();
 
@@ -235,7 +250,17 @@ class EditRecord extends Page
                 $childSchema = (clone $container)->components([$componentToSave]);
                 $componentToSave = clone $parentComponent;
 
+                // Repeater and builder items are built from the field's state, and their keys are not child
+                // schema configuration, so the clone keeps its own configuration and builds every item again.
+                $items = (($parentComponent instanceof Repeater) || ($parentComponent instanceof Builder))
+                    ? $parentComponent->getItems()
+                    : [];
+
                 foreach ($parentComponent->getChildSchemas(withHidden: true) as $key => $schema) {
+                    if (in_array($schema, $items, strict: true)) {
+                        continue;
+                    }
+
                     $isTargetSchema = ($schema === $container) || (
                         filled($componentKey) && $schema->getComponent($componentKey, withHidden: true, isAbsoluteKey: true)
                     );
@@ -246,17 +271,20 @@ class EditRecord extends Page
                 $container = $parentComponent->getContainer();
             }
 
+            $data = [];
+
             try {
-                $data = (clone $container)->components([$componentToSave])->getState();
+                // Relationships are saved after this callback returns, so they are not saved when it halts.
+                (clone $container)->components([$componentToSave])->getState(afterValidate: function (array $state) use (&$data): void {
+                    $this->callHook('afterValidate');
+
+                    $data = $this->mutateFormDataBeforeSave($state);
+
+                    $this->callHook('beforeSave');
+                });
             } finally {
                 $component->container($oldContainer);
             }
-
-            $this->callHook('afterValidate');
-
-            $data = $this->mutateFormDataBeforeSave($data);
-
-            $this->callHook('beforeSave');
 
             $this->handleRecordUpdate($this->getRecord(), $data);
 
@@ -266,14 +294,23 @@ class EditRecord extends Page
                 $this->rollBackDatabaseTransaction() :
                 $this->commitDatabaseTransaction();
 
+            $this->discardUnsavedRecordChanges($this->getRecord());
+
             return;
         } catch (Throwable $exception) {
             $this->rollBackDatabaseTransaction();
+
+            // Livewire runs the rest of the request's calls after a validation error, but not after other exceptions.
+            if ($exception instanceof ValidationException) {
+                $this->discardUnsavedRecordChanges($this->getRecord());
+            }
 
             throw $exception;
         }
 
         $this->commitDatabaseTransaction();
+
+        $this->discardUnsavedRecordChanges($this->getRecord(), hasSucceeded: true);
 
         $this->rememberData();
     }

@@ -143,7 +143,7 @@ abstract class BasePage extends Component implements HasActions, HasRenderHookSc
 
     protected function onValidationError(ValidationException $exception): void
     {
-        if (! static::$reportValidationErrorUsing) {
+        if (! static::$reportValidationErrorUsing instanceof Closure) {
             return;
         }
 

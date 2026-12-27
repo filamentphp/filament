@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'Կարգավորել երկգործոնային նույնականացում (2FA)',

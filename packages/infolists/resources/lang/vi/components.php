@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'entries' => [
@@ -13,6 +15,11 @@ return [
 
             'more_list_items' => 'và thêm :count',
 
+        ],
+
+        'icon' => [
+            'true' => 'Có',
+            'false' => 'Không',
         ],
 
         'key_value' => [

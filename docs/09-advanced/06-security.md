@@ -262,6 +262,7 @@ use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
     ->allowSafeElements()
     ->allowRelativeLinks()
     ->allowRelativeMedias()
+    ->dropAttribute('id', '*')
     ->allowAttribute('class', allowedElements: '*')
     ->allowAttribute('data-color', allowedElements: '*')
     ->allowAttribute('data-cols', allowedElements: '*')
@@ -276,6 +277,8 @@ use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
 ```
 
 The `data-*` attributes are used internally by Filament's rich editor for features such as text colors, grid layouts, merge tags, mentions, and custom blocks. The `style` attribute is necessary to support rich text formatting features such as font colors, text highlighting, and image sizing. However, this means that CSS properties like `background: url(...)` (which can trigger external HTTP requests) or `position: fixed` (which can create phishing overlays) will not be stripped.
+
+The `id` attribute is removed because rendered content shares the page with Filament and Livewire, and an element `id` can collide with IDs and global JavaScript names that the page relies on. Filament's rich editor does not output `id` attributes. Markdown extensions that link within the content, such as CommonMark's heading permalinks, table of contents, and footnotes, rely on `id`, so their links will not jump to their targets. If you need `id` for in-page anchor links and trust your content authors, you can [allow it again](#adding-allowed-attributes) with `->allowAttribute('id', allowedElements: '*')`.
 
 If your application renders HTML content from untrusted users, you should consider restricting the default configuration.
 
@@ -335,6 +338,7 @@ public function register(): void
             ->allowSafeElements()
             ->allowRelativeLinks()
             ->allowRelativeMedias()
+            ->dropAttribute('id', '*')
             ->allowAttribute('class', allowedElements: '*')
             ->withMaxInputLength(500000),
     );

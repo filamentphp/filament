@@ -3,6 +3,7 @@
 namespace Filament\Tests\Fixtures\Resources\Departments;
 
 use BackedEnum;
+use Filament\Resources\Pages\PageRegistration;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -44,6 +45,9 @@ class DepartmentResource extends Resource
         return [];
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [

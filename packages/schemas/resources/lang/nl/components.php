@@ -1,6 +1,47 @@
 <?php
 
+declare(strict_types=1);
+
 return [
+
+    'callout' => [
+
+        'statuses' => [
+            'danger' => 'Fout:',
+            'info' => 'Opmerking:',
+            'success' => 'Gelukt:',
+            'warning' => 'Waarschuwing:',
+        ],
+
+    ],
+
+    'section' => [
+
+        'actions' => [
+
+            'collapse' => [
+                'label' => 'Sectie inklappen',
+            ],
+
+            'expand' => [
+                'label' => 'Sectie uitklappen',
+            ],
+
+        ],
+
+    ],
+
+    'tabs' => [
+
+        'actions' => [
+
+            'more' => [
+                'label' => 'Meer tabs',
+            ],
+
+        ],
+
+    ],
 
     'wizard' => [
 
@@ -12,6 +53,19 @@ return [
 
             'next_step' => [
                 'label' => 'Volgende',
+            ],
+
+        ],
+
+        'header' => [
+
+            'step' => [
+
+                'statuses' => [
+                    'completed' => 'Voltooid',
+                    'upcoming' => 'Niet voltooid',
+                ],
+
             ],
 
         ],

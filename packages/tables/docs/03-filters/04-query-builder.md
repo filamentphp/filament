@@ -523,6 +523,21 @@ Constraint::make('subscribed')
     ]),
 ```
 
+If your custom constraint filters a numeric, boolean, or date column, use `castToString()` on its `IsFilledOperator`. This prevents MySQL, MariaDB, and SQL Server from treating `0` and `false` as blank, and prevents MySQL from comparing dates to an invalid empty date:
+
+```php
+use Filament\QueryBuilder\Constraints\Constraint;
+use Filament\QueryBuilder\Constraints\Operators\IsFilledOperator;
+
+Constraint::make('stock')
+    ->operators([
+        IsFilledOperator::make()
+            ->castToString(),
+    ])
+```
+
+The default operators on `NumberConstraint`, `BooleanConstraint`, `DateConstraint`, and `SelectConstraint` already enable this option. If you replace their operators using `operators()`, enable it on your replacement `IsFilledOperator` as well. You may pass a boolean or a closure to `castToString()`. PostgreSQL always casts the comparison to text, and SQLite does not need a cast, so this option does not change their behavior.
+
 ### Creating custom operators
 
 Custom operators can be created using the `Operator::make()` method:

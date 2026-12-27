@@ -1,0 +1,68 @@
+---
+title: Custom entries
+---
+
+## Introduction
+
+You may build your own infolist entries with a PHP class and a React renderer.
+
+## Creating a custom entry
+
+Extend `Entry` and add your props to `parent::getProps($context)`, which keeps the resolved value, label and other presentation settings. If a new setting needs the value, read `$props['state']` instead of resolving it again:
+
+```php
+use Filament\Context;
+use Filament\Infolists\Components\Entry;
+
+class Score extends Entry
+{
+    protected int $maximum = 10;
+
+    public function maximum(int $maximum): static
+    {
+        $this->maximum = $maximum;
+
+        return $this;
+    }
+
+    public function getType(): string
+    {
+        return 'score';
+    }
+
+    public function getProps(Context $context): array
+    {
+        $props = parent::getProps($context);
+
+        return [...$props, 'maximum' => $this->maximum];
+    }
+}
+
+Score::make('rating')
+    ->state(4)
+    ->maximum(5);
+```
+
+Register the matching [React renderer for `score`](../../../ui/docs/05-custom-entries.md#creating-a-custom-entry). It extends `EntryProps` with `maximum` and uses `Entry` to render the common settings, slots and children. Custom entries support the same keys, visibility and [server methods](../schemas/custom-components#adding-server-methods) as other schema components. `Score::fromAttribute()` builds one from an [attribute](../resources/attributes#building-components-from-attributes).
+
+If you override `getState()`, Filament renders your result and passes it to presentation callbacks, but it only updates on a server render.
+
+## Reusing text formatting
+
+Extend `TextEntry` instead of `Entry` to inherit [formatting and relationship summaries](text-entry). Override `getType()` and pass the props to the [React `TextEntry` renderer](../../../ui/docs/05-custom-entries.md#reusing-text-formatting):
+
+```php
+use Filament\Infolists\Components\TextEntry;
+
+class Subtotal extends TextEntry
+{
+    public function getType(): string
+    {
+        return 'subtotal';
+    }
+}
+
+Subtotal::make('subtotal')
+    ->sum('orders', 'total')
+    ->money('EUR');
+```

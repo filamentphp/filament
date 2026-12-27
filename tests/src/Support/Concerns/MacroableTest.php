@@ -11,7 +11,7 @@ test('component is macroable', function (): void {
     expect(Field::hasMacro('someMacro'))
         ->toBeFalse();
 
-    Field::macro('someMacro', fn () => 'Hello');
+    Field::macro('someMacro', fn (): string => 'Hello');
 
     expect(Field::hasMacro('someMacro'))
         ->toBeTrue();

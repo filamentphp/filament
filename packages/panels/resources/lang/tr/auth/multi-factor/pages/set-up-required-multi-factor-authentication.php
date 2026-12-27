@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'title' => 'İki faktörlü kimlik doğrulamayı (2FA) kur',

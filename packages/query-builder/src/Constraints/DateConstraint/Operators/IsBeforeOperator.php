@@ -67,7 +67,7 @@ class IsBeforeOperator extends Operator
                 'filament-query-builder::query-builder.operators.date.is_before.summary.direct',
             [
                 'attribute' => $constraint->getAttributeLabel(),
-                'date' => $parsedDate === null ? null : ($hasTime ? $parsedDate->toFormattedDayDateString() . ' ' . $parsedDate->format('H:i:s') : $parsedDate->toFormattedDateString()),
+                'date' => $parsedDate instanceof Carbon ? ($hasTime ? $parsedDate->toFormattedDayDateString() . ' ' . $parsedDate->format('H:i:s') : $parsedDate->toFormattedDateString()) : null,
             ],
         );
     }
@@ -93,16 +93,16 @@ class IsBeforeOperator extends Operator
             DateTimePicker::make('date')
                 ->label(__('filament-query-builder::query-builder.operators.date.form.date.label'))
                 ->time($hasTime)
-                ->hidden(fn (Get $get): bool => $get('mode') === 'relative')
-                ->required(fn (Get $get): bool => $get('mode') !== 'relative'),
+                ->hidden(static fn (Get $get): bool => $get('mode') === 'relative')
+                ->required(static fn (Get $get): bool => $get('mode') !== 'relative'),
             Select::make('preset')
                 ->label(__('filament-query-builder::query-builder.operators.date.form.preset.label'))
                 ->selectablePlaceholder(false)
                 ->live()
                 ->options($this->getPresetOptions($hasTime))
                 ->default('past_month')
-                ->hidden(fn (Get $get): bool => $get('mode') !== 'relative')
-                ->required(fn (Get $get): bool => $get('mode') === 'relative'),
+                ->hidden(static fn (Get $get): bool => $get('mode') !== 'relative')
+                ->required(static fn (Get $get): bool => $get('mode') === 'relative'),
             FusedGroup::make([
                 Select::make('tense')
                     ->label(__('filament-query-builder::query-builder.operators.date.form.tense.label'))
@@ -125,14 +125,14 @@ class IsBeforeOperator extends Operator
                         collect(DateUnit::cases())
                             ->reject(fn (DateUnit $unit): bool => (! $hasTime) && $unit->isTimeUnit())
                             ->mapWithKeys(fn (DateUnit $unit): array => [$unit->value => $unit->getLabel()])
-                            ->all()
+                            ->all(),
                     )
                     ->default(DateUnit::Day->value)
                     ->required(),
             ])
                 ->columns(3)
                 ->columnSpanFull()
-                ->hidden(fn (Get $get): bool => $get('mode') !== 'relative' || $get('preset') !== 'custom'),
+                ->hidden(static fn (Get $get): bool => $get('mode') !== 'relative' || $get('preset') !== 'custom'),
         ];
     }
 

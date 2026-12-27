@@ -10,7 +10,7 @@ use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
-use League\Flysystem\UnableToCheckFileExistence;
+use League\Flysystem\FilesystemException;
 use Livewire\Attributes\Renderless;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Throwable;
@@ -61,7 +61,7 @@ trait HasFileAttachments
     {
         if (is_string($attachment)) {
             $attachment = data_get($this->getLivewire(), "componentFileAttachments.{$this->getStatePath()}.{$attachment}");
-        } elseif (! $attachment) {
+        } elseif (! $attachment instanceof TemporaryUploadedFile) {
             $attachment = data_get($this->getLivewire(), "componentFileAttachments.{$this->getStatePath()}");
         }
 
@@ -80,7 +80,7 @@ trait HasFileAttachments
                         ],
                     ],
                 );
-            } catch (ValidationException $exception) {
+            } catch (ValidationException) {
                 return null;
             }
         }
@@ -94,7 +94,7 @@ trait HasFileAttachments
             return null;
         }
 
-        if ($callback = $this->saveUploadedFileAttachmentUsing) {
+        if (($callback = $this->saveUploadedFileAttachmentUsing) instanceof Closure) {
             return $this->evaluate($callback, [
                 'file' => $file,
             ]);
@@ -131,7 +131,7 @@ trait HasFileAttachments
 
         $attachment = $this->getUploadedFileAttachment();
 
-        if (! $attachment) {
+        if (! $attachment instanceof TemporaryUploadedFile) {
             return null;
         }
 
@@ -229,7 +229,7 @@ trait HasFileAttachments
 
     public function getFileAttachmentUrl(mixed $file): ?string
     {
-        if ($this->getFileAttachmentUrlUsing) {
+        if ($this->getFileAttachmentUrlUsing instanceof Closure) {
             return $this->evaluate($this->getFileAttachmentUrlUsing, [
                 'file' => $file,
             ]);
@@ -246,7 +246,7 @@ trait HasFileAttachments
             if (! $storage->exists($file)) {
                 return null;
             }
-        } catch (UnableToCheckFileExistence $exception) {
+        } catch (FilesystemException) {
             return null;
         }
 
@@ -256,7 +256,7 @@ trait HasFileAttachments
                     $file,
                     now()->addMinutes(config('filament.temporary_file_url_expiry_minutes', 30))->endOfHour(),
                 );
-            } catch (Throwable $exception) {
+            } catch (Throwable) {
                 // This driver does not support creating temporary URLs.
             }
         }

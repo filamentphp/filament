@@ -135,7 +135,7 @@ trait HasMiddleware
 
             Livewire::addPersistentMiddleware(array_map(
                 static fn (string $middleware): string => Str::before($middleware, ':'),
-                array_filter($middleware, 'is_string'),
+                array_filter($middleware, is_string(...)),
             ));
 
             $this->livewirePersistentMiddleware = [];

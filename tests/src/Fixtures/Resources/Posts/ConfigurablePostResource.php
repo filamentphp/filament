@@ -8,7 +8,9 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
 use Filament\Actions\ViewAction;
 use Filament\Forms;
+use Filament\Resources\Pages\PageRegistration;
 use Filament\Resources\Resource;
+use Filament\Resources\ResourceConfiguration;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables;
@@ -36,7 +38,7 @@ class ConfigurablePostResource extends Resource
     {
         $query = parent::getEloquentQuery();
 
-        if ($configuration = static::getConfiguration()) {
+        if (($configuration = static::getConfiguration()) instanceof ResourceConfiguration) {
             if ($configuration->isFeatured()) {
                 $query->where('is_published', true);
             } elseif ($configuration->isArchived()) {
@@ -49,7 +51,7 @@ class ConfigurablePostResource extends Resource
 
     public static function getNavigationLabel(): string
     {
-        if ($configuration = static::getConfiguration()) {
+        if (($configuration = static::getConfiguration()) instanceof ResourceConfiguration) {
             if ($label = $configuration->getNavigationLabel()) {
                 return $label;
             }
@@ -60,7 +62,7 @@ class ConfigurablePostResource extends Resource
 
     public static function getNavigationGroup(): string | UnitEnum | null
     {
-        if ($configuration = static::getConfiguration()) {
+        if (($configuration = static::getConfiguration()) instanceof ResourceConfiguration) {
             if ($group = $configuration->getNavigationGroup()) {
                 return $group;
             }
@@ -71,7 +73,7 @@ class ConfigurablePostResource extends Resource
 
     public static function getNavigationSort(): ?int
     {
-        if ($configuration = static::getConfiguration()) {
+        if (($configuration = static::getConfiguration()) instanceof ResourceConfiguration) {
             if ($sort = $configuration->getNavigationSort()) {
                 return $sort;
             }
@@ -117,6 +119,9 @@ class ConfigurablePostResource extends Resource
             ]);
     }
 
+    /**
+     * @return array<string, PageRegistration>
+     */
     public static function getPages(): array
     {
         return [

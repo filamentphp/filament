@@ -7,11 +7,14 @@ use Filament\Forms\Components\MorphToSelect\Type;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Concerns\HasLabel;
 use Filament\Schemas\Components\Concerns\HasName;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Schema;
 use Filament\Support\Concerns\CanBeContained;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\In;
 use InvalidArgumentException;
 use LogicException;
 
@@ -46,6 +49,13 @@ class MorphToSelect extends Component
 
     protected bool | Closure $hasTypeSelectToggleButtons = false;
 
+    protected ?Closure $selectedTypeResolver = null;
+
+    /**
+     * @var array{0: Closure, 1: ?string} | null
+     */
+    protected ?array $selectedTypeOfCachedDefaultChildSchemas = null;
+
     final public function __construct(string $name)
     {
         $this->name($name);
@@ -58,7 +68,7 @@ class MorphToSelect extends Component
         $name ??= static::getDefaultName();
 
         if (blank($name)) {
-            throw new InvalidArgumentException("MorphToSelect of class [$morphToSelectClass] must have a unique name, passed to the [make()] method.");
+            throw new InvalidArgumentException("MorphToSelect of class [{$morphToSelectClass}] must have a unique name, passed to the [make()] method.");
         }
 
         $static = app($morphToSelectClass, ['name' => $name]);
@@ -71,16 +81,13 @@ class MorphToSelect extends Component
     {
         parent::setUp();
 
-        $this->schema(function (MorphToSelect $component): array {
+        $this->schema(static function (MorphToSelect $component): array {
             $relationship = $component->getRelationship();
             $typeColumn = $relationship->getMorphType();
             $keyColumn = $relationship->getForeignKeyName();
 
             $types = $component->getTypes();
             $isRequired = $component->isRequired();
-
-            $selectedTypeKey = $component->getRawState()[$typeColumn] ?? null;
-            $selectedType = $selectedTypeKey ? ($component->getTypes()[$selectedTypeKey] ?? null) : null;
 
             $typeSelect = $component->hasTypeSelectToggleButtons()
                 ? ToggleButtons::make($typeColumn)
@@ -93,7 +100,7 @@ class MorphToSelect extends Component
                     ->inline()
                     ->required($isRequired)
                     ->live()
-                    ->afterStateUpdated(function (Set $set) use ($component, $keyColumn): void {
+                    ->afterStateUpdated(static function (Set $set) use ($component, $keyColumn): void {
                         $set($keyColumn, null);
                         $component->callAfterStateUpdatedForChildComponent();
                     })
@@ -107,22 +114,51 @@ class MorphToSelect extends Component
                     ->native($component->isNative())
                     ->required($isRequired)
                     ->live()
-                    ->afterStateUpdated(function (Set $set) use ($component, $keyColumn): void {
+                    ->afterStateUpdated(static function (Set $set) use ($component, $keyColumn): void {
                         $set($keyColumn, null);
                         $component->callAfterStateUpdatedForChildComponent();
                     });
 
+            if (($callback = $component->getModifyTypeSelectUsingCallback()) instanceof Closure) {
+                $typeSelect = $component->evaluate($callback, [
+                    'select' => $typeSelect,
+                    'toggleButtons' => $typeSelect,
+                ]) ?? $typeSelect;
+            }
+
+            // The type select is evaluated before its schema exists.
+            $typeSelect->container($component->makeChildSchema('default'));
+
+            // The key is resolved for the type that is saved with it: the stored
+            // or default type when the type select is not saved.
+            $getSelectedType = static function () use ($component, $typeColumn, $types, $typeSelect): ?Type {
+                if ($typeSelect->isDehydrated()) {
+                    $typeKey = $component->makeGetUtility()($typeColumn);
+                } else {
+                    $record = $component->getRecord();
+
+                    $typeKey = (($record instanceof Model) && $record->exists)
+                        ? $record->getAttribute($typeColumn)
+                        : $typeSelect->getDefaultState();
+                }
+
+                return (filled($typeKey) && (is_string($typeKey) || is_int($typeKey))) ? ($types[$typeKey] ?? null) : null;
+            };
+
+            $component->selectedTypeResolver = $getSelectedType;
+
             $keySelect = Select::make($keyColumn)
-                ->label(fn (Get $get): ?string => ($types[$get($typeColumn) ?? ''] ?? null)?->getLabel())
+                ->label(static fn (): ?string => $getSelectedType()?->getLabel())
                 ->hiddenLabel()
-                ->options(fn (Select $component, Get $get): ?array => $component->evaluate(($types[$get($typeColumn) ?? ''] ?? null)?->getOptionsUsing))
-                ->dynamicOptions(fn (Select $component): ?bool => $component->isPreloaded() ? null : false)
-                ->getSearchResultsUsing(fn (Select $component, Get $get, $search): ?array => $component->evaluate(($types[$get($typeColumn) ?? ''] ?? null)?->getSearchResultsUsing, ['search' => $search]))
-                ->getOptionLabelUsing(fn (Select $component, Get $get, $value): ?string => $component->evaluate(($types[$get($typeColumn) ?? ''] ?? null)?->getOptionLabelUsing, ['value' => $value]))
+                ->options(static fn (Select $component): ?array => $component->evaluate($getSelectedType()?->getOptionsUsing))
+                ->dynamicOptions(static fn (Select $component): ?bool => $component->isPreloaded() ? null : false)
+                ->getSearchResultsUsing(static fn (Select $component, $search): ?array => $component->evaluate($getSelectedType()?->getSearchResultsUsing, ['search' => $search]))
+                ->getOptionLabelUsing(static fn (Select $component, $value): ?string => $component->evaluate($getSelectedType()?->getOptionLabelUsing, ['value' => $value]))
                 ->native($component->isNative())
-                ->required(fn (Get $get): bool => filled(($types[$get($typeColumn) ?? ''] ?? null)))
-                ->hidden(fn (Get $get): bool => blank(($types[$get($typeColumn) ?? ''] ?? null)))
-                ->dehydratedWhenHidden()
+                ->required(static fn (): bool => filled($getSelectedType()))
+                ->hidden(static fn (): bool => blank($getSelectedType()))
+                // Clearing the type clears the key, if the type is saved.
+                ->dehydratedWhenHidden(static fn (): bool => blank($getSelectedType()) && $typeSelect->isDehydrated())
                 ->searchable($component->isSearchable())
                 ->searchDebounce($component->getSearchDebounce())
                 ->searchPrompt($component->getSearchPrompt())
@@ -137,32 +173,61 @@ class MorphToSelect extends Component
                     $component->isLive(),
                     fn (Select $select) => $select->live(onBlur: $component->isLiveOnBlur()),
                 )
-                ->afterStateUpdated(function () use ($component): void {
+                ->afterStateUpdated(static function () use ($component): void {
                     $component->callAfterStateUpdatedForChildComponent();
                 })
-                ->actionSchemaModel(fn (Get $get): ?string => ($types[$get($typeColumn) ?? ''] ?? null)?->getModel());
+                ->actionSchemaModel(static fn (): ?string => $getSelectedType()?->getModel());
 
-            if ($callback = $component->getModifyTypeSelectUsingCallback()) {
-                $typeSelect = $component->evaluate($callback, [
-                    'select' => $typeSelect,
-                    'toggleButtons' => $typeSelect,
-                ]) ?? $typeSelect;
-            }
-
-            if ($callback = $component->getModifyKeySelectUsingCallback()) {
+            if (($callback = $component->getModifyKeySelectUsingCallback()) instanceof Closure) {
                 $keySelect = $component->evaluate($callback, [
                     'select' => $keySelect,
                 ]) ?? $keySelect;
             }
 
-            if ($callback = $selectedType?->getModifyKeySelectUsingCallback()) {
+            if (($callback = $getSelectedType()?->getModifyKeySelectUsingCallback()) instanceof Closure) {
                 $keySelect = $component->evaluate($callback, [
                     'select' => $keySelect,
                 ]) ?? $keySelect;
+            }
+
+            // When the key select is not saved, the stored type is kept with it.
+            if ($typeSelect instanceof Field) {
+                $isStoredTypeLocked = static fn (): bool => (($record = $component->getRecord()) instanceof Model) && $record->exists && $typeSelect->isDehydrated() && (! $keySelect->isDehydrated());
+
+                $typeSelect
+                    ->rule(static fn (): In => Rule::in([$component->getRecord()->getAttribute($typeColumn)]), $isStoredTypeLocked)
+                    ->rule('required', static fn (): bool => $isStoredTypeLocked() && filled($component->getRecord()->getAttribute($typeColumn)));
             }
 
             return [$typeSelect, $keySelect];
         });
+    }
+
+    /**
+     * @return array<Schema>
+     */
+    public function getDefaultChildSchemas(): array
+    {
+        $childSchemas = parent::getDefaultChildSchemas();
+
+        $this->selectedTypeOfCachedDefaultChildSchemas = [$this->selectedTypeResolver, ($this->selectedTypeResolver)()?->getAlias()];
+
+        return $childSchemas;
+    }
+
+    /**
+     * The selected type's `modifyKeySelectUsing()` callback is applied when the
+     * child schema is built, so the cache is stale once the selected type changes.
+     */
+    protected function areCachedDefaultChildSchemasFresh(): bool
+    {
+        if ($this->selectedTypeOfCachedDefaultChildSchemas === null) {
+            return true;
+        }
+
+        [$resolveSelectedType, $selectedType] = $this->selectedTypeOfCachedDefaultChildSchemas;
+
+        return $resolveSelectedType()?->getAlias() === $selectedType;
     }
 
     public static function getDefaultName(): ?string

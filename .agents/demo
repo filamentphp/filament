@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+
+# Prepares, starts, and stops the demo applications. Each demo is a service in
+# `.amp/services.yaml` with its own portal, so any combination can run at once.
+#
+# The service commands build the frontend and migrate on every start, so preparing
+# only installs dependencies, compiles the server, and writes `.env`.
+#
+# Usage:
+#   .agents/demo prepare laravel-php|laravel-rust|laravel-go...
+#   .agents/demo start php|laravel-php|laravel-rust|laravel-go...
+#   .agents/demo restart php|laravel-php|laravel-rust|laravel-go...
+#   .agents/demo stop php|laravel-php|laravel-rust|laravel-go...
+# `php` selects the existing Classic demo; framework-qualified names select Neo.
+# `storybook` selects the Storybook of Neo's shared components in `ui/storybook`.
+
+set -euo pipefail
+
+repository_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+action="${1:-}"
+
+prepare_php() {
+    composer --working-dir="$repository_root/laravel-php/filament" install --prefer-dist --no-interaction
+    cd "$repository_root/laravel-php/demo"
+
+    if [[ ! -f .env ]]; then
+        cp .env.example .env
+    fi
+
+    composer install --prefer-dist --no-interaction
+    npm ci --prefer-offline --no-audit --no-fund
+    touch database/database.sqlite
+
+    if ! grep -Eq '^APP_KEY=.+' .env; then
+        php artisan key:generate --no-interaction
+    fi
+}
+
+prepare_rust() {
+    cd "$repository_root/laravel-rust/demo"
+
+    if [[ ! -f .env ]]; then
+        cp .env.example .env
+    fi
+
+    npm ci --prefer-offline --no-audit --no-fund
+    cargo build
+
+    if ! grep -Eq '^APP_KEY=.+' .env; then
+        cargo run --quiet -- key:generate --no-interaction
+    fi
+}
+
+prepare_go() {
+    cd "$repository_root/laravel-go/demo"
+
+    if [[ ! -f .env ]]; then
+        cp .env.example .env
+    fi
+
+    npm ci --prefer-offline --no-audit --no-fund
+    go build -o app .
+
+    if ! grep -Eq '^APP_KEY=.+' .env; then
+        ./app key:generate --no-interaction
+    fi
+}
+
+prepare_storybook() {
+    cd "$repository_root/ui/storybook"
+    npm ci --prefer-offline --no-audit --no-fund
+}
+
+# The service of each name: `storybook`, or `<name>-demo`.
+service() {
+    if [[ "$1" == storybook ]]; then echo storybook; else echo "$1-demo"; fi
+}
+
+is_running() {
+    systemctl is-active --quiet "amp-svc-$(service "$1").service"
+}
+
+if [[ "$action" != prepare && "$action" != start && "$action" != restart && "$action" != stop ]] || (( $# < 2 )); then
+    echo 'Usage: .agents/demo prepare|start|restart|stop php|laravel-php|laravel-rust|laravel-go|storybook...' >&2
+    exit 1
+fi
+
+shift
+
+for demo in "$@"; do
+    case "$action:$demo" in
+        prepare:laravel-php | prepare:laravel-rust | prepare:laravel-go)
+            "$repository_root/.agents/toolchain" "$demo"
+            ( "prepare_${demo#laravel-}" )
+            ;;
+        prepare:storybook)
+            ( prepare_storybook )
+            ;;
+        start:php | start:laravel-php | start:laravel-rust | start:laravel-go | start:storybook | restart:php | restart:laravel-php | restart:laravel-rust | restart:laravel-go | restart:storybook)
+            if [[ "$action" == start ]] && is_running "$demo"; then
+                printf '%s is already running.\n' "$(service "$demo")"
+                continue
+            fi
+
+            # Orbs from snapshots that predate a demo prepare it on first use.
+            if [[ "$demo" == laravel-* && ! -f "$repository_root/$demo/demo/.env" ]] ||
+                [[ "$demo" == storybook && ! -d "$repository_root/ui/storybook/node_modules" ]]; then
+                "$0" prepare "$demo"
+            fi
+
+            amp orb service restart "$(service "$demo")"
+            ;;
+        stop:php | stop:laravel-php | stop:laravel-rust | stop:laravel-go | stop:storybook)
+            if is_running "$demo"; then
+                amp orb service stop "$(service "$demo")"
+            fi
+            ;;
+        *)
+            echo "Cannot $action the $demo demo." >&2
+            exit 1
+            ;;
+    esac
+done

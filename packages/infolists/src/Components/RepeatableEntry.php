@@ -15,6 +15,7 @@ use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Concerns\CanBeContained;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\State\LazyLoadedState;
+use Filament\Support\State\LazyLoadedStateGroup;
 use Generator;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
@@ -84,7 +85,7 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
 
         $schema = $this->getContainer();
 
-        while ($schema !== null) {
+        while ($schema instanceof Schema) {
             if ($schema->isHidden()) {
                 return;
             }
@@ -92,7 +93,7 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
             $schema = $schema->getParentComponent()?->getContainer();
         }
 
-        if ($this->getLazyLoadedStateGroup()) {
+        if ($this->getLazyLoadedStateGroup() instanceof LazyLoadedStateGroup) {
             $state = app(LazyLoadedState::class)->getGroupState([$this->getKey() => $this])[$this->getLazyLoadedStateKey()];
             $component = $this->getClone()->state(static fn (): mixed => $state);
             $this->cachedLazyLoadedState = $component->getConstantState();
@@ -168,7 +169,9 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
             if ($itemData instanceof Model) {
                 $container->record($itemData);
             } elseif (is_array($itemData) || is_object($itemData)) {
-                $container->constantState($itemData);
+                $container
+                    ->constantState($itemData)
+                    ->constantStateFromRawState($this->isConstantStateFromRawState());
             }
 
             $containers[$itemKey] = $container;
@@ -306,7 +309,7 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
                 'fi-contained' => $this->isContained(),
             ]);
 
-        if (empty($items)) {
+        if ($items === []) {
             $attributes = $attributes
                 ->merge([
                     'x-tooltip' => filled($tooltip = $this->getEmptyTooltip())
@@ -361,7 +364,7 @@ class RepeatableEntry extends Entry implements HasEmbeddedView
                 'fi-in-table-repeatable',
             ]);
 
-        if (empty($items)) {
+        if ($items === []) {
             $attributes = $attributes
                 ->merge([
                     'x-tooltip' => filled($tooltip = $this->getEmptyTooltip())

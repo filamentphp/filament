@@ -1,0 +1,56 @@
+{
+    "description": "Page-level custom component writing methods can replace their subject and read their replacement. Reading methods cannot replace subjects, and the next request starts from type-only context again.",
+    "steps": [
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/subjects",
+                "json": {
+                    "component": "probe",
+                    "method": "inspect",
+                    "arguments": {}
+                }
+            },
+            "response": { "status": 200, "json": { "result": "type-only" } }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/subjects",
+                "json": {
+                    "component": "probe",
+                    "method": "readonly",
+                    "arguments": {}
+                }
+            },
+            "response": { "status": 500 }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/subjects",
+                "json": {
+                    "component": "probe",
+                    "method": "replace",
+                    "arguments": {}
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": { "result": "written:From a method" }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/subjects",
+                "json": {
+                    "component": "probe",
+                    "method": "inspect",
+                    "arguments": {}
+                }
+            },
+            "response": { "status": 200, "json": { "result": "type-only" } }
+        }
+    ]
+}

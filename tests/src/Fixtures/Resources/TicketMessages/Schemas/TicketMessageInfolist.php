@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Tests\Fixtures\Resources\TicketMessages\Schemas;
 
 use Filament\Schemas\Schema;

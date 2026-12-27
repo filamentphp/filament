@@ -619,6 +619,31 @@ it('links stable tab IDs to custom and empty panel IDs without changing keys', f
         );
 });
 
+it('renders an `Htmlable` label as text in the `aria-label` attribute', function (bool $hasLivewireProperty): void {
+    $livewire = new class extends Livewire
+    {
+        public ?string $activeTab = null;
+    };
+
+    $tabs = Tabs::make(new HtmlString('<a href="https://example.com/?tab=" title="x x-init=window.labelScript=1 ">Q3 &amp; plan</a>'))
+        ->tabs([
+            'all' => Tab::make('All'),
+        ]);
+
+    if ($hasLivewireProperty) {
+        $tabs->livewireProperty('activeTab');
+    }
+
+    Schema::make($livewire)->components([$tabs])->fill();
+
+    expect($tabs->toHtml())
+        ->toContain('aria-label="Q3 &amp; plan"')
+        ->not->toContain('aria-label="<a');
+})->with([
+    'tab panels' => [false],
+    '`livewireProperty()`' => [true],
+]);
+
 describe('rendering', function (): void {
     it('can render basic `Tabs`', function (): void {
         livewire(RenderTabs::class)->assertSuccessful();
@@ -705,6 +730,7 @@ it('persists independent tabs across reload and browser history', function (): v
         ->assertNoAccessibilityIssues();
 
     $browser = visit('/tabs-browser-test?disabled-profile=1&tab=profile-contact');
+
     foreach ([$browser, $browser->inDarkMode()] as $page) {
         $page->assertVisible('#profile-contact')
             ->assertAttribute('#profile-tabs [data-tab-key="contact"]', 'aria-selected', 'true')
@@ -750,6 +776,23 @@ it('prioritizes visible native validation errors before revealing invalid fields
     'visible invalid field before hidden invalid field' => ['account', 'alex', 'contact', '+44 7700 900123'],
     'hidden invalid field before visible invalid field' => ['contact', '+44 7700 900123', 'account', 'alex'],
 ]);
+
+it('excludes the fields of a `Tab` hidden with JavaScript from native validation', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $page = visit('/tabs-browser-test?hidden-tab-validation=1');
+
+    $page->fill('#profile-account input', 'alex')
+        ->assertMissing('#company-billing:visible')
+        ->click('[data-testid="save"]')
+        ->assertVisible('[data-testid="saved"]')
+        ->click('[data-testid="is-company"]')
+        ->assertMissing('#company-billing:visible')
+        ->click('[data-testid="save"]')
+        ->assertVisible('#company-billing')
+        ->assertPresent('[data-testid="vat-number"]:focus')
+        ->assertNoAccessibilityIssues();
+});
 
 it('can render `Tabs` in the browser', function (): void {
     $this->actingAs(User::factory()->create());
@@ -1108,7 +1151,7 @@ class TabsWithLivewirePropertyAction extends Component implements HasActions, Ha
                         'first' => Tab::make('First')
                             ->schema([
                                 Action::make('set_value')
-                                    ->action(fn (TabsWithLivewirePropertyAction $livewire) => $livewire->actionCalled = true),
+                                    ->action(fn (TabsWithLivewirePropertyAction $livewire): bool => $livewire->actionCalled = true),
                             ]),
                         'second' => Tab::make('Second')
                             ->schema([]),

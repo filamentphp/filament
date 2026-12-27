@@ -19,10 +19,10 @@ class AttachFilesAction
             ->label(__('filament-forms::components.rich_editor.actions.attach_files.label'))
             ->modalHeading(__('filament-forms::components.rich_editor.actions.attach_files.modal.heading'))
             ->modalWidth(Width::Large)
-            ->fillForm(fn (array $arguments): array => [
+            ->fillForm(static fn (array $arguments): array => [
                 'alt' => $arguments['alt'] ?? null,
             ])
-            ->schema(fn (array $arguments, RichEditor $component): array => [
+            ->schema(static fn (array $arguments, RichEditor $component): array => [
                 FileUpload::make('file')
                     ->label(filled($arguments['src'] ?? null)
                         ? __('filament-forms::components.rich_editor.actions.attach_files.modal.form.file.label.existing')
@@ -30,15 +30,21 @@ class AttachFilesAction
                     ->acceptedFileTypes($component->getFileAttachmentsAcceptedFileTypes())
                     ->maxSize($component->getFileAttachmentsMaxSize())
                     ->storeFiles(false)
+                    // This field only accepts new uploads, so existing file paths are not
+                    // accepted or described.
+                    ->preventFilePathTampering()
+                    ->getUploadedFileUsing(static fn (): ?array => null)
                     ->required(blank($arguments['src'] ?? null))
-                    ->hiddenLabel(blank($arguments['src'] ?? null)),
+                    ->hiddenLabel(blank($arguments['src'] ?? null))
+                    // The modal still edits the alt text of existing images when the editor does not accept new files.
+                    ->visible($component->hasFileAttachments()),
                 TextInput::make('alt')
                     ->label(filled($arguments['src'] ?? null)
                         ? __('filament-forms::components.rich_editor.actions.attach_files.modal.form.alt.label.existing')
                         : __('filament-forms::components.rich_editor.actions.attach_files.modal.form.alt.label.new'))
                     ->maxLength(1000),
             ])
-            ->action(function (array $arguments, array $data, RichEditor $component, Component $livewire): void {
+            ->action(static function (array $arguments, array $data, RichEditor $component, Component $livewire): void {
                 if ($data['file'] ?? null) {
                     $id = (string) Str::orderedUuid();
 

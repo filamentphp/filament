@@ -75,9 +75,7 @@ class FilamentServiceProvider extends PackageServiceProvider
 
     public function packageRegistered(): void
     {
-        $this->app->scoped('filament', function (): FilamentManager {
-            return new FilamentManager;
-        });
+        $this->app->scoped('filament', static fn (): FilamentManager => new FilamentManager);
 
         $this->app->alias('filament', FilamentManager::class);
 

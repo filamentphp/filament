@@ -1,0 +1,17 @@
+<?php
+
+namespace Filament\Forms;
+
+use Filament\Context;
+
+class Set
+{
+    public function __construct(
+        protected Context $context,
+    ) {}
+
+    public function __invoke(string $path, mixed $value): void
+    {
+        $this->context->set($path, $value);
+    }
+}

@@ -71,7 +71,7 @@ it('can run `make:filament-relation-manager` non-interactively before the relati
         'resource' => 'Users',
         'relationship' => 'members',
         'recordTitleAttribute' => 'name',
-        '--related-model' => 'Filament\\Tests\\Fixtures\\Models\\Team',
+        '--related-model' => Team::class,
         '--panel' => 'admin',
         '--no-interaction' => true,
     ]);
@@ -229,12 +229,13 @@ it('can generate a relation manager with a generated form schema and table colum
         'recordTitleAttribute' => 'name',
         '--attach' => true,
         '--generate' => true,
-        '--related-model' => 'Filament\\Tests\\Fixtures\\Models\\Team',
+        '--related-model' => Team::class,
         '--panel' => 'admin',
         '--no-interaction' => true,
     ]);
 
     assertFileExists($path = app_path('Filament/Resources/Users/RelationManagers/TeamsRelationManager.php'));
+
     if (config('database.default') === 'testing') {
         expect(file_get_contents($path))
             ->toMatchSnapshot();

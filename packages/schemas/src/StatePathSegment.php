@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Schemas;
 
 /**
@@ -13,6 +15,6 @@ class StatePathSegment
             return true;
         }
 
-        return preg_match('/\A[\p{L}\p{M}\p{N}_@+,=~-]+\z/u', $segment) === 1;
+        return preg_match('/\A[\p{L}\p{M}\p{N}_@+=~-]+\z/u', $segment) === 1;
     }
 }

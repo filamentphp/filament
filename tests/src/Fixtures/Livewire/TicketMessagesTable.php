@@ -22,7 +22,7 @@ class TicketMessagesTable extends Component implements HasActions, HasSchemas, T
     {
         return $table
             ->query(TicketMessage::query())
-            ->groups(fn () => [
+            ->groups(fn (): array => [
                 Tables\Grouping\Group::make('ticket.id'),
             ])
             ->columns([

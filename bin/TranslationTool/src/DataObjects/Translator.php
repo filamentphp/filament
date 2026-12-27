@@ -12,7 +12,7 @@ final class Translator
         public string $githubHandle,
         public string $discordHandle,
         public ?string $discordId = null,
-        public array $locales = []
+        public array $locales = [],
     ) {}
 
     public function getDiscordLink(): string
@@ -47,7 +47,7 @@ final class Translator
         return collect(self::$translators[$locale->code] ?? []);
     }
 
-    public static function setTranslatorForLocale(Locale $locale, Translator $translator): void
+    public static function setTranslatorForLocale(Locale $locale, self $translator): void
     {
         if (! isset(self::$translators[$locale->code])) {
             self::$translators[$locale->code] = [];
@@ -64,7 +64,7 @@ final class Translator
             githubHandle: $githubHandle,
             discordHandle: $discordHandle,
             discordId: $discordId,
-            locales: explode(',', $locales)
+            locales: explode(',', $locales),
         );
 
         foreach ($translator->locales as $locale) {

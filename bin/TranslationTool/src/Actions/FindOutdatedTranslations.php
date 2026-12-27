@@ -53,7 +53,7 @@ class FindOutdatedTranslations
                     locale: $locale,
                     totalTranslations: $totalKeys,
                     missingTranslations: $originKeys,
-                    removedTranslations: []
+                    removedTranslations: [],
                 );
 
                 continue;
@@ -70,7 +70,7 @@ class FindOutdatedTranslations
                 locale: $locale,
                 totalTranslations: $totalKeys,
                 missingTranslations: $missingKeys,
-                removedTranslations: $removedKeys
+                removedTranslations: $removedKeys,
             );
         }
 

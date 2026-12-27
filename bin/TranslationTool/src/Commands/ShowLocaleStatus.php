@@ -36,7 +36,7 @@ final class ShowLocaleStatus
                 $result = new Result(
                     totalTranslations: $totalTranslations,
                     missingTranslations: $missingTranslations,
-                    removedTranslations: $removedTranslations
+                    removedTranslations: $removedTranslations,
                 );
 
                 return [
@@ -49,7 +49,7 @@ final class ShowLocaleStatus
                         ->map(
                             fn (Translator $translator) => $translator->discordId
                             ? $translator->getDiscordLink()
-                            : $translator->discordHandle
+                            : $translator->discordHandle,
                         )
                         ->implode(', '),
                 ];
@@ -59,16 +59,16 @@ final class ShowLocaleStatus
                 fn (array $row) => collect($row)
                     ->only(['language', 'locale', 'nr_of_outdated', 'coverage', 'translators'])
                     ->map(fn (string $value, string $key) => $key === 'translators' ? $value : match (true) {
-                        $row['coverage_value'] > 99 => "<fg=green>$value</>",
-                        $row['coverage_value'] > 90 => "<fg=yellow>$value</>",
-                        default => "<fg=red>$value</>"
-                    })
+                        $row['coverage_value'] > 99 => "<fg=green>{$value}</>",
+                        $row['coverage_value'] > 90 => "<fg=yellow>{$value}</>",
+                        default => "<fg=red>{$value}</>",
+                    }),
             )
             ->toArray();
 
         table(
             ['Language', 'Locale', 'No. Outdated', 'Coverage', 'Translators'],
-            $data
+            $data,
         );
     }
 }

@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'label' => 'Désactiver',
@@ -30,6 +32,10 @@ return [
                                 'title' => 'Nous vous avons envoyé un nouveau code par email',
                             ],
 
+                            'throttled' => [
+                                'title' => 'Trop de tentatives de renvoi. Veuillez patienter avant de demander un autre code.',
+                            ],
+
                         ],
 
                     ],
@@ -39,6 +45,8 @@ return [
                 'messages' => [
 
                     'invalid' => 'Le code que vous avez entré est invalide.',
+
+                    'rate_limited' => 'Trop de tentatives. Veuillez réessayer plus tard.',
 
                 ],
 

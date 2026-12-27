@@ -35,6 +35,17 @@ class EmailVerificationPrompt extends SimplePage
         }
     }
 
+    protected function getLayoutData(): array
+    {
+        // This page's route cannot use the middleware that requires a verified email address
+        // or multi-factor authentication, so Livewire components rendered by the layout
+        // would not be covered by them either.
+        return [
+            ...parent::getLayoutData(),
+            'hasDatabaseNotifications' => false,
+        ];
+    }
+
     protected function getVerifiable(): MustVerifyEmail
     {
         /** @var MustVerifyEmail $user */

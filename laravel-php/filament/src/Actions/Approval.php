@@ -1,0 +1,539 @@
+<?php
+
+namespace Filament\Actions;
+
+use BackedEnum;
+use Closure;
+use DateTimeInterface;
+use Filament\Context;
+use Filament\Forms\Components\Field;
+use Filament\Forms\Components\Form;
+use Filament\Resources\AttributeGroup;
+use Filament\Resources\RecordSelection;
+use Filament\Resources\Resource;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Validation\ValidationException;
+use LogicException;
+use stdClass;
+
+/**
+ * @phpstan-import-type Round from ApprovalRounds
+ * @phpstan-import-type Snapshot from ApprovalRounds
+ */
+class Approval
+{
+    protected ?Closure $authorizeRequestUsing = null;
+
+    protected ?Closure $authorizeDecisionUsing = null;
+
+    protected ?Closure $authorizeViewUsing = null;
+
+    protected ?Closure $authorizeDirectRunUsing = null;
+
+    protected bool $isAppliedByReviewer = false;
+
+    /** @var list<string> */
+    protected array $sharedPanels = [];
+
+    /** @var array<string, Field> */
+    private array $fields = [];
+
+    /** @var list<string> */
+    protected array $reviewableInputs = [];
+
+    private ?Resource $resource = null;
+
+    private ?string $action = null;
+
+    private ?Closure $ensureRegistered = null;
+
+    public function __construct(
+        protected ?string $name = null,
+    ) {}
+
+    public static function make(?string $name = null): static
+    {
+        return app(static::class, ['name' => $name]);
+    }
+
+    /** @param list<string> | null $panels */
+    public function sharedAcrossPanels(?array $panels): static
+    {
+        $panels = array_unique($panels ?? []);
+        sort($panels, SORT_STRING);
+        $this->sharedPanels = $panels;
+
+        return $this;
+    }
+
+    /** @return list<string> */
+    public function getSharedPanels(): array
+    {
+        return $this->sharedPanels;
+    }
+
+    public function authorizeRequestUsing(?Closure $callback): static
+    {
+        $this->authorizeRequestUsing = $callback;
+
+        return $this;
+    }
+
+    public function authorizeDecisionUsing(?Closure $callback): static
+    {
+        $this->authorizeDecisionUsing = $callback;
+
+        return $this;
+    }
+
+    public function authorizeViewUsing(?Closure $callback): static
+    {
+        $this->authorizeViewUsing = $callback;
+
+        return $this;
+    }
+
+    public function authorizeDirectRunUsing(?Closure $callback): static
+    {
+        $this->authorizeDirectRunUsing = $callback;
+
+        return $this;
+    }
+
+    public function appliedByReviewer(bool $condition = true): static
+    {
+        $this->isAppliedByReviewer = $condition;
+
+        return $this;
+    }
+
+    public function isAppliedByReviewer(): bool
+    {
+        return $this->isAppliedByReviewer;
+    }
+
+    /** @internal */
+    public function hasDirectRunAuthorization(): bool
+    {
+        return $this->authorizeDirectRunUsing !== null;
+    }
+
+    /** @internal */
+    public function canRunDirectly(?Model $record, int | string | null $key): bool
+    {
+        if ($this->authorizeDirectRunUsing === null || ($this->isAppliedByReviewer && ($record === null || ! $this->canReadFields($record)))) {
+            return false;
+        }
+
+        try {
+            $this->authorize($this->authorizeDirectRunUsing, $record, $key, []);
+        } catch (AuthorizationException | AuthenticationException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /** @param list<string> | null $inputs */
+    public function reviewableInputs(?array $inputs): static
+    {
+        $this->reviewableInputs = $inputs ?? [];
+
+        return $this;
+    }
+
+    /** @internal */
+    public function isStandalone(): bool
+    {
+        return filled($this->name);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<string, Field>  $fields
+     */
+    public function forAction(string $action, ?Resource $resource, array $fields, ?Closure $ensureRegistered): static
+    {
+        $approval = clone $this;
+        $approval->action = $action;
+        $approval->resource = $resource;
+        $approval->fields = $fields;
+        $approval->ensureRegistered = $ensureRegistered;
+
+        return $approval;
+    }
+
+    /** @internal */
+    public function rounds(): ApprovalRounds
+    {
+        if ($this->action === null && blank($this->name)) {
+            throw new LogicException('A standalone approval needs a name.');
+        }
+
+        $this->ensureRegistered?->__invoke(null, true);
+
+        return app(ApprovalRounds::class, [
+            'name' => $this->action === null ? 'review:' . $this->name : ($this->isAppliedByReviewer ? 'edit:' : 'action:') . $this->action,
+            'resource' => $this->resource?->getSlug(),
+            'model' => $this->resource?->getModel(),
+            'sharedPanels' => $this->getSharedPanels(),
+        ]);
+    }
+
+    /** @param array<array-key, mixed> $data */
+    public function request(int | string $key, array $data = [], ?ApprovalRequest $previous = null): ApprovalRequest
+    {
+        return $this->createRequest($key, $data, $previous, null);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $data
+     */
+    public function createRequest(int | string | RecordSelection | null $key, array $data, ?ApprovalRequest $previous, ?string $readIdentifier): ApprovalRequest
+    {
+        $snapshot = $this->snapshot($key, $data, $readIdentifier);
+
+        $records = $this->records($snapshot);
+
+        if ($this->isAppliedByReviewer) {
+            $record = $records[0][1] ?? abort(422);
+            abort_if($key instanceof RecordSelection || $readIdentifier !== null || array_diff_key($data, $this->fields) !== [], 422);
+            abort_unless($this->canReadFields($record), 403);
+            $original = $this->values($record);
+            $snapshot['original'] = $original;
+            $snapshot['input'] = array_filter($data, function (mixed $value, string $name) use ($original): bool {
+                $saved = $original[$name];
+
+                if (($value === '' && $saved === null) || ($value === null && $saved === '')) {
+                    return false;
+                }
+
+                // Decimal columns can return strings. Keep text such as product codes exact.
+                if (is_numeric($value) && is_numeric($saved) && (
+                    ! is_string($saved) || in_array($this->fields[$name]->getJsonSchema(false)['type'] ?? null, ['number', 'integer'], true)
+                )) {
+                    return $value != $saved;
+                }
+
+                return $value !== $saved;
+            }, ARRAY_FILTER_USE_BOTH);
+
+            if ($snapshot['input'] === []) {
+                throw ValidationException::withMessages([array_key_first($original) => 'Change at least one value.']);
+            }
+        }
+
+        foreach ($records as [$target, $record]) {
+            $this->authorizeRequest($record, $target, $snapshot['input']);
+        }
+
+        $target = $records[0][1] === null ? $snapshot['target'] : ApprovalRounds::target($records[0][1], $snapshot['targets']);
+
+        return $this->find($this->rounds()->request($snapshot, $target, $previous?->id));
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $data
+     * @return Snapshot
+     */
+    public function snapshot(int | string | RecordSelection | null $key, array $data, ?string $readIdentifier): array
+    {
+        if (! $key instanceof RecordSelection) {
+            return ['target' => $key === null ? null : (string) $key, 'targets' => null, 'input' => $data, 'readIdentifier' => $readIdentifier];
+        }
+
+        $resource = $this->resource ?? throw new LogicException('Bulk approvals require a resource action.');
+        $targets = [];
+
+        foreach ($key->targets($resource) as $target => $identifier) {
+            $targets[] = [(string) $target, $identifier];
+        }
+
+        // Authorization checks each selected record, so an empty selection would skip them all.
+        abort_if($targets === [], 422, 'Select at least one record.');
+
+        return ['target' => null, 'targets' => $targets, 'input' => $data, 'readIdentifier' => null];
+    }
+
+    /**
+     * @internal
+     *
+     * The requester's open request for the record, which a new request from the page replaces.
+     */
+    public function findOpenRequest(int | string | null $key): ?ApprovalRequest
+    {
+        if ($this->resource === null || $key === null) {
+            return null;
+        }
+
+        $id = $this->rounds()->openFor(ApprovalRounds::target($this->resource->resolveActionRecord($key)));
+
+        return $id === null ? null : $this->find($id);
+    }
+
+    public function find(string $id): ApprovalRequest
+    {
+        return app(ApprovalRequest::class, ['id' => $id, 'approval' => $this]);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $data
+     */
+    public function authorizeRequest(?Model $record, int | string | null $key, array $data): void
+    {
+        $this->authorize($this->authorizeRequestUsing, $record, $key, $data);
+    }
+
+    /** @internal */
+    public function decide(string $id, string $decision, ?string $explanation): void
+    {
+        abort_if($this->isAppliedByReviewer && $decision === 'approved', 409, 'Review and apply these changes together.');
+        $rounds = $this->rounds();
+
+        // A request needs someone other than the requester to decide it, even when they could do both.
+        $row = $rounds->get($id);
+
+        if ($rounds->isRequester($row)) {
+            throw new AuthorizationException('Someone else needs to review your request.');
+        }
+
+        $snapshot = $rounds->snapshot($row);
+
+        foreach ($this->records($snapshot, $row->target) as [$target, $record]) {
+            $this->authorize($this->authorizeDecisionUsing, $record, $target, $snapshot['input']);
+        }
+
+        $rounds->decide($id, $decision, $explanation);
+    }
+
+    /**
+     * @internal
+     *
+     * @return Round&stdClass
+     */
+    public function round(string $id): stdClass
+    {
+        return $this->readRound($id)[0];
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<array-key, mixed>
+     */
+    public function reviewableInput(string $id): array
+    {
+        [, $snapshot, $records] = $this->readRound($id);
+
+        return $this->visibleInput($snapshot, $records);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  Snapshot  $snapshot
+     * @param  list<array{?string, ?Model}>  $records  The authorized records the snapshot targets.
+     * @return array<array-key, mixed>
+     */
+    public function visibleInput(array $snapshot, array $records): array
+    {
+        $input = $snapshot['input'];
+
+        if ($this->resource === null || $records === []) {
+            return array_intersect_key($input, array_flip($this->reviewableInputs));
+        }
+
+        $fields = [];
+
+        foreach ($this->resource->getAttributes() as $definition) {
+            foreach ($definition instanceof AttributeGroup ? $definition->getAttributes() : [$definition] as $attribute) {
+                $fields[$attribute->getName()] = true;
+            }
+        }
+
+        // Every reviewer-applied input is a resource field, even if this panel omits it.
+        $visible = $this->isAppliedByReviewer ? [] : array_diff_key(array_intersect_key($input, array_flip($this->reviewableInputs)), $fields);
+        $readable = array_intersect_key($input, $fields);
+
+        foreach ($records as [, $record]) {
+            $readable = $record === null ? [] : $this->resource->filterActionResult($record, $readable, api: null);
+
+            if ($this->isAppliedByReviewer) {
+                $readable = array_intersect_key($readable, array_filter($this->fields, static fn (Field $field): bool => $field->canViewAttribute($record)));
+            }
+        }
+
+        return array_intersect_key($input, $visible + $readable);
+    }
+
+    /**
+     * @internal
+     *
+     * @param  Snapshot  $snapshot
+     * @param  Model  $record  The already authorized record a single-record snapshot targets.
+     */
+    public function canDecide(array $snapshot, Model $record): bool
+    {
+        try {
+            $this->authorize($this->authorizeDecisionUsing, $record, $snapshot['target'], $snapshot['input']);
+        } catch (AuthorizationException | AuthenticationException | ModelNotFoundException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $data
+     */
+    public function canRequest(?Model $record, int | string | null $key, array $data): bool
+    {
+        try {
+            $this->authorizeRequest($record, $key, $data);
+        } catch (AuthorizationException | AuthenticationException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /** @return array{Round&stdClass, Snapshot, list<array{?string, ?Model}>} */
+    private function readRound(string $id): array
+    {
+        $rounds = $this->rounds();
+        $row = $rounds->get($id);
+        $snapshot = $rounds->snapshot($row);
+
+        $records = $this->records($snapshot, $row->target);
+
+        if (! $rounds->isRequester($row) || ! $rounds->isOrigin($row)) {
+            foreach ($records as [$target, $record]) {
+                if (! $this->canView($record, $target, $snapshot['input'])) {
+                    $this->authorize($this->authorizeDecisionUsing, $record, $target, $snapshot['input']);
+                }
+            }
+        }
+
+        return [$row, $snapshot, $records];
+    }
+
+    /**
+     * @internal
+     *
+     * @param  array<array-key, mixed>  $data
+     */
+    public function canView(?Model $record, int | string | null $key, array $data): bool
+    {
+        if ($this->authorizeViewUsing === null) {
+            return false;
+        }
+
+        try {
+            $this->authorize($this->authorizeViewUsing, $record, $key, $data);
+        } catch (AuthorizationException | AuthenticationException) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /** @internal */
+    public function canReadFields(Model $record): bool
+    {
+        return $this->fields !== [] && array_all($this->fields, static fn (Field $field): bool => $field->canViewAttribute($record))
+            && count($this->resource?->filterActionResult($record, $this->fields, api: null) ?? []) === count($this->fields);
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<string, mixed>
+     */
+    public function values(Model $record): array
+    {
+        $values = [];
+
+        foreach ($this->fields as $name => $field) {
+            $value = $record->getAttribute($name);
+            $values[$name] = match (true) {
+                $value instanceof BackedEnum => $value->value,
+                $value instanceof DateTimeInterface => $value->format(DateTimeInterface::ATOM),
+                default => $value,
+            };
+        }
+
+        return $values;
+    }
+
+    /** @internal */
+    public function editForm(Model $record, ?string $id = null): Form
+    {
+        abort_unless($this->canReadFields($record), 403);
+        $key = $record->getKey();
+
+        if (! is_int($key) && ! is_string($key)) {
+            abort(404);
+        }
+
+        return Form::make($id === null ? 'form' : 'approval')
+            ->subject(fn (): Model => $this->resource?->resolveActionRecord($key) ?? abort(404))
+            ->subjectKey('approvals.' . ApprovalRounds::target($record) . '.' . ($id ?? $this->action))
+            ->fillUsing(fn (Model $subject): array => $this->values($subject))
+            ->protectAgainstConflicts()
+            ->schema(array_map(static fn (Field $field): Field => clone $field, array_values($this->fields)))
+            ->submitAction(false);
+    }
+
+    /**
+     * @param  Snapshot  $snapshot
+     * @return list<array{?string, ?Model}>
+     */
+    private function records(array $snapshot, ?string $target = null): array
+    {
+        $targets = $snapshot['targets'] === null ? [$snapshot['target']] : array_column($snapshot['targets'], 0);
+        $this->resource?->authorizeViewAny();
+
+        $records = array_map(function (?string $key): array {
+            if ($this->resource === null || $key === null) {
+                return [$key, null];
+            }
+
+            $record = $this->resource->resolveActionRecord($key);
+            $this->resource->authorizeView($record);
+
+            return [$key, $record];
+        }, $targets);
+
+        if ($target !== null && $records[0][1] !== null) {
+            abort_unless(ApprovalRounds::target($records[0][1], $snapshot['targets']) === $target, 404);
+        }
+
+        return $records;
+    }
+
+    /** @param array<array-key, mixed> $data */
+    private function authorize(?Closure $callback, ?Model $record, int | string | null $key, array $data): void
+    {
+        $user = Context::currentUser() ?? throw new AuthenticationException;
+        $response = app()->call($callback ?? throw new AuthorizationException, compact('user', 'record', 'key', 'data'));
+
+        if ($response instanceof Response) {
+            $response->authorize();
+        } elseif ($response !== true) {
+            throw new AuthorizationException;
+        }
+    }
+}

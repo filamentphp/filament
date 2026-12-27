@@ -26,7 +26,7 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
     {
         parent::setUp();
 
-        $this->string();
+        $this->textualState();
     }
 
     public function format(string | Closure $format): static
@@ -72,7 +72,7 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
     public function shouldRenderRequiredMarkDescription(): bool
     {
         return parent::shouldRenderRequiredMarkDescription()
-            && (! ($this->isRequired() && (! $this->isDisabled())));
+            && (! $this->isRequired() || $this->isDisabled());
     }
 
     public function toEmbeddedHtml(): string
@@ -89,11 +89,9 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
         $liveDebounce = $this->getLiveDebounce();
         $prefixActions = $this->getPrefixActions();
         $prefixIcon = $this->getPrefixIcon();
-        $prefixIconColor = $this->getPrefixIconColor();
         $prefixLabel = $this->getPrefixLabel();
         $suffixActions = $this->getSuffixActions();
         $suffixIcon = $this->getSuffixIcon();
-        $suffixIconColor = $this->getSuffixIconColor();
         $suffixLabel = $this->getSuffixLabel();
         $statePath = $this->getStatePath();
         $placeholder = $this->getPlaceholder();

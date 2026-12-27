@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Filament\Tests\TestCase;
 
 use function Filament\Forms\array_move_after;

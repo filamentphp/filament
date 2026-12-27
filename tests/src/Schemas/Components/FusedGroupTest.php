@@ -3,6 +3,7 @@
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Schemas\Components\FusedGroup;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
@@ -113,9 +114,11 @@ describe('rendering', function (): void {
     it('preserves the accessible required marker with plain child wrappers', function (bool $customField, bool $bladeWrapper, bool $keyed): void {
         $field = $customField ? TagsInput::make('answer') : TextInput::make('answer');
         $group = FusedGroup::make([$field->required()])->label('Details');
+
         if ($bladeWrapper) {
             $group->fieldWrapperView('test-plugin-wrapper');
         }
+
         if ($keyed) {
             $group->key('details');
         }
@@ -127,6 +130,7 @@ describe('rendering', function (): void {
             ->and($query->query('//sup')->item(0)->getAttribute('aria-hidden'))->toBe('true')
             ->and($query->query('//*[contains(text(), "(required)")]')->length)->toBe(1)
             ->and($query->query('//input[@aria-describedby]')->length)->toBe(0);
+
         foreach ($query->query('//*[@aria-labelledby]') as $control) {
             expect($query->query('//*[@id="' . $control->getAttribute('aria-labelledby') . '"]')->length)->toBe(1);
         }
@@ -162,7 +166,7 @@ describe('rendering', function (): void {
         }
     });
 
-    it('renders every per-element error from a child using `showAllValidationMessages()`', function (): void {
+    it('renders every per-element error from a child using `showAllValidationMessages()`', function (Closure $makeField): void {
         $errors = new ViewErrorBag;
         $errors->put('default', new MessageBag([
             'data.choices.0' => ['The first choice is invalid.'],
@@ -179,7 +183,7 @@ describe('rendering', function (): void {
                 ->components([
                     $group = FusedGroup::make()
                         ->components([
-                            CheckboxList::make('choices')
+                            $makeField()
                                 ->options(['alpha' => 'Alpha'])
                                 ->showAllValidationMessages(),
                         ]),
@@ -192,7 +196,10 @@ describe('rendering', function (): void {
         } finally {
             view()->share('errors', new ViewErrorBag);
         }
-    });
+    })->with([
+        'checkbox list' => [fn (): CheckboxList => CheckboxList::make('choices')],
+        'multiple toggle buttons' => [fn (): ToggleButtons => ToggleButtons::make('choices')->multiple()],
+    ]);
 });
 
 class RenderFusedGroup extends Component implements HasSchemas

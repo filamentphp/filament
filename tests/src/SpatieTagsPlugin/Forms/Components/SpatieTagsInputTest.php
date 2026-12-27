@@ -253,7 +253,7 @@ describe('integration', function (): void {
 
         $freshRecord = Article::with('tags')->find($record->getKey());
         $frameworkTags = $freshRecord->getRelationValue('tags')
-            ->filter(fn ($tag) => $tag->type === 'framework')
+            ->filter(fn ($tag): bool => $tag->type === 'framework')
             ->pluck('name')->sort()->values()->all();
 
         expect($frameworkTags)->toBe(['Filament', 'Livewire']);
@@ -275,8 +275,8 @@ describe('integration', function (): void {
         $freshRecord = Article::with('tags')->find($record->getKey());
         $allTags = $freshRecord->getRelationValue('tags');
 
-        $languageTags = $allTags->filter(fn ($tag) => $tag->type === 'language')->pluck('name')->all();
-        $frameworkTags = $allTags->filter(fn ($tag) => $tag->type === 'framework')->pluck('name')->all();
+        $languageTags = $allTags->filter(fn ($tag): bool => $tag->type === 'language')->pluck('name')->all();
+        $frameworkTags = $allTags->filter(fn ($tag): bool => $tag->type === 'framework')->pluck('name')->all();
 
         expect($languageTags)->toContain('PHP');
         expect($frameworkTags)->toContain('Laravel');
@@ -298,8 +298,8 @@ describe('integration', function (): void {
         $freshRecord = Article::with('tags')->find($record->getKey());
         $allTags = $freshRecord->getRelationValue('tags');
 
-        $roleAdmin = $allTags->first(fn ($tag) => $tag->type === 'role' && $tag->name === 'admin');
-        $untypedAdmin = $allTags->first(fn ($tag) => $tag->type === null && $tag->name === 'admin');
+        $roleAdmin = $allTags->first(fn ($tag): bool => $tag->type === 'role' && $tag->name === 'admin');
+        $untypedAdmin = $allTags->first(fn ($tag): bool => $tag->type === null && $tag->name === 'admin');
 
         expect($roleAdmin)->not->toBeNull();
         expect($untypedAdmin)->not->toBeNull();
@@ -347,8 +347,8 @@ describe('integration', function (): void {
         $freshRecord = Article::with('tags')->find($record->getKey());
         $allTags = $freshRecord->getRelationValue('tags');
 
-        $roleTagNames = $allTags->filter(fn ($tag) => $tag->type === 'role')->pluck('name')->values()->all();
-        $untypedTagNames = $allTags->filter(fn ($tag) => $tag->type === null)->pluck('name')->values()->all();
+        $roleTagNames = $allTags->filter(fn ($tag): bool => $tag->type === 'role')->pluck('name')->values()->all();
+        $untypedTagNames = $allTags->filter(fn ($tag): bool => $tag->type === null)->pluck('name')->values()->all();
 
         expect($roleTagNames)->toBe(['admin']);
         expect($untypedTagNames)->toBe([]);

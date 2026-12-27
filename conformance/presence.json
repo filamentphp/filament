@@ -1,0 +1,44 @@
+[
+    {
+        "user": 1,
+        "focus": { "form": "project", "path": "title" },
+        "expected": []
+    },
+    {
+        "user": 2,
+        "focus": null,
+        "expected": [
+            {
+                "name": "Ada",
+                "fields": [{ "form": "project", "path": "title" }]
+            }
+        ]
+    },
+    {
+        "user": 1,
+        "focus": { "form": "create", "path": "title" },
+        "expected": [{ "name": "Ben", "fields": [] }]
+    },
+    {
+        "user": 2,
+        "focus": { "form": "project", "path": "title" },
+        "expected": [{ "name": "Ada", "fields": [] }]
+    },
+    {
+        "user": 1,
+        "focus": null,
+        "expected": [
+            {
+                "name": "Ben",
+                "fields": [{ "form": "project", "path": "title" }]
+            }
+        ]
+    },
+    { "user": 2, "focus": null, "leave": true, "expected": [] },
+    {
+        "user": 2,
+        "focus": { "form": "project", "path": "title" },
+        "expected": [{ "name": "Ada", "fields": [] }]
+    },
+    { "user": 1, "focus": null, "expected": [] }
+]

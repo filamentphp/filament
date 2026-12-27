@@ -1,0 +1,50 @@
+[
+    { "method": "GET", "requestId": "rename-1", "status": 404 },
+    {
+        "method": "POST",
+        "requestId": "rename-1",
+        "identifier": "original",
+        "input": { "display_name": " Spring " },
+        "status": 200,
+        "outcome": "success",
+        "result": { "name": "Spring" }
+    },
+    {
+        "method": "POST",
+        "requestId": "rename-1",
+        "identifier": "original",
+        "input": { "display_name": " Spring " },
+        "status": 200,
+        "outcome": "success",
+        "result": { "name": "Spring" }
+    },
+    {
+        "method": "POST",
+        "requestId": "rename-1",
+        "identifier": "original",
+        "input": { "display_name": "Winter" },
+        "status": 409
+    },
+    {
+        "method": "POST",
+        "requestId": "rename-1",
+        "identifier": "current",
+        "input": { "display_name": " Spring " },
+        "status": 409
+    },
+    {
+        "method": "POST",
+        "requestId": "rename-2",
+        "identifier": "original",
+        "input": { "display_name": "Winter" },
+        "status": 409,
+        "outcome": "rejected"
+    },
+    {
+        "method": "GET",
+        "requestId": "rename-1",
+        "status": 200,
+        "outcome": "success",
+        "result": { "name": "Spring" }
+    }
+]

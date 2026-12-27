@@ -98,7 +98,7 @@ class TestsFilters
                 "Failed asserting that a table filter with name [{$name}] exists on the [{$livewireClass}] component.",
             );
 
-            if ($checkFilterUsing) {
+            if ($checkFilterUsing instanceof Closure) {
                 Assert::assertTrue(
                     $checkFilterUsing($filter),
                     "Failed asserting that a table filter with name [{$name}] and provided configuration exists on the [{$livewireClass}] component.",
@@ -123,7 +123,7 @@ class TestsFilters
 
             Assert::assertTrue(
                 $filter->isVisible(),
-                "Failed asserting that a table filter with name [{$name}] is visible on the [{$livewireClass}] component."
+                "Failed asserting that a table filter with name [{$name}] is visible on the [{$livewireClass}] component.",
             );
 
             return $this;
@@ -144,7 +144,7 @@ class TestsFilters
 
             Assert::assertTrue(
                 $filter->isHidden(),
-                "Failed asserting that a table filter with name [{$name}] is hidden on the [{$livewireClass}] component."
+                "Failed asserting that a table filter with name [{$name}] is hidden on the [{$livewireClass}] component.",
             );
 
             return $this;

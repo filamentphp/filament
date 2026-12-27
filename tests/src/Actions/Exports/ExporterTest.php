@@ -13,6 +13,9 @@ uses(TestCase::class);
 // Concrete test subclass to test abstract Exporter
 class TestPostExporter extends Exporter
 {
+    /**
+     * @return array<ExportColumn>
+     */
     public static function getColumns(): array
     {
         return [
@@ -29,6 +32,9 @@ class TestPostExporter extends Exporter
 
 class TestPostWithHiddenColumnExporter extends Exporter
 {
+    /**
+     * @return array<ExportColumn>
+     */
     public static function getColumns(): array
     {
         return [
@@ -105,7 +111,7 @@ it('evaluates header conditions with a null record and value conditions with the
     $exporter = new TestPostExporter(app(Export::class), ['title' => '=Title'], []);
     $column = $exporter->getCachedColumns()['title']->preventFormulaInjection(
         static function (?Model $record) use ($post, $shouldProtectHeader): bool {
-            if ($record === null) {
+            if (! $record instanceof Model) {
                 return $shouldProtectHeader;
             }
 

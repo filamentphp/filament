@@ -7,6 +7,7 @@ use Closure;
 use Filament\Actions\Concerns\HasTooltip;
 use Filament\Actions\Enums\ActionStatus;
 use Filament\Schemas\Components\Contracts\HasExtraItemActions;
+use Filament\Schemas\Schema;
 use Filament\Support\Components\ViewComponent;
 use Filament\Support\Concerns\HasBadge;
 use Filament\Support\Concerns\HasBadgeTooltip;
@@ -29,6 +30,7 @@ use Filament\Support\View\Concerns\CanGenerateButtonHtml;
 use Filament\Support\View\Concerns\CanGenerateDropdownItemHtml;
 use Filament\Support\View\Concerns\CanGenerateIconButtonHtml;
 use Filament\Support\View\Concerns\CanGenerateLinkHtml;
+use Filament\Tables\Table;
 use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
@@ -135,13 +137,53 @@ class Action extends ViewComponent implements Arrayable
 
     protected ?ActionStatus $status = null;
 
-    protected ?Action $parentAction = null;
+    protected ?self $parentAction = null;
 
-    protected ?Action $mountedParentAction = null;
+    protected ?self $mountedParentAction = null;
+
+    /**
+     * The render pass during which table actions may cache their visibility and authorization, or `null` outside of one.
+     */
+    protected static ?int $visibilityCacheRenderPass = null;
+
+    protected static int $lastVisibilityCacheRenderPass = 0;
 
     final public function __construct(?string $name)
     {
         $this->name($name);
+    }
+
+    /**
+     * Table actions are asked for their visibility and authorization many times while each row renders, so they cache
+     * the answers until the render ends. Outside of a render, the answers are always evaluated again.
+     *
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     *
+     * @template T
+     *
+     * @param  callable(): T  $callback
+     * @return T
+     */
+    public static function withVisibilityCache(callable $callback): mixed
+    {
+        // Each render, including one nested in another, such as a Livewire component in a table cell, has its own pass.
+        $previousRenderPass = self::$visibilityCacheRenderPass;
+
+        self::$visibilityCacheRenderPass = ++self::$lastVisibilityCacheRenderPass;
+
+        try {
+            return $callback();
+        } finally {
+            self::$visibilityCacheRenderPass = $previousRenderPass;
+        }
+    }
+
+    /**
+     * @internal Never call or override this method. It is not part of the public API and may change in minor and patch releases.
+     */
+    public static function getVisibilityCacheRenderPass(): ?int
+    {
+        return self::$visibilityCacheRenderPass;
     }
 
     public static function make(?string $name = null): static
@@ -249,7 +291,7 @@ class Action extends ViewComponent implements Arrayable
         match ($data['dispatchDirection'] ?? null) {
             'self' => $static->dispatchSelf($data['event'] ?? null, $data['eventData'] ?? []),
             'to' => $static->dispatchTo($data['dispatchToComponent'] ?? null, $data['event'] ?? null, $data['eventData'] ?? []),
-            default => $static->dispatch($data['event'] ?? null, $data['eventData'] ?? [])
+            default => $static->dispatch($data['event'] ?? null, $data['eventData'] ?? []),
         };
 
         $static->extraAttributes($data['extraAttributes'] ?? []);
@@ -376,7 +418,7 @@ class Action extends ViewComponent implements Arrayable
 
     protected function getLivewireKey(): ?string
     {
-        if (! ($this->getRecord(withDefault: false) && $this->getTable())) {
+        if (! $this->getRecord(withDefault: false) || ! $this->getTable() instanceof Table) {
             return null;
         }
 
@@ -414,9 +456,9 @@ class Action extends ViewComponent implements Arrayable
         }
 
         return match ($this->getDispatchDirection()) {
-            'self' => "\$dispatchSelf($arguments)",
-            'to' => "\$dispatchTo($arguments)",
-            default => "\$dispatch($arguments)"
+            'self' => "\$dispatchSelf({$arguments})",
+            'to' => "\$dispatchTo({$arguments})",
+            default => "\$dispatch({$arguments})",
         };
     }
 
@@ -529,28 +571,36 @@ class Action extends ViewComponent implements Arrayable
 
         $table = $this->getTable();
 
-        $record = $this->getRecord();
+        if ($table instanceof Table && (! $this->getParentAction())) {
+            // Only table record actions send a record key, which is their row's. Other table actions resolve
+            // their own record, or the component's default record, such as the page's, when they are mounted.
+            $record = ((! $this->isBulk()) && array_key_exists($this->getName(), $table->getFlatRecordActions()))
+                ? $this->getRecord(withDefault: false)
+                : null;
+        } else {
+            $record = $this->getRecord();
+        }
 
         if ($record && (
-            (! $table)
+            (! $table instanceof Table)
             || (! $record instanceof Model)
             || blank($table->getModel())
             || is_a($record::class, $table->getModel(), true)
         ) && filled($recordKey = $this->resolveRecordKey($record))) {
-            $context['recordKey'] = ($table && (! $this->getParentAction()))
+            $context['recordKey'] = ($table instanceof Table && (! $this->getParentAction()))
                 ? $table->getRecordKey($record)
                 : $recordKey;
         }
 
-        if ($this->getParentAction()) {
+        if ($this->getParentAction() instanceof self) {
             return $context;
         }
 
-        if ($table) {
+        if ($table instanceof Table) {
             $context['table'] = true;
         }
 
-        if ($table && $this->isBulk()) {
+        if ($table instanceof Table && $this->isBulk()) {
             $context['bulk'] = true;
         }
 
@@ -607,10 +657,10 @@ class Action extends ViewComponent implements Arrayable
     {
         $schemaContainer = $this->getSchemaContainer();
 
-        while ($schemaContainer) {
+        while ($schemaContainer instanceof Schema) {
             $parentComponent = $schemaContainer->getParentComponent();
 
-            if (! $parentComponent) {
+            if (! $parentComponent instanceof \Filament\Schemas\Components\Component) {
                 break;
             }
 
@@ -638,14 +688,14 @@ class Action extends ViewComponent implements Arrayable
 
         $schemaContainer = $this->getSchemaContainer();
 
-        while ($schemaContainer) {
+        while ($schemaContainer instanceof Schema) {
             if (filled($schemaContainer->getStatePath(isAbsolute: false))) {
                 return $schemaContainer->getStateSnapshot();
             }
 
             $parentComponent = $schemaContainer->getParentComponent();
 
-            if (! $parentComponent) {
+            if (! $parentComponent instanceof \Filament\Schemas\Components\Component) {
                 return $schemaContainer->getStateSnapshot();
             }
 
@@ -684,9 +734,6 @@ class Action extends ViewComponent implements Arrayable
             if ($this->shouldDeselectRecordsAfterCompletion()) {
                 $this->getLivewire()->deselectAllTableRecords();
             }
-
-            $this->clearVisibilityCache();
-            $this->getRootGroup()?->clearVisibilityCache();
         }
     }
 
@@ -720,7 +767,7 @@ class Action extends ViewComponent implements Arrayable
 
     public function getStatus(): ActionStatus
     {
-        if ($this->status) {
+        if ($this->status instanceof ActionStatus) {
             return $this->status;
         }
 
@@ -1042,7 +1089,7 @@ class Action extends ViewComponent implements Arrayable
             form: $this->getFormToSubmit(),
             formId: $this->getFormId(),
             href: ($isDisabled || $shouldPostToUrl) ? null : $url,
-            icon: $this->getIcon(default: $this->getTable() ? $this->getTableIcon() : null),
+            icon: $this->getIcon(default: $this->getTable() instanceof Table ? $this->getTableIcon() : null),
             iconPosition: $this->getIconPosition(),
             iconSize: $this->getIconSize(),
             isDisabled: $isDisabled,
@@ -1082,7 +1129,7 @@ class Action extends ViewComponent implements Arrayable
             form: $this->getFormToSubmit(),
             formId: $this->getFormId(),
             href: ($isDisabled || $shouldPostToUrl) ? null : $url,
-            icon: $this->getIcon(default: $this->getTable() ? $this->getTableIcon() : null),
+            icon: $this->getIcon(default: $this->getTable() instanceof Table ? $this->getTableIcon() : null),
             iconPosition: $this->getIconPosition(),
             iconSize: $this->getIconSize(),
             isDisabled: $isDisabled,
@@ -1162,7 +1209,7 @@ class Action extends ViewComponent implements Arrayable
             form: $this->getFormToSubmit(),
             formId: $this->getFormId(),
             href: ($isDisabled || $shouldPostToUrl) ? null : $url,
-            icon: $this->getIcon(default: $this->getTable() ? $this->getTableIcon() : null),
+            icon: $this->getIcon(default: $this->getTable() instanceof Table ? $this->getTableIcon() : null),
             iconSize: $this->getIconSize(),
             isDisabled: $isDisabled,
             keyBindings: $this->getKeyBindings(),
@@ -1201,7 +1248,7 @@ class Action extends ViewComponent implements Arrayable
             form: $this->getFormToSubmit(),
             formId: $this->getFormId(),
             href: ($isDisabled || $shouldPostToUrl) ? null : $url,
-            icon: $this->getIcon(default: $this->getTable() ? $this->getTableIcon() : null),
+            icon: $this->getIcon(default: $this->getTable() instanceof Table ? $this->getTableIcon() : null),
             iconPosition: $this->getIconPosition(),
             iconSize: $this->getIconSize(),
             isDisabled: $isDisabled,
@@ -1218,22 +1265,26 @@ class Action extends ViewComponent implements Arrayable
 
     public function getClone(): static
     {
-        return clone $this;
+        $clone = clone $this;
+
+        unset($clone->cachedModalActions, $clone->cachedModalFooterActions, $clone->cachedExtraModalFooterActions);
+
+        return $clone;
     }
 
-    public function parentAction(?Action $action): static
+    public function parentAction(?self $action): static
     {
         $this->parentAction = $action;
 
         return $this;
     }
 
-    public function getParentAction(): ?Action
+    public function getParentAction(): ?self
     {
         return $this->parentAction;
     }
 
-    public function mountedParentAction(?Action $action): static
+    public function mountedParentAction(?self $action): static
     {
         $this->mountedParentAction = $action;
 

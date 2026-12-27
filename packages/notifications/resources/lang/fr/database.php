@@ -1,10 +1,14 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'modal' => [
 
         'heading' => 'Notifications',
+
+        'unread_label' => 'Notification non lue',
 
         'actions' => [
 

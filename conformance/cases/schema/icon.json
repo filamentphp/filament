@@ -1,0 +1,159 @@
+{
+    "description": "Standalone icons render names, aliases, colors, sizes and accessible labels. They follow form state without contributing a submitted value.",
+    "steps": [
+        {
+            "request": {
+                "method": "GET",
+                "path": "/admin/icons",
+                "headers": { "X-Inertia": "true" }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "$etc": true,
+                    "props": {
+                        "$etc": true,
+                        "page": {
+                            "$etc": true,
+                            "schema": [
+                                {
+                                    "type": "icon",
+                                    "props": {
+                                        "icon": "heroicon-clock",
+                                        "color": "primary"
+                                    }
+                                },
+                                {
+                                    "type": "icon",
+                                    "props": {
+                                        "icon": "modal.close-button",
+                                        "color": "brand",
+                                        "size": "2xl",
+                                        "extraAttributes": {
+                                            "aria-label": "Dismissed"
+                                        }
+                                    }
+                                },
+                                {
+                                    "$etc": true,
+                                    "key": "profile",
+                                    "props": {
+                                        "$etc": true,
+                                        "state": { "name": "Ada" }
+                                    },
+                                    "schema": [
+                                        "$any",
+                                        {
+                                            "type": "icon",
+                                            "key": "profile.status",
+                                            "props": {
+                                                "icon": "heroicon-check-circle",
+                                                "color": "success",
+                                                "size": "lg",
+                                                "tooltip": "Complete"
+                                            },
+                                            "expressions": {
+                                                "icon": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "state": "name"
+                                                            }
+                                                        },
+                                                        {
+                                                            "value": "heroicon-check-circle"
+                                                        },
+                                                        {
+                                                            "value": "heroicon-clock"
+                                                        }
+                                                    ]
+                                                },
+                                                "color": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "state": "name"
+                                                            }
+                                                        },
+                                                        { "value": "success" },
+                                                        { "value": "warning" }
+                                                    ]
+                                                },
+                                                "size": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "state": "name"
+                                                            }
+                                                        },
+                                                        { "value": "lg" },
+                                                        { "value": "xs" }
+                                                    ]
+                                                },
+                                                "tooltip": {
+                                                    "if": [
+                                                        {
+                                                            "filled": {
+                                                                "state": "name"
+                                                            }
+                                                        },
+                                                        { "value": "Complete" },
+                                                        {
+                                                            "value": "Missing name"
+                                                        }
+                                                    ]
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "type": "icon",
+                                            "props": {
+                                                "icon": "brand-mark",
+                                                "color": "primary",
+                                                "tooltip": "Member: Ada"
+                                            }
+                                        },
+                                        "$any"
+                                    ]
+                                }
+                            ]
+                        }
+                    }
+                }
+            }
+        },
+        {
+            "request": {
+                "method": "POST",
+                "path": "/admin/icons",
+                "json": {
+                    "component": "profile",
+                    "method": "submit",
+                    "state": { "name": "Grace", "status": "forged" }
+                }
+            },
+            "response": {
+                "status": 200,
+                "json": {
+                    "result": null,
+                    "submitted": {
+                        "state": { "name": "Ada" },
+                        "schema": [
+                            "$any",
+                            "$any",
+                            "$any",
+                            {
+                                "$etc": true,
+                                "key": "profile.received",
+                                "props": {
+                                    "$etc": true,
+                                    "content": "name: \"Grace\""
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+        }
+    ]
+}

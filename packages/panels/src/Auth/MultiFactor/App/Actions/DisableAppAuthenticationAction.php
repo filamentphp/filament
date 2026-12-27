@@ -43,6 +43,9 @@ class DisableAppAuthenticationAction
         $passwordInput = TextInput::make('password')
             ->label(__('filament-panels::auth/multi-factor/app/actions/disable.modal.form.password.label'))
             ->validationAttribute(__('filament-panels::auth/multi-factor/app/actions/disable.modal.form.password.validation_attribute'))
+            // Stop before `current_password` hashes state that failed type validation.
+            ->rule('bail')
+            ->string()
             ->currentPassword(guard: Filament::getAuthGuard())
             ->password()
             ->revealable(Filament::arePasswordsRevealable())
@@ -117,14 +120,16 @@ class DisableAppAuthenticationAction
             })
             ->modalSubmitAction(fn (Action $action) => $action
                 ->label(__('filament-panels::auth/multi-factor/app/actions/disable.modal.actions.submit.label')))
-            ->action(function () use ($appAuthentication, $isRecoverable): void {
-                /** @var HasAppAuthentication&HasAppAuthenticationRecovery $user */
+            ->action(function () use ($appAuthentication): void {
+                /** @var HasAppAuthentication $user */
                 $user = Filament::auth()->user();
 
-                DB::transaction(function () use ($appAuthentication, $isRecoverable, $user): void {
+                DB::transaction(function () use ($appAuthentication, $user): void {
                     $appAuthentication->saveSecret($user, null);
 
-                    if ($isRecoverable) {
+                    // Recovery codes are stored on the user and shared by every panel, so they must be removed
+                    // even when this panel does not use recovery codes.
+                    if ($user instanceof HasAppAuthenticationRecovery) {
                         $appAuthentication->saveRecoveryCodes($user, null);
                     }
                 });

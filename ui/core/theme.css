@@ -1,0 +1,3 @@
+/* Page-wide styles belong only to the panel theme, never to components.css. */
+@import './components.css';
+@import './base.css' layer(filament.base);

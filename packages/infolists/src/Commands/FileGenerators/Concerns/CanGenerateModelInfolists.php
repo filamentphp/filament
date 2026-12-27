@@ -61,15 +61,17 @@ trait CanGenerateModelInfolists
                 continue;
             }
 
-            if (in_array($type['name'], [
-                'json',
-            ])) {
+            if ($type['name'] == 'json') {
                 continue;
             }
 
             $componentName = $column['name'];
 
             if (in_array($componentName, $exceptColumns)) {
+                continue;
+            }
+
+            if ($this->isModelAttributeHidden($componentName, $model)) {
                 continue;
             }
 
@@ -162,18 +164,14 @@ trait CanGenerateModelInfolists
                 }
             }
 
-            if (in_array($componentName, [
-                'deleted_at',
-            ])) {
+            if ($componentName == 'deleted_at') {
                 $componentData['visible'] = [new Literal('fn (' . class_basename($model) . ' $record): bool => $record->trashed()')];
                 $this->namespace->addUse($model);
             } elseif ($column['nullable']) {
                 $componentData['placeholder'] = ['-'];
             }
 
-            if (in_array($type['name'], [
-                'text',
-            ])) {
+            if ($type['name'] == 'text') {
                 $componentData['columnSpanFull'] = [];
             }
 

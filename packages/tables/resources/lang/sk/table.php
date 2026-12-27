@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'column_manager' => [
@@ -27,7 +29,7 @@ return [
     'columns' => [
 
         'actions' => [
-            'label' => 'Akcia|Akcie',
+            'label' => 'Akcia|Akcie|Akcie',
         ],
 
         'icon' => [
@@ -248,7 +250,7 @@ return [
 
     'selection_indicator' => [
 
-        'selected_count' => '1 vybraná položka|:count vybraných položiek',
+        'selected_count' => '1 vybraná položka|:count vybrané položky|:count vybraných položiek',
 
         'actions' => [
 

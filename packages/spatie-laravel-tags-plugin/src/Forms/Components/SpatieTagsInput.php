@@ -10,7 +10,7 @@ use Spatie\Tags\Tag;
 
 class SpatieTagsInput extends TagsInput
 {
-    protected string | Closure | AllTagTypes | null $type;
+    protected string | Closure | AllTagTypes | null $type = null;
 
     protected function setUp(): void
     {
@@ -36,7 +36,7 @@ class SpatieTagsInput extends TagsInput
         });
 
         $this->saveRelationshipsUsing(static function (SpatieTagsInput $component, ?Model $record, array $state): void {
-            if (! (method_exists($record, 'syncTagsWithType') && method_exists($record, 'syncTags'))) {
+            if (! method_exists($record, 'syncTagsWithType') || ! method_exists($record, 'syncTags')) {
                 return;
             }
 
@@ -62,7 +62,7 @@ class SpatieTagsInput extends TagsInput
      */
     protected function syncTagsWithAnyType(?Model $record, array $state): void
     {
-        if (! ($record && method_exists($record, 'tags'))) {
+        if (! $record instanceof Model || ! method_exists($record, 'tags')) {
             return;
         }
 

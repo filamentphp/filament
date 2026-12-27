@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Filament\Schemas\Components\Utilities;
 
 use Filament\Schemas\Components\Component;
@@ -29,9 +31,12 @@ class Set
 
         $state = $this->component->evaluate($state);
 
-        if ($component) {
+        if ($component instanceof Component) {
             $component->state($state);
-            $shouldCallUpdatedHooks && $component->callAfterStateUpdated();
+
+            if ($shouldCallUpdatedHooks) {
+                $component->callAfterStateUpdated();
+            }
         } else {
             data_set($livewire, $path, $state);
 

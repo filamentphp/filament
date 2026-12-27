@@ -1,0 +1,356 @@
+package filament
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"reflect"
+	"slices"
+	"strings"
+
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/pagination"
+)
+
+func (s *resolvedList) tableCursorSource(ctx *Context, table *Table) []any {
+	if s.mode != PaginationModeCursor {
+		return nil
+	}
+	source := []any{"table", ctx.where.key}
+	if table.list != nil {
+		source = append(source, table.list.slug, table.list.name)
+	}
+	if request := ctx.Request(); request != nil {
+		source = append(source, request.URL.Path, memoOf(ctx).surfacePath)
+	}
+
+	return source
+}
+
+func (s *resolvedList) recordFor(record Record, name string) Record {
+	if len(s.inputs) == 0 {
+		return record
+	}
+	values := map[string]any{}
+	for column, value := range record.Attributes {
+		if _, bound := s.fields[column]; bound || slices.Contains(s.inputs[name], column) {
+			values[column] = value
+		}
+	}
+	record.Attributes = values
+
+	return record
+}
+
+func readColumns(key string, fields map[string]resourceField) []string {
+	columns := []string{key}
+	for _, name := range slices.Sorted(maps.Keys(fields)) {
+		if read := fields[name].related; read != nil {
+			name = read.local.Column
+		}
+		if !slices.Contains(columns, name) {
+			columns = append(columns, name)
+		}
+	}
+
+	return columns
+}
+
+func tablePage[T any](ctx *Context, query *model.Builder[T], resource *Resource[T], list *RecordList, only []string, read listRead, request ListOptions) (*RecordPage, *resolvedList, error) {
+	table := read.table
+	requested := map[string]*Attribute{}
+	bound := map[string]bool{}
+	inputs := map[string][]string{}
+	aggregates := map[string]*columnAggregate{}
+	for attribute := range table.bindings {
+		bound[attribute.name] = true
+		if table.defaults.only == nil || slices.Contains(table.defaults.only, attribute.name) {
+			requested[attribute.name] = attribute
+		}
+	}
+	if read.controls {
+		for _, column := range table.columns {
+			settings := column.columnBase()
+			names, err := settings.requires.Resolve(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			if settings.state == nil && !settings.bound() {
+				names = append(slices.Clip(names), settings.name)
+				if settings.aggregate != nil {
+					aggregates[settings.name] = settings.aggregate
+				}
+			}
+			for _, name := range names {
+				if strings.TrimSpace(name) == "" {
+					return nil, nil, errors.New("filament: Requires needs non-empty attribute names")
+				}
+				if !bound[name] {
+					requested[name] = NewAttribute(name)
+					inputs[settings.name] = append(inputs[settings.name], name)
+				}
+			}
+		}
+	}
+	names := intersectAllowed(slices.Sorted(maps.Keys(requested)), only)
+	if resource != nil && resource.attributes != nil {
+		allowed, err := resource.readableAttributes(ctx, append([]string{}, names...))
+		if err != nil {
+			return nil, nil, err
+		}
+		names = nil
+		for _, attribute := range allowed {
+			names = append(names, attribute.name)
+			if attribute.options != nil && requested[attribute.name].options == nil {
+				column := *requested[attribute.name]
+				column.options = attribute.options
+				requested[attribute.name] = &column
+			}
+		}
+	}
+	var attributes []*Attribute
+	var related []string
+	for _, name := range names {
+		if aggregates[name] != nil || strings.Contains(name, ".") {
+			related = append(related, name)
+		} else {
+			attributes = append(attributes, requested[name])
+		}
+	}
+	attributes, denied, err := viewableWithoutRecord(ctx, attributes)
+	if err != nil {
+		return nil, nil, err
+	}
+	read.denied = denied
+	fields, err := resource.modelFields(ctx, attributes)
+	if err != nil {
+		return nil, nil, err
+	}
+	public := maps.Clone(fields)
+	maps.DeleteFunc(public, func(name string, _ resourceField) bool { return !bound[name] })
+	read.checkModel = checkFilterModels[T]
+	selection, err := table.defaults.resolve(ctx, request, public, read)
+	if err != nil {
+		return nil, nil, err
+	}
+	selection.inputs = inputs
+	selection.source = selection.tableCursorSource(ctx, table)
+	if resource != nil {
+		query, err = resource.query(ctx, nil, list.modifiers, selection.mode)
+		if err != nil {
+			return nil, nil, err
+		}
+		query, err = applyListConditions(ctx, query, list.conditions)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	key, _ := modelKey[T]()
+	// Select leaves the model builder, losing With and On. Only project an
+	// untouched standalone builder: Laravel doesn't expose those settings.
+	// tenantquery:allow model.Query: Compare with a fresh builder without executing it.
+	if resource == nil && !reflect.DeepEqual(query, model.Query[T]()) {
+		// Deduplicate joined models without comparing JSON. Match the cursor's
+		// index order so SQLite can stop grouping as soon as the page is full.
+		group := []string{key.Column}
+		if sort := selection.options.Sort; selection.mode == PaginationModeCursor && sort != "" && sort != key.Column {
+			group = []string{sort, key.Column}
+		}
+		query = query.Reorder().GroupBy(group...)
+		projection := *selection
+		projection.fields = fields
+		page, _, err := paginateModels(ctx, query, key, &projection, nil)
+
+		return page, selection, err
+	}
+	query, err = selection.pageQuery(ctx, query, key.Column)
+	if err != nil {
+		return nil, nil, err
+	}
+	var reads map[string]*relatedRead
+	if len(related) > 0 {
+		reads, err = resource.relatedReads(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	var summaries []tableSummary
+	for _, name := range related {
+		if aggregate := aggregates[name]; aggregate != nil {
+			if field, err := persistenceColumn[T](name); err == nil && visibleColumnType(reflect.TypeFor[T](), field) == nil {
+				continue
+			}
+			relation, err := aggregate.relationship.Resolve(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			column, err := aggregate.column.Resolve(ctx)
+			if err != nil {
+				return nil, nil, err
+			}
+			if read := reads[relation]; read != nil {
+				if _, visible := read.visible(column); visible || aggregate.operation == "count" || aggregate.operation == "exists" {
+					summaries = append(summaries, tableSummary{read, name, aggregate.operation, column})
+				}
+			}
+
+			continue
+		}
+		relation, column, _ := strings.Cut(name, ".")
+		read := reads[relation]
+		if read == nil || read.many {
+			continue
+		}
+		if field, visible := read.visible(column); visible {
+			fields[name] = resourceField{Field: field, related: read}
+		}
+	}
+	columns := readColumns(key.Column, fields)
+	if checksRecords(fields) {
+		// An attribute's view decision gets the whole record.
+		for _, field := range db.Fields(reflect.TypeFor[T]()) {
+			if !slices.Contains(columns, field.Column) {
+				columns = append(columns, field.Column)
+			}
+		}
+	}
+	page := pagination.Page{Number: selection.options.Page, Size: selection.options.PerPage}
+	if selection.mode == PaginationModeCursor && selection.options.Sort != "" && !slices.Contains(columns, selection.options.Sort) {
+		columns = append(columns, selection.options.Sort)
+	}
+	var positions []cursorPosition
+	load := func(_ context.Context, bounded *db.Query) ([]Record, error) {
+		models, values, err := tableModels[T](ctx, bounded, columns, summaries)
+		if err != nil {
+			return nil, err
+		}
+		if selection.mode == PaginationModeCursor {
+			boundaries, err := selection.positions(models, key)
+			if err != nil {
+				return nil, err
+			}
+			positions = append(positions, boundaries...)
+		}
+		rows := make([]Record, len(models))
+		for index, record := range models {
+			if rows[index], err = projectModel(ctx, record, key, fields); err != nil {
+				return nil, err
+			}
+			if values != nil {
+				maps.Copy(rows[index].Attributes, values[index])
+			}
+		}
+
+		return rows, loadRelated(ctx, models, rows, fields)
+	}
+	selected := query.Select(columns...)
+	if selection.mode != PaginationModeDefault {
+		rows, err := selection.loadUncounted(ctx, query, key.Column, func(bounded *model.Builder[T]) ([]Record, error) {
+			return load(ctx, bounded.Select(columns...))
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		result, err := selection.finishPage(ctx, rows, positions)
+
+		return result, selection, err
+	}
+	results, err := selected.PaginateFunc(ctx, page, load)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return countedPage(results, selection), selection, nil
+}
+
+type tableSummary struct {
+	*relatedRead
+	name, operation, column string
+}
+
+func modelTable[T any]() string {
+	if named, ok := any(new(T)).(interface{ TableName() string }); ok {
+		return named.TableName()
+	}
+
+	return db.TableName(reflect.TypeFor[T]().Name())
+}
+
+// Scan summaries alongside the page, without requiring synthetic attributes
+// or aggregate fields on the application's model.
+func tableModels[T any](ctx *Context, query *db.Query, columns []string, summaries []tableSummary) ([]T, []map[string]any, error) {
+	if len(summaries) == 0 {
+		models, err := query.Get[T](ctx)
+
+		return models, nil, err
+	}
+	parent := reflect.TypeFor[T]()
+	table := modelTable[T]()
+	var fields []db.Field
+	var scan []reflect.StructField
+	for _, field := range db.Fields(parent) {
+		if slices.Contains(columns, field.Column) {
+			fields = append(fields, field)
+			scan = append(scan, reflect.StructField{Name: fmt.Sprintf("Column%d", len(scan)), Type: parent.FieldByIndex(field.Index).Type, Tag: reflect.StructTag(fmt.Sprintf("db:%q", field.Column))})
+		}
+	}
+	for index, summary := range summaries {
+		selected := []string{summary.remote.Column}
+		if summary.column != "" && summary.column != summary.remote.Column {
+			selected = append(selected, summary.column)
+		}
+		sub, err := summary.query(ctx, summary.scope, selected)
+		if err != nil {
+			return nil, nil, err
+		}
+		// tenantquery:allow db.TableSub: Alias the tenant-scoped related query so self-relations don't shadow the outer table.
+		sub = db.TableSub(sub, "filament_related").WhereColumn("filament_related."+summary.remote.Column, "=", table+"."+summary.local.Column)
+		alias := fmt.Sprintf("filament_aggregate_%d", index)
+		valueType := reflect.TypeFor[int64]()
+		switch summary.operation {
+		case "exists":
+			valueType = reflect.TypeFor[bool]()
+			query = query.SelectExists(sub.SelectRaw("1"), alias)
+		case "count":
+			query = query.SelectSub(sub.SelectRaw("count(*)"), alias)
+		default:
+			valueType = reflect.TypeFor[*float64]()
+			if summary.operation != "avg" {
+				field, _ := summary.visible(summary.column)
+				columnType := visibleColumnType(summary.model, field)
+				if columnType.Kind() == reflect.Pointer {
+					columnType = columnType.Elem()
+				}
+				switch columnType.Kind() {
+				case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+					valueType = reflect.TypeFor[*int64]()
+				case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+					valueType = reflect.TypeFor[*uint64]()
+				}
+			}
+			expression := summary.operation + "(" + db.From(ctx).Dialect().Quote(summary.column) + ")"
+			query = query.SelectSub(sub.SelectRaw(expression), alias)
+		}
+		scan = append(scan, reflect.StructField{Name: fmt.Sprintf("Summary%d", index), Type: valueType, Tag: reflect.StructTag(fmt.Sprintf("db:%q", alias))})
+	}
+	rows := reflect.New(reflect.SliceOf(reflect.StructOf(scan)))
+	if err := query.GetInto(ctx, rows.Interface()); err != nil {
+		return nil, nil, err
+	}
+	models := make([]T, rows.Elem().Len())
+	values := make([]map[string]any, len(models))
+	for index := range models {
+		row := rows.Elem().Index(index)
+		for position, field := range fields {
+			field.Value(reflect.ValueOf(&models[index]).Elem()).Set(row.Field(position))
+		}
+		values[index] = map[string]any{}
+		for position, summary := range summaries {
+			values[index][summary.name] = displayValue(row.Field(len(fields) + position))
+		}
+	}
+
+	return models, values, nil
+}

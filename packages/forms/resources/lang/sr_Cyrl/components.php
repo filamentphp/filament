@@ -1,8 +1,16 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     'builder' => [
+
+        'reordering' => [
+            'item' => 'Блок',
+            'position' => ':label, позиција :position од :count',
+            'moved' => ':label: нова позиција :position од :count',
+        ],
 
         'actions' => [
 
@@ -11,6 +19,7 @@ return [
             ],
 
             'add' => [
+
                 'label' => 'Додај на :label',
 
                 'modal' => [
@@ -26,9 +35,11 @@ return [
                     ],
 
                 ],
+
             ],
 
             'add_between' => [
+
                 'label' => 'Уметни између блокова',
 
                 'modal' => [
@@ -44,6 +55,7 @@ return [
                     ],
 
                 ],
+
             ],
 
             'delete' => [
@@ -100,9 +112,19 @@ return [
 
         ],
 
+        'block_picker' => [
+
+            'no_search_results_message' => 'Ниједан блок не одговара претрази.',
+
+            'search_prompt' => 'Претражи блокове',
+
+        ],
+
     ],
 
     'checkbox_list' => [
+
+        'required_description' => 'Изаберите бар једну опцију.',
 
         'actions' => [
 
@@ -118,9 +140,55 @@ return [
 
     ],
 
+    'color_picker' => [
+
+        'panel_label' => 'Бирач боје',
+
+    ],
+
+    'date_time_picker' => [
+
+        'month_select' => [
+            'label' => 'Месец',
+        ],
+
+        'year_input' => [
+            'label' => 'Година',
+        ],
+
+        'hour_input' => [
+            'label' => 'Сат',
+        ],
+
+        'minute_input' => [
+            'label' => 'Минут',
+        ],
+
+        'second_input' => [
+            'label' => 'Секунда',
+        ],
+
+    ],
+
     'file_upload' => [
 
+        'placeholder' => 'Нема отпремљених датотека',
+
+        'actions' => [
+
+            'download' => [
+                'label' => 'Преузми',
+            ],
+
+            'open' => [
+                'label' => 'Отвори у новој картици',
+            ],
+
+        ],
+
         'editor' => [
+
+            'label' => 'Уређивач слике',
 
             'actions' => [
 
@@ -236,7 +304,7 @@ return [
             'svg' => [
 
                 'messages' => [
-                    'confirmation' => 'Обрађивање SVG датотека није препоручљиво и може довести до губитка квалитета када се скалира.\nЈесте ли сигурни да желите наставити?',
+                    'confirmation' => "Обрађивање SVG датотека није препоручљиво и може довести до губитка квалитета када се скалира.\nЈесте ли сигурни да желите наставити?",
                     'disabled' => 'Обрађивање SVG датотека је онемогућено јер може довести до губитка квалитета када се скалира.',
                 ],
 
@@ -258,8 +326,28 @@ return [
                 'label' => 'Избриши ред',
             ],
 
+            'move_down' => [
+                'label' => 'Помакни доле',
+            ],
+
+            'move_up' => [
+                'label' => 'Помакни горе',
+            ],
+
             'reorder' => [
                 'label' => 'Промени редослед реда',
+            ],
+
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Радње',
+            ],
+
+            'reorder' => [
+                'label' => 'Промени редослед',
             ],
 
         ],
@@ -274,6 +362,12 @@ return [
                 'label' => 'Вредност',
             ],
 
+        ],
+
+        'reordering' => [
+            'row' => 'Ред',
+            'position' => ':label, позиција :position од :count',
+            'moved' => ':label: нова позиција :position од :count',
         ],
 
     ],
@@ -334,6 +428,24 @@ return [
     ],
 
     'repeater' => [
+
+        'reordering' => [
+            'item' => 'Ставка',
+            'position' => ':label, позиција :position од :count',
+            'moved' => ':label: нова позиција :position од :count',
+        ],
+
+        'columns' => [
+
+            'actions' => [
+                'label' => 'Радње',
+            ],
+
+            'reorder' => [
+                'label' => 'Промени редослед',
+            ],
+
+        ],
 
         'actions' => [
 
@@ -421,6 +533,10 @@ return [
 
                 ],
 
+            ],
+
+            'close_panel' => [
+                'label' => 'Затвори панел',
             ],
 
             'custom_block' => [
@@ -544,6 +660,35 @@ return [
 
                         'color' => [
                             'label' => 'Боја',
+
+                            'options' => [
+                                'slate' => 'Шкриљац',
+                                'gray' => 'Сива',
+                                'zinc' => 'Цинк',
+                                'neutral' => 'Неутрална',
+                                'stone' => 'Камена',
+                                'mauve' => 'Лила',
+                                'olive' => 'Маслинаста',
+                                'mist' => 'Магла',
+                                'taupe' => 'Тамнобеж',
+                                'red' => 'Црвена',
+                                'orange' => 'Наранџаста',
+                                'amber' => 'Ћилибар',
+                                'yellow' => 'Жута',
+                                'lime' => 'Лимета',
+                                'green' => 'Зелена',
+                                'emerald' => 'Смарагдна',
+                                'teal' => 'Плавозелена',
+                                'cyan' => 'Цијан',
+                                'sky' => 'Небескоплава',
+                                'blue' => 'Плава',
+                                'indigo' => 'Индиго',
+                                'violet' => 'Љубичаста',
+                                'purple' => 'Пурпурна',
+                                'fuchsia' => 'Фуксија',
+                                'pink' => 'Розе',
+                                'rose' => 'Ружичаста',
+                            ],
                         ],
 
                         'custom_color' => [
@@ -558,11 +703,44 @@ return [
 
         ],
 
+        'custom_blocks' => [
+
+            'actions' => [
+
+                'delete' => [
+                    'label' => 'Избриши блок',
+                ],
+
+                'edit' => [
+                    'label' => 'Уреди блок',
+                ],
+
+            ],
+
+            'no_search_results_message' => 'Ниједан блок не одговара претрази.',
+
+            'search_label' => 'Претражи блокове',
+
+            'search_prompt' => 'Претражи блокове',
+
+        ],
+
         'file_attachments_accepted_file_types_message' => 'Датотеке морају бити типа: :values.',
 
         'file_attachments_max_size_message' => 'Датотека не сме бити већа од :max kb.',
 
         'no_merge_tag_search_results_message' => 'Без резултата спојених ознака.',
+
+        'mentions' => [
+            'no_options_message' => 'Нема доступних опција.',
+            'no_search_results_message' => 'Ниједан резултат не одговара претрази.',
+            'search_prompt' => 'Почните да куцате за претрагу',
+            'searching_message' => 'Претрага...',
+        ],
+
+        'toolbar' => [
+            'label' => 'Трака с алатима уређивача',
+        ],
 
         'tools' => [
             'align_center' => 'Центрирано',
@@ -581,6 +759,9 @@ return [
             'h1' => 'Наслов',
             'h2' => 'Заглавље',
             'h3' => 'Поднаслов',
+            'h4' => 'Наслов 4',
+            'h5' => 'Наслов 5',
+            'h6' => 'Наслов 6',
             'grid' => 'Мрежа',
             'grid_delete' => 'Избриши мрежу',
             'highlight' => 'Означи',
@@ -590,6 +771,7 @@ return [
             'link' => 'Веза',
             'merge_tags' => 'Спојене ознаке',
             'ordered_list' => 'Нумерисана листа',
+            'paragraph' => 'Пасус',
             'redo' => 'Понови',
             'small' => 'Мали текст',
             'strike' => 'Прецртано',
@@ -606,6 +788,7 @@ return [
             'table_merge_cells' => 'Споји ћелије',
             'table_split_cell' => 'Раздели ћелију',
             'table_toggle_header_row' => 'Прикажи/скриј ред заглавља',
+            'table_toggle_header_cell' => 'Укључи/искључи ћелију заглавља',
             'text_color' => 'Боја текста',
             'underline' => 'Подвучено',
             'undo' => 'Поништи',
@@ -618,6 +801,10 @@ return [
     'select' => [
 
         'actions' => [
+
+            'clear' => [
+                'label' => 'Поништи избор',
+            ],
 
             'create_option' => [
 
@@ -663,6 +850,10 @@ return [
 
             ],
 
+            'remove_option' => [
+                'label' => 'Уклони :label',
+            ],
+
         ],
 
         'boolean' => [
@@ -670,22 +861,44 @@ return [
             'false' => 'Не',
         ],
 
+        'error_message' => 'Опције није могуће учитати. Покушајте поново.',
+
         'loading_message' => 'Учитавање...',
 
         'max_items_message' => 'Само :count може бити изабрано.',
+
+        'no_options_message' => 'Нема доступних опција.',
 
         'no_search_results_message' => 'Нема опција које одговарају претрази.',
 
         'placeholder' => 'Изабери опцију',
 
+        'required_description' => 'Изаберите опцију.',
+
         'searching_message' => 'Претраживање...',
+
+        'search_label' => 'Претрага',
 
         'search_prompt' => 'Почни куцати за претрагу...',
 
     ],
 
     'tags_input' => [
+
+        'actions' => [
+
+            'delete' => [
+                'label' => 'Избриши',
+            ],
+
+        ],
+
         'placeholder' => 'Нова ознака',
+
+        'tag_added' => 'Додато: :tag',
+
+        'tag_removed' => 'Уклоњено: :tag',
+
     ],
 
     'text_input' => [
@@ -710,6 +923,8 @@ return [
     ],
 
     'toggle_buttons' => [
+
+        'required_description' => 'Изаберите бар једну опцију.',
 
         'boolean' => [
             'true' => 'Да',

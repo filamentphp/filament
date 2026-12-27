@@ -1,0 +1,247 @@
+.fi-layout {
+    @apply min-h-screen;
+
+    background-color: var(--fi-body-bg);
+    color: var(--fi-text-color);
+}
+
+/* Hidden until a keyboard user tabs to it, like Classic's. */
+.fi-skip-link {
+    @apply sr-only;
+
+    &:focus {
+        @apply bg-fi-surface rounded-fi not-sr-only fixed start-4 top-4 z-50 px-4 py-2 no-underline;
+
+        color: var(--fi-text-color);
+        font-weight: var(--font-weight-medium, 500);
+        box-shadow: var(--fi-raised-shadow);
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+    }
+}
+
+/* The navigation wraps under the logo on narrow screens. */
+.fi-topbar {
+    @apply bg-fi-surface flex min-h-14 flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2;
+
+    box-shadow: 0 var(--fi-border-width) 0 0 var(--fi-surface-ring-color);
+}
+
+.fi-topbar-start {
+    @apply flex max-w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-2;
+
+    & .fi-logo {
+        @apply wrap-anywhere;
+    }
+}
+
+.fi-topbar-end {
+    @apply gap-x-fi-action ms-auto flex items-center;
+}
+
+.fi-logo {
+    @apply rounded-fi no-underline;
+
+    color: var(--fi-text-color);
+    font-size: var(--fi-font-size-brand);
+    font-weight: var(--font-weight-semibold, 600);
+    line-height: var(--fi-line-height-title);
+    letter-spacing: var(--fi-letter-spacing-title);
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: var(--fi-focus-offset);
+    }
+}
+
+.fi-topbar-nav-groups {
+    @apply rounded-fi m-0 flex list-none flex-wrap gap-1 p-0.5;
+
+    background-color: var(--fi-track-fill);
+}
+
+.fi-topbar-item-btn {
+    @apply rounded-fi px-fi-control-inline py-fi-item flex items-center justify-center no-underline;
+
+    min-height: var(--fi-control-min-height);
+    gap: calc(var(--fi-control-gap) * 3 / 4);
+    border: 0;
+    background-color: transparent;
+    font: inherit;
+    cursor: pointer;
+    outline: none;
+    border-radius: max(
+        0px,
+        calc(var(--fi-corner-radius) - var(--spacing, 0.25rem) * 0.5)
+    );
+    transition:
+        background-color var(--fi-motion-duration) var(--fi-motion-easing),
+        box-shadow var(--fi-motion-duration) var(--fi-motion-easing);
+
+    &:hover,
+    &:focus-visible {
+        background-color: var(--fi-hover-fill);
+    }
+
+    /* The ring keeps focus visible on any theme, where the hover background alone may not. */
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        box-shadow: 0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+    }
+}
+
+/* As in buttons, an icon at the item's edge reaches into the padding to look as far in as the label. An active item ends with its indicator instead. */
+.fi-topbar-item-btn > .fi-topbar-item-icon:first-child {
+    margin-inline-start: -0.25em;
+}
+
+.fi-topbar-item:not(.fi-active)
+    > .fi-topbar-item-btn
+    > .fi-topbar-group-toggle-icon:last-child {
+    margin-inline-end: -0.25em;
+}
+
+.fi-topbar-item-icon {
+    @apply text-fi-label shrink-0;
+}
+
+.fi-topbar-group-toggle-icon {
+    @apply text-fi-label shrink-0;
+}
+
+.fi-dropdown-panel.fi-topbar-group-menu {
+    @apply p-fi-option-list min-w-44;
+
+    width: auto;
+    max-height: var(--available-height);
+}
+
+.fi-dropdown-list-item {
+    @apply rounded-fi-option p-fi-item gap-fi-control-gap flex items-center no-underline;
+
+    min-height: var(--fi-control-min-height);
+    color: var(--fi-text-color);
+    outline: none;
+
+    &[data-highlighted] {
+        background-color: var(--fi-hover-fill);
+    }
+
+    &:focus-visible {
+        outline: var(--fi-focus-width) solid var(--fi-focus-ring-color);
+        outline-offset: calc(-1 * var(--fi-focus-width));
+    }
+}
+
+.fi-dropdown-list-item-icon {
+    @apply text-fi-label size-5 shrink-0;
+}
+
+.fi-dropdown-list-item-label {
+    @apply text-fi-tight;
+
+    font-weight: var(--font-weight-medium, 500);
+}
+
+.fi-dropdown-list-item.fi-active {
+    & .fi-dropdown-list-item-icon {
+        color: var(--fi-text-color);
+    }
+
+    & .fi-dropdown-list-item-label {
+        font-weight: var(--font-weight-semibold, 600);
+    }
+}
+
+.fi-topbar-item-label {
+    @apply text-fi-tight text-fi-label;
+
+    font-weight: var(--font-weight-medium, 500);
+}
+
+.fi-topbar-item.fi-active {
+    & .fi-topbar-item-btn {
+        background-color: var(--fi-raised-bg);
+        box-shadow: var(--fi-raised-shadow);
+
+        &::after {
+            @apply size-1 shrink-0 rounded-full;
+
+            content: '';
+            background-color: var(--fi-selected-indicator-color);
+        }
+
+        &:focus-visible {
+            box-shadow:
+                var(--fi-raised-shadow),
+                0 0 0 var(--fi-focus-halo-width) var(--fi-focus-halo-color);
+        }
+    }
+
+    & .fi-topbar-item-label {
+        color: var(--fi-text-color);
+        font-weight: var(--font-weight-semibold, 600);
+    }
+}
+
+.fi-main {
+    @apply mx-auto;
+
+    &:focus {
+        outline: none;
+    }
+
+    padding-inline: var(--fi-page-padding);
+    padding-block: calc(var(--fi-page-padding) * 2);
+    max-width: var(--fi-content-width);
+
+    @media (min-width: 48rem) {
+        padding-inline: calc(var(--fi-page-padding) * 1.5);
+    }
+
+    @media (min-width: 64rem) {
+        padding-inline: calc(var(--fi-page-padding) * 2);
+    }
+}
+
+.fi-page,
+.fi-page-content {
+    @apply gap-fi-schema grid;
+}
+
+.fi-header {
+    @apply flex min-w-0 flex-col;
+
+    gap: calc(var(--fi-schema-gap) * 2 / 3);
+
+    & > .fi-sr-only {
+        @apply sr-only;
+    }
+
+    & > .fi-header-actions-ctn {
+        @apply max-w-full;
+
+        &:empty {
+            @apply hidden;
+        }
+    }
+
+    @media (width >= 40rem) {
+        &:has(> .fi-header-actions-ctn) {
+            @apply flex-row flex-wrap items-center justify-between;
+        }
+    }
+}
+
+.fi-header-heading {
+    @apply text-fi-heading m-0;
+
+    font-weight: var(--font-weight-semibold, 600);
+    letter-spacing: var(--fi-letter-spacing-heading);
+    text-wrap: balance;
+}
+
+.fi-header-subheading {
+    @apply text-fi-label mt-2 mb-0;
+
+    text-wrap: pretty;
+}

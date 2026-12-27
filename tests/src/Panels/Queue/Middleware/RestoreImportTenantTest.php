@@ -318,7 +318,7 @@ it('restores context when import processing or an auth restoration listener thro
         });
     }
 
-    Event::listen(ImportChunkProcessed::class, static fn () => throw new RuntimeException('Import listener failed.'));
+    Event::listen(ImportChunkProcessed::class, static fn (): never => throw new RuntimeException('Import listener failed.'));
 
     expect(fn () => Bus::dispatchSync(unserialize($job)))->toThrow(RuntimeException::class, $throwsDuringRestoration ? 'Auth restoration listener failed.' : 'Import listener failed.');
     expect(Filament::getCurrentPanel())->toBe($previousPanel)
@@ -335,6 +335,9 @@ class TenantUserImporter extends Importer
 {
     protected static ?string $model = User::class;
 
+    /**
+     * @return array<ImportColumn>
+     */
     public static function getColumns(): array
     {
         return [ImportColumn::make('name'), ImportColumn::make('email')];
@@ -358,7 +361,7 @@ class TenantImportUser extends User
     public function canAccessPanel(Panel $panel): bool
     {
         return ($this->name !== 'Panel access revoked')
-            && in_array($panel->getId(), ['admin', 'tenancy', 'import-tenancy', 'import-panel'])
+            && in_array($panel->getId(), ['admin', 'tenancy', 'import-tenancy', 'import-panel'], true)
             && (auth()->id() === $this->getKey())
             && (Filament::auth()->id() === $this->getKey());
     }
@@ -393,7 +396,9 @@ class MiddlewareTenantUserImporter extends TenantUserImporter
 
 class ObserveImportMiddleware
 {
-    public function __construct(public string $name) {}
+    public function __construct(
+        public string $name,
+    ) {}
 
     public function handle(ImportCsv $job, Closure $next): mixed
     {
