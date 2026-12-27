@@ -4,11 +4,17 @@ namespace Filament\Forms\Components;
 
 use Closure;
 use Filament\Actions\Action;
+use Filament\Forms\View\FormsIconAlias;
 use Filament\Support\Components\Contracts\HasEmbeddedView;
 use Filament\Support\Concerns\HasExtraAlpineAttributes;
 use Filament\Support\Enums\VerticalAlignment;
 use Filament\Support\Facades\FilamentAsset;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Support\Js;
+use Illuminate\Support\Str;
+
+use function Filament\Support\generate_icon_html;
 
 class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
 {
@@ -21,6 +27,15 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
     protected ?string $publishedViewOverrideCheckPath = 'filament-forms::components.color-picker';
 
     protected string | Closure $format = 'hex';
+
+    protected bool | Closure $hasEyeDropper = false;
+
+    protected bool | Closure $isCopyable = false;
+
+    /**
+     * @var array<string | int, string> | Arrayable | Closure | null
+     */
+    protected array | Arrayable | Closure | null $presetColors = null;
 
     protected function setUp(): void
     {
@@ -64,6 +79,40 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
         return $this;
     }
 
+    public function copyable(
+        bool | Closure $condition = true,
+        string | Closure | null $copyMessage = null,
+        int | Closure | null $copyMessageDuration = null,
+    ): static {
+        $this->isCopyable = $condition;
+
+        $this->suffixAction(
+            TextInput\Actions\CopyAction::make()
+                ->copyMessage($copyMessage)
+                ->copyMessageDuration($copyMessageDuration)
+                ->visible($condition),
+        );
+
+        return $this;
+    }
+
+    public function eyeDropper(bool | Closure $condition = true): static
+    {
+        $this->hasEyeDropper = $condition;
+
+        return $this;
+    }
+
+    /**
+     * @param  array<string | int, string> | Arrayable | Closure | null  $colors
+     */
+    public function presetColors(array | Arrayable | Closure | null $colors): static
+    {
+        $this->presetColors = $colors;
+
+        return $this;
+    }
+
     public function getFormat(): string
     {
         return $this->evaluate($this->format);
@@ -75,9 +124,34 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
             && (! $this->isRequired() || $this->isDisabled());
     }
 
+    /**
+     * @return array<string | int, string> | null
+     */
+    public function getPresetColors(): ?array
+    {
+        $colors = $this->evaluate($this->presetColors);
+
+        if ($colors instanceof Arrayable) {
+            $colors = $colors->toArray();
+        }
+
+        return $colors;
+    }
+
+    public function hasEyeDropper(): bool
+    {
+        return (bool) $this->evaluate($this->hasEyeDropper);
+    }
+
+    public function isCopyable(): bool
+    {
+        return (bool) $this->evaluate($this->isCopyable);
+    }
+
     public function toEmbeddedHtml(): string
     {
         $extraAttributeBag = $this->getExtraAttributeBag();
+        $hasEyeDropper = $this->hasEyeDropper();
         $id = $this->getId();
         $isAutofocused = $this->isAutofocused();
         $isDisabled = $this->isDisabled();
@@ -97,6 +171,7 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
         $placeholder = $this->getPlaceholder();
         $livewireKey = $this->getLivewireKey();
         $format = $this->getFormat();
+        $presetColors = $this->getPresetColors();
 
         // Filter visible prefix/suffix actions
         $prefixActions = array_filter(
@@ -158,6 +233,7 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
             x-load
             x-load-src="<?= e($alpineComponentSrc) ?>"
             x-data="colorPickerFormComponent({
+                        format: <?= Js::from($format) ?>,
                         isAutofocused: <?= Js::from($isAutofocused) ?>,
                         isDisabled: <?= Js::from($isDisabled) ?>,
                         isLive: <?= Js::from($isLive) ?>,
@@ -167,7 +243,7 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
                         state: $wire.$entangle('<?= e($statePath) ?>'),
                     })"
             x-on:dropdown-escape="if (isOpen()) { closePanelAndRestoreFocus(); $event.preventDefault() }"
-            x-on:keydown.esc="isOpen() && $event.stopPropagation()"
+            x-on:keydown.esc="if ($refs.panel.contains($event.target)) closePanelAndRestoreFocus(); isOpen() && $event.stopPropagation()"
             x-on:focusout="if (isOpen() && ! $el.contains($event.relatedTarget)) $refs.panel.close()"
             wire:key="<?= e($livewireKey) ?>.<?= substr(md5(serialize([$isDisabled])), 0, 64) ?>"
             <?= $this->getExtraAlpineAttributeBag()->class(['fi-input-wrp-content', 'fi-async-component-content'])->toHtml() ?>
@@ -198,9 +274,58 @@ class ColorPicker extends Field implements Contracts\HasAffixes, HasEmbeddedView
                 id="<?= e($id) ?>-panel"
                 role="dialog"
                 aria-label="<?= e(__('filament-forms::components.color_picker.panel_label')) ?>"
-                class="fi-fo-color-picker-panel"
+                tabindex="-1"
+                <?php if ($hasEyeDropper && (! $presetColors)) { ?>
+                    x-bind:class="{ 'fi-fo-color-picker-panel-has-controls': isEyeDropperSupported() }"
+                <?php } ?>
+                class="<?= $presetColors ? 'fi-fo-color-picker-panel fi-fo-color-picker-panel-has-controls' : 'fi-fo-color-picker-panel' ?>"
             >
-                <<?= $tag ?> x-ref="picker" color="<?= e($this->getState()) ?>" />
+                <<?= $tag ?> x-ref="picker" color="<?= e($this->getState()) ?>"></<?= $tag ?>>
+
+                <?php if ($hasEyeDropper || $presetColors) { ?>
+                    <div
+                        <?php if (! $presetColors) { ?>
+                            x-show="isEyeDropperSupported()"
+                        <?php } ?>
+                        class="fi-fo-color-picker-controls"
+                    >
+                        <?php if ($presetColors) { ?>
+                            <div role="group" aria-label="<?= e(__('filament-forms::components.color_picker.preset_colors.label')) ?>" class="fi-fo-color-picker-preset-colors">
+                                <?php foreach ($presetColors as $presetColor => $presetColorLabel) { ?>
+                                    <?php $presetColor = is_int($presetColor) ? $presetColorLabel : $presetColor; ?>
+                                    <?php $sanitizedPresetColor = Str::sanitizeCssColor($presetColor); ?>
+                                    <button
+                                        type="button"
+                                        aria-label="<?= e($presetColorLabel) ?>"
+                                        x-tooltip="{ content: <?= e(Js::from($presetColorLabel)) ?>, theme: $store.theme }"
+                                        <?php if (filled($sanitizedPresetColor)) { ?>
+                                            style="background-color: <?= e($sanitizedPresetColor) ?>"
+                                        <?php } ?>
+                                        x-on:click="selectColor(<?= e(Js::from($presetColor)) ?>)"
+                                        x-bind:aria-pressed="(state === <?= e(Js::from($presetColor)) ?>).toString()"
+                                        x-bind:class="{
+                                            'fi-active': state === <?= e(Js::from($presetColor)) ?>,
+                                        }"
+                                        class="fi-fo-color-picker-preset-color"
+                                    ></button>
+                                <?php } ?>
+                            </div>
+                        <?php } ?>
+
+                        <?php if ($hasEyeDropper) { ?>
+                            <button
+                                type="button"
+                                aria-label="<?= e(__('filament-forms::components.color_picker.actions.eye_dropper.label')) ?>"
+                                x-show="isEyeDropperSupported()"
+                                x-tooltip="{ content: <?= e(Js::from(__('filament-forms::components.color_picker.actions.eye_dropper.label'))) ?>, theme: $store.theme }"
+                                x-on:click="openEyeDropper()"
+                                class="fi-fo-color-picker-eye-dropper-btn"
+                            >
+                                <?= generate_icon_html(Heroicon::EyeDropper, alias: FormsIconAlias::COMPONENTS_COLOR_PICKER_ACTIONS_EYE_DROPPER)?->toHtml() ?>
+                            </button>
+                        <?php } ?>
+                    </div>
+                <?php } ?>
             </div>
         </div>
 
