@@ -205,10 +205,17 @@ trait CanExportRecords
 
             $records = $action instanceof ExportBulkAction ? $action->getIndividuallyAuthorizedSelectedRecords() : null;
 
-            if ($records && ($livewire instanceof HasTable) && $livewire->getTable()->hasPivotRecordKeys()) {
-                $records = $action->shouldFetchSelectedRecords()
-                    ? $records->map(static fn (Model $record): string => $livewire->getTableRecordKey($record))
-                    : $action->getSelectedRecordsQuery()->toBase()->pluck('filament_pivot_key');
+            if ($records) {
+                $hasPivotRecordKeys = ($livewire instanceof HasTable) && $livewire->getTable()->hasPivotRecordKeys();
+
+                if ($action->shouldFetchSelectedRecords()) {
+                    $records = $records
+                        ->map(static fn (Model $record): mixed => $hasPivotRecordKeys ? $livewire->getTableRecordKey($record) : $record->getKey())
+                        ->values()
+                        ->collect();
+                } elseif ($hasPivotRecordKeys) {
+                    $records = $action->getSelectedRecordsQuery()->toBase()->pluck('filament_pivot_key');
+                }
             }
 
             $totalRows = $records ? $records->count() : $query->toBase()->getCountForPagination();
@@ -324,6 +331,10 @@ trait CanExportRecords
                 jobBatchName: $jobBatchName,
                 authGuard: $authGuard,
             );
+
+            // Records skipped by individual authorization would otherwise mark
+            // the action as failed, hiding the notification that it started.
+            $action->success();
 
             if (
                 ($jobConnection === 'sync')
